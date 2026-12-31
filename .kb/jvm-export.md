@@ -611,7 +611,7 @@ in any locale, and a JVM in a C locale printed a `?` for each letter outside ASC
     A run notes its time only if it reported its tests: one refused in a second tells nothing of the
     next. So a run a JVM ends in seconds downloads nothing. Where a JVM would do it all, none is
     looked for. **Seen once from the release** (2027-01-01, this plugin over the published snapshot's
-    jar and digests): a run of 14.9 s in a JVM; the next build downloaded 226 MiB in 24 s and ran by
+    jar and digests): a run of 14.9 s in a JVM; the next build downloaded 226 MiB in 23 s and ran by
     the binary; the third, and an offline one, found it, and so did another project's first build
     (0.8 s for `CounterTest`). With none kept, offline or the asset not there (404): a JVM.
   - **Two kinds of run on the interpreter stay a JVM's**: a rove file, whatever `engine` says, and
