@@ -545,9 +545,6 @@ class FetchSpecE2eTest {
 	 * start-up reads there, a count of seconds since the epoch ({@code SOURCE_DATE_EPOCH}
 	 * of those compiles, as a pom's {@code project.build.outputTimestamp} is): what a
 	 * module still holds of it is told from what it made again where it started.
-	 * {@code compileSeconds} and {@code startSeconds} are how long a leg's compile and
-	 * its start until it listens may take, where a program needs more than the corpus's
-	 * 300 and 120.
 	 */
 	record Served(String name, String file, @Nullable String source, @Nullable String example, @Nullable String log,
 			@Nullable Map<String, String> logDeviates, @Nullable List<String> reactorReports, @Nullable Boolean endless,
@@ -557,7 +554,7 @@ class FetchSpecE2eTest {
 			@Nullable Boolean fetches, @Nullable List<String> profiles, @Nullable String profile,
 			@Nullable Map<String, String> mains, @Nullable List<String> aotMains, @Nullable Boolean aot,
 			@Nullable List<String> masked, @Nullable Boolean startupImage, @Nullable Long buildClock,
-			@Nullable Integer compileSeconds, @Nullable Integer startSeconds, List<Asked> requests) {
+			List<Asked> requests) {
 
 		/** The program under a profile of its example's pom: {@code <name>-<profile>}. */
 		Served under(String profile) {
@@ -565,7 +562,7 @@ class FetchSpecE2eTest {
 					this.logDeviates, this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath,
 					this.sourceDep, this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer,
 					this.fetches, null, profile, null, null, this.aot, this.masked, this.startupImage, this.buildClock,
-					this.compileSeconds, this.startSeconds, this.requests);
+					this.requests);
 		}
 
 		/**
@@ -579,7 +576,7 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, null, null, this.aotMains != null && this.aotMains.contains(suffix),
-					this.masked, this.startupImage, this.buildClock, this.compileSeconds, this.startSeconds,
+					this.masked, this.startupImage, this.buildClock,
 					this.requests.stream()
 						.filter(asked -> asked.main() == null || asked.main().equals(suffix))
 						.toList());
@@ -591,8 +588,7 @@ class FetchSpecE2eTest {
 					this.reactorReports, this.endless, this.listening, this.unshown, this.sourcePath, this.sourceDep,
 					this.compiled, this.skip, this.keyvalue, this.blobstore, this.tcp, this.hostTimer, this.fetches,
 					this.profiles, this.profile, this.mains, this.aotMains, this.aot, this.masked, this.startupImage,
-					this.buildClock, this.compileSeconds, this.startSeconds,
-					this.requests.stream().filter(asked -> asked.main() == null).toList());
+					this.buildClock, this.requests.stream().filter(asked -> asked.main() == null).toList());
 		}
 
 		String text() throws IOException {
@@ -604,14 +600,17 @@ class FetchSpecE2eTest {
 			return !Boolean.TRUE.equals(this.endless);
 		}
 
-		/** How long a leg's compile may take. */
+		/**
+		 * How long a leg's compile may take: a program of a profile compiles Spring,
+		 * eight legs of it at a time, beside whatever else the machine runs.
+		 */
 		int compileLimit() {
-			return Objects.requireNonNullElse(this.compileSeconds, 300);
+			return (this.profile != null) ? 1200 : 300;
 		}
 
 		/** How long a leg may take to say where it listens. */
 		int startLimit() {
-			return Objects.requireNonNullElse(this.startSeconds, 120);
+			return (this.profile != null) ? 600 : 120;
 		}
 
 		/** The memory a leg's process of the binary is told of. */

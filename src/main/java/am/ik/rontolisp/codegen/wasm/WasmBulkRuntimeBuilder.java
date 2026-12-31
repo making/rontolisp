@@ -224,6 +224,14 @@ final class WasmBulkRuntimeBuilder {
 	static final int VECTOR_REF = CHARACTER_IN + 1;
 
 	/**
+	 * {@code _obj_among (x, table) -> i32}: whether X is an instance of one of the runs
+	 * of numbers a table in the data counts -- a class whose subclasses lie among others,
+	 * as an interface's do ({@link WasmInstanceCompiler#tabulatesRuns}). At the size
+	 * levels alone, which have no {@code _vec_ref}.
+	 */
+	static final int OBJ_AMONG = VECTOR_REF;
+
+	/**
 	 * {@code _vec_to_list (vector) -> list}: the elements of a vector up to its fill
 	 * pointer, or of a string, as a list.
 	 */
@@ -317,11 +325,13 @@ final class WasmBulkRuntimeBuilder {
 	/**
 	 * The signature of the block's function at an offset.
 	 * @param i the offset
+	 * @param speed whether the module trades bytes for speed
 	 * @return its type index
 	 */
-	static int typeIndexOf(int i) {
+	static int typeIndexOf(int i, boolean speed) {
 		return switch (i) {
-			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH, VECTOR_REF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
+			case VECTOR_REF -> speed ? WasmLispCompiler.TYPE_CALLABLE_BASE + 2 : WasmLispCompiler.TYPE_STR_TO_MEM;
+			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
 			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET, CHARVEC_OF,
 					LIST_TO_VECTOR, ARRAY_ZERO, VECTOR_TO_LIST ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
@@ -403,7 +413,9 @@ final class WasmBulkRuntimeBuilder {
 			case ARRAY_ZERO -> buildArrayZero(flags);
 			case CHARACTER_IS -> buildIdTest(CHAR, false);
 			case CHARACTER_IN -> buildCharacterIn();
-			case VECTOR_REF -> WasmArrayRuntimeBuilder.buildVectorRefBody(flags.boundsOperator(), flags.simd());
+			case VECTOR_REF ->
+				flags.speed() ? WasmArrayRuntimeBuilder.buildVectorRefBody(flags.boundsOperator(), flags.simd())
+						: buildAmong(flags.instanceType());
 			case VECTOR_TO_LIST -> buildVectorToList(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
@@ -456,6 +468,28 @@ final class WasmBulkRuntimeBuilder {
 		else {
 			a.op(Instruction.I32_EQ);
 		}
+		return a.elseArm().i32(0).end().finish();
+	}
+
+	// _obj_among (x, table): the table says from the last number down how many are in no
+	// run and how many are in one, in turn, a byte each. A record's address is above
+	// every number, so what is left of it is less than nothing at the first byte.
+	private static byte[] buildAmong(int type) {
+		Asm a = new Asm(2);
+		if (type < 0) {
+			return a.i32(0).finish();
+		}
+		int left = a.local(Kind.I32);
+		int in = a.local(Kind.I32);
+		a.get(0).refTest(type).ifI32();
+		a.i32(WasmInstanceLayouts.LAST_NUMBER).get(0).refCast(type).structGet(type, 0);
+		a.op(Instruction.I32_SUB).set(left);
+		a.loopI32("next").get(in).get(in).op(Instruction.I32_EQZ).set(in);
+		a.get(left).get(1);
+		a.w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+		a.op(Instruction.I32_SUB).tee(left);
+		a.get(1).i32(1).op(Instruction.I32_ADD).set(1);
+		a.i32(0).op(Instruction.I32_GE_S).brIf("next").end();
 		return a.elseArm().i32(0).end().finish();
 	}
 

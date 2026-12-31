@@ -12,10 +12,12 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.compiler.InstanceGateRefusal;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmWriter;
@@ -578,22 +580,9 @@ final class WasmInstanceCompiler {
 			i32Const(ctx, 0);
 			return;
 		}
-		List<Run> runs = runsOf(ctx, addresses);
+		List<Run> runs = runsOf(ctx.layoutRecords, addresses);
 		if (ctx.optimize.prefersSizeOverSpeed()) {
-			for (int i = 0; i < runs.size(); i++) {
-				Run run = runs.get(i);
-				getLocal(ctx, objSlot);
-				i32Const(ctx, run.start());
-				if (run.span() > 0) {
-					WasmEmitHelper.number(ctx, run.span());
-				}
-				ctx.writer.write(Instruction.CALL);
-				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE
-						+ (run.span() > 0 ? WasmBulkRuntimeBuilder.OBJ_IN : WasmBulkRuntimeBuilder.OBJ_IS));
-				if (i > 0) {
-					ctx.writer.write(Instruction.I32_OR);
-				}
-			}
+			emitInRuns(ctx, objSlot, runs);
 			return;
 		}
 		if (runs.size() == 1 && WasmIntFusionCompiler.speedTradesEnabled(ctx)) {
@@ -637,6 +626,119 @@ final class WasmInstanceCompiler {
 		ctx.writer.write(Instruction.END);
 	}
 
+	/** The bytes of a run's test by a call, and of a call that names a table of runs. */
+	private static final int RUN_CALL_BYTES = 10;
+
+	/** What the function that reads the tables is, in bytes. */
+	private static final int TABLE_READER_BYTES = 75;
+
+	// Whether the object is an instance of one of the runs, at the size levels: a call a
+	// run, or one that names a table of them (tabulatesRuns).
+	private static void emitInRuns(WasmLispCompiler.Ctx ctx, int objSlot, List<Run> runs) {
+		Map<java.nio.ByteBuffer, Integer> tables = ctx.runTables;
+		if (tables != null && savedByTable(runs, ctx.layoutRecords) > 0) {
+			byte[] table = counts(runs, ctx.layoutRecords[0]);
+			getLocal(ctx, objSlot);
+			i32Const(ctx, tables.computeIfAbsent(java.nio.ByteBuffer.wrap(table),
+					counts -> ctx.stringTable.appendShakeableBlob(table)));
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.OBJ_AMONG);
+			return;
+		}
+		for (int i = 0; i < runs.size(); i++) {
+			Run run = runs.get(i);
+			getLocal(ctx, objSlot);
+			i32Const(ctx, run.start());
+			if (run.span() > 0) {
+				WasmEmitHelper.number(ctx, run.span());
+			}
+			ctx.writer.write(Instruction.CALL);
+			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE
+					+ (run.span() > 0 ? WasmBulkRuntimeBuilder.OBJ_IN : WasmBulkRuntimeBuilder.OBJ_IS));
+			if (i > 0) {
+				ctx.writer.write(Instruction.I32_OR);
+			}
+		}
+	}
+
+	/**
+	 * Whether the tests of a program that ask after several runs of numbers name a table
+	 * of them in the data, at the size levels ({@link WasmBulkRuntimeBuilder#OBJ_AMONG}):
+	 * where the bytes that saves are four times the reader's of the tables, for a test
+	 * may stand in a body the shake drops, and a table hardly packs.
+	 * @param census the program's symbols
+	 * @param layoutAddresses the numbers and the records' addresses, by tag
+	 * @return whether they do
+	 */
+	static boolean tabulatesRuns(SymbolCensus census, Map<String, Integer> layoutAddresses) {
+		int[] records = layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+		java.util.Set<java.util.Set<Integer>> tests = new java.util.HashSet<>();
+		for (String operator : List.of(LispNames.OBJ_WHICH, LispNames.OBJ_IS)) {
+			for (LispVal form : census.formsHolding(0, operator)) {
+				LispTrees.anyCons(form, cons -> {
+					if (cons.car() instanceof LispSymbol head && operator.equals(head.name())) {
+						tests.add(askedOf(cons, layoutAddresses));
+					}
+					return false;
+				});
+			}
+		}
+		return tests.stream().mapToInt(asked -> Math.max(savedByTable(runsOf(records, asked), records), 0)).sum() > 4
+				* TABLE_READER_BYTES;
+	}
+
+	// The layouts a test asks after: %obj-is by its tags, %obj-which by its only clause.
+	private static java.util.Set<Integer> askedOf(LispCons test, Map<String, Integer> layoutAddresses) {
+		LispVal quoted = test.cdr() instanceof LispCons arguments ? arguments.cdr() : LispNil.INSTANCE;
+		if (LispNames.OBJ_WHICH.equals(((LispSymbol) test.car()).name())
+				&& (!(quoted instanceof LispCons only) || only.cdr() instanceof LispCons)) {
+			return java.util.Set.of();
+		}
+		java.util.Set<Integer> asked = new java.util.HashSet<>();
+		LispTrees.anyCons(quoted, cons -> {
+			Integer address = cons.car() instanceof LispSymbol tag ? layoutAddresses.get(tag.name()) : null;
+			if (address != null) {
+				asked.add(address);
+			}
+			return false;
+		});
+		return asked;
+	}
+
+	// What a table of runs saves over a call each. Only numbers are counted in one.
+	private static int savedByTable(List<Run> runs, int[] records) {
+		return runs.size() < 2 || runs.get(runs.size() - 1).start() >= 0 ? 0
+				: RUN_CALL_BYTES * (runs.size() - 1) - counts(runs, records[0]).length;
+	}
+
+	/**
+	 * Runs of numbers as {@link WasmBulkRuntimeBuilder#OBJ_AMONG} reads them: from the
+	 * last number down to the first, how many are in no run and how many are in one, in
+	 * turn, a byte each. More than a byte holds are cut by none of the other kind.
+	 */
+	private static byte[] counts(List<Run> runs, int first) {
+		java.io.ByteArrayOutputStream counts = new java.io.ByteArrayOutputStream();
+		int above = WasmInstanceLayouts.LAST_NUMBER + 1;
+		for (int i = runs.size() - 1; i >= 0; i--) {
+			int start = runs.get(i).start();
+			int end = start + Math.max(runs.get(i).span(), 1);
+			count(counts, above - end);
+			count(counts, end - start);
+			above = start;
+		}
+		count(counts, above - first);
+		return counts.toByteArray();
+	}
+
+	private static void count(java.io.ByteArrayOutputStream counts, int count) {
+		int left = count;
+		for (; left > 0xFF; left -= 0xFF) {
+			counts.write(0xFF);
+			counts.write(0);
+		}
+		counts.write(left);
+	}
+
 	/**
 	 * Layout records no other stands among: the address of the first, and the bytes from
 	 * there to the record behind them, 0 for one record, which is that address alone.
@@ -644,8 +746,7 @@ final class WasmInstanceCompiler {
 	private record Run(int start, int span) {
 	}
 
-	private static List<Run> runsOf(WasmLispCompiler.Ctx ctx, java.util.Set<Integer> addresses) {
-		int[] records = ctx.layoutRecords;
+	private static List<Run> runsOf(int[] records, java.util.Set<Integer> addresses) {
 		int[] at = addresses.stream()
 			.mapToInt(address -> java.util.Arrays.binarySearch(records, address))
 			.sorted()
@@ -746,6 +847,10 @@ final class WasmInstanceCompiler {
 		if (ctx.asyncResume != null) {
 			// a resume body declares no i64 scratch local: the clauses tested in turn
 			emitClausesInTurn(ctx, objSlot, args.subList(2, args.size()), 0, asI32);
+			return;
+		}
+		if (asI32 && ctx.optimize.prefersSizeOverSpeed()) {
+			emitInRuns(ctx, objSlot, runsOf(ctx.layoutRecords, clauseOf.keySet()));
 			return;
 		}
 		List<Clauses> each = runs(ctx, clauseOf);
