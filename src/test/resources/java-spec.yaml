@@ -54037,7 +54037,7 @@ standalone:
               throw new Worse("%d is the end", next(n));
           }
       }
-    stdout: |
+    stdout: |-
       (Bad)<2>2 is too many for a2 null no 1!2
       a2 and  1.50 java.lang.IllegalStateException: cause no 2!2
       <3>worse: 3% %d%% no 3!1
