@@ -6156,6 +6156,9 @@ upper, else OPEN.
 - **What a conditional or a switch chooses among, and each `return` of a lambda, is lowered as
   an argument is** (JLS 15.25.3, 15.28.1, 18.2.1; `leavesOpen`, `operand`): an arm that is a
   call leaves open what only its own arguments said, and waits where it needs its target.
+  An argument that waits hands its parameter and the call's inference to each arm
+  (`Waiting`), which says what it is there: `map(c ? String::trim : Function.identity())` was
+  a `Stream<Object>`.
   The whole is of the lub of the arms: an argument one leaves open is what the other says
   (`told`), two that differ are a wildcard under their lub (JLS 4.10.4; `shared`, once: such a
   bound may name itself). `flatMap(x -> c ? Stream.of(x) : Stream.empty())` was a
@@ -6169,11 +6172,17 @@ upper, else OPEN.
   or a `Character`, which would narrow a constant (`kind(() -> 1, 'c')` is an `Integer`). What a
   lambda writes its parameters as is said before any argument that waits is lowered.
 - **An exact method reference says what the function takes** (`exact`, JLS 15.13.1), one
+  through a value too -- its expression is lowered for its type only where nothing else says
+  what a type parameter is: `comparing(scale::weigh).reversed()`; a captured wildcard says
+  nothing, the reference's own lowering captures it anew (`anIterable::forEach`) --, one
   through a parameterized type that its first is under that type
   (`comparing(Map.Entry<String, Integer>::getValue)`);
   `this::name` is exact in a generic class too, its receiver bound (else
   `PropertyView.of(this::write, ..)` in YAVI's `ObjectInputValidator.Reversible<X>` erases
-  `X` to `Object`), one inherited from a generic superclass not.
+  `X` to `Object`), one inherited from a generic superclass not. `Type::name` that is one of
+  several and static taking any value says nothing (`takesAnything`):
+  `comparing(String::valueOf).reversed()` compares an `Object`, and `Type::name` of no static
+  one is taken for a `Type`.
 - **A reference through an expression or `super` takes a count of parameters only where a
   method of that name does** (`takes`, `searched`; 2026-12-13): the expression is lowered once
   for its type and what that made is dropped (as `givesNothing` lowers a lambda's body).

@@ -5212,6 +5212,34 @@ cases:
               Map<String, Integer> ranks = new TreeMap<>(Map.of("a", 2, "b", 1));
               System.out.println(ranks.entrySet().stream().sorted(Comparator.comparing(Map.Entry<String, Integer>::getValue).reversed()).toList() + " "
                       + Stream.of(new Round(1), new Round(2)).filter((Object o) -> o != null).map((Shape s) -> rank(s)).toList());
+              // so is a function; a method reference through a value says what its
+              // function takes, one of several methods that takes any value nothing
+              // (JLS 15.13.1, 18.2.1)
+              Scale scale = new Scale(-1);
+              System.out.println(some.stream().map(on ? n -> "a" + n : String::valueOf).toList().get(0).length() + " "
+                      + Stream.of("b ", "c").map(on ? String::trim : Function.identity()).toList().get(0).length() + " "
+                      + some.stream().map(switch (some.size()) {
+                          case 3 -> n -> List.of(n + 1);
+                          case 4 -> n -> new ArrayList<Integer>();
+                          default -> {
+                              yield compose(n -> n, List::of);
+                          }
+                      }).toList().get(2).get(0).intValue() + " " + make(on ? () -> "m" : () -> "n").length() + " "
+                      + Stream.of("bb", "a", "ccc").sorted(Comparator.comparing(scale::weigh).reversed()).toList() + " "
+                      + Stream.of(10, 9, 2).sorted(Comparator.comparing(String::valueOf).reversed()).toList() + " "
+                      + compose(scale::weigh, n -> n + 1).apply("four") + " " + given(((Iterable<?>) some)::forEach));
+          }
+
+          static <E> int given(Consumer<Consumer<E>> each) {
+              List<E> all = new ArrayList<>();
+              each.accept(all::add);
+              return all.size();
+          }
+
+          record Scale(int by) {
+              int weigh(String s) {
+                  return this.by * s.length();
+              }
           }
 
           static <T> T late(T other, Supplier<? extends T> made) {
@@ -5311,6 +5339,7 @@ cases:
       Flat[w=2] string 1 [] Integer Character Integer true z
       5 15 11 15 5 6 10 [a, bb]
       [a=2, b=1] [1, 2]
+      2 1 4 1 [a, bb, ccc] [9, 2, 10] -3 3
       7 2Serializable Serializable Object int[] int[] Serializable1
       [1] [n0, n1, n2] 2 0 0 0
       [0, 4, 16] [0.5, 1.5, 4.5, 9.5, 16.5] [2, 2, 2, 2, 3] 30 014916
@@ -26429,8 +26458,9 @@ standalone:
               catch (IllegalArgumentException e) {
                   System.out.println(e);
               }
-              // a thread interrupted before it starts finds it out where it first sleeps
-              Thread sleeper = new Thread(() -> {
+              // a thread interrupted before it starts finds it out where it first sleeps, a
+              // virtual one with no words
+              Runnable sleeping = () -> {
                   System.out.println("starts interrupted " + Thread.currentThread().isInterrupted());
                   try {
                       Thread.sleep(10000);
@@ -26439,11 +26469,14 @@ standalone:
                   catch (InterruptedException e) {
                       System.out.println(e + " " + Thread.currentThread().isInterrupted());
                   }
-              });
-              sleeper.interrupt();
-              System.out.println(sleeper.isInterrupted());
-              sleeper.start();
-              sleeper.join();
+              };
+              Thread sleeper = new Thread(sleeping);
+              for (Thread each : new Thread[] { sleeper, Thread.ofVirtual().unstarted(sleeping) }) {
+                  each.interrupt();
+                  System.out.println(each.isInterrupted());
+                  each.start();
+                  each.join();
+              }
               // a thread waiting is interrupted by another
               Thread waiter = new Thread(() -> {
                   Thread self = Thread.currentThread();
@@ -26622,6 +26655,9 @@ standalone:
       true
       starts interrupted true
       java.lang.InterruptedException: sleep interrupted false
+      true
+      starts interrupted true
+      java.lang.InterruptedException false
       java.lang.InterruptedException false true
       wait null
       true false
