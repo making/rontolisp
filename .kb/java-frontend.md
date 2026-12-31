@@ -3436,7 +3436,7 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   against 101 and 100 as two, at the default and the size level).
   - **Numbers one after another whose clauses follow each other are one run at every level** (2026-12-31,
     `Clauses.following`): its leaf subtracts a constant. A record's address has its bytes between it and the next, so
-    this is a bare structure's alone: `%structure-place` of 1,300 structures is a compare or two.
+    this is a bare structure's alone.
   - **Counted, not built** (2026-12-31, spring-di at the size level): the trees of 16 to 127 runs in a test position, 14
     of 554 runs, are some 3.4 KB of code in nine functions; a search shared by all, over a table of where the runs begin
     (two bytes each, a number's), would be some 60 B and 11 B a test.
@@ -10936,14 +10936,20 @@ object.**
   after the objects; it was an arm a class, each a test of the tags of the structures below
   it. **On wasm no tag is asked** (2026-12-31): the class objects have the first places in the structures' order
   (`placedStructures`), `%structure-place` is one `%obj-which` over the structures (their layouts successive numbers,
-  the answers successive: one run, the compare and a subtraction), `%structure-class` the class object of the answer, a
-  place behind the classes' a lambda's (`%lambda-classes`, made where first asked), and the module has no tag's text and
-  no `equal` table; `%java-structure-name` reads the class objects' names by it. The start-up fold tells its answer where
-  it is called (`StartupFold.Defun.search`): walked as a function it was kept apart for 64 objects only, and taken for a
-  type's test it answered any class, either of which reached 12,682 functions for 3,794 on hello-mvcfn with Spring
-  (430,813 -> 978,726 B; pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`). Of an object nothing is
-  known of it answers every place, not those of the instances alone: up to 128 class objects are kept apart, each walked
-  for by every method of a class. Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
+  the answers successive: one run, the compare and a subtraction, where none between is of a class nobody makes an
+  instance of), `%structure-class` the class object of the answer, a mock's structure at the place of the class it
+  reports (`JavaMocks.reported`), a place behind the classes' a lambda's (`%lambda-classes`, made where first asked),
+  and the module has no tag's text and no `equal` table; `%java-structure-name` reads the class objects' names by it.
+  The start-up fold tells its answer where it is called (`StartupFold.Defun.search`): walked as a function it was kept
+  apart for 64 objects only, and taken for a type's test it answered any class, either of which reached 12,682
+  functions for 3,794 on hello-mvcfn with Spring (430,813 -> 978,726 B; pinned by
+  `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`). Of an object nothing is known of it answers every
+  place, not those of the instances alone: up to 128 class objects are kept apart, each walked for by every method of
+  a class. **Its order has holes in a large program** (2026-12-31, found, not built): an abstract class, or one a test
+  or a slot alone names, has a constructor nobody calls, so a number and no place. spring-di's
+  126 of 1,409 make 1,395 runs of `%structure-place`, 6,977 B of the memory and 3,967 of the pack; without those
+  constructors the module is 4,082 B less (913,725 / 546,755 -> 909,643 / 542,696), JMustache's `Shelf` 621, the shop 60 more.
+  Exact by construction: a structure is named by its class, a lambda's (`$$Lambda`) and
   the run time's are no key. Measured (Preview 1 / component / JVM classes, B): spring-di
   -58,469 / -58,410 / -29,864, the shiori -22,640 / -22,616 / -22,814, mvcfn -5,850,
   hello-mvcfn -5,115, mustache -3,828; the other 91 legs byte-identical. **The function of
