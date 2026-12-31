@@ -438,7 +438,6 @@ final class ClojureBindingLowering {
 		ClojureLowering.Definition defined = ctx.define(key);
 		int definition = defined.number();
 		LispSymbol fn = defined.fn();
-		String callName = fn.name();
 		List<LispVal> fnParts = new ArrayList<>();
 		fnParts.add(new LispSymbol("fn*")); // a special form: no program macro captures
 											// it
@@ -459,44 +458,23 @@ final class ClojureBindingLowering {
 		List<LispVal> metaStore = ClojureVarLowering.record(ctx, key, form, exported.nameDatum(),
 				arglistsOf(items.subList(at, items.size())), doc, exported.attrMap(),
 				ClojureLowerUtil.isSymbolNamed(items.get(0), "defn-"), false);
-		List<LispVal> forms;
-		// the oracle's refusal names the var (my.app/f), and a fn inside it after it
-		ctx.fnNames.push(key);
-		try {
-			if (items.get(at) instanceof LispCons && !isVectorDatum(items.get(at))) {
-				forms = multiDefun(ctx, key, items.subList(at, items.size()), callName);
-				ClojureVarLowering.noteFreshVarMaker(ctx, key, null);
-			}
-			else {
-				boolean variadic = isVariadicParams(items.get(at));
-				String worker = workerName(callName);
-				ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : callName,
-						true);
-				ClojureLowering.Clause clause = clause(ctx, items.get(at), items.subList(at + 1, items.size()), target);
-				ClojureVarLowering.noteFreshVarMaker(ctx, key, dynamic || redef ? null : clause.body());
-				if (target.used() && clause.variadic()) {
-					// a used variadic target splits like the multi-defn helpers: a
-					// worker defun taking the rest as an ordinary parameter (the recur
-					// call assigns exactly) plus the &rest head for normal calls
-					// (wrapping, like the oracle); an unused variadic keeps its shape
-					List<LispVal> workerParams = new ArrayList<>(clause.params());
-					workerParams.remove(ClojureLowering.AMPERSAND_REST);
-					forms = new ArrayList<>(List.of(
-							ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), new LispSymbol(worker),
-									ClojureLowerUtil.list(workerParams), clause.wrapped()),
-							ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
-									ClojureLowerUtil.list(clause.params()), arityDeclaration(key),
-									workerCall(worker, clause))));
-				}
-				else {
-					forms = new ArrayList<>(List.of(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
-							ClojureLowerUtil.list(clause.params()), arityDeclaration(key), clause.wrapped())));
-				}
-			}
+		List<LispVal> arities = items.subList(at, items.size());
+		// the class the oracle compiles the function to, which .getClass names
+		LispVal noted = ClojureValueMethodLowering
+			.noteFnClass(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn), key);
+		LispVal late = ctx.late == null ? null : ctx.late.waiting(key, form, items, () -> {
+			List<LispVal> functions = functionForms(ctx, key, fn, arities, false);
+			functions.add(noted);
+			return functions;
+		});
+		if (late != null) {
+			// its body is not to be seen yet: it answers no fresh var
+			ClojureVarLowering.noteFreshVarMaker(ctx, key, null);
+			List<LispVal> standing = new ArrayList<>(metaStore);
+			standing.add(late);
+			return standing;
 		}
-		finally {
-			ctx.fnNames.pop();
-		}
+		List<LispVal> forms = functionForms(ctx, key, fn, arities, dynamic || redef);
 		if (dynamic) {
 			// the value cell carries the function for calls and value carries
 			// (a funcall of it, like a def'd function); recur and the
@@ -551,12 +529,58 @@ final class ClojureBindingLowering {
 			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), ClojureLowering.varSym(key),
 					ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn)));
 		}
-		// the class the oracle compiles the function to, which .getClass names
-		forms.add(ClojureValueMethodLowering.noteFnClass(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn),
-				key));
+		forms.add(noted);
 		forms.addAll(0, metaStore); // ahead, so the definition still answers the form
 		forms.addAll(0, defined.declared());
 		return forms;
+	}
+
+	/**
+	 * The {@code defun}s of a {@code defn}: the function, with its worker or its arities'
+	 * helpers ahead.
+	 * @param ctx the hub
+	 * @param key the var key
+	 * @param fn the function cell
+	 * @param arities the parameter vector and the body, or the arity clauses
+	 * @param valued whether a value cell holds the function (a dynamic or redefinable
+	 * var's)
+	 * @return the forms
+	 */
+	private static List<LispVal> functionForms(ClojureLowering ctx, String key, LispSymbol fn, List<LispVal> arities,
+			boolean valued) {
+		String callName = fn.name();
+		// the oracle's refusal names the var (my.app/f), and a fn inside it after it
+		ctx.fnNames.push(key);
+		try {
+			if (arities.get(0) instanceof LispCons && !isVectorDatum(arities.get(0))) {
+				List<LispVal> forms = multiDefun(ctx, key, arities, callName);
+				ClojureVarLowering.noteFreshVarMaker(ctx, key, null);
+				return forms;
+			}
+			boolean variadic = isVariadicParams(arities.get(0));
+			String worker = workerName(callName);
+			ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : callName, true);
+			ClojureLowering.Clause clause = clause(ctx, arities.get(0), arities.subList(1, arities.size()), target);
+			ClojureVarLowering.noteFreshVarMaker(ctx, key, valued ? null : clause.body());
+			if (target.used() && clause.variadic()) {
+				// a used variadic target splits like the multi-defn helpers: a
+				// worker defun taking the rest as an ordinary parameter (the recur
+				// call assigns exactly) plus the &rest head for normal calls
+				// (wrapping, like the oracle); an unused variadic keeps its shape
+				List<LispVal> workerParams = new ArrayList<>(clause.params());
+				workerParams.remove(ClojureLowering.AMPERSAND_REST);
+				return new ArrayList<>(List.of(
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), new LispSymbol(worker),
+								ClojureLowerUtil.list(workerParams), clause.wrapped()),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn, ClojureLowerUtil.list(clause.params()),
+								arityDeclaration(key), workerCall(worker, clause))));
+			}
+			return new ArrayList<>(List.of(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
+					ClojureLowerUtil.list(clause.params()), arityDeclaration(key), clause.wrapped())));
+		}
+		finally {
+			ctx.fnNames.pop();
+		}
 	}
 
 	/** The parameter vectors of a {@code defn}'s single arity or of each clause. */

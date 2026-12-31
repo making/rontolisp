@@ -156,7 +156,11 @@ Pins: `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake`,
   table, only the ones the fragment names; an external function a `FunctionInfo` whose
   methodref names its class, with a fragment-local id (a value of it is this class's value,
   whose case calls that class); ids from `funcIdBase` (`_funcrefs` indexed `id - base`);
-  `_run` answers `_answer`; no `main`, no uncaught report.
+  `_run` answers `_answer`; no `main`, no uncaught report. The classes beside it are defined
+  in `runtimeClassFiles`'s order, so that order puts a class ahead of the ones extending it:
+  in `Map.copyOf`'s, another each run, `(eval '(clojure.walk/keywordize-keys {"a" 1}))`
+  failed 4 of 6 runs with `NoClassDefFoundError` (clojure-spec
+  `the-interpreter-lowers-at-run-time`).
 - **What a fragment compiles under** (h05, 2026-10-30): the link table also carries each
   class's registry classes (`JvmLinkage.ClassLink`: supers, precedence list, ancestors,
   slots by name) and its program-wide shapes (`JvmLinkage.Mode`: the restart system, the

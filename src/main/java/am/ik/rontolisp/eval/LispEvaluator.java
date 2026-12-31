@@ -10080,7 +10080,7 @@ public final class LispEvaluator {
 					return consList(
 							List.of(new LispSymbol(LispNames.FUNCALL), consList(List.of(ReaderSymbols.QUOTE, thunk))));
 				}
-			});
+			}, ahead -> ahead.forms().forEach(this::eval));
 		}
 		catch (LispReadException ex) {
 			String message = ex.getMessage() == null ? ex.toString() : ex.getMessage();

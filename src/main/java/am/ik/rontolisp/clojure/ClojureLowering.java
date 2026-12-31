@@ -675,6 +675,19 @@ public final class ClojureLowering {
 	final Set<String> builtinNamespaces = new HashSet<>();
 
 	/**
+	 * The namespaces read from a dependency's jar: a text its author released, which no
+	 * edit of the program's changes.
+	 */
+	final Set<String> releasedNamespaces = new HashSet<>();
+
+	/**
+	 * The functions of released namespaces whose body waits for the first form naming
+	 * them, or null where every body lowers where it stands: a closed pass, a program a
+	 * compiler takes, a session.
+	 */
+	@Nullable ClojureLateBodies late;
+
+	/**
 	 * The namespaces read from their ClojureScript port in place of a Clojure file whose
 	 * classes cannot load here ({@link ClojureSourcePath.Port}), each with why: a var the
 	 * Clojure file has and the port lacks refuses where it is called, not where it is
@@ -740,6 +753,15 @@ public final class ClojureLowering {
 	 * when the {@code require} executes (see {@link #namespaceInits}).
 	 */
 	List<LispVal> hoisted = new ArrayList<>();
+
+	/**
+	 * The forms of the namespaces the oracle loads before the program, where they go
+	 * ahead of the whole program ({@link #loadAhead}).
+	 */
+	private final List<LispVal> ahead = new ArrayList<>();
+
+	/** The namespaces {@link #ahead} holds. */
+	private final Set<String> aheadNamespaces = new HashSet<>();
 
 	/**
 	 * The root of {@code *data-readers*} where the program has data readers and reads at
@@ -2330,6 +2352,7 @@ public final class ClojureLowering {
 		boolean threadBinders = false;
 		boolean open = false;
 		Set<String> dynamicSeed = new HashSet<>();
+		Set<String> inPlace = new HashSet<>();
 		ClojureMacroEvaluator macroEvaluator = macroEvaluators.get();
 		ClojureWholeDecisions decisions = start;
 		if (start != null) {
@@ -2359,6 +2382,7 @@ public final class ClojureLowering {
 			lowering.dynamicVars.addAll(dynamicSeed);
 			guards.forEach((protocol, tests) -> lowering.interfaceGuards.put(protocol, new LinkedHashSet<>(tests)));
 			lowering.reach = runTimeTarget && !open ? new ClojureRunTime.Reach(lowering.mappedCoreVars) : null;
+			lowering.late = runTimeTarget && open && !compiledTarget ? new ClojureLateBodies(lowering, inPlace) : null;
 			List<LispVal> forms = null;
 			try {
 				forms = lowering.lowerProgram(datums, reader, macroEvaluator, files, hostTarget, boundary, sourcePath);
@@ -2381,6 +2405,7 @@ public final class ClojureLowering {
 			boolean dynamics = lowering.capturedDynamics >= 0
 					&& lowering.dynamicVars.size() != lowering.capturedDynamics
 					&& dynamicSeed.addAll(lowering.dynamicVars);
+			boolean placed = lowering.late != null && inPlace.addAll(lowering.late.misses());
 			boolean opens = forms == null
 					|| runTimeTarget && !open && ClojureRunTime.reachesAny(forms, lowering.mappedCoreVars);
 			open |= opens;
@@ -2392,7 +2417,7 @@ public final class ClojureLowering {
 					named |= lowering.globals.get(name) == Kind.FUNCTION && redefinable.add(name);
 				}
 			}
-			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !opens
+			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !placed && !opens
 					&& !named) {
 				return new Whole(forms, open ? lowering : null, open ? decisions : null);
 			}
@@ -2434,6 +2459,7 @@ public final class ClojureLowering {
 				lowering.reopenWhereReached();
 			}
 		}
+		lowering.settle();
 		LispVal frameCapture = ClojureStateLowering.frameCapture(lowering);
 		if (frameCapture != null) {
 			// defined ahead of every call of it, over every dynamic var of the program
@@ -2455,6 +2481,8 @@ public final class ClojureLowering {
 		// wrappers of the WIT members the program names run first
 		lowering.forms.addAll(ClojureWasmLowering.flush(lowering));
 		lowering.forms.addAll(1, ClojureWitLowering.referencedWrappers(lowering, lowering.forms));
+		// what settling the program reached itself
+		lowering.settle();
 		if (lowering.carriesRuntimes) {
 			lowering.expandsAtRunTime = true;
 			lowering.usedHierarchy = true;
@@ -2761,11 +2789,10 @@ public final class ClojureLowering {
 	 * @param host the running program's half of the decoding: the metadata of the
 	 * arguments' symbols, and the form standing for a value no datum spells
 	 * @return the forms to evaluate, in order: the datum's own entry is the one that
-	 * echoes, its last form's value the call's; the others are the runtimes travelling
-	 * ahead of it and what runs after it
+	 * echoes, its last form's value the call's; the others are the runtimes and the
+	 * definitions travelling ahead of it and what runs after it
 	 */
-	synchronized List<ClojureTopLevel> lowerAtRunTime(String verb, List<LispVal> args, String namespace,
-			ClojureRunTime.Host host) {
+	List<ClojureTopLevel> lowerAtRunTime(String verb, List<LispVal> args, String namespace, ClojureRunTime.Host host) {
 		ClojureReader outerReader = this.reader;
 		boolean outerIncremental = this.incremental;
 		this.reader = null;
@@ -2834,7 +2861,19 @@ public final class ClojureLowering {
 			if (datum == null) {
 				break;
 			}
-			forms.addAll(topLevels(datum, true));
+			if (history || this.carriesRuntimes) {
+				forms.addAll(topLevels(datum, true));
+			}
+			else {
+				// the definitions the lowering counts on from here on are an entry of
+				// their own, which no other call's lowering overtakes (ClojureRunTime)
+				TopLevel lowered = topLevel(datum, true);
+				forms.addAll(lowered.hoisted());
+				if (!forms.isEmpty()) {
+					out.add(new ClojureTopLevel(forms, false));
+				}
+				forms = new ArrayList<>(lowered.own());
+			}
 			// an ns form shows nothing, also when its requires loaded namespaces
 			// (their forms ride with it)
 			boolean ns = ClojureLowerUtil.isNsForm(datum);
@@ -2852,6 +2891,11 @@ public final class ClojureLowering {
 				}
 				out.add(new ClojureTopLevel(forms, true, at));
 			}
+		}
+		if (!this.hoisted.isEmpty()) {
+			// what an earlier datum loaded before it failed
+			out.add(0, new ClojureTopLevel(List.copyOf(this.hoisted), false));
+			this.hoisted.clear();
 		}
 		// the contents of the resources its literal names found are kept before the
 		// buffer runs
@@ -3042,6 +3086,17 @@ public final class ClojureLowering {
 	}
 
 	void declare(List<LispVal> datums) {
+		if (this.late == null) {
+			declareNames(datums);
+			return;
+		}
+		this.late.asking(() -> {
+			declareNames(datums);
+			return null;
+		});
+	}
+
+	private void declareNames(List<LispVal> datums) {
 		// pass one: every top-level name, so a definition may use one below it; an
 		// ns form moves the namespace a record's class name takes, and pass two
 		// starts over from the namespace this pass started in
@@ -3719,6 +3774,7 @@ public final class ClojureLowering {
 
 	/** {@link #intern} without ending a multimethod: the pre-scan defines nothing. */
 	private String internName(String name, boolean isPrivate) {
+		aboutToIntern(name);
 		ClojureNsState here = ns();
 		here.interns.put(varName(name), isPrivate);
 		here.refers.remove(varName(name));
@@ -3733,10 +3789,24 @@ public final class ClojureLowering {
 	 * @return its var key
 	 */
 	String internDeclared(String name, boolean isPrivate) {
+		aboutToIntern(name);
 		ClojureNsState here = ns();
 		here.interns.putIfAbsent(varName(name), isPrivate);
 		here.refers.remove(varName(name));
 		return varKey(this.currentNs, name);
+	}
+
+	/** Registers a record or deftype of the current namespace. */
+	void declareType(String name, TypeDef type) {
+		aboutToIntern(name);
+		this.types.put(varKey(this.currentNs, name), type);
+	}
+
+	/** A name of the current namespace is about to be a definition's. */
+	private void aboutToIntern(String name) {
+		if (this.late != null) {
+			this.late.changing(this.currentNs, varName(name));
+		}
 	}
 
 	/** Whether a namespace's var is private. */
@@ -3790,9 +3860,19 @@ public final class ClojureLowering {
 	 * locals or privacy: unqualified, an intern of the current namespace, else a refer to
 	 * a project var; qualified, the var of the namespace its head names -- either one a
 	 * macro body interned ({@link #macroTimeInterns}). Null when it names none (a known
-	 * library's var, a builtin, interop, or nothing).
+	 * library's var, a builtin, interop, or nothing). The form at hand names the var from
+	 * here on, so a body waiting for that lowers now ({@link ClojureLateBodies#named}).
 	 */
 	@Nullable String lookupVar(String name) {
+		String key = varNamed(name);
+		if (key != null && this.late != null) {
+			this.late.named(key);
+		}
+		return key;
+	}
+
+	/** {@link #lookupVar} for a caller that only asks: no form names the var by it. */
+	@Nullable String varNamed(String name) {
 		int slash = qualifierSlash(name);
 		if (slash < 0) {
 			String own = varKey(this.currentNs, name);
@@ -3910,6 +3990,45 @@ public final class ClojureLowering {
 	}
 
 	/**
+	 * Loads a namespace the oracle loads before the program where a form first reaches
+	 * it: its forms go ahead of the top-level datum at hand, or -- where the interpreter
+	 * keeps the lowering for the program's run -- of the whole program, since a datum
+	 * lowered as the program runs counts on them whether the form that loaded them ran
+	 * yet or not.
+	 * @param ns the namespace
+	 * @param load loads it, its forms {@link #hoisted}
+	 */
+	void loadAhead(String ns, Runnable load) {
+		if (this.late == null || this.incremental) {
+			load.run();
+			return;
+		}
+		List<LispVal> outer = this.hoisted;
+		this.hoisted = new ArrayList<>();
+		try {
+			load.run();
+			this.aheadNamespaces.add(ns);
+		}
+		finally {
+			this.ahead.addAll(this.hoisted);
+			this.hoisted = outer;
+		}
+	}
+
+	/**
+	 * Puts among the program's forms what does not stay with the datum that reached it:
+	 * the namespaces ahead of the program ({@link #loadAhead}) and the bodies lowered
+	 * late ({@link ClojureLateBodies#settle}).
+	 */
+	private void settle() {
+		if (this.late != null) {
+			this.forms.addAll(1, this.ahead);
+			this.ahead.clear();
+			this.late.settle(this.forms);
+		}
+	}
+
+	/**
 	 * Loads the namespace of a session's REPL refer ({@link #referReplRequires}) where a
 	 * top-level datum first names it, like a namespace the oracle loads before the
 	 * program; refuses a refer the namespace leaves out, or of a namespace not shipped,
@@ -3981,19 +4100,27 @@ public final class ClojureLowering {
 		if (this.loadedNamespaces.contains(unit) || this.loadingNamespaces.contains(unit)) {
 			return;
 		}
-		String outerNs = this.currentNs;
-		this.currentNs = ns;
-		try {
-			loadFile(unit, new ClojureSourcePath.Found(part.resource(), part.resource(),
-					ClojureBuiltinNamespaces.partSource(part), true));
+		Runnable load = () -> {
+			String outerNs = this.currentNs;
+			this.currentNs = ns;
+			try {
+				loadFile(unit, new ClojureSourcePath.Found(part.resource(), part.resource(),
+						ClojureBuiltinNamespaces.partSource(part), true));
+			}
+			finally {
+				this.currentNs = outerNs;
+			}
+			emitNamespaceInit(unit);
+			LispVal init = requireCall(unit, LoadMode.GUARDED);
+			if (init != null) {
+				this.hoisted.add(init);
+			}
+		};
+		if (this.aheadNamespaces.contains(ns)) {
+			loadAhead(unit, load);
 		}
-		finally {
-			this.currentNs = outerNs;
-		}
-		emitNamespaceInit(unit);
-		LispVal init = requireCall(unit, LoadMode.GUARDED);
-		if (init != null) {
-			this.hoisted.add(init);
+		else {
+			load.run();
 		}
 	}
 
@@ -4283,6 +4410,26 @@ public final class ClojureLowering {
 	 * @return its forms, the hoisted definitions first
 	 */
 	List<LispVal> topLevels(LispVal form, boolean echoVars) {
+		TopLevel lowered = topLevel(form, echoVars);
+		if (lowered.hoisted().isEmpty()) {
+			return lowered.own();
+		}
+		List<LispVal> all = new ArrayList<>(lowered.hoisted());
+		all.addAll(lowered.own());
+		return all;
+	}
+
+	/**
+	 * One top-level datum lowered.
+	 *
+	 * @param hoisted the definitions going ahead of it: the namespaces its lowering
+	 * loaded, the functions it named first, the rows its values store
+	 * @param own its own forms
+	 */
+	private record TopLevel(List<LispVal> hoisted, List<LispVal> own) {
+	}
+
+	private TopLevel topLevel(LispVal form, boolean echoVars) {
 		List<LispVal> outer = this.hoisted;
 		boolean outerEcho = this.nestedDefAnswersVar;
 		List<MacroFlagWrite> outerWrites = this.macroFlagWrites;
@@ -4299,17 +4446,146 @@ public final class ClojureLowering {
 				own = new ArrayList<>(own);
 				own.addAll(flagForms);
 			}
-			if (this.hoisted.isEmpty()) {
-				return own;
-			}
-			List<LispVal> all = new ArrayList<>(this.hoisted);
-			all.addAll(own);
-			return all;
+			return new TopLevel(this.hoisted, own);
+		}
+		catch (RuntimeException | StackOverflowError ex) {
+			// what it loaded is the lowering's from here on, so it is owed to the forms
+			// around the datum
+			outer.addAll(this.hoisted);
+			throw ex;
 		}
 		finally {
 			this.hoisted = outer;
 			this.nestedDefAnswersVar = outerEcho;
 			this.macroFlagWrites = outerWrites;
+		}
+	}
+
+	/**
+	 * Where a top-level datum of a loaded file stands: what its lowering reads beside the
+	 * definitions above it.
+	 *
+	 * @param unit the file's namespace or {@code load} unit
+	 * @param datum the datum
+	 * @param reader its reader, which knows its positions
+	 * @param ns the namespace it stands in
+	 * @param file the file, as {@code *file*} names it
+	 * @param sourcePath the file, as {@code *source-path*} names it
+	 * @param uncheckedMath {@code *unchecked-math*}, or null where only the run knows it
+	 * @param assertEnabled {@code *assert*}
+	 * @param readEvalEnabled {@code *read-eval*}
+	 * @param clojureScript whether the file is a ClojureScript port
+	 */
+	record Place(String unit, LispVal datum, @Nullable ClojureReader reader, String ns, String file, String sourcePath,
+			@Nullable Boolean uncheckedMath, boolean assertEnabled, boolean readEvalEnabled, boolean clojureScript) {
+	}
+
+	/** Where the top-level datum at hand stands. */
+	Place place(String unit, LispVal datum) {
+		return new Place(unit, datum, this.reader, this.currentNs, this.loadingFile, this.loadingSourcePath,
+				this.uncheckedMath, this.assertEnabled, this.readEvalEnabled, this.clojureScript);
+	}
+
+	/**
+	 * Lowers a part of a top-level datum of a loaded file somewhere else -- in the middle
+	 * of another form, after the file, as the program runs -- as it lowers where it
+	 * stands: nothing of the form at hand reaches it, and it leaves nothing behind but
+	 * what it defines.
+	 * @param place where the datum stands
+	 * @param build the part's lowering
+	 * @return its forms, what it hoisted first
+	 */
+	List<LispVal> lowerAt(Place place, Supplier<List<LispVal>> build) {
+		@Nullable ClojureReader outerReader = this.reader;
+		String outerNs = this.currentNs;
+		String outerFile = this.loadingFile;
+		String outerSourcePath = this.loadingSourcePath;
+		@Nullable Boolean outerUnchecked = this.uncheckedMath;
+		boolean outerAssert = this.assertEnabled;
+		boolean outerReadEval = this.readEvalEnabled;
+		boolean outerScript = this.clojureScript;
+		LispVal outerDatum = this.topDatum;
+		boolean outerDefers = this.defersMissingLibraries;
+		boolean outerEcho = this.nestedDefAnswersVar;
+		int outerMacroDepth = this.macroDepth;
+		int outerBodyDepth = this.macroBodyDepth;
+		@Nullable String outerTestLocation = this.testLocation;
+		@Nullable String outerCast = this.receiverCast;
+		@Nullable LispVal outerDefForm = this.defValueForm;
+		@Nullable String outerDefKey = this.defValueKey;
+		List<MacroFlagWrite> outerWrites = this.macroFlagWrites;
+		List<LispVal> outerHoisted = this.hoisted;
+		List<String> outerFnNames = List.copyOf(this.fnNames);
+		List<Set<String>> outerLocalVars = List.copyOf(this.localVarScopes);
+		Set<String> outerFreshVars = Set.copyOf(this.freshVarLocals);
+		Map<String, LispVal> outerFields = new LinkedHashMap<>(this.mutableFieldPlaces);
+		Cursor outerCursor = cleanCursor();
+		this.reader = place.reader();
+		this.currentNs = place.ns();
+		this.loadingFile = place.file();
+		this.loadingSourcePath = place.sourcePath();
+		this.uncheckedMath = place.uncheckedMath();
+		this.assertEnabled = place.assertEnabled();
+		this.readEvalEnabled = place.readEvalEnabled();
+		this.clojureScript = place.clojureScript();
+		this.topDatum = place.datum();
+		this.defersMissingLibraries = false;
+		this.nestedDefAnswersVar = false;
+		this.macroDepth = 0;
+		this.macroBodyDepth = 0;
+		this.testLocation = null;
+		this.receiverCast = null;
+		this.defValueForm = null;
+		this.defValueKey = null;
+		this.macroFlagWrites = new ArrayList<>();
+		this.hoisted = new ArrayList<>();
+		this.fnNames.clear();
+		this.localVarScopes.clear();
+		this.freshVarLocals.clear();
+		this.mutableFieldPlaces.clear();
+		this.loadingNamespaces.push(place.unit());
+		this.topLevelDepth++;
+		try {
+			List<LispVal> own = build.get();
+			List<LispVal> all = new ArrayList<>(this.hoisted);
+			all.addAll(own);
+			return all;
+		}
+		catch (RuntimeException | StackOverflowError ex) {
+			outerHoisted.addAll(this.hoisted);
+			throw ex;
+		}
+		finally {
+			this.topLevelDepth--;
+			this.loadingNamespaces.pop();
+			restoreCursor(outerCursor);
+			this.mutableFieldPlaces.clear();
+			this.mutableFieldPlaces.putAll(outerFields);
+			this.freshVarLocals.clear();
+			this.freshVarLocals.addAll(outerFreshVars);
+			this.localVarScopes.clear();
+			this.localVarScopes.addAll(outerLocalVars);
+			this.fnNames.clear();
+			this.fnNames.addAll(outerFnNames);
+			this.hoisted = outerHoisted;
+			this.macroFlagWrites = outerWrites;
+			this.defValueKey = outerDefKey;
+			this.defValueForm = outerDefForm;
+			this.receiverCast = outerCast;
+			this.testLocation = outerTestLocation;
+			this.macroBodyDepth = outerBodyDepth;
+			this.macroDepth = outerMacroDepth;
+			this.nestedDefAnswersVar = outerEcho;
+			this.defersMissingLibraries = outerDefers;
+			this.topDatum = outerDatum;
+			this.clojureScript = outerScript;
+			this.readEvalEnabled = outerReadEval;
+			this.assertEnabled = outerAssert;
+			this.uncheckedMath = outerUnchecked;
+			this.loadingSourcePath = outerSourcePath;
+			this.loadingFile = outerFile;
+			this.currentNs = outerNs;
+			this.reader = outerReader;
 		}
 	}
 
@@ -4325,6 +4601,9 @@ public final class ClojureLowering {
 	 * @param found its file
 	 */
 	void loadFile(String ns, ClojureSourcePath.Found found) {
+		if (found.archived()) {
+			this.releasedNamespaces.add(ns);
+		}
 		ClojureReader fileReader = new ClojureReader(found.text(), found.path());
 		List<LispVal> datums = fileReader.readAll();
 		@Nullable ClojureReader outerReader = this.reader;
@@ -4366,6 +4645,13 @@ public final class ClojureLowering {
 			if (!ns.startsWith("load:")) {
 				this.loadedFiles.add(ns);
 			}
+		}
+		catch (RuntimeException | StackOverflowError ex) {
+			// the lowering counts on what lowered above the form that failed: the
+			// namespaces the file requires, its own definitions
+			this.hoisted.addAll(loaded);
+			this.namespaceInits.remove(ns);
+			throw ex;
 		}
 		finally {
 			this.loadingNamespaces.pop();
