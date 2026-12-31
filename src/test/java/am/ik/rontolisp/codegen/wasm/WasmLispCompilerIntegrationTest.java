@@ -5214,6 +5214,38 @@ class WasmLispCompilerIntegrationTest {
 				"(defgeneric gsz (x)) (defmethod gsz ((x integer)) (* x 2))"
 						+ " (defmethod gsz ((x string)) 999) (defmethod gsz (x) 'other)"
 						+ " (print (gsz 21)) (print (gsz 'sym))",
+				// A clause or a method selected by a value the program gets another way
+				// (compiler/ProgramShapes): assigned, passed by a function taken as a
+				// value, defaulted, answered by a local function, stored into a special
+				// or a list by another holder of it, passed by a type or a control string
+				// that names it.
+				"""
+						(defun kind (x) (typecase x (string :string) (function :function) (otherwise :other)))
+						(defgeneric size (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+						(defun assigned () (let ((x 5)) (setq x "s") (size x)))
+						(defun taken ()
+						  (flet ((kind (x) (typecase x (string :string) (otherwise :other))))
+						    (list (kind 5) (mapcar #'kind '("s")))))
+						(defun defaulted (&optional (x "s")) (typecase x (string :string) (otherwise :other)))
+						(defun made () #'car)
+						(defun remade () (flet ((made () "s")) (kind (made))))
+						(defvar *v* 5)
+						(defun put (v) (setq *v* v))
+						(defun rebound () (let ((*v* 5)) (put "s") (typecase *v* (string :string) (otherwise :other))))
+						(defun wrap (app) (lambda (env) (funcall app env)))
+						(defun stored ()
+						  (let ((l (list #'wrap)))
+						    (rplaca l (lambda (app) app "s"))
+						    (typecase (reduce #'funcall l :initial-value #'made :from-end t) (string :string) (otherwise :other))))
+						(defgeneric area (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+						(defgeneric show (s x &rest more)
+						  (:method (s (x integer) &rest more) more (format s "int"))
+						  (:method (s (x string) &rest more) more (format s "str")))
+						(defun named () (list (area 5) (typecase "s" ((satisfies area) :named)) (show nil 5) (format nil "~/show/" "s")))
+						(print (list (assigned) (taken) (defaulted) (defaulted 5) (remade) (rebound) (stored)))
+						(print (list (kind (made)) (kind (reduce #'funcall (list #'wrap #'wrap) :initial-value #'made :from-end t))))
+						(print (named))
+						""",
 				// A ladder arm lives while a kept function makes its value: through
 				// every dispatcher shape, a closure made only inside another closure, a
 				// name only the registry answers (its row is the value), and a #'name

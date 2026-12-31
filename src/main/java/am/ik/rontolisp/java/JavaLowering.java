@@ -12923,16 +12923,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Typed conditional(Conditional conditional, @Nullable JavaType expected) {
 		boolean flexible = this.flexible;
 		this.flexible = false;
+		Waiting waiting = this.waiting;
+		this.waiting = null;
 		Boolean answer = answered(conditional.condition());
 		if (answer != null) {
-			return answered(conditional, answer, expected, flexible);
+			return answered(conditional, answer, expected, flexible, waiting);
 		}
 		Flow flow = test(conditional.condition());
 		Typed test = flow.value();
 		// one of numbers or of truth values has no target type
 		JavaType target = expected != null && expected.isReference() && ofPrimitives(conditional) ? null : expected;
-		Typed a = within(flow.whenTrue(), () -> operand(conditional.whenTrue(), target, flexible));
-		Typed b = within(flow.whenFalse(), () -> operand(conditional.whenFalse(), target, flexible));
+		Typed a = within(flow.whenTrue(), () -> operand(conditional.whenTrue(), target, flexible, waiting));
+		Typed b = within(flow.whenFalse(), () -> operand(conditional.whenFalse(), target, flexible, waiting));
 		JavaType held = conditionalType(a, b, target, conditional.pos());
 		boolean open = held.isPrimitive() && (this.openAnswers.contains(a) || this.openAnswers.contains(b));
 		JavaType type = open && target != null && target.isReference() ? boxesAbove(List.of(a, b)) : held;
@@ -12976,8 +12978,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * an argument, a call among them leaves open what only its own arguments say, as one
 	 * that is the argument does. What it found to be a box is that box here: a number
 	 * beside another ({@link #openAnswers}).
+	 * @param waiting what the expression waits for as an argument, or {@code null}: each
+	 * operand is an argument of that parameter then (JLS 18.2.1)
 	 */
-	private Typed operand(Expression written, @Nullable JavaType target, boolean flexible) {
+	private Typed operand(Expression written, @Nullable JavaType target, boolean flexible, @Nullable Waiting waiting) {
+		if (waiting != null) {
+			return deferred(written, waiting.parameter(), waiting.inference(), true);
+		}
 		this.flexible = flexible && leavesOpen(written);
 		Typed value = expression(written, target);
 		this.flexible = false;
@@ -13113,9 +13120,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * is never reached (a calendar's part of a formatter a program names no calendar
 	 * for).
 	 */
-	private Typed answered(Conditional conditional, boolean answer, @Nullable JavaType expected, boolean flexible) {
+	private Typed answered(Conditional conditional, boolean answer, @Nullable JavaType expected, boolean flexible,
+			@Nullable Waiting waiting) {
 		Expression written = answer ? conditional.whenTrue() : conditional.whenFalse();
-		Typed taken = operand(written, expected, flexible);
+		Typed taken = operand(written, expected, flexible, waiting);
 		JavaType own = taken.type();
 		if (this.unit.source().library() || tellsAlone(conditional, own, expected)) {
 			return taken;
@@ -13124,7 +13132,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType type;
 		Typed other;
 		try {
-			other = operand(answer ? conditional.whenFalse() : conditional.whenTrue(), expected, flexible);
+			other = operand(answer ? conditional.whenFalse() : conditional.whenTrue(), expected, flexible, waiting);
 			type = conditionalType(answer ? taken : other, answer ? other : taken, expected, conditional.pos());
 		}
 		catch (LispReadException | JavaClass.Absent ex) {
@@ -14642,6 +14650,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.lambdaBody = standing.lambdaBody();
 		this.initializing = standing.initializing();
 		this.flexible = false;
+		this.waiting = null;
 		this.warnings.truncate(standing.warnings());
 		this.warnings.truncateDeferred(standing.deferred());
 	}
@@ -14769,9 +14778,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			JavaClass superclass = self.superclass != null ? self.superclass : self.intrinsicSuperclass;
 			return superclass != null ? superclass : this.objectType.declaration();
 		}
-		if (written == null) {
-			return null;
-		}
+		ClassType through = written == null ? null : receiver(reference, written);
+		return through == null ? null : through.declaration();
+	}
+
+	/**
+	 * The type a method reference through an expression looks its method for in, or
+	 * {@code null} where it is not known here.
+	 */
+	private @Nullable ClassType receiver(JavaSyntax.MethodReference reference, Expression written) {
 		// a stream of the process written to directly is not made a value for this
 		Typed direct = directReceiver(written, reference.name(), true);
 		JavaType type = direct == null ? null : direct.type();
@@ -14792,7 +14807,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				restore(standing);
 			}
 		}
-		return type instanceof ClassType || type instanceof Variable ? this.types.site(type).declaration() : null;
+		return type instanceof ClassType || type instanceof Variable ? this.types.site(type) : null;
 	}
 
 	/**
@@ -15023,20 +15038,43 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * What an argument that waits is lowered for.
+	 *
+	 * @param parameter the type of its parameter, as the method declares it
+	 * @param inference what the call has found of the type parameters in it
+	 */
+	private record Waiting(JavaType parameter, Inference inference) {
+	}
+
+	/**
+	 * What the conditional or the switch expression about to be lowered waits for, where
+	 * it is an argument that does.
+	 */
+	private @Nullable Waiting waiting;
+
+	/**
 	 * Lowers an argument that waited for its parameter's type, and tells the call's
 	 * inference what its value says.
+	 * @param chosen whether it is what a conditional or a switch expression that is the
+	 * argument chooses
 	 */
-	private Typed deferred(Expression argument, JavaType parameter, Inference inference) {
+	private Typed deferred(Expression argument, JavaType parameter, Inference inference, boolean chosen) {
 		JavaType target = JavaTypes.substitute(parameter, inference.solution(false));
 		if (!(argument instanceof Lambda) && !(argument instanceof JavaSyntax.MethodReference)) {
-			Typed value = operand(argument, JavaTypes.substitute(parameter, inference.solution(true)), true);
+			JavaType wanted = JavaTypes.substitute(parameter, inference.solution(true));
+			if (argument instanceof Conditional || argument instanceof JavaSyntax.Switch) {
+				// each of its operands says what it is
+				this.waiting = new Waiting(parameter, inference);
+				return operand(argument, wanted, true, null);
+			}
+			Typed value = operand(argument, wanted, true, null);
 			// each wildcard of its type is a type of its own, as an argument's lowered
 			// ahead of the inference is
 			if (value.type() instanceof ClassType named
 					&& named.arguments().stream().anyMatch(Wildcard.class::isInstance)) {
 				value = new Typed(value.form(), this.types.capture(named), value.constant());
 			}
-			if (mayNeedTarget(argument)) {
+			if (chosen || mayNeedTarget(argument)) {
 				inference.lowerBound(parameter, value.type());
 			}
 			throwsOf(argument, parameter, inference);
@@ -15052,11 +15090,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			return argument instanceof Lambda lambda ? lambda(lambda, target, inference)
 					: methodReference((JavaSyntax.MethodReference) argument, target, inference);
 		}
-		Method exact = argument instanceof JavaSyntax.MethodReference reference ? exact(reference) : null;
-		// this::name takes the receiver it is bound to; Type::name of an instance method
-		// takes it as the first parameter
-		boolean unbound = exact != null && !exact.isStatic && !exact.isConstructor()
-				&& !(((JavaSyntax.MethodReference) argument).target() instanceof JavaSyntax.This);
+		boolean free = inference.variables.stream()
+			.filter(inference::isFree)
+			.anyMatch(variable -> function.parameters()
+				.stream()
+				.anyMatch(input -> JavaTypes.mentions(input, Set.of(variable))));
+		Exact exact = argument instanceof JavaSyntax.MethodReference reference ? exact(reference, free) : null;
 		// what the function takes has to be known before its body is lowered
 		for (int i = 0; i < function.parameters().size(); i++) {
 			JavaType input = function.parameters().get(i);
@@ -15064,17 +15103,18 @@ final class JavaLowering implements JavaEmitter.Context {
 				writtenParameter(inference, parameter, i, input,
 						type(Objects.requireNonNull(lambda.parameters().get(i).type())));
 			}
-			else if (exact != null && (i > 0 || !unbound)) {
+			else if (exact != null && (i > 0 || !exact.unbound())) {
 				// an exact method reference: what it takes is under what the method takes
-				int at = i - (unbound ? 1 : 0) + exact.hidden;
-				if (at < exact.parameters.size() && JavaTypes.mentions(input, inference.variables)) {
-					inference.upperBound(input, exact.parameters.get(at));
+				int at = i - (exact.unbound() ? 1 : 0);
+				if (at < exact.taken().size() && JavaTypes.mentions(input, inference.variables)) {
+					inference.upperBound(input, exact.taken().get(at));
 				}
 			}
 			else if (i == 0 && argument instanceof JavaSyntax.MethodReference reference && reference.target() != null
 					&& !reference.name().equals("new") && input instanceof Variable variable
 					&& inference.variables.contains(variable.parameter()) && inference.isFree(variable.parameter())
-					&& classNamed(reference.target()) instanceof JavaClass named) {
+					&& classNamed(reference.target()) instanceof JavaClass named
+					&& !takesAnything(named, reference.name(), function.parameters().size())) {
 				// Type::name of a first parameter nothing was said of: it is the type, or
 				// one under it the call's own target says
 				inference.byDefault(variable.parameter(), new ClassType(named, List.of()));
@@ -15130,33 +15170,73 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * The one method a reference {@code Type::name} or {@code this::name} can mean, whose
-	 * parameters then say what the function takes: the class has one method of the name,
-	 * or one constructor, not generic and of no variable arity (JLS 15.13.1); a class
-	 * that is generic only for {@code this::name}, whose type parameters are in scope as
-	 * themselves. {@code null} for any other reference.
+	 * What an exact method reference says its function takes.
+	 *
+	 * @param taken the types its one method takes, seen in the type it is looked for in
+	 * @param unbound whether the function takes the instance it is called on ahead of
+	 * them: {@code Type::name} of an instance method
 	 */
-	private @Nullable Method exact(JavaSyntax.MethodReference reference) {
+	private record Exact(List<JavaType> taken, boolean unbound) {
+	}
+
+	/**
+	 * What a method reference takes that can mean one method only: the class has one
+	 * method of the name, or one constructor, not generic and of no variable arity (JLS
+	 * 15.13.1); a class that is generic only for {@code this::name}, whose type
+	 * parameters are in scope as themselves, and for {@code value::name}, whose type says
+	 * what they are. {@code null} for any other reference.
+	 * @param free whether what it takes is all that is known of a type parameter: only
+	 * then is the expression of {@code value::name} lowered for its type
+	 */
+	private @Nullable Exact exact(JavaSyntax.MethodReference reference, boolean free) {
 		Expression written = reference.target();
-		if (written instanceof JavaSyntax.This && !reference.onSuper() && reference.typeArguments().isEmpty()
-				&& !reference.name().equals("new")) {
-			List<Method> candidates = methods(this.currentClass, reference.name());
-			Method only = candidates.size() == 1 ? candidates.get(0) : null;
-			return only == null || only.varargs || only.isStatic || !only.typeParameters.isEmpty()
-					|| (only.owner != this.currentClass && !only.owner.allTypeParameters().isEmpty()) ? null : only;
-		}
-		JavaClass named = written == null || reference.onSuper() ? null : classNamed(written);
-		if (named == null || !reference.typeArguments().isEmpty()) {
+		if (written == null || reference.onSuper() || !reference.typeArguments().isEmpty()) {
 			return null;
 		}
-		List<Method> candidates = reference.name().equals("new") ? constructors(named)
-				: methods(named, reference.name());
-		if (candidates.size() != 1) {
+		boolean made = reference.name().equals("new");
+		JavaClass named = classNamed(written);
+		boolean self = written instanceof JavaSyntax.This && !made;
+		ClassType through = named == null && !self && !made && free ? receiver(reference, written) : null;
+		JavaClass searched = self ? this.currentClass : through != null ? through.declaration() : named;
+		if (searched == null) {
 			return null;
 		}
-		Method only = candidates.get(0);
-		return only.varargs || !only.typeParameters.isEmpty() || !only.owner.allTypeParameters().isEmpty() ? null
-				: only;
+		List<Method> candidates = made ? constructors(searched) : methods(searched, reference.name());
+		Method only = candidates.size() == 1 ? candidates.get(0) : null;
+		if (only == null || only.varargs || !only.typeParameters.isEmpty() || (named == null && only.isStatic)
+				|| (through == null && !(self && only.owner == searched)
+						&& !only.owner.allTypeParameters().isEmpty())) {
+			return null;
+		}
+		List<JavaType> taken = only.parameters.subList(only.hidden, only.parameters.size())
+			.stream()
+			.map(type -> this.types.memberType(type, through, only.owner))
+			.toList();
+		// the wildcards of the expression's type are captured anew where the reference
+		// itself is lowered
+		return through != null && !taken.stream().allMatch(JavaLowering::denotable) ? null
+				: new Exact(taken, named != null && !only.isStatic && !only.isConstructor());
+	}
+
+	/**
+	 * Whether a class has a static method of a name and an arity that takes any value
+	 * first: {@code String::valueOf}, one of several, says nothing of what its function
+	 * takes (JLS 18.2.1), which is an {@code Object} where nothing else does.
+	 */
+	private boolean takesAnything(JavaClass named, String name, int count) {
+		for (Method candidate : methods(named, name)) {
+			int declared = candidate.parameters.size();
+			if (!candidate.isStatic || declared == 0
+					|| (candidate.varargs ? count < declared - 1 : count != declared)) {
+				continue;
+			}
+			JavaType first = candidate.varargs && declared == 1 ? ((ArrayType) candidate.parameters.get(0)).element()
+					: candidate.parameters.get(0);
+			if (this.types.erased(first).equals(this.objectType)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static String kind(JavaClass declaration) {
@@ -15602,7 +15682,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			this.unsettled = false;
-			lowered.set(i, deferred(arguments.get(i), parameter, inference));
+			lowered.set(i, deferred(arguments.get(i), parameter, inference, false));
 			unsettled |= late.contains(i) && this.unsettled;
 		}
 		Map<TypeParameter, JavaType> solution = inference.solution(true, flexible);
@@ -30873,7 +30953,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (target == null) {
 					throw error(exit.pos(), "yield outside of switch expression");
 				}
-				LispVal value = yielded(operand(exit.value(), this.yieldType, this.yieldsOpen), exit.value().pos());
+				LispVal value = yielded(operand(exit.value(), this.yieldType, this.yieldsOpen, this.yieldsFor),
+						exit.value().pos());
 				if (tail) {
 					return List.of(value);
 				}
@@ -31839,6 +31920,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** Whether the switch expression being lowered is an argument ({@link #operand}). */
 	private boolean yieldsOpen;
 
+	/** What the switch expression being lowered waits for, where it is an argument. */
+	private @Nullable Waiting yieldsFor;
+
 	/**
 	 * The values the arms of a switch expression of {@code String} being lowered give.
 	 */
@@ -31851,13 +31935,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private Typed switchExpression(JavaSyntax.Switch block, @Nullable JavaType expected) {
 		boolean savedOpen = this.yieldsOpen;
+		Waiting savedFor = this.yieldsFor;
 		this.yieldsOpen = this.flexible;
+		this.yieldsFor = this.waiting;
 		this.flexible = false;
+		this.waiting = null;
 		try {
 			return chosen(block, expected);
 		}
 		finally {
 			this.yieldsOpen = savedOpen;
+			this.yieldsFor = savedFor;
 		}
 	}
 
@@ -31999,7 +32087,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			JavaSyntax.SwitchCase written = arm.written();
 			if (written.value() != null) {
 				Expression value = written.value();
-				return List.of(yielded(operand(value, this.yieldType, this.yieldsOpen), value.pos()));
+				return List.of(yielded(operand(value, this.yieldType, this.yieldsOpen, this.yieldsFor), value.pos()));
 			}
 			if (!block.arrow()) {
 				return sequence(written.body(), 0, true, hoisted);

@@ -159,7 +159,7 @@ public final class SequenceIoNarrowing {
 		 * records numeric buffers only) -- qualifies.
 		 */
 		private boolean byteBuffer(LispVal form, Map<String, Shape> env) {
-			if (ArgumentShapes.of(form, env, Map.of()) != Shape.VECTOR) {
+			if (ArgumentShapes.of(form, env) != Shape.VECTOR) {
 				return false;
 			}
 			return !this.characterStreams || numericBuffer(form, env);

@@ -83,10 +83,10 @@ import org.jspecify.annotations.Nullable;
  * <h2>Why a shape can only ever silence a FALSE line</h2>
  *
  * A wrong narrowing is a missed refusal -- the failure mode the whole pass exists to end
- * -- so a shape is read only where the call site states it syntactically ({@code #'f}, a
- * literal {@code (lambda ...)}, a literal, a quoted datum) and everything else is
- * {@code UNKNOWN}, which satisfies every type and therefore prunes nothing. Three
- * consequences are load-bearing:
+ * -- so a shape is what {@link ProgramShapes} decides from the forms of the program
+ * ({@code #'f}, a literal, the {@code reduce} a {@code lack:builder} composes an
+ * application by) and everything else is {@code UNKNOWN}, which satisfies every type and
+ * therefore prunes nothing. Three consequences are load-bearing:
  * <ul>
  * <li>the memoization keys on the SHAPES as well as the name and the guard, or the first
  * call edge's arguments would silently answer for the second;</li>
@@ -156,9 +156,9 @@ public final class NoWasiLoadPathRefusals {
 
 	/**
 	 * Forms that run at load time: what reached them, whether a handler covers them, and
-	 * what the call edge said about the parameters.
+	 * what the call edge said about the arguments.
 	 */
-	private record Region(Body body, String origin, boolean guarded, Map<String, Shape> shapes) {
+	private record Region(Body body, String origin, boolean guarded, List<Shape> arguments) {
 	}
 
 	/** One call edge: the callee and what the site states about its arguments. */
@@ -327,14 +327,14 @@ public final class NoWasiLoadPathRefusals {
 		if (rootFunction == null) {
 			for (LispVal form : program) {
 				if (!isDeferredDefinition(form)) {
-					queue.addLast(new Region(new Body(form, null, List.of(form)), originLabel(form), false, Map.of()));
+					queue.addLast(new Region(new Body(form, null, List.of(form)), originLabel(form), false, List.of()));
 				}
 			}
 		}
 		else {
 			// The caller decides the arguments, so nothing is known about them.
 			for (Body body : definitions.getOrDefault(rootFunction, List.of())) {
-				queue.addLast(new Region(body, rootFunction, false, Map.of()));
+				queue.addLast(new Region(body, rootFunction, false, List.of()));
 			}
 		}
 		return drain(program, definitions, hostRandom, hostFetch, followValues, suspendingImports, queue);
@@ -360,7 +360,7 @@ public final class NoWasiLoadPathRefusals {
 		program.forEach(form -> collectValues(form, named, queue));
 		for (String name : named) {
 			for (Body body : definitions.getOrDefault(name, List.of())) {
-				queue.addLast(new Region(body, "#'" + name, false, Map.of()));
+				queue.addLast(new Region(body, "#'" + name, false, List.of()));
 			}
 		}
 		return drain(program, definitions, false, hostFetch, true, suspendingImports, queue);
@@ -381,7 +381,7 @@ public final class NoWasiLoadPathRefusals {
 				if ((LispNames.LAMBDA.equals(head.name()) || LispNames.ASYNC_LAMBDA_QUALIFIED.equals(head.name()))
 						&& cons.cdr() instanceof LispCons rest && rest.cdr() instanceof LispCons body
 						&& body.isProperList()) {
-					into.addLast(new Region(new Body(cons, rest.car(), body.toList()), "a lambda", false, Map.of()));
+					into.addLast(new Region(new Body(cons, rest.car(), body.toList()), "a lambda", false, List.of()));
 					return;
 				}
 			}
@@ -395,8 +395,7 @@ public final class NoWasiLoadPathRefusals {
 			Deque<Region> queue) {
 		// (clackup *app* ...) over a (defvar *app* (make-instance 'ningle:app)) states
 		// its argument as plainly as (clackup #'app) does, one indirection further out.
-		Map<String, Shape> returns = ArgumentShapes.returnShapes(program);
-		Map<String, Shape> globals = ArgumentShapes.globals(program, returns);
+		ProgramShapes shapes = ProgramShapes.of(program);
 		Map<String, Found> found = new LinkedHashMap<>();
 		// (name, argument shapes) -> whether the visit that claimed it was guarded. A
 		// later UNGUARDED path to the same function is a different answer, and so is the
@@ -406,11 +405,11 @@ public final class NoWasiLoadPathRefusals {
 		while (!queue.isEmpty()) {
 			Region region = queue.removeFirst();
 			Map<Call, Boolean> called = new LinkedHashMap<>();
-			Set<String> shadowed = ArgumentShapes.shadowedNames(region.body().forms());
+			Set<String> shadowed = shapes.shadowedNames(region.body().lambdaList(), region.body().forms());
 			Scan scan = new Scan(hostRandom, hostFetch, followValues, suspendingImports, region.origin(), found, called,
-					shadowed, returns);
-			At at = new At(region.guarded(), region.body().anchor(), scan.narrowOver(globals, region.shapes()),
-					Map.of());
+					shadowed, shapes);
+			At at = new At(region.guarded(), region.body().anchor(),
+					scan.over(shapes.globals(), region.body().lambdaList(), region.arguments()), Map.of());
 			region.body().forms().forEach(form -> scan.form(form, at));
 			called.forEach((call, guarded) -> {
 				Visit visit = new Visit(call.name(), call.argShapes());
@@ -418,8 +417,8 @@ public final class NoWasiLoadPathRefusals {
 				if (claimed == null || (claimed && !guarded)) {
 					visited.put(visit, guarded);
 					for (Body body : definitions.getOrDefault(call.name(), List.of())) {
-						queue.addLast(new Region(body, region.origin() + " -> " + call.name(), guarded,
-								ArgumentShapes.bind(body.lambdaList(), call.argShapes())));
+						queue.addLast(
+								new Region(body, region.origin() + " -> " + call.name(), guarded, call.argShapes()));
 					}
 				}
 			});
@@ -554,10 +553,8 @@ public final class NoWasiLoadPathRefusals {
 		/** Local functions already walked in this region, by name + guard + shapes. */
 		private final Set<String> walkedLocals = new HashSet<>();
 
-		/**
-		 * The program's function return shapes; see {@code ArgumentShapes.returnShapes}.
-		 */
-		private final Map<String, Shape> returns;
+		/** What the program says of its functions and variables. */
+		private final ProgramShapes shapes;
 
 		/**
 		 * Whether a function VALUE is followed as if it were called -- true only for the
@@ -570,7 +567,7 @@ public final class NoWasiLoadPathRefusals {
 
 		private Scan(boolean hostRandom, boolean hostFetch, boolean followValues, Set<String> suspendingImports,
 				String origin, Map<String, Found> found, Map<Call, Boolean> called, Set<String> shadowed,
-				Map<String, Shape> returns) {
+				ProgramShapes shapes) {
 			this.followValues = followValues;
 			this.hostRandom = hostRandom;
 			this.hostFetch = hostFetch;
@@ -579,41 +576,21 @@ public final class NoWasiLoadPathRefusals {
 			this.found = found;
 			this.called = called;
 			this.shadowed = shadowed;
-			this.returns = returns;
+			this.shapes = shapes;
 		}
 
 		/** What one form states about its value, here. */
 		private Shape shapeOf(LispVal form, Map<String, Shape> env) {
-			return ArgumentShapes.of(form, env, this.returns);
+			return this.shapes.of(form, env);
 		}
 
 		/**
-		 * Drops the names this region rebinds; what is left is what a shape may narrow.
+		 * The scope of a lambda list over the one around it: its parameters bound to the
+		 * shapes of the arguments, less the names this region rebinds.
 		 */
-		private Map<String, Shape> narrow(Map<String, Shape> env) {
-			if (this.shadowed.isEmpty()) {
-				return env;
-			}
-			Map<String, Shape> out = new HashMap<>(env);
-			this.shadowed.forEach(name -> out.computeIfPresent(name, (k, v) -> Shape.UNKNOWN));
-			return out;
-		}
-
-		/**
-		 * {@link #narrow} of the names bound over the ones around them, as an
-		 * {@link Over}: the names around are the program's globals, each region's.
-		 */
-		private Map<String, Shape> narrowOver(Map<String, Shape> outer, Map<String, Shape> bound) {
-			if (bound.isEmpty() && this.shadowed.isEmpty()) {
-				return outer;
-			}
-			Map<String, Shape> layer = new HashMap<>(bound);
-			for (String name : this.shadowed) {
-				if (layer.containsKey(name) || outer.containsKey(name)) {
-					layer.put(name, Shape.UNKNOWN);
-				}
-			}
-			return new Over(outer, layer);
+		private Map<String, Shape> over(Map<String, Shape> outer, @Nullable LispVal lambdaList, List<Shape> arguments) {
+			Map<String, Shape> bound = this.shapes.bind(lambdaList, arguments, this.shadowed);
+			return bound.isEmpty() ? outer : new Over(outer, bound);
 		}
 
 		private void form(LispVal val, At at) {
@@ -789,7 +766,8 @@ public final class NoWasiLoadPathRefusals {
 			List<Shape> shapes = new ArrayList<>();
 			LispVal rest = tail;
 			while (rest instanceof LispCons cons) {
-				shapes.add(this.shapeOf(cons.car(), at.env()));
+				// The kinds alone: a call is walked again for each combination of them.
+				shapes.add(this.shapeOf(cons.car(), at.env()).kindsOnly());
 				rest = cons.cdr();
 			}
 			return List.copyOf(shapes);
@@ -797,8 +775,7 @@ public final class NoWasiLoadPathRefusals {
 
 		/** The state inside a lambda list's scope, with the argument shapes bound. */
 		private At bound(At at, LispVal lambdaList, List<Shape> argShapes) {
-			Map<String, Shape> env = new Over(at.env(), this.narrow(ArgumentShapes.bind(lambdaList, argShapes)));
-			return new At(at.guarded(), at.located(), env, at.locals());
+			return new At(at.guarded(), at.located(), this.over(at.env(), lambdaList, argShapes), at.locals());
 		}
 
 		/**
@@ -863,7 +840,7 @@ public final class NoWasiLoadPathRefusals {
 				}
 				if (var instanceof LispSymbol sym) {
 					Shape shape = stepped || init == null ? Shape.UNKNOWN : this.shapeOf(init, evalAt.env());
-					env.put(sym.name(), this.shadowed.contains(sym.name()) ? Shape.UNKNOWN : shape);
+					env.put(sym.name(), this.shapes.bound(sym.name(), shape, this.shadowed));
 					if (sequential) {
 						evalAt = new At(at.guarded(), at.located(), new Over(at.env(), Map.copyOf(env)), at.locals());
 					}
@@ -926,8 +903,7 @@ public final class NoWasiLoadPathRefusals {
 			if (!this.walkedLocals.add(key)) {
 				return;
 			}
-			Map<String, Shape> env = new Over(local.env(),
-					this.narrow(ArgumentShapes.bind(local.lambdaList(), argShapes)));
+			Map<String, Shape> env = this.over(local.env(), local.lambdaList(), argShapes);
 			this.args(local.bodyTail(), new At(at.guarded(), at.located(), env, local.scope()));
 		}
 

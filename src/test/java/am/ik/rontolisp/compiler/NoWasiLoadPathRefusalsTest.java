@@ -171,6 +171,78 @@ class NoWasiLoadPathRefusalsTest {
 		assertThat(warnings(CLACKUP + "(clackup (compute-app))\n")).contains("WITH-OPEN-FILE " + LINE);
 	}
 
+	/**
+	 * What {@code lack:builder} expands over: {@code to-app}, a middleware, and one its
+	 * keyword finds by a name put together at run time.
+	 */
+	static final String MIDDLEWARE = """
+			(defclass component () ())
+			(defgeneric to-app (component)
+			  (:method ((component component)) (lambda (env) (list component env)))
+			  (:method ((component t)) component))
+			(defun wrap (app) (lambda (env) (funcall app env)))
+			(defparameter *mw-trace* (lambda (app &key on) (if on (lambda (env) (funcall app env)) app)))
+			(defun find-it (key)
+			  (let ((name (intern (format nil "*MW-~A*" key) :mw)))
+			    (if (and (boundp name) (functionp (symbol-value name)))
+			        (symbol-value name)
+			        (error "no middleware ~a" key))))
+			(defun handler (env) env)
+			(defvar *debug* (compute))
+			""";
+
+	/** The expansion of {@code lack:builder} around the middleware forms. */
+	static String built(String app, String... middlewares) {
+		return "(reduce #'funcall (remove-if #'null (list " + String.join(" ", middlewares)
+				+ ")) :initial-value (to-app " + app + ") :from-end t)";
+	}
+
+	/** A form the builder reads as a middleware once it has its value. */
+	static String reconverted(String middleware) {
+		return "(let ((res " + middleware + """
+				))
+				  (typecase res
+				    (keyword (find-it res))
+				    (cons (if (keywordp (car res))
+				              (lambda (app) (apply (find-it (car res)) app (cdr res)))
+				              res))
+				    (standard-object (lambda (app) (funcall (intern (string :wrap) :mw) res app)))
+				    (otherwise res)))""";
+	}
+
+	@Test
+	void anApplicationMiddlewareWrapsStatesItsShapeToo() {
+		String program = CLACKUP + MIDDLEWARE;
+		assertThat(List.of(built("#'handler"), built("#'handler", "#'wrap"),
+				built("#'handler", reconverted("#'wrap"), reconverted("(if *debug* #'wrap nil)")),
+				built("#'handler", "(find-it :trace)", "(lambda (app) (funcall (find-it :trace) app :on 1))"),
+				built("#'handler", reconverted("(if *debug* :trace nil)")),
+				built("#'handler", "(lambda (app) (let ((inner (wrap app))) (lambda (env) (funcall inner env))))"),
+				built("(make-instance 'component)", "'wrap")))
+			.allSatisfy(app -> {
+				assertThat(warnings(program + "(clackup " + app + ")\n")).doesNotContain(LINE);
+				assertThat(warnings(program + "(defparameter *app* " + app + ")\n(clackup *app*)\n"))
+					.doesNotContain(LINE);
+			});
+		// A path under the middleware, a middleware nothing is known of or that answers a
+		// path, and a fold this does not read keep the line.
+		assertThat(List.of(built("\"app.lisp\"", "#'wrap"), built("#'handler", "(compute)"),
+				built("#'handler", "#'wrap", "(lambda (app) \"app.lisp\")"),
+				built("#'handler", reconverted("(compute)")),
+				"(reduce #'combine (list #'wrap) :initial-value #'handler :from-end t)",
+				"(reduce #'funcall (list #'wrap) :initial-value #'handler)",
+				"(reduce #'funcall (list '(1)) :key #'compute :initial-value #'handler :from-end t)"))
+			.allSatisfy(app -> assertThat(warnings(program + "(clackup " + app + ")\n"))
+				.contains("WITH-OPEN-FILE " + LINE));
+		// So does a name another variable may answer, or a write by a name.
+		assertThat(List.of("(defparameter *mw-path* (lambda (app) \"app.lisp\"))", "(defvar *mw-late*)",
+				"(defun put (key value) (set (intern (format nil \"*MW-~A*\" key) :mw) value))",
+				"(defun put (name value) (setf (symbol-value name) value)) (put '*mw-trace* #'compute)"))
+			.allSatisfy(form -> assertThat(
+					warnings(program + form + "(clackup " + built("#'handler", "(find-it :trace)") + ")\n"))
+				.contains("WITH-OPEN-FILE " + LINE));
+	}
+
 	@Test
 	void aTopLevelVariableStatesItsShapeTooAndARebindingRetractsIt() {
 		// (clackup *app*) over a (defvar *app* #'handler) says exactly what (clackup

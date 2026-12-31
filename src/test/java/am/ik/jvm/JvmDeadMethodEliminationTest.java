@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.jvm.JvmLispCompiler;
@@ -400,11 +401,11 @@ class JvmDeadMethodEliminationTest {
 	}
 
 	@Test
-	void valuesThroughEveryDispatcherShapeAnswerAsUnoptimized() throws Exception {
+	void valuesTheCallSitesDoNotStateAnswerAsUnoptimized() throws Exception {
 		// The dispatcher shapes a value reaches -- a computed funcall, an apply through
 		// the spread dispatcher, reduce :from-end's argument-swapping closures, a #'name
 		// of a built-in's wrapper -- answer the same with the shake as without it.
-		String source = """
+		String dispatched = """
 				(defun twice (x) (* 2 x))
 				(print (funcall (car (list #'twice)) 21))
 				(print (apply (car (list #'list)) 1 '(2 3)))
@@ -412,9 +413,44 @@ class JvmDeadMethodEliminationTest {
 				(print (reduce (car (list #'-)) '(1 2 3 4) :from-end t))
 				(print (mapcar (car (list #'car)) '((1) (2))))
 				""";
-		String expected = "42\n(1 2 3)\n-2\n-2\n(1 2)";
-		assertThat(run(compile(source, OptimizeLevel.DEFAULT))).isEqualTo(expected);
-		assertThat(run(compile(source, OptimizeLevel.NONE))).isEqualTo(expected);
+		// So does a clause or a method selected by a value the program gets another way
+		// (compiler/ProgramShapes): assigned, passed by a function taken as a value,
+		// defaulted, answered by a local function, stored into a special or a list by
+		// another holder of it, passed by a type or a control string that names it.
+		String selected = """
+				(defun kind (x) (typecase x (string :string) (function :function) (otherwise :other)))
+				(defgeneric size (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+				(defun assigned () (let ((x 5)) (setq x "s") (size x)))
+				(defun taken ()
+				  (flet ((kind (x) (typecase x (string :string) (otherwise :other))))
+				    (list (kind 5) (mapcar #'kind '("s")))))
+				(defun defaulted (&optional (x "s")) (typecase x (string :string) (otherwise :other)))
+				(defun made () #'car)
+				(defun remade () (flet ((made () "s")) (kind (made))))
+				(defvar *v* 5)
+				(defun put (v) (setq *v* v))
+				(defun rebound () (let ((*v* 5)) (put "s") (typecase *v* (string :string) (otherwise :other))))
+				(defun wrap (app) (lambda (env) (funcall app env)))
+				(defun stored ()
+				  (let ((l (list #'wrap)))
+				    (rplaca l (lambda (app) app "s"))
+				    (typecase (reduce #'funcall l :initial-value #'made :from-end t) (string :string) (otherwise :other))))
+				(defgeneric area (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+				(defgeneric show (s x &rest more)
+				  (:method (s (x integer) &rest more) more (format s "int"))
+				  (:method (s (x string) &rest more) more (format s "str")))
+				(defun named () (list (area 5) (typecase "s" ((satisfies area) :named)) (show nil 5) (format nil "~/show/" "s")))
+				(print (list (assigned) (taken) (defaulted) (defaulted 5) (remade) (rebound) (stored)))
+				(print (list (kind (made)) (kind (reduce #'funcall (list #'wrap #'wrap) :initial-value #'made :from-end t))))
+				(print (named))
+				""";
+		Map<String, String> programs = Map.of(dispatched, "42\n(1 2 3)\n-2\n-2\n(1 2)", selected,
+				"(:STRING (:OTHER (:STRING)) :STRING :OTHER :STRING :STRING :STRING)\n(:FUNCTION :FUNCTION)"
+						+ "\n(:INTEGER :NAMED \"int\" \"str\")");
+		for (Map.Entry<String, String> program : programs.entrySet()) {
+			assertThat(run(compile(program.getKey(), OptimizeLevel.DEFAULT))).isEqualTo(program.getValue());
+			assertThat(run(compile(program.getKey(), OptimizeLevel.NONE))).isEqualTo(program.getValue());
+		}
 	}
 
 	@Test

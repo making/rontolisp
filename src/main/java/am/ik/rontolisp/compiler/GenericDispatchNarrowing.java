@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -20,6 +21,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.compiler.ArgumentShapes.Shape;
 import am.ik.rontolisp.macro.DispatchNarrower;
+import am.ik.rontolisp.macro.FormatRenderer;
 import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
@@ -42,9 +44,10 @@ import org.jspecify.annotations.Nullable;
  * (a data evaluator can call anything with anything) and for async programs (the async
  * lowering synthesizes closures this AST scan cannot attribute);</li>
  * <li>a generic taken as a VALUE -- {@code #'g} outside the direct {@code funcall} /
- * {@code apply} target position, its name in quoted data or a macro call's arguments, or
- * (in a program holding a symbol BUILDER) a string/keyword literal spelling it -- keeps
- * every branch. The vocabulary deliberately mirrors the funcall-dispatch gate's probes
+ * {@code apply} target position, its name in quoted data, a {@code satisfies} or a macro
+ * call's arguments, or (in a program holding a symbol BUILDER or a {@code ~/name/}
+ * directive) a string/keyword literal spelling it -- keeps every branch. The vocabulary
+ * deliberately mirrors the funcall-dispatch gate's probes
  * ({@code .kb/optimize-dead-code-elimination.md}): a name that gate could resolve into a
  * registry row at run time is a name this pass never narrows;</li>
  * <li>generics whose call sites are SYNTHESIZED after this analysis runs are excluded
@@ -129,8 +132,8 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 	private static boolean maySatisfySpecializer(Shape shape, ClosRegistry.Specializer spec) {
 		return switch (spec.kind()) {
 			case DEFAULT, EQL -> true;
-			case CLASS -> shape == Shape.UNKNOWN || shape == Shape.INSTANCE;
-			case TYPE -> shape == Shape.UNKNOWN || shape == Shape.INSTANCE
+			case CLASS -> shape.mayBe(Shape.INSTANCE);
+			case TYPE -> shape.mayBe(Shape.INSTANCE)
 					|| ArgumentShapes.maySatisfy(shape, new LispSymbol(Objects.requireNonNull(spec.name())));
 		};
 	}
@@ -173,11 +176,9 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 
 		private final ClosRegistry registry;
 
-		private final Map<String, Shape> returns;
+		private final ProgramShapes shapes;
 
-		private final Map<String, Shape> globals;
-
-		private final boolean symbolBuilder;
+		private final boolean namesBuilt;
 
 		/** Top-level defuns by exact name. */
 		private final Map<String, Unit> units = new LinkedHashMap<>();
@@ -204,11 +205,11 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 		private Analysis(List<LispVal> program, ClosRegistry registry, Map<String, Integer> structAccessors) {
 			this.program = program;
 			this.registry = registry;
-			this.returns = ArgumentShapes.returnShapes(program);
-			this.globals = ArgumentShapes.globals(program, this.returns);
-			this.symbolBuilder = RuntimeNameProducers.anySymbolBuilder(SymbolCensus.of(program));
+			this.shapes = ProgramShapes.of(program);
+			this.namesBuilt = RuntimeNameProducers.anySymbolBuilder(SymbolCensus.of(program))
+					|| FormatRenderer.mayCallByName(program);
 			this.collectUnits();
-			this.rootShadowed = ArgumentShapes.shadowedNames(this.rootForms);
+			this.rootShadowed = this.shapes.shadowedNames(null, this.rootForms);
 			this.collectCandidates(structAccessors);
 		}
 
@@ -243,11 +244,11 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 
 			private ClosRegistry.@Nullable MethodInfo method;
 
-			private Unit(String name, @Nullable LispVal lambdaList, List<LispVal> body) {
+			private Unit(String name, @Nullable LispVal lambdaList, List<LispVal> body, Set<String> shadowed) {
 				this.name = name;
 				this.lambdaList = lambdaList;
 				this.body = body;
-				this.shadowed = ArgumentShapes.shadowedNames(body);
+				this.shadowed = shadowed;
 			}
 
 		}
@@ -276,7 +277,9 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 						&& cons.cdr() instanceof LispCons rest) {
 					if (LispNames.DEFUN.equals(head.name()) && rest.car() instanceof LispSymbol name
 							&& rest.cdr() instanceof LispCons afterName) {
-						Unit unit = new Unit(name.name(), afterName.car(), listElements(afterName.cdr()));
+						List<LispVal> body = listElements(afterName.cdr());
+						Unit unit = new Unit(name.name(), afterName.car(), body,
+								this.shapes.shadowedNames(afterName.car(), body));
 						this.units.put(name.name(), unit);
 						this.unitsByMember.computeIfAbsent(name.unqualifiedName(), k -> new ArrayList<>()).add(unit);
 						continue;
@@ -455,13 +458,13 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 
 		private void escapeScan(LispVal form) {
 			if (form instanceof LispString str) {
-				if (this.symbolBuilder) {
+				if (this.namesBuilt) {
 					this.escapeSpelledName(str.value());
 				}
 				return;
 			}
 			if (form instanceof LispSymbol sym) {
-				if (sym.isKeyword() && this.symbolBuilder) {
+				if (sym.isKeyword() && this.namesBuilt) {
 					this.escapeMember(memberOf(sym.name().substring(1)));
 				}
 				return;
@@ -484,7 +487,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			}
 			if (cons.car() instanceof LispSymbol head) {
 				String name = head.name();
-				if (LispNames.isQuote(name)) {
+				if (LispNames.isQuote(name) || "SATISFIES".equals(name)) {
 					this.escapeQuotedData(cons.cdr());
 					return;
 				}
@@ -533,7 +536,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			}
 			if (datum instanceof LispSymbol sym) {
 				if (sym.isKeyword()) {
-					if (this.symbolBuilder) {
+					if (this.namesBuilt) {
 						this.escapeMember(memberOf(sym.name().substring(1)));
 					}
 				}
@@ -543,7 +546,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 				return;
 			}
 			if (datum instanceof LispString str) {
-				if (this.symbolBuilder) {
+				if (this.namesBuilt) {
 					this.escapeSpelledName(str.value());
 				}
 				return;
@@ -561,10 +564,17 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			}
 		}
 
-		/** A string literal a symbol builder could turn into a designator. */
+		/**
+		 * A string literal a symbol builder could turn into a designator, or a control
+		 * string that holds one.
+		 */
 		private void escapeSpelledName(String literal) {
-			int lastColon = literal.lastIndexOf(':');
-			this.escapeMember(lastColon >= 0 ? literal.substring(lastColon + 1) : literal);
+			String upcased = literal.toUpperCase(Locale.ROOT);
+			FormatRenderer.functionDesignatorNames(upcased).forEach(name -> this.escapeMember(memberOf(name)));
+			this.escapeMember(upcased.substring(upcased.lastIndexOf(':') + 1));
+			if (!upcased.equals(literal)) {
+				this.escapeMember(literal.substring(literal.lastIndexOf(':') + 1));
+			}
 		}
 
 		private void escapeMember(String member) {
@@ -597,20 +607,17 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 		private boolean round() {
 			this.callJoins.clear();
 			this.roundVectors.clear();
-			Map<String, Shape> rootEnv = this.env(this.rootShadowed);
+			this.shadowed = this.rootShadowed;
 			for (LispVal form : this.rootForms) {
-				this.walk(form, rootEnv);
+				this.walk(form, this.shapes.globals());
 			}
 			for (Unit unit : this.units.values()) {
 				if (!unit.live) {
 					continue;
 				}
-				Map<String, Shape> env = this.env(unit.shadowed);
-				env.putAll(
-						ArgumentShapes.bind(unit.lambdaList, unit.paramShapes == null ? List.of() : unit.paramShapes));
-				for (String shadowedName : unit.shadowed) {
-					env.put(shadowedName, Shape.UNKNOWN);
-				}
+				this.shadowed = unit.shadowed;
+				Map<String, Shape> env = this.bound(this.shapes.globals(), unit.lambdaList,
+						unit.paramShapes == null ? List.of() : unit.paramShapes);
 				for (LispVal form : unit.body) {
 					this.walk(form, env);
 				}
@@ -618,10 +625,27 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			return this.applyRound();
 		}
 
-		private Map<String, Shape> env(Set<String> shadowed) {
-			Map<String, Shape> env = new HashMap<>();
-			this.globals.forEach((name, shape) -> env.put(name, shadowed.contains(name) ? Shape.UNKNOWN : shape));
-			return env;
+		/** The names whose bindings say nothing in the unit being walked. */
+		private Set<String> shadowed = Set.of();
+
+		/** The variables of a scope with a lambda list bound in it. */
+		private Map<String, Shape> bound(Map<String, Shape> env, @Nullable LispVal lambdaList, List<Shape> arguments) {
+			Map<String, Shape> inner = new HashMap<>(env);
+			inner.putAll(this.shapes.bind(lambdaList, arguments, this.shadowed));
+			return inner;
+		}
+
+		/** Whether a site vector says all that another does. */
+		private static boolean covers(List<Shape> known, List<Shape> vector) {
+			if (known.size() != vector.size()) {
+				return false;
+			}
+			for (int i = 0; i < known.size(); i++) {
+				if (!known.get(i).covers(vector.get(i))) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		/** Merges the round's observations into the fixpoint state. */
@@ -630,7 +654,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			for (Map.Entry<GenericState, List<List<Shape>>> entry : this.roundVectors.entrySet()) {
 				GenericState state = entry.getKey();
 				for (List<Shape> vector : entry.getValue()) {
-					if (!state.vectors.contains(vector)) {
+					if (state.vectors.stream().noneMatch(known -> covers(known, vector))) {
 						state.vectors.add(vector);
 						changed = true;
 					}
@@ -735,18 +759,14 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 						return;
 					}
 					if (LispNames.LAMBDA.equals(name)) {
-						Map<String, Shape> inner = new HashMap<>(env);
-						inner.putAll(ArgumentShapes.bind(rest.car(), List.of()));
-						this.walkAll(rest.cdr(), inner);
+						this.walkAll(rest.cdr(), this.bound(env, rest.car(), List.of()));
 						return;
 					}
 					if (LispNames.FLET.equals(name) || LispNames.LABELS.equals(name)) {
 						LispVal locals = rest.car();
 						while (locals instanceof LispCons cell) {
 							if (cell.car() instanceof LispCons local && local.cdr() instanceof LispCons afterName) {
-								Map<String, Shape> inner = new HashMap<>(env);
-								inner.putAll(ArgumentShapes.bind(afterName.car(), List.of()));
-								this.walkAll(afterName.cdr(), inner);
+								this.walkAll(afterName.cdr(), this.bound(env, afterName.car(), List.of()));
 							}
 							locals = cell.cdr();
 						}
@@ -816,7 +836,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 					LispVal init = pair.cdr() instanceof LispCons initCell ? initCell.car() : null;
 					if (pair.car() instanceof LispSymbol var) {
 						bound.put(var.name(), stepped || init == null ? Shape.UNKNOWN
-								: ArgumentShapes.of(init, evalEnv, this.returns));
+								: this.shapes.bound(var.name(), this.shapes.of(init, evalEnv), this.shadowed));
 					}
 				}
 				else if (cell.car() instanceof LispSymbol var) {
@@ -837,7 +857,7 @@ public final class GenericDispatchNarrowing implements DispatchNarrower {
 			List<Shape> shapes = new ArrayList<>();
 			LispVal rest = tail;
 			while (rest instanceof LispCons cell) {
-				shapes.add(ArgumentShapes.of(cell.car(), env, this.returns));
+				shapes.add(this.shapes.of(cell.car(), env).kindsOnly());
 				rest = cell.cdr();
 			}
 			return shapes;

@@ -178,14 +178,6 @@ loads, so `src/worker.js` hands the time over through `__ronto_set_time`. Add
 generator must not stand in for — and a `(:session)` builder serves a real
 session cookie and recognises it on the next request.
 
-**One caveat if you write your own `lack:builder` stack here**: a `--no-wasi`
-build then prints a standing `WITH-OPEN-FILE is reachable` warning. It is a
-false alarm — `builder` returns its composed application through `reduce`, so
-the compiler can no longer see that what reaches `clackup` is a function rather
-than a pathname, and `clackup`'s "the app is a file to load" branch stops being
-provably dead. Applying a middleware directly, as `worker.lisp` does, keeps the
-branch provably dead and the build quiet.
-
 ## Why `clackup` prints, and why that is fine here
 
 `clackup` writes two lines unconditionally — its startup banner and
