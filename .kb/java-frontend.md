@@ -5475,14 +5475,19 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
   what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
 - **Native methods of an object**: a call of one is what the compiler emits, so it asks no
-  override; on a type a mock is asked of, its calls go to a static method of a class written beside
-  the type (`JavaMocks.instance`, `$MockitoInstance$0`), which tests `Mocking.mockedOf`, hands a
-  mock's call to the handler with the real method `$native` (which emits the native; `super.`
-  refuses one), and runs the native otherwise. The mock class's `$real` calls `$native` too.
-  Measured: `mock(Scanner.class)` with its pattern natives, `DateTimeFormatter`,
-  `DateTimeFormatterBuilder`, `Field`, `Method`, `Constructor`, `ClassLoader` made and stubbed as a
-  JDK's. `Class.isSealed()` of `java.lang.invoke.MethodHandle` is true as a JDK's (probe,
-  2026-12-31), so Mockito refuses it in its own words.
+  override; on a type a mock is asked of, the call site tests `Mocking.mockedOf` (`JavaLowering.
+  boundIntrinsic`): a mock's call goes to a static method of a class written beside the type
+  (`JavaMocks.instance`, `$MockitoInstance$0`), which hands it to the handler with the real method
+  `$native`, and any other object runs the emitter at the call site as before (with its caller,
+  constants and null checks; a wrapper class would lose the caller `Constructor.newInstance` and
+  the constant `ClassLoader.getResources` need). `$native` and the mock class's `$real` emit the
+  native, which `super.` refuses. Measured: `mock(Scanner.class)` with its pattern natives,
+  `DateTimeFormatter`, `DateTimeFormatterBuilder`, `Field`, `Method`, `Constructor`, `ClassLoader`
+  made and stubbed as a JDK's (a reflection class the program holds answers its annotations in a
+  program with mocks, `JavaLowering.jdkRow`: Mockito's `@DoNotMock` check asks `Field`'s).
+  `Class.isSealed()` of `java.lang.invoke.MethodHandle` is true as a JDK's (probe, 2026-12-31);
+  `mock(MethodHandle.class)` is refused as a sealed abstract class by our exception where a JDK's
+  Mockito refuses it in its own words (`image`).
 - **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
   and abstract classes (Mockito's inline maker refuses these too), a type no call names; the
   static methods and the construction of a class with no source in the library
