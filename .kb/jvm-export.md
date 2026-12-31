@@ -653,7 +653,10 @@ in any locale, and a JVM in a C locale printed a `?` for each letter outside ASC
     | the same on 4 processors | | 162 / 243, 2.9 GB |
 
     So on 64 processors a binary without a profile makes a large compile no sooner, for less than half
-    of the CPU and a quarter less memory.
+    of the CPU and a quarter less memory (the published one, an older compiler with its profile, took
+    174 / 301 for the example's component). **The least heap the goal gives a binary, 2 GB, holds the
+    largest runs**: the example interpreted 94 / 153, 1.8 GB; the mocks' component 156 / 289, 2.2 GB, the
+    same bytes.
 - Skipped by `rontolisp.skip`, `skipTests` and `maven.test.skip`; no staleness (surefire
   runs every time).
 - `MavenBuildE2eTest#anExampleWithNoMainClassBuildsToTheComponentOfItsWorld` (the example's
