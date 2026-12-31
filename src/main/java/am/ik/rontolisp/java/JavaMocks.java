@@ -3,6 +3,7 @@ package am.ik.rontolisp.java;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -52,6 +53,34 @@ final class JavaMocks {
 	 * @param unsupported why the subset makes none
 	 */
 	record Made(@Nullable JavaClass declaration, @Nullable String unsupported) {
+	}
+
+	/** What the program asks a mock of, where it names a type for one. */
+	enum Kind {
+
+		/** Objects of the type, made with no constructor of it run. */
+		OBJECT,
+
+		/** Objects of the type, made by a constructor of it. */
+		CONSTRUCTED,
+
+		/** The type's static methods. */
+		STATICS,
+
+		/** The construction of the type's objects. */
+		CONSTRUCTION
+
+	}
+
+	/**
+	 * What a mock of a type's static methods, or of the construction of its objects, is
+	 * told by: a class written beside the type, whose methods the type's own ask first.
+	 *
+	 * @param told answers whether the thread has such a mock
+	 * @param handing by the method or constructor of the type, what hands a call of it to
+	 * the mock and answers what the mock does
+	 */
+	record Bound(JavaClass.Method told, Map<JavaClass.Method, JavaClass.Method> handing) {
 	}
 
 	/** A method of a mock's class. */
@@ -141,6 +170,16 @@ final class JavaMocks {
 	 * class of their mocks has every one of.
 	 */
 	final Set<JavaClass> constructed = new LinkedHashSet<>();
+
+	/** The types the program mocks the static methods of. */
+	final Set<JavaClass> statics = new LinkedHashSet<>();
+
+	/** The types the program mocks the construction of the objects of. */
+	final Set<JavaClass> constructions = new LinkedHashSet<>();
+
+	private final Map<JavaClass, Optional<Bound>> boundStatics = new HashMap<>();
+
+	private final Map<JavaClass, Optional<Bound>> boundConstructions = new HashMap<>();
 
 	/** The types spied whose objects are of any class under them the program makes. */
 	private final Set<JavaClass> spiedUnder = new LinkedHashSet<>();
@@ -395,9 +434,15 @@ final class JavaMocks {
 	 * Notes the type of what a call answers, made on a value of a type that can be a
 	 * mock's: where a mock answers by mocks ({@link #deep}), one of it is asked, if one
 	 * can be.
+	 * @param in the type of the value, or {@code null} for a static method of a type
+	 * whose static methods are mocked
 	 */
-	void askAnswered(JavaClass in, JavaClass type) {
+	void askAnswered(@Nullable JavaClass in, JavaClass type) {
 		if (this.asked.contains(type) || type.isEnum || type.isSealed || type.name.equals("java.lang.Object")) {
+			return;
+		}
+		if (in == null) {
+			ask(type);
 			return;
 		}
 		for (JavaClass each : this.asked) {
@@ -410,20 +455,40 @@ final class JavaMocks {
 
 	/**
 	 * The methods of the program that hand a parameter on for the type of a mock, by the
-	 * parameter's index, and whether the mock is made by a constructor of the type's.
+	 * parameter's index, and what each asks a mock of.
 	 */
-	final Map<JavaClass.Method, Map<Integer, Boolean>> passed = new IdentityHashMap<>();
+	final Map<JavaClass.Method, Map<Integer, Set<Kind>>> passed = new IdentityHashMap<>();
 
 	/** Notes such a method, and answers whether it was not known. */
-	boolean passes(JavaClass.Method method, int parameter, boolean constructed) {
-		Map<Integer, Boolean> known = this.passed.computeIfAbsent(method, key -> new HashMap<>());
-		Boolean before = known.get(parameter);
-		if (before != null && (before || !constructed)) {
-			return false;
+	boolean passes(JavaClass.Method method, int parameter, Kind kind) {
+		boolean news = this.passed.computeIfAbsent(method, key -> new HashMap<>())
+			.computeIfAbsent(parameter, key -> EnumSet.noneOf(Kind.class))
+			.add(kind);
+		if (news) {
+			this.classes.changed();
 		}
-		known.put(parameter, constructed);
-		this.classes.changed();
-		return true;
+		return news;
+	}
+
+	/** Notes a type the program asks a mock of. */
+	void ask(Kind kind, JavaClass type) {
+		switch (kind) {
+			case OBJECT -> ask(type);
+			case CONSTRUCTED -> askConstructed(type);
+			case STATICS -> {
+				if (type.absent == null && this.statics.add(type)) {
+					this.classes.changed();
+				}
+			}
+			case CONSTRUCTION -> {
+				if (type.absent == null && !type.isAbstract && !type.isInterface) {
+					ask(type);
+					if (this.constructions.add(type)) {
+						this.classes.changed();
+					}
+				}
+			}
+		}
 	}
 
 	/** Notes a type the program makes a mock of by a constructor of the type's. */
@@ -522,6 +587,17 @@ final class JavaMocks {
 			else if (asks(on.type())) {
 				named(on, declaration);
 				if (!(type instanceof ClassType named)) {
+					continue;
+				}
+				Kind scoped = switch (named.declaration().name) {
+					case MOCKITO + "MockedStatic" -> Kind.STATICS;
+					case MOCKITO + "MockedConstruction" -> Kind.CONSTRUCTION;
+					default -> null;
+				};
+				if (scoped != null) {
+					if (named.arguments().size() == 1 && named.arguments().get(0) instanceof ClassType of) {
+						ask(scoped, of.declaration());
+					}
 					continue;
 				}
 				if (name.equals(MOCKITO + "Spy") && !initialized) {
@@ -662,6 +738,10 @@ final class JavaMocks {
 			return null;
 		}
 		for (Handed handed : methods.values()) {
+			if (handed.first.emitter != null && !handed.first.owner.intrinsic) {
+				// the compiler answers a call of it in its place, whatever the object is
+				return new Made(null, "a mock of the class " + type.binaryName);
+			}
 			List<JavaType> all = new ArrayList<>(handed.parameters);
 			all.addAll(handed.found);
 			all.addAll(handed.returns);
@@ -690,6 +770,235 @@ final class JavaMocks {
 		}
 		this.classes.grown();
 		return new Made(declaration, null);
+	}
+
+	/**
+	 * What a mock of a type's static methods is told by, written the first time it is
+	 * asked for: {@code null} for a type whose static methods ask for none -- a local
+	 * class, which no source names, a class whose values are Lisp values, and
+	 * {@code Thread}, which what tells the mock asks. A static method the compiler
+	 * answers in its place is one no body of asks: a call of it is one of what hands it.
+	 * @param reflected as of {@link #of}
+	 */
+	@Nullable Bound statics(JavaClass type, JavaTypes types, Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		return bound(type, false, this.boundStatics, types, reflected);
+	}
+
+	/**
+	 * What a mock of the construction of a type's objects is told by, as
+	 * {@link #statics}: {@code null} for a type no mock is of, for an inner class, whose
+	 * constructors take more than they are written with, and for an enum.
+	 */
+	@Nullable Bound constructions(JavaClass type, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		return bound(type, true, this.boundConstructions, types, reflected);
+	}
+
+	private @Nullable Bound bound(JavaClass type, boolean construction, Map<JavaClass, Optional<Bound>> written,
+			JavaTypes types, Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		Optional<Bound> known = written.get(type);
+		if (known == null) {
+			known = Optional.ofNullable(bind(type, construction, types, reflected));
+			written.put(type, known);
+		}
+		return known.orElse(null);
+	}
+
+	private @Nullable Bound bind(JavaClass type, boolean construction, JavaTypes types,
+			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
+		if (type.absent != null || type.intrinsic || !JavaProxies.nameable(type) || type.name.equals("java.lang.Thread")
+				|| (construction && (type.isEnum || type.hasOuterInstance()))) {
+			return null;
+		}
+		Made mock = construction ? of(type, types, reflected) : null;
+		if (construction && (mock == null || mock.declaration() == null)) {
+			return null;
+		}
+		Map<JavaClass.Method, Handed> methods = new LinkedHashMap<>();
+		for (JavaClass.Method method : type.methods) {
+			if (method.owner != type || method.isConstructor() != construction
+					|| (!construction && (!method.isStatic || method.isPrivate))) {
+				continue;
+			}
+			List<JavaType> parameters = new ArrayList<>();
+			JavaProxies.key(method, Map.of(), types, parameters);
+			List<JavaType> found = reflected.apply(method);
+			if (found == null || (!construction && method.emitter == null && method.declaration == null)) {
+				// a member the library's class has and a JDK's does not, and a method of
+				// an
+				// enum a compiler writes
+				continue;
+			}
+			if ((construction && method.emitter != null)
+					|| !Stream.concat(parameters.stream(), found.stream()).allMatch(JavaProxies::nameable)) {
+				return null;
+			}
+			Handed handed = new Handed(method, found, parameters);
+			handed.returns.add(types.erased(method.returnType));
+			methods.put(method, handed);
+		}
+		String packageName = this.classes.packageOf(type);
+		String binary = type.binaryName;
+		String simple = (packageName == null ? binary : binary.substring(packageName.length() + 1))
+				+ (construction ? "$MockitoConstruction$0" : "$MockitoStatic$0");
+		String name = packageName == null ? simple : packageName + "." + simple;
+		this.files.add(name.replace('.', '/') + ".java");
+		this.classes.declareGenerated(name, simple,
+				bindingText(packageName, simple, type, construction, methods.values()));
+		JavaClass declaration = Objects.requireNonNull(this.classes.qualified(name));
+		Map<String, JavaClass.Method> made = new HashMap<>();
+		for (JavaClass.Method method : declaration.methods) {
+			made.put(method.name, method);
+		}
+		Map<JavaClass.Method, JavaClass.Method> handing = new IdentityHashMap<>();
+		int index = 0;
+		for (JavaClass.Method method : methods.keySet()) {
+			handing.put(method, Objects.requireNonNull(made.get("$" + index++)));
+		}
+		this.classes.grown();
+		return new Bound(Objects.requireNonNull(made.get("$told")), handing);
+	}
+
+	/**
+	 * The source of what {@link #statics} or {@link #constructions} tells: a method
+	 * {@code $told()}, and for each method or constructor one of a number, which takes
+	 * what it does and hands the mock's handler its {@code Method}, or the
+	 * {@code Constructor}, and that.
+	 */
+	private static String bindingText(@Nullable String packageName, String simple, JavaClass type, boolean construction,
+			Iterable<Handed> methods) {
+		Set<String> unpackaged = new LinkedHashSet<>();
+		String of = JavaProxies.name(new ClassType(type, List.of()), unpackaged);
+		StringBuilder found = new StringBuilder();
+		StringBuilder members = new StringBuilder();
+		StringBuilder real = new StringBuilder();
+		int index = 0;
+		for (Handed handed : methods) {
+			JavaType returns = construction ? new ClassType(type, List.of()) : handed.returns.get(0);
+			StringBuilder taken = new StringBuilder();
+			StringBuilder given = new StringBuilder();
+			StringBuilder read = new StringBuilder();
+			for (int i = 0; i < handed.parameters.size(); i++) {
+				String parameter = JavaProxies.name(handed.parameters.get(i), unpackaged);
+				String comma = i == 0 ? "" : ", ";
+				taken.append(comma).append(parameter).append(" $p").append(i);
+				given.append(comma).append("$p").append(i);
+				read.append("                    ")
+					.append(parameter)
+					.append(" $p")
+					.append(i)
+					.append(" = (")
+					.append(handed.parameters.get(i) instanceof Primitive primitive ? JavaProxies.boxed(primitive)
+							: parameter)
+					.append(") $a[")
+					.append(i)
+					.append("];\n");
+			}
+			if (construction) {
+				found.append(found.isEmpty() ? "                " : ",\n                ")
+					.append(of)
+					.append(".class.getDeclaredConstructor(");
+				for (int i = 0; i < handed.found.size(); i++) {
+					found.append(i == 0 ? "" : ", ")
+						.append(JavaProxies.name(handed.found.get(i), unpackaged))
+						.append(".class");
+				}
+				found.append(')');
+			}
+			else {
+				JavaProxies.lookup(found, type, handed.first.name, handed.found, unpackaged);
+				real.append("                case ")
+					.append(index)
+					.append(": {\n")
+					.append(read)
+					.append("                    ")
+					.append(handed.first.emitter != null ? ""
+							: MOCKING + ".pass(" + of + ".class);\n                    ")
+					.append(returns == Primitive.VOID ? "" : "return ")
+					.append(of)
+					.append('.')
+					.append(handed.first.name)
+					.append('(')
+					.append(given)
+					.append(");\n")
+					.append(returns == Primitive.VOID ? "                    return null;\n" : "")
+					.append("                }\n");
+			}
+			members.append("    static ")
+				.append(JavaProxies.name(returns, unpackaged))
+				.append(" $")
+				.append(index)
+				.append('(')
+				.append(taken)
+				.append(") {\n        ")
+				.append(handed.first.emitter == null ? ""
+						: "if (!$told()) {\n            " + (returns == Primitive.VOID ? "" : "return ") + of + '.'
+								+ handed.first.name + '(' + given + ");\n"
+								+ (returns == Primitive.VOID ? "            return;\n" : "") + "        }\n        ")
+				.append("java.lang.Object[] $a = new java.lang.Object[] { ")
+				.append(given)
+				.append(" };\n        ")
+				.append(returns == Primitive.VOID ? "" : "java.lang.Object $r = ")
+				.append(MOCKING)
+				.append(construction ? ".constructed(" : ".handed(")
+				.append(of)
+				.append(".class, $M[")
+				.append(index)
+				.append(construction ? "], $a);\n" : "], () -> $real(" + index + ", $a), $a);\n")
+				.append(answered(returns, unpackaged))
+				.append("    }\n");
+			index++;
+		}
+		StringBuilder text = new StringBuilder();
+		if (packageName != null) {
+			text.append("package ").append(packageName).append(";\n");
+			unpackaged.forEach(each -> text.append("import ").append(each).append(";\n"));
+		}
+		String member = construction ? "java.lang.reflect.Constructor<?>" : METHOD;
+		return text.append("final class ")
+			.append(simple)
+			.append(" {\n    private static final ")
+			.append(member)
+			.append("[] $M = $members();\n    private static ")
+			.append(member)
+			.append("[] $members() {\n        try {\n            return new ")
+			.append(member)
+			.append("[] {\n")
+			.append(found)
+			.append("\n            };\n        }\n        catch (java.lang.NoSuchMethodException missing) {\n")
+			.append("            throw new java.lang.IllegalStateException(missing);\n        }\n    }\n")
+			.append("    static boolean $told() {\n        return ")
+			.append(MOCKING)
+			.append(construction ? ".making(" : ".told(")
+			.append(of)
+			.append(".class);\n    }\n")
+			.append(members)
+			.append(construction ? ""
+					: "    private static java.lang.Object $real(int $m, java.lang.Object[] $a)"
+							+ " throws java.lang.Throwable {\n            switch ($m) {\n" + real
+							+ "            }\n        throw new java.lang.IllegalStateException();\n    }\n")
+			.append("}\n")
+			.toString();
+	}
+
+	/**
+	 * Whether a class is what the static methods or the construction of a type are told
+	 * by.
+	 */
+	boolean binds(JavaClass declaration) {
+		return declaration.source != null && wrote(declaration.source.file()) && !isMock(declaration);
+	}
+
+	/** Answers {@code $r} as a type: a primitive one's zero for {@code null}. */
+	private static String answered(JavaType returns, Set<String> unpackaged) {
+		if (returns == Primitive.VOID) {
+			return "";
+		}
+		if (returns instanceof Primitive primitive) {
+			return "        return $r == null ? " + (primitive == Primitive.BOOLEAN ? "false" : "(" + primitive + ") 0")
+					+ " : (" + JavaProxies.boxed(primitive) + ") $r;\n";
+		}
+		return "        return (" + JavaProxies.name(returns, unpackaged) + ") $r;\n";
 	}
 
 	/**

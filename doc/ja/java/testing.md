@@ -329,20 +329,25 @@ JDK では、Mockito がテストの実行中にモックのクラスを作り�
 付けたフィールドとパラメータの型、これらのアノテーションが示す型 (`types = Repo.class`)、
 `mock(Repo.class)` や `spy(Repo.class)` に渡す型 (自分の `Class<T>` パラメータをそのまま渡す
 メソッドがあれば、その呼び出しに渡す型も)、`mock()` を代入する変数の型、`spy` に渡す
-オブジェクトのクラスです。テストやビルドに書き足すものはありません。
+オブジェクトのクラスです。`mockStatic` と `mockConstruction` の対象も同じように探し、
+`@Mock MockedStatic<Prices>` のフィールドなら型引数を見ます。テストやビルドに書き足すものは
+ありません。
 
 | | |
 | --- | --- |
-| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード |
-| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | クラスの static メソッド (`mockStatic`)、オブジェクトの生成 (`mockConstruction`)、`extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、実行するまで決まらない型。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します |
+| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード。クラスとインタフェースの static メソッド (`mockStatic`)。クラスのコンストラクタで作るオブジェクト (`mockConstruction`) |
+| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | `extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、`ClassLoader`、`Scanner`、`DateTimeFormatter`、`java.lang.reflect` のクラス、実行するまで決まらない型。ローカルクラスの `mockStatic`、ローカルクラスと内部クラスの `mockConstruction`、`String`、`StringBuilder`、`Math`、ラッパークラスの `mockStatic` と `mockConstruction`。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します |
 
 JDK との違いは次のとおりです。
 
 - `mock.getClass()` は、モックのために作ったクラス (`Repo$MockitoMock$0`) を返します。JDK では、
   具象クラスのモックなら、Mockito の既定の設定では元のクラスを返します。
-- クラスのモックに対する `verify` が失敗したとき、`Wanted but not invoked:` や
-  `Never wanted here:` の下の `-> at` は、インタフェースのモックと同じく `verify` の行を示します。
-  JDK では、元のクラスのそのメソッドの最初の行を示します。
+- クラスのモックや static メソッドのモックに対する `verify` が失敗したとき、
+  `Wanted but not invoked:` や `Never wanted here:` の下の `-> at` は、インタフェースのモックと
+  同じく `verify` の行を示します。JDK では、元のクラスのそのメソッドの最初の行を示します。
+- JDK のクラスを `mockStatic` でモックにしている間に、その static メソッドを本来の実装で
+  実行すると、JDK の実装とは別の static メソッドを呼ぶことがあります。JDK の
+  `ZonedDateTime.parse` は、モックになった `ZonedDateTime.from` の値を返します。
 
 ## Spring Boot のテスト
 

@@ -5437,10 +5437,20 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   (measured: told to no handler), the instance is made with no constructor run
   (`JavaMocks.allocates`, `%class-mock`), a constant field is then read from the object
   (`JavaMocks.unset`).
+- **Static methods and constructions**: a second class beside the type (`$MockitoStatic$0`,
+  `$MockitoConstruction$0`), which each static method of the type, or the function making an
+  instance (`JavaNames.creator`: `new`, `X::new` and reflection, no `super(..)`), asks first:
+  `$told()` is whether the thread has such a mock open. The real method is a call that passes once
+  (`Mocking.pass`), so what it calls is mocked. A static method the compiler answers in its place
+  (`ZonedDateTime.parse`) has no body to ask: its calls go to that class (`JavaLowering.asking`).
+  Making the mock initializes the type (`%mock-bound`, measured), so no static initializer is told
+  to one. The mocks open are a list of the library's own (`Mocking.Scopes`): the static methods of a
+  collection's class may be the mocked ones.
 - **What is mocked is found where the program is compiled**: the annotations of the program's
   classes that ask for a mock (`JavaMocks.asks`: `@Mock`, `@Spy`, and one of a library whose file,
   or the file of an element's type, imports Mockito -- Spring's, by no name), what their elements
-  name, the calls of `Mockito.mock` and `spy` by their argument's `Class<T>`, by the element type of
+  name, the calls of `Mockito.mock`, `spy`, `mockStatic` and `mockConstruction` by their argument's
+  `Class<T>`, by the element type of
   the array `mock()` finds its type by (`JavaLowering.reified`), through a method's own `Class`
   parameter (`JavaMocks.passed`), and the classes an object given to `spy` can be of. Under
   `RETURNS_DEEP_STUBS`, `RETURNS_MOCKS` or `RETURNS_SMART_NULLS` (their name in a file of the
@@ -5455,15 +5465,20 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   caller's frame, set around a call of a mocked type's method in code that is not the tests' and
   0 after it. Mockito's strict stubs compare those files
   (`PotentialStubbingProblem` only where the other call stands in another file than the stubbing,
-  measured).
+  measured). Where no line of the run's own runs -- an extension making a
+  `@Mock MockedStatic` field -- the walk hands a frame of the run (`TestRun.test`): Mockito throws
+  where it finds no frame but its own.
 - **Kept different**: `getClass()` of a mock of a concrete class is the mock's own class; the
   `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
-  method, whose code Mockito's inline maker changed.
-- **Refused where it runs**: static methods and constructions (`MockMaker.createStaticMock`,
-  `createConstructionMock`: such a call is bound where the program is compiled), extra interfaces,
-  enums, local and anonymous classes, sealed interfaces and abstract classes (Mockito's inline maker
-  refuses these too), a type no call names. `String`, `Class` and the boxes are refused in
-  Mockito's words, by its own `isTypeMockable`.
+  method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
+  what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
+- **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
+  and abstract classes (Mockito's inline maker refuses these too), a type no call names, a class of
+  the library with a `native` method, which no override is asked for (`Scanner`, `ClassLoader`); the static
+  methods and the construction of a class with no source in the library (`JavaClass.intrinsic`) and of
+  a local one, the construction of an inner one, whose constructor takes more than is written.
+  `String`, `Class` and the boxes are refused in Mockito's words, by its own `isTypeMockable`, and so
+  are the static methods of `System` and `Thread`.
 - **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one
   of a library such a file imports, one of the source path in its package). `spring-boot-starter-test`
   puts its sources on every test's path and Spring's listener resetting mocks names it, which brought
