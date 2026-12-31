@@ -12373,7 +12373,9 @@ reaches every socket of the program: in a JDBC program any read of any stream su
   sets are made where they are first added to: a bit set is as long as its last place, 11.5 KB of the
   Spring Boot tests' 92,596 functions and lambdas for each of 420,000 cells most of which one or two
   functions read. The probe's and the rewrite's were the compile's peak: the heap after a GC at
-  most 4.56 GB with them, 1.87 without; resident 7.6-9.9 GB, now 3.9.
+  most 4.56 GB with them, 1.87 without; resident 8.2 GB, now 4.7. The analysis itself some 15%
+  shorter (by samples), still a fifth of the reading; what is left of it is flat, the lists made
+  of each form visited the most (13%).
 - **Flows first, then suspensions**: in one fixed point an arm read while a receiver was still
   nothing (so every arm) stayed read -- the shiori 213 resumable against 168.
 - **A call reading only arms that do not suspend reads the dispatcher's value only where the

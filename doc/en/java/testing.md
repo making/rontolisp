@@ -379,7 +379,7 @@ program's has to.
 
 [`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
 is a project with such tests. A run compiles Spring with the application: one or two minutes on
-the interpreter, about four minutes and 8 GB of memory for a component, which then runs in half a
+the interpreter, about three minutes and 5 GB of memory for a component, which then runs in half a
 minute.
 
 ## What there is of AssertJ
