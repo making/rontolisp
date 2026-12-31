@@ -1,13 +1,18 @@
 package am.ik.rontolisp.codegen.jvm;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import am.ik.jvm.ConstantPool;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceLocation;
@@ -98,6 +103,14 @@ final class JvmSourceSites {
 	private final List<Site> sites = new ArrayList<>();
 
 	/**
+	 * The forms of the lambdas inside a body {@link #sourced} found nothing in, which it
+	 * is asked of again where each lambda compiles. A function cut into pieces holds them
+	 * one inside the other ({@code compiler/AstOutliner}): each piece's body is walked to
+	 * the last.
+	 */
+	private final Set<LispVal> unsourced = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
 	 * The name the report calls a compiled defun by
 	 * ({@link UncaughtReport#functionName}): the program's own spelling, where a lowering
 	 * renamed the function.
@@ -114,12 +127,20 @@ final class JvmSourceSites {
 	 * @param body the body forms
 	 * @return true when one of them, at any depth, has a recorded position in a file
 	 */
-	static boolean sourced(List<LispVal> body) {
+	boolean sourced(List<LispVal> body) {
+		List<LispVal> inner = new ArrayList<>();
 		for (LispVal form : body) {
-			if (LispTrees.anyCons(form, SourceProvenance::locatedInFile)) {
+			if (!this.unsourced.contains(form) && LispTrees.anyCons(form, cell -> {
+				if (cell.car() instanceof LispSymbol head && LispNames.LAMBDA.equals(head.name())
+						&& cell.isProperList()) {
+					inner.addAll(cell.toList());
+				}
+				return SourceProvenance.locatedInFile(cell);
+			})) {
 				return true;
 			}
 		}
+		this.unsourced.addAll(inner);
 		return false;
 	}
 

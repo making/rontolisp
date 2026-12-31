@@ -65148,6 +65148,50 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * How each form of a program answers and passes on several values: the part of
+	 * {@link #injectMvSpillGlobal} that asks nothing of the other forms.
+	 * @param program the top-level forms
+	 * @param channel whether the program has the {@code %mv-spill} global
+	 * @param restartMode whether the program uses the restart system
+	 * @return the forms, each rewritten
+	 */
+	public static List<LispVal> lowerMultipleValues(List<LispVal> program, boolean channel, boolean restartMode) {
+		// Library source's %quiet-values / %quiet-multiple-value-list: the real
+		// operators where the program has the channel, their primary-value spellings
+		// where it does not -- the choice injectMvSpillGlobal's scan made, which they do
+		// not take part in.
+		program = SymbolCensus.of(program)
+			.rewrite(program, form -> spellQuietMultipleValues(form, channel),
+					QUIET_MV_OPERATORS.toArray(String[]::new));
+		if (!channel) {
+			return program;
+		}
+		// A name a symbol-macrolet or a with-accessors binds stands for a form that
+		// may answer several values, which the walks below have to see.
+		program = SymbolCensus.of(program)
+			.rewrite(program, LispMacroExpander::substituteSymbolMacrolets, LispNames.SYMBOL_MACROLET,
+					LispNames.WITH_ACCESSORS);
+		// A return, return-from or throw leaves with its value however deep it sits.
+		List<LispVal> exitsSettled = new java.util.ArrayList<>(program.size());
+		for (LispVal form : program) {
+			exitsSettled.add(settleExits(form, restartMode));
+		}
+		// Every defun's tail settles the spill: a syntactic producer publishes its
+		// secondary value so it survives the function return (defmethod bodies are
+		// defuns by this point), a single-valued tail clears what a non-tail form
+		// published. Only with the channel: without a consumer nothing can observe the
+		// spill, and the emitted output stays byte-identical.
+		program = settleDefunTails(exitsSettled, restartMode);
+		// A lambda's or a flet/labels function's tail publishes the same way
+		// (the interpreter's evalLambdaForm runs the same rewrite).
+		List<LispVal> lambdaSettled = new java.util.ArrayList<>(program.size());
+		for (LispVal form : program) {
+			lambdaSettled.add(settleLambdaTails(form, restartMode));
+		}
+		return lambdaSettled;
+	}
+
+	/**
 	 * Injects the top-level {@code (setq %mv-spill nil)} /
 	 * {@code (setq *read-default-float-format* ...)} /
 	 * {@code (defvar *package* :cl-user)} / {@code (defvar *features* '(...))} globals
@@ -65196,41 +65240,8 @@ public final class LispMacroExpander {
 			usesMv = usesMv || !isSignalTextDefun(form) && usesMvOperator(form);
 			quiet = quiet || usesAnySymbol(form, QUIET_MV_OPERATORS);
 		}
-		if (quiet) {
-			// Library source's %quiet-values / %quiet-multiple-value-list: the real
-			// operators where the program has the channel, their primary-value
-			// spellings where it does not -- the choice the scan above just made, which
-			// they do not take part in.
-			boolean channel = usesMv;
-			program = SymbolCensus.of(program)
-				.rewrite(program, form -> spellQuietMultipleValues(form, channel),
-						QUIET_MV_OPERATORS.toArray(String[]::new));
-		}
-		if (usesMv) {
-			// A name a symbol-macrolet or a with-accessors binds stands for a form that
-			// may answer several values, which the walks below have to see.
-			program = SymbolCensus.of(program)
-				.rewrite(program, LispMacroExpander::substituteSymbolMacrolets, LispNames.SYMBOL_MACROLET,
-						LispNames.WITH_ACCESSORS);
-			// A return, return-from or throw leaves with its value however deep it sits.
-			List<LispVal> exitsSettled = new java.util.ArrayList<>(program.size());
-			for (LispVal form : program) {
-				exitsSettled.add(settleExits(form, restartMode));
-			}
-			program = exitsSettled;
-			// Every defun's tail settles the spill: a syntactic producer publishes its
-			// secondary value so it survives the function return (defmethod bodies are
-			// defuns by this point), a single-valued tail clears what a non-tail form
-			// published. Gated on usesMv: without a consumer nothing can observe the
-			// spill, and the emitted output stays byte-identical.
-			program = settleDefunTails(program, restartMode);
-			// A lambda's or a flet/labels function's tail publishes the same way
-			// (the interpreter's evalLambdaForm runs the same rewrite).
-			List<LispVal> lambdaSettled = new java.util.ArrayList<>(program.size());
-			for (LispVal form : program) {
-				lambdaSettled.add(settleLambdaTails(form, restartMode));
-			}
-			program = lambdaSettled;
+		if (quiet || usesMv) {
+			program = lowerMultipleValues(program, usesMv, restartMode);
 		}
 		// Every symbol name the program mentions: each question below is "does the
 		// program name X anywhere", asked for some forty names.
