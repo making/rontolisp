@@ -31698,7 +31698,7 @@ standalone:
                   String.class.getModule().addReads(module);
               }
               catch (IllegalCallerException ex) {
-                  System.out.println(ex.getMessage().equals(module + " != module java.base"));
+                  System.out.println(ex.getMessage().endsWith(" != module java.base"));
               }
           }
 

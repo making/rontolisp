@@ -743,8 +743,9 @@ class MavenBuildE2eTest {
 	 * {@code examples/java/spring-boot-test} pass as surefire's do through the
 	 * {@code test} goal, which generates their application contexts itself, and with them
 	 * a class of further shapes of a test: a nested class, a constructor given beans, a
-	 * profile, a property registered where the test runs, the captured output and the
-	 * recorded events. One that fails fails the build by its name.
+	 * profile, a property registered where the test runs, the captured output, the
+	 * recorded events and a bean Mockito spies on. One that fails fails the build by its
+	 * name.
 	 */
 	@Test
 	void aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage() throws Exception {
@@ -817,11 +818,13 @@ class MavenBuildE2eTest {
 						import org.springframework.test.context.ActiveProfiles;
 						import org.springframework.test.context.DynamicPropertyRegistry;
 						import org.springframework.test.context.DynamicPropertySource;
+						import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 						import org.springframework.test.context.event.ApplicationEvents;
 						import org.springframework.test.context.event.RecordApplicationEvents;
 						import org.springframework.test.web.servlet.MockMvc;
 
 						import static org.assertj.core.api.Assertions.assertThat;
+						import static org.mockito.Mockito.verify;
 						import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 						import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
@@ -835,6 +838,9 @@ class MavenBuildE2eTest {
 						    private final MockMvc mockMvc;
 
 						    private final String name;
+
+						    @MockitoSpyBean
+						    GreetingController controller;
 
 						    ShapesTests(@Autowired MockMvc mockMvc, @Value("${hello.name}") String name) {
 						        this.mockMvc = mockMvc;
@@ -859,6 +865,7 @@ class MavenBuildE2eTest {
 						        void greetsByTheProfilesName(CapturedOutput output) throws Exception {
 						            mockMvc.perform(get("/greeting").param("name", name))
 						                .andExpect(jsonPath("$.message").value("Hei, shapes!"));
+						            verify(controller).greeting("shapes");
 						            System.out.println("asked for " + name);
 						            assertThat(output).contains("asked for shapes");
 						        }
