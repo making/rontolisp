@@ -2276,10 +2276,12 @@ class RontoLispCliTest {
 		assertThat(RontoLispCli.distSpecs("ultralisp\nquicklisp", null)).containsExactly("ultralisp", "quicklisp");
 		assertThat(RontoLispCli.distSpecs(" ultralisp , ", "ultralisp,other")).containsExactly("ultralisp", "other");
 		assertThat(RontoLispCli.distSpecs(null, null)).isEmpty();
-		assertThat(RontoLispCli.missingSystems(false, null)).isEqualTo(DistClient.MissingSystems.SUGGEST);
-		assertThat(RontoLispCli.missingSystems(true, null)).isEqualTo(DistClient.MissingSystems.FETCH);
-		assertThat(RontoLispCli.missingSystems(false, "1")).isEqualTo(DistClient.MissingSystems.FETCH);
-		assertThat(RontoLispCli.missingSystems(false, "0")).isEqualTo(DistClient.MissingSystems.SUGGEST);
+		assertThat(RontoLispCli.missingSystems(null, null)).isEqualTo(DistClient.MissingSystems.SUGGEST);
+		assertThat(RontoLispCli.missingSystems("", null)).isEqualTo(DistClient.MissingSystems.FETCH);
+		assertThat(RontoLispCli.missingSystems(null, "1")).isEqualTo(DistClient.MissingSystems.FETCH);
+		assertThat(RontoLispCli.missingSystems(null, "0")).isEqualTo(DistClient.MissingSystems.SUGGEST);
+		assertThatThrownBy(() -> RontoLispCli.missingSystems("0", null)).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageStartingWith("--fetch-systems takes no value ('0' given)");
 	}
 
 	@Test

@@ -40,8 +40,9 @@ Pinned over the `secondaryDependencyDist` and `localProject` fixtures by
 ## Any other load: `--fetch-systems`
 **`asdf:load-system` and `:depends-on` reach no network unless the user says so** (user decision,
 2026-12-31). Outside a quickload the question is `fetchMissing`, answered as `setMissingSystems` says:
-- `FETCH`: `--fetch-systems` or `RONTOLISP_FETCH_SYSTEMS=1`. Any other value is off, unlike this
-  repo's other switches: what opens the network must not be `=0`, and the report spells `=1`.
+- `FETCH`: `--fetch-systems` or `RONTOLISP_FETCH_SYSTEMS=1`. Any other value of the variable is off
+  and any value on the option is refused, unlike this repo's other switches: what opens the network
+  must not be `=0`, and the report spells `=1`.
 - `SUGGEST`, the command line's default: the report names the option and that nothing was checked.
 - `REPORT`, a client's default, and an evaluator without a client: neither, for a caller with no
   such option (`JvmSourceCompiler`/`WasmSourceCompiler` and so the Maven goals, the playground).

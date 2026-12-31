@@ -261,7 +261,7 @@ public final class RontoLispCli {
 		// every other load of a system download from them too.
 		DistClient dists = this.distClients.apply(distSpecs(options.get("--dist"), System.getenv("RONTOLISP_DISTS")));
 		dists.setMissingSystems(
-				missingSystems(options.contains("--fetch-systems"), System.getenv("RONTOLISP_FETCH_SYSTEMS")));
+				missingSystems(options.get("--fetch-systems"), System.getenv("RONTOLISP_FETCH_SYSTEMS")));
 
 		// --feature NAME: read-time features the USER adds to whatever set the target
 		// already has, for a portable library whose #+ chain predates rontolisp and so
@@ -693,12 +693,17 @@ public final class RontoLispCli {
 	 * What a load does about a system the search does not find: fetches it under
 	 * {@code --fetch-systems} or {@code RONTOLISP_FETCH_SYSTEMS=1}, and names the option
 	 * otherwise. No other value of the variable asks for the network.
-	 * @param option whether the option is given
+	 * @param option the option's value, empty for the bare flag, or {@code null} where it
+	 * is not given
 	 * @param env the {@code RONTOLISP_FETCH_SYSTEMS} value, or {@code null}
 	 * @return what it does
 	 */
-	static DistClient.MissingSystems missingSystems(boolean option, @Nullable String env) {
-		return option || "1".equals(env) ? DistClient.MissingSystems.FETCH : DistClient.MissingSystems.SUGGEST;
+	static DistClient.MissingSystems missingSystems(@Nullable String option, @Nullable String env) {
+		if (option != null && !option.isEmpty()) {
+			throw new IllegalArgumentException("--fetch-systems takes no value ('" + option
+					+ "' given): it is on where it is written, and off where it is not");
+		}
+		return option != null || "1".equals(env) ? DistClient.MissingSystems.FETCH : DistClient.MissingSystems.SUGGEST;
 	}
 
 	/**
