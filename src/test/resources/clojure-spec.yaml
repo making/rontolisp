@@ -18996,3 +18996,54 @@ cases:
     expected: |
       :hit :hit2 :dflt
       :both :dflt
+  - name: a-runtime-exceptions-class-walks-to-the-classes-a-program-asks-about
+    # The class of an exception the run-time library throws walks to the classes a
+    # program asks about -- isa?, instance?, supers, bases, ancestors, parents and a
+    # multimethod dispatching on class -- as the oracle answers, though the program
+    # names no class of the exception itself. Seven kinds the runtime throws
+    # (NumberFormatException, StringIndexOutOfBoundsException,
+    # NegativeArraySizeException, IllegalStateException, AssertionError,
+    # PatternSyntaxException, IllegalFormatConversionException). isa?, ancestors and
+    # parents read a fresh hierarchy, so earlier cases' derives do not show. The two
+    # multimethods read the global one, whose derived keywords no method names.
+    # Oracle-identical (clj 1.12.6, 2026-12-31).
+    source: |
+      (defn p87e-ex [f] (try (f) (catch Throwable e e)))
+      (defn p87e-names [s] (sort (map #(apply str (remove #{\:} (pr-str %))) s)))
+      (defn p87e-line [h f]
+        (let [e (p87e-ex f)
+              c (class e)]
+          (println (str c) "|" (isa? h c IllegalArgumentException) (isa? h c Exception) (isa? h c Throwable) (isa? h c Error) (isa? h c java.io.Serializable)
+                   "|" (instance? IllegalArgumentException e) (instance? Exception e) (instance? Throwable e)
+                   "|" (p87e-names (supers c)) "|" (p87e-names (bases c)) "|" (p87e-names (ancestors h c)) "|" (p87e-names (parents h c)))))
+      (let [h (make-hierarchy)]
+        (doseq [f [(fn [] (Long/parseLong "x")) (fn [] (subs "ab" 5)) (fn [] (byte-array -1)) (fn [] (pop [])) (fn [] (assert false)) (fn [] (re-pattern "[")) (fn [] (format "%d" "x"))]]
+          (p87e-line h f)))
+      (defmulti p87e-m class)
+      (defmethod p87e-m IllegalArgumentException [e] :iae)
+      (defmethod p87e-m java.util.IllegalFormatException [e] :if)
+      (defmethod p87e-m Error [e] :error)
+      (defmethod p87e-m Exception [e] :exc)
+      (defmethod p87e-m Throwable [e] :thr)
+      (defmethod p87e-m :default [e] :dflt)
+      (defn p87e-mm [f] (p87e-m (p87e-ex f)))
+      (println (mapv p87e-mm [(fn [] (Long/parseLong "x")) (fn [] (subs "ab" 5)) (fn [] (byte-array -1)) (fn [] (pop [])) (fn [] (assert false)) (fn [] (re-pattern "[")) (fn [] (format "%d" "x"))]))
+      (defmulti p87e-e class)
+      (defmethod p87e-e Exception [e] :exc)
+      (defmethod p87e-e :default [e] :dflt)
+      (println (mapv #(p87e-e (p87e-ex %)) [(fn [] (Long/parseLong "x")) (fn [] (assert false))]))
+      (defmulti p87e-t class)
+      (defmethod p87e-t Throwable [e] :thr)
+      (defmethod p87e-t :default [e] :dflt)
+      (println (mapv #(p87e-t (p87e-ex %)) [(fn [] (Long/parseLong "x")) (fn [] (assert false))]))
+    expected: |
+      class java.lang.NumberFormatException | true true true false true | true true true | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IllegalArgumentException) | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IllegalArgumentException)
+      class java.lang.StringIndexOutOfBoundsException | false true true false true | false true true | (java.io.Serializable java.lang.Exception java.lang.IndexOutOfBoundsException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IndexOutOfBoundsException) | (java.io.Serializable java.lang.Exception java.lang.IndexOutOfBoundsException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IndexOutOfBoundsException)
+      class java.lang.NegativeArraySizeException | false true true false true | false true true | (java.io.Serializable java.lang.Exception java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.RuntimeException) | (java.io.Serializable java.lang.Exception java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.RuntimeException)
+      class java.lang.IllegalStateException | false true true false true | false true true | (java.io.Serializable java.lang.Exception java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.RuntimeException) | (java.io.Serializable java.lang.Exception java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.RuntimeException)
+      class java.lang.AssertionError | false false true true true | false false true | (java.io.Serializable java.lang.Error java.lang.Object java.lang.Throwable) | (java.lang.Error) | (java.io.Serializable java.lang.Error java.lang.Object java.lang.Throwable) | (java.lang.Error)
+      class java.util.regex.PatternSyntaxException | true true true false true | true true true | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IllegalArgumentException) | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable) | (java.lang.IllegalArgumentException)
+      class java.util.IllegalFormatConversionException | true true true false true | true true true | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable java.util.IllegalFormatException) | (java.util.IllegalFormatException) | (java.io.Serializable java.lang.Exception java.lang.IllegalArgumentException java.lang.Object java.lang.RuntimeException java.lang.Throwable java.util.IllegalFormatException) | (java.util.IllegalFormatException)
+      [:iae :exc :exc :exc :error :iae :if]
+      [:exc :dflt]
+      [:thr :thr]
