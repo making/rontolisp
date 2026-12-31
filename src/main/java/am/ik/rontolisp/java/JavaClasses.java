@@ -368,6 +368,9 @@ final class JavaClasses {
 	/** The classes of the program's mocks. */
 	final JavaMocks mocks = new JavaMocks(this);
 
+	/** The classes under the assertion classes the program's own AssertJ makes softly. */
+	final JavaSoftProxies soft = new JavaSoftProxies(this);
+
 	private final Map<String, JavaClass> lispNames = new HashMap<>();
 
 	private final Map<JavaClass, Unit> units = new IdentityHashMap<>();
@@ -603,6 +606,13 @@ final class JavaClasses {
 	 * its body, throwing what fails in it.
 	 */
 	boolean softAssertions;
+
+	/**
+	 * Whether the program makes soft assertions of its own AssertJ: it reaches the
+	 * library's class standing for AssertJ's {@code SoftProxies}, the class under each
+	 * assertion class it makes softly written as a mock's is ({@link JavaSoftProxies}).
+	 */
+	boolean softProxies;
 
 	/**
 	 * Whether the program reaches {@code TemporalQueries.chronology()}, so that a date or
@@ -3420,7 +3430,8 @@ final class JavaClasses {
 		}
 		String path = JavaParser.LIBRARY + name.replace('.', '/') + ".java";
 		String text;
-		try (InputStream in = testLibrary(name) && this.ownAssertj ? null : libraryFile(name)) {
+		try (InputStream in = testLibrary(name) && this.ownAssertj && !name.equals(JavaSoftProxies.SOFT_PROXIES) ? null
+				: libraryFile(name)) {
 			if (in == null) {
 				JavaClass found = programClass(name);
 				if (found == null) {

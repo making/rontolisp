@@ -3026,6 +3026,20 @@ final class JavaTests {
 	}
 
 	/**
+	 * What gives a provider of soft assertions the collector of the test: the library's
+	 * class where the library's part of AssertJ answers, the one a soft proxy of the
+	 * program's own AssertJ has where that is read.
+	 */
+	private String delegating() {
+		return this.classes.ownAssertj ? "rontolisp.internal.SoftProxy.delegating(" : SOFT + ".delegating(";
+	}
+
+	/** A new provider of a type, given the test's collector. */
+	private String delegated(JavaType type) {
+		return delegating() + "new " + JavaAnnotations.erasedText(type) + "(), soft)";
+	}
+
+	/**
 	 * The arguments of a method JUnit calls, each given what JUnit gives it.
 	 * @param row what gives a row's arguments, or {@code null} where none is given
 	 */
@@ -3046,7 +3060,7 @@ final class JavaTests {
 				case INFO -> info;
 				case REPETITION -> "repetition";
 				case ROW -> argument(type, p);
-				case SOFT -> SOFT + ".delegating(new " + JavaAnnotations.erasedText(type) + "(), soft)";
+				case SOFT -> delegated(type);
 				case RESOLVED -> resolved(method, p, slots);
 			};
 			if (kind == Given.ROW && slots.level != null) {
@@ -3740,7 +3754,7 @@ final class JavaTests {
 	 * collector; an instance shared by the tests of its class keeps the provider it was
 	 * given first.
 	 */
-	private static List<String> softFields(List<Suite> nest) {
+	private List<String> softFields(List<Suite> nest) {
 		// each field's type and what it is assigned through, and for each type the first
 		// field of a shared instance
 		List<String[]> fields = new ArrayList<>();
@@ -3767,7 +3781,7 @@ final class JavaTests {
 				provider = "soft$" + providers.size();
 				providers.put(type, provider);
 				String shared = kept.get(type);
-				statements.add(type + " " + provider + " = " + SOFT + ".delegating("
+				statements.add(type + " " + provider + " = " + delegating()
 						+ (shared == null ? "" : shared + " != null ? " + shared + " : ") + "new " + type
 						+ "(), soft)");
 			}

@@ -39,6 +39,43 @@ public final class Where {
         return mark == 0 ? "" : "\n\tat " + frame(mark >>> 16) + ':' + (mark & 0xFFFF) + ')';
     }
 
+    // The frames Thread.getStackTrace() answers in a program that makes soft assertions
+    // of its own AssertJ: a JDK's stack is longer than the one frame a mark names, and
+    // AssertJ's GroupTypeDescription reads the frame at depth 5 of it.
+    public static StackTraceElement[] stack() {
+        StackTraceElement[] frames = new StackTraceElement[6];
+        StackTraceElement frame = new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 0);
+        for (int i = 0; i < frames.length; i++) {
+            frames[i] = frame;
+        }
+        return frames;
+    }
+
+    // The frames setStackTrace kept on a throwable, null where it kept none: a program
+    // that makes soft assertions of its own AssertJ has the slot.
+    private static native StackTraceElement[] stored(Throwable thrown);
+
+    // Keeps the frames a throwable is given, for the copy a failure's decoration makes.
+    private static native void store0(Throwable thrown, StackTraceElement[] stackTrace);
+
+    // setStackTrace of a program that makes soft assertions of its own AssertJ: the
+    // frames are kept where getStackTrace answers them.
+    public static void setStackTrace(Throwable thrown, StackTraceElement[] stackTrace) {
+        thrown.setStackTrace(stackTrace);
+        store0(thrown, stackTrace);
+    }
+
+    // The frames Throwable.getStackTrace() answers in a program that makes soft
+    // assertions of its own AssertJ: the ones setStackTrace kept where it kept any, else
+    // the one of its mark.
+    public static StackTraceElement[] framesKept(Throwable thrown) {
+        StackTraceElement[] kept = stored(thrown);
+        if (kept != null && kept.length > 0) {
+            return kept;
+        }
+        return frames(thrown);
+    }
+
     // The frames Throwable.getStackTrace() answers in a run: the one of its mark, none
     // where it has no mark.
     public static StackTraceElement[] frames(Throwable thrown) {

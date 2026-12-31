@@ -4692,14 +4692,12 @@ JDK in the front end's semantics, the library and the host.
     only for the classes those two receivers can be (a hack keeping forName's and a
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
-    `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `new SoftAssertions()` throws `NoClassDefFoundError` where it runs, of the class
-    `SoftProxies`, and the warning says why: Byte Buddy, which could make no class where the
-    program runs, is read from no source path in a run with the program's own AssertJ
-    (`JavaClasses.isPlatform`, 2026-12-31). A `Date` is written and compared as on a JDK
-    (AssertJ's `DateUtil` through `SimpleDateFormat`, 2026-12-25). `JavaTests`' code for the soft extension and
-    `JavaLowering.softCheck` are written for the library's part (the extension with the
-    program's own AssertJ: not measured).
+    `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; a test class
+    without soft assertions whose hard `contains` on a collection fails throws
+    `ArrayIndexOutOfBoundsException`: AssertJ's `GroupTypeDescription` reads
+    `Thread.getStackTrace()[5]`, which answers none there (measured 2026-12-31). A `Date`
+    is written and compared as on a JDK (AssertJ's `DateUtil` through `SimpleDateFormat`,
+    2026-12-25). Soft assertions: "Soft assertions" below.
 - **Where the API is.** JUnit Jupiter (l93; the user's decision on the licences:
   [java-frontend-provenance.md](java-frontend-provenance.md), "A test API under its own
   names") is read from the source path as any library ("A library from the source path"):
@@ -5285,6 +5283,36 @@ JDK in the front end's semantics, the library and the host.
     refused. `SoftAssertionsProvider.assertSoftly(Class, ..)` makes the library's four
     provider classes by name (the program holds no constructors of a library's class to
     reflect on: `Constructor.unknown`) and any other class of the program by reflection.
+  - **The program's own AssertJ** (2026-12-31; pinned by the `tests:` case
+    `the-soft-assertions-of-a-projects-own-assertj-collect-what-fails`, five legs against the
+    oracle): the library's `org.assertj.core.api.SoftProxies` stands for AssertJ's
+    (`JavaClasses.qualified` reads it from the library in an `ownAssertj` run, as
+    `JavaClasses.isPlatform` still refuses Byte Buddy); `rontolisp.internal.SoftProxy` holds
+    the checks' nesting flag and `delegating` (the extension's `new T()`; `Soft` is not
+    reached, so no check is wrapped). `JavaSoftProxies` writes `XAssert$SoftProxies$0` for
+    each concrete assertion class under `AbstractAssert` the program holds a class object
+    of or makes -- AssertJ's `InstanceOfAssertFactories.<clinit>` makes every one, 93
+    classes for a single `assertThat(1)` -- extending it, each AssertJ 3.27 method not
+    final, static or private overridden: public names of AssertJ's changing list and
+    protected `xForProxy` ones call `ProxifyMethodChangingTheObjectUnderTest.intercept`,
+    the unproxied names stay, the rest call `SoftProxy.checked`/`checkedVoid` (a failure
+    collected; the assertion or its type's default answered by the erased return type;
+    nested checks rethrow). `SoftProxies.class0(Class)` lowers to `%soft-proxy-class` (a
+    `cond` over the class objects); the proxy is `public` (the library reflects into a
+    program's nested assertion class). Two slots answer AssertJ's own reads of a real
+    stack, only where `softProxies` (a program without soft assertions compiles as
+    before): `Throwable.frames%` keeps `setStackTrace`'s frames (a decorated failure is a
+    copy, whose mark would name the `assertAll` line; without them every line is added
+    twice), and `Thread.getStackTrace()` answers six `Thread.getStackTrace` frames
+    (`GroupTypeDescription` reads index 5; a `SpliteratorAssert` message names a
+    `spliterator`, AssertJ's `spliterator characteristics`). A failure of a check of a
+    program's own assertion class: the call of `AbstractAssert.removeCustomAssertRelatedElementsFromStackTraceIfNeeded`
+    also calls `Where.calledBy` with the receiver (AssertJ's frame filter, which a real
+    stack answers). Measured: the library-part case's two files (`q/SoftTest`,
+    `q/SoftExtensionTest`) against the oracle on the interpreter, all 1,375 lines equal,
+    93 proxies, 35 s; the new case's two files: class 7,510,970 B (compile 1 m 30 s), wasm
+    4,163,111 B (1 m 45 s), component 4,169,964 B (1 m 48 s); `TotalsTest` wasm 3,986,267
+    B. `SoftProxy.running` is one flag for every thread.
   - **Why a case of its own**: a program that makes a soft assertion lowers every check
     another way, so the main case keeps the plain lowering. (That case with these two
     files, 1,456 class objects, overflowed a 1 MiB stack in the wasm compile: `.todo/n11`.)

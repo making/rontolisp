@@ -50717,6 +50717,920 @@ standalone:
       Results:
 
       Tests run: 16, Failures: 14, Errors: 0, Skipped: 0
+  # The soft assertions doc/en/java/testing.md lists, run against the program's own AssertJ
+  # read from its sources jar: the forms, what is collected and the line under each
+  # failure, as a JDK reports them; its text and report are a JDK's. The check the
+  # subset's part of AssertJ lacks makes the interpreter read the program's own too.
+  - name: the-soft-assertions-of-a-projects-own-assertj-collect-what-fails
+    file: q/OwnSoftTest.java
+    tests: [q.OwnSoftTest, q.OwnSoftExtensionTest]
+    status: 1
+    dependencies:
+      - org.assertj:assertj-core:3.27.7
+    files:
+      q/OwnSoftExtensionTest.java: |
+        package q;
+
+        import org.assertj.core.api.BDDSoftAssertions;
+        import org.assertj.core.api.SoftAssertions;
+        import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
+        import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
+        import org.junit.jupiter.api.AfterEach;
+        import org.junit.jupiter.api.BeforeEach;
+        import org.junit.jupiter.api.MethodOrderer;
+        import org.junit.jupiter.api.Nested;
+        import org.junit.jupiter.api.Test;
+        import org.junit.jupiter.api.TestMethodOrder;
+        import org.junit.jupiter.api.extension.ExtendWith;
+
+        // What AssertJ's extension gives a test with the program's own AssertJ: soft assertions for
+        // its parameters and for its @InjectSoftAssertions fields, all handing their failures to
+        // one collector of the test, and those failures thrown together where the test ends.
+        @ExtendWith(SoftAssertionsExtension.class)
+        @TestMethodOrder(MethodOrderer.MethodName.class)
+        class OwnSoftExtensionTest {
+
+            @InjectSoftAssertions
+            SoftAssertions field;
+
+            @InjectSoftAssertions
+            BDDSoftAssertions bdd;
+
+            @BeforeEach
+            void before() {
+                System.out.println("before: collected " + field.errorsCollected().size());
+                field.assertThat("before").isEqualTo("b");
+            }
+
+            @AfterEach
+            void after() {
+                System.out.println("after: collected " + field.errorsCollected().size() + ", the last check "
+                        + (field.wasSuccess() ? "passed" : "failed"));
+            }
+
+            @Test
+            void a01aParameter(SoftAssertions softly) {
+                System.out.println(softly == field);
+                softly.assertThat(1).isEqualTo(2);
+            }
+
+            @Test
+            void a02aField() {
+                field.assertThat(1).isEqualTo(3);
+            }
+
+            @Test
+            void a03nothingMore(SoftAssertions softly) {
+                softly.assertThat(1).isEqualTo(1);
+            }
+
+            @Test
+            void a04theTestThrows(SoftAssertions softly) {
+                softly.assertThat(1).isEqualTo(4);
+                throw new IllegalStateException("thrown");
+            }
+
+            @Nested
+            class AnInnerClass {
+
+                @InjectSoftAssertions
+                SoftAssertions inner;
+
+                @Test
+                void nested(SoftAssertions softly) {
+                    System.out.println((inner == field) + " " + (inner == softly));
+                    bdd.then(1).isEqualTo(18);
+                }
+
+            }
+
+
+        }
+    source: |
+      package q;
+
+      import java.io.IOException;
+      import java.util.ArrayList;
+      import java.util.List;
+      import java.util.Map;
+      import java.util.Optional;
+      import java.util.function.Consumer;
+
+      import org.assertj.core.api.AbstractAssert;
+      import org.assertj.core.api.AbstractStringAssert;
+      import org.assertj.core.api.AutoCloseableBDDSoftAssertions;
+      import org.assertj.core.api.AutoCloseableSoftAssertions;
+      import org.assertj.core.api.BDDSoftAssertions;
+      import org.assertj.core.api.SoftAssertions;
+      import org.assertj.core.api.SoftAssertionsProvider;
+      import org.assertj.core.api.StringAssert;
+      import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
+      import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
+      import org.junit.jupiter.api.MethodOrderer;
+      import org.junit.jupiter.api.Test;
+      import org.junit.jupiter.api.TestMethodOrder;
+      import org.junit.jupiter.api.extension.ExtendWith;
+
+      import static org.assertj.core.api.Assertions.assertThat;
+      import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
+
+      // The soft assertions doc/en/java/testing.md lists, with the program's own AssertJ read
+      // from its sources (--assertj-from-source-path): the forms, the failures collected and
+      // their messages from a JDK.
+      @TestMethodOrder(MethodOrderer.MethodName.class)
+      class OwnSoftTest {
+
+          @InjectSoftAssertions
+          SoftAssertions field;
+
+          record Person(String name, int age) {
+          }
+
+          static class PersonAssert extends AbstractAssert<PersonAssert, Person> {
+
+              PersonAssert(Person actual) {
+                  super(actual, PersonAssert.class);
+              }
+
+              PersonAssert hasName(String name) {
+                  isNotNull();
+                  if (!actual.name().equals(name)) {
+                      failWithMessage("name %s but %s", name, actual.name());
+                  }
+                  return this;
+              }
+
+              PersonAssert hasTwoNames() {
+                  hasName("x");
+                  hasName("y");
+                  return this;
+              }
+
+              PersonAssert isOld() {
+                  assertThat(actual.age()).isEqualTo(-1);
+                  return this;
+              }
+
+              PersonAssert refuses() {
+                  throw new IllegalStateException("other");
+              }
+
+              int count() {
+                  throw new AssertionError("count failed");
+              }
+
+              boolean flag() {
+                  throw new AssertionError("flag failed");
+              }
+
+              String text() {
+                  throw new AssertionError("text failed");
+              }
+
+              Object object() {
+                  throw new AssertionError("object failed");
+              }
+
+              protected PersonAssert guarded() {
+                  throw new AssertionError("guarded failed");
+              }
+
+              public final PersonAssert sealed() {
+                  throw new AssertionError("final failed");
+              }
+
+              AbstractStringAssert<?> name() {
+                  isNotNull();
+                  return new StringAssert(actual.name());
+              }
+
+          }
+
+          static String said(Throwable thrown) {
+              return thrown.getClass().getName() + ":" + thrown.getMessage();
+          }
+
+          static void shown(String title, Consumer<SoftAssertions> code) {
+              System.out.println("== " + title);
+              SoftAssertions softly = new SoftAssertions();
+              try {
+                  code.accept(softly);
+              }
+              catch (Throwable thrown) {
+                  System.out.println("threw " + said(thrown));
+              }
+              System.out.println(softly.errorsCollected().size() + " collected, the last check "
+                      + (softly.wasSuccess() ? "passed" : "failed"));
+              try {
+                  softly.assertAll();
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+          }
+
+          @Test
+          void a1theExampleOfTheDoc() {
+              SoftAssertions softly = new SoftAssertions();
+              softly.assertThat(1200 + 2 * 450).isEqualTo(2000);
+              softly.assertThat("cup").startsWith("t").endsWith("p").hasSize(4);
+              softly.assertAll();
+          }
+
+          @Test
+          void a2aCheckTheSubsetsPartLacks() {
+              SoftAssertions softly = new SoftAssertions();
+              softly.assertThat("abc").isASCII().isEqualTo("abc");
+              softly.assertAll();
+              System.out.println("a2 passed");
+          }
+
+          @Test
+          void bTheChainGoesOn() {
+              shown("none", softly -> softly.assertThat(1).isEqualTo(1).isPositive());
+              shown("one", softly -> softly.assertThat(1).isEqualTo(2));
+              shown("a chain", softly -> softly.assertThat("abc").isEqualTo("x").startsWith("b").endsWith("c"));
+              shown("described", softly -> {
+                  softly.assertThat(1).as("first %s", "x").isEqualTo(2);
+                  softly.assertThat("a").as("second").isEqualTo("b").withFailMessage("own %d", 3).isEmpty();
+              });
+              shown("what is not an assertion's failure", softly -> softly.assertThat("abc").matches(v -> {
+                  throw new IllegalStateException("thrown");
+              }).isEqualTo("z"));
+          }
+
+          @Test
+          void cWhatIsCollected() {
+              SoftAssertions softly = new SoftAssertions();
+              System.out.println(softly.wasSuccess() + " " + softly.errorsCollected());
+              softly.assertThat(1).isEqualTo(2);
+              softly.assertThat(List.of(1, 2)).as("list").contains(3).hasSize(5);
+              for (Throwable each : softly.errorsCollected()) {
+                  System.out.println(each.getClass().getName());
+              }
+              System.out.println((softly.errorsCollected().get(0) == softly.errorsCollected().get(0)) + " "
+                      + (softly.assertionErrorsCollected().get(0) != softly.assertionErrorsCollected().get(0)));
+              try {
+                  softly.assertAll();
+              }
+              catch (AssertionError all) {
+                  System.out.println(all.getClass().getName());
+                  System.out.println(((org.opentest4j.MultipleFailuresError) all).getFailures().size());
+              }
+              shown("a failure of the test's own", s -> {
+                  Object answered = s.fail("failed %s", "x");
+                  s.fail("with a cause", new RuntimeException("c"));
+                  s.failBecauseExceptionWasNotThrown(IllegalStateException.class);
+                  s.shouldHaveThrown(IllegalArgumentException.class);
+                  System.out.println(answered + " " + s.errorsCollected().get(1).getCause());
+              });
+              shown("collected by hand", s -> {
+                  s.collectAssertionError(new AssertionError("mine"));
+                  s.succeeded();
+                  System.out.println(s.errorsCollected().size() + " " + s.wasSuccess());
+              });
+              shown("a piece of code checked", s -> {
+                  s.check(() -> assertThat(1).isEqualTo(2));
+                  s.check(() -> {
+                  });
+                  s.check(() -> {
+                      throw new IOException("io");
+                  });
+              });
+              shown("another collector's too", s -> {
+                  SoftAssertions other = new SoftAssertions();
+                  other.assertThat(1).isEqualTo(2);
+                  s.assertAlso(other);
+                  System.out.println(other.errorsCollected().size());
+              });
+          }
+
+          @Test
+          void dAssertedWhereTheCodeEnds() {
+              try {
+                  SoftAssertions.assertSoftly(softly -> {
+                      softly.assertThat(1).isEqualTo(2);
+                      softly.assertThat(2).isEqualTo(3);
+                  });
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              SoftAssertions.assertSoftly(softly -> softly.assertThat(1).isEqualTo(1));
+              try (AutoCloseableSoftAssertions softly = new AutoCloseableSoftAssertions()) {
+                  softly.assertThat(1).isEqualTo(2);
+                  softly.assertThat("a").isEqualTo("b");
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try {
+                  BDDSoftAssertions.thenSoftly(softly -> {
+                      softly.then(1).isEqualTo(2);
+                      softly.thenObject("x").isNull();
+                  });
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try (AutoCloseableBDDSoftAssertions softly = new AutoCloseableBDDSoftAssertions()) {
+                  softly.then(List.of(1)).isEmpty();
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              try {
+                  SoftAssertionsProvider.assertSoftly(SoftAssertions.class, softly -> softly.assertThat(1).isEqualTo(3));
+              }
+              catch (AssertionError all) {
+                  System.out.println(said(all));
+              }
+              SoftAssertionsProvider.assertSoftly(BDDSoftAssertions.class, softly -> softly.then(1).isEqualTo(1));
+          }
+
+          @Test
+          void eWhatAPieceOfCodeThrows() {
+              shown("thrown", softly -> {
+                  softly.assertThatThrownBy(() -> {
+                      throw new IllegalStateException("abc");
+                  }).hasMessageStartingWith("x");
+                  softly.assertThatThrownBy(() -> {
+                  }).hasMessageStartingWith("z");
+                  softly.assertThatCode(() -> {
+                      throw new IllegalStateException("abc");
+                  }).hasMessageEndingWith("q");
+              });
+              shown("of a type", softly -> {
+                  softly.assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() -> {
+                  }).withMessageEndingWith("b");
+                  softly.assertThatIllegalStateException().isThrownBy(() -> {
+                      throw new IllegalStateException("abc");
+                  }).withMessageEndingWith("x").withMessageStartingWith("y");
+              });
+              shown("assertThatObject", softly -> softly.assertThatObject("a").isEqualTo("b"));
+          }
+
+          @Test
+          void fAnotherAssertionOfASoftOne() {
+              Person ann = new Person("ann", 3);
+              List<Person> people = List.of(ann, new Person("bob", 5));
+              shown("a property", softly -> softly.assertThat(ann).extracting("name").isEqualTo("x"));
+              shown("a function", softly -> softly.assertThat(ann).as("d").extracting(Person::age).isEqualTo(4));
+              shown("several properties",
+                      softly -> softly.assertThat(ann).extracting("name", "age").containsExactly("x", 3));
+              shown("as an instance",
+                      softly -> softly.assertThat((Object) "abc").asInstanceOf(STRING).startsWith("x"));
+              shown("an element", softly -> {
+                  softly.assertThat(people).first().isEqualTo(1).isEqualTo(2);
+                  softly.assertThat(people).last().isEqualTo(1);
+                  softly.assertThat(people).element(0).isEqualTo(1);
+                  softly.assertThat(people).singleElement();
+              });
+              shown("an optional's value", softly -> softly.assertThat(Optional.of("a")).get().isEqualTo("b"));
+              shown("a cause", softly -> softly.assertThat(new RuntimeException("a", new IllegalStateException("b")))
+                  .rootCause()
+                  .hasMessageStartingWith("c"));
+              shown("a recursive comparison",
+                      softly -> softly.assertThat((Object) "a").usingRecursiveComparison().isEqualTo("b"));
+              shown("no element to answer", softly -> System.out.println(softly.assertThat(new ArrayList<String>()).first()));
+              shown("no instance", softly -> softly.assertThat((Object) 3).asInstanceOf(STRING).startsWith("x"));
+              shown("requirements", softly -> softly.assertThat("abc").satisfies(value -> {
+                  assertThat(value).isEqualTo("x");
+                  assertThat(value).isEqualTo("y");
+              }).isEqualTo("z"));
+              shown("soft assertions in requirements", softly -> softly.assertThat("abc").satisfies(value -> {
+                  softly.assertThat(value).isEqualTo("x");
+                  softly.assertThat(value).isBlank();
+              }).isEqualTo("z"));
+          }
+
+          @Test
+          void gAnAssertionClassOfTheProgram() {
+              Person ann = new Person("ann", 3);
+              shown("a chain",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).hasName("bob").hasName("carl"));
+              shown("checks called by a check",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).hasTwoNames().hasName("z"));
+              shown("an assertion in a check", softly -> softly.proxy(PersonAssert.class, Person.class, ann).isOld().isOld());
+              shown("another exception",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).refuses().hasName("q"));
+              shown("an assertion it answers is no soft one",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).name().isEqualTo("bob"));
+              shown("what a failed check answers", softly -> {
+                  PersonAssert soft = softly.proxy(PersonAssert.class, Person.class, ann);
+                  System.out.println(soft.count() + " " + soft.flag() + " " + soft.text() + " " + (soft.object() == soft)
+                          + " " + softly.proxy(PersonAssert.class, Person.class, null).name());
+              });
+              shown("a protected check",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).guarded().hasName("1"));
+              shown("a final method is no check",
+                      softly -> softly.proxy(PersonAssert.class, Person.class, ann).sealed().hasName("1"));
+          }
+
+          @Test
+          @ExtendWith(SoftAssertionsExtension.class)
+          void iTheExtensionOnATest(BDDSoftAssertions softly) {
+              System.out.println("on a test: " + (field != null));
+              softly.then(1).isEqualTo(5);
+              field.assertThat(1).isEqualTo(6);
+          }
+
+      }
+    stdout: |
+      Running q.OwnSoftTest
+      a2 passed
+      == none
+      0 collected, the last check passed
+      == one
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$bTheChainGoesOn$1(OwnSoftTest.java:142)
+      == a chain
+      2 collected, the last check passed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: "x"
+       but was: "abc"
+      at OwnSoftTest.lambda$bTheChainGoesOn$2(OwnSoftTest.java:143)
+      -- failure 2 --
+      Expecting actual:
+        "abc"
+      to start with:
+        "b"
+      at OwnSoftTest.lambda$bTheChainGoesOn$2(OwnSoftTest.java:143)
+      == described
+      3 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (3 failures)
+      -- failure 1 --
+      [first x] 
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$bTheChainGoesOn$3(OwnSoftTest.java:145)
+      -- failure 2 --
+      [second] 
+      expected: "b"
+       but was: "a"
+      at OwnSoftTest.lambda$bTheChainGoesOn$3(OwnSoftTest.java:146)
+      -- failure 3 --
+      [second] own 3
+      at OwnSoftTest.lambda$bTheChainGoesOn$3(OwnSoftTest.java:146)
+      == what is not an assertion's failure
+      threw java.lang.IllegalStateException:thrown
+      0 collected, the last check passed
+      true []
+      org.opentest4j.AssertionFailedError
+      java.lang.AssertionError
+      java.lang.AssertionError
+      false true
+      org.assertj.core.error.AssertJMultipleFailuresError
+      3
+      == a failure of the test's own
+      null java.lang.RuntimeException: c
+      4 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (4 failures)
+      -- failure 1 --failed x
+      at OwnSoftTest.lambda$cWhatIsCollected$0(OwnSoftTest.java:172)
+      -- failure 2 --with a cause
+      at OwnSoftTest.lambda$cWhatIsCollected$0(OwnSoftTest.java:173)
+      -- failure 3 --IllegalStateException should have been thrown
+      at OwnSoftTest.lambda$cWhatIsCollected$0(OwnSoftTest.java:174)
+      -- failure 4 --IllegalArgumentException should have been thrown
+      at OwnSoftTest.lambda$cWhatIsCollected$0(OwnSoftTest.java:175)
+      == collected by hand
+      1 true
+      1 collected, the last check passed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --mine
+      at OwnSoftTest.lambda$cWhatIsCollected$1(OwnSoftTest.java:179)
+      == a piece of code checked
+      threw java.lang.RuntimeException:java.io.IOException: io
+      1 collected, the last check passed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$cWhatIsCollected$3(OwnSoftTest.java:184)
+      == another collector's too
+      1
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$cWhatIsCollected$6(OwnSoftTest.java:193)
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$dAssertedWhereTheCodeEnds$0(OwnSoftTest.java:203)
+      -- failure 2 --
+      expected: 3
+       but was: 2
+      at OwnSoftTest.lambda$dAssertedWhereTheCodeEnds$0(OwnSoftTest.java:204)
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.dAssertedWhereTheCodeEnds(OwnSoftTest.java:212)
+      -- failure 2 --
+      expected: "b"
+       but was: "a"
+      at OwnSoftTest.dAssertedWhereTheCodeEnds(OwnSoftTest.java:213)
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 2
+       but was: 1
+      at OwnSoftTest.lambda$dAssertedWhereTheCodeEnds$2(OwnSoftTest.java:220)
+      -- failure 2 --
+      expected: null
+       but was: "x"
+      at OwnSoftTest.lambda$dAssertedWhereTheCodeEnds$2(OwnSoftTest.java:221)
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting empty but was: [1]
+      at OwnSoftTest.dAssertedWhereTheCodeEnds(OwnSoftTest.java:228)
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: 3
+       but was: 1
+      at OwnSoftTest.lambda$dAssertedWhereTheCodeEnds$3(OwnSoftTest.java:234)
+      == thrown
+      4 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (4 failures)
+      -- failure 1 --
+      Expecting actual:
+        "abc"
+      to start with:
+        "x"
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$0(OwnSoftTest.java:247)
+      -- failure 2 --
+      Expecting code to raise a throwable.
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$0(OwnSoftTest.java:248)
+      -- failure 3 --
+      Expecting actual not to be null
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$0(OwnSoftTest.java:249)
+      -- failure 4 --
+      Expecting actual:
+        "abc"
+      to end with:
+        "q"
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$0(OwnSoftTest.java:252)
+      == of a type
+      4 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (4 failures)
+      -- failure 1 --
+      Expecting code to raise a throwable.
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$4(OwnSoftTest.java:255)
+      -- failure 2 --
+      Expecting actual not to be null
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$4(OwnSoftTest.java:256)
+      -- failure 3 --
+      Expecting actual:
+        "abc"
+      to end with:
+        "x"
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$4(OwnSoftTest.java:259)
+      -- failure 4 --
+      Expecting actual:
+        "abc"
+      to start with:
+        "y"
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$4(OwnSoftTest.java:259)
+      == assertThatObject
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "b"
+       but was: "a"
+      at OwnSoftTest.lambda$eWhatAPieceOfCodeThrows$7(OwnSoftTest.java:261)
+      == a property
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "x"
+       but was: "ann"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$0(OwnSoftTest.java:268)
+      == a function
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      [d] 
+      expected: 4
+       but was: 3
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$1(OwnSoftTest.java:269)
+      == several properties
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting actual:
+        ["ann", 3]
+      to contain exactly (and in same order):
+        ["x", 3]
+      but some elements were not found:
+        ["x"]
+      and others were not expected:
+        ["ann"]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$2(OwnSoftTest.java:271)
+      == as an instance
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting actual:
+        "abc"
+      to start with:
+        "x"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$3(OwnSoftTest.java:273)
+      == an element
+      5 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (5 failures)
+      -- failure 1 --
+      expected: 1
+       but was: Person[name=ann, age=3]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$4(OwnSoftTest.java:275)
+      -- failure 2 --
+      expected: 2
+       but was: Person[name=ann, age=3]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$4(OwnSoftTest.java:275)
+      -- failure 3 --
+      expected: 1
+       but was: Person[name=bob, age=5]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$4(OwnSoftTest.java:276)
+      -- failure 4 --
+      expected: 1
+       but was: Person[name=ann, age=3]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$4(OwnSoftTest.java:277)
+      -- failure 5 --
+      Expected size: 1 but was: 2 in:
+      [Person[name=ann, age=3], Person[name=bob, age=5]]
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$4(OwnSoftTest.java:278)
+      == an optional's value
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "b"
+       but was: "a"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$5(OwnSoftTest.java:280)
+      == a cause
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting actual:
+        "b"
+      to start with:
+        "c"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$6(OwnSoftTest.java:283)
+      == a recursive comparison
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting actual:
+        "a"
+      to be equal to:
+        "b"
+      when recursively comparing field by field, but found the following difference:
+
+      Top level actual and expected objects differ:
+      - actual value  : "a"
+      - expected value: "b"
+      Compared objects have java types and were thus compared with equals method
+
+      The recursive comparison was performed with this configuration:
+      - no equals methods were used in the comparison EXCEPT for java JDK types since introspecting JDK types is forbidden in java 17+ (use withEqualsForType to register a specific way to compare a JDK type if you need it)
+      - these types were compared with the following comparators:
+        - java.lang.Double -> DoubleComparator[precision=1.0E-15]
+        - java.lang.Float -> FloatComparator[precision=1.0E-6]
+        - java.nio.file.Path -> lexicographic comparator (Path natural order)
+      - actual and expected objects and their fields were compared field by field recursively even if they were not of the same type, this allows for example to compare a Person to a PersonDto (call strictTypeChecking(true) to change that behavior).
+      - the introspection strategy used was: DefaultRecursiveComparisonIntrospectionStrategy
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$7(OwnSoftTest.java:285)
+      == no element to answer
+      null
+      1 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      Expecting actual not to be empty
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$8(OwnSoftTest.java:286)
+      == no instance
+      threw java.lang.AssertionError:
+      Expecting actual:
+        3
+      to be an instance of:
+        java.lang.String
+      but was instance of:
+        java.lang.Integer
+      0 collected, the last check passed
+      == requirements
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "x"
+       but was: "abc"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$11(OwnSoftTest.java:289)
+      -- failure 2 --
+      expected: "z"
+       but was: "abc"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$10(OwnSoftTest.java:291)
+      == soft assertions in requirements
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "x"
+       but was: "abc"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$13(OwnSoftTest.java:293)
+      -- failure 2 --
+      expected: "z"
+       but was: "abc"
+      at OwnSoftTest.lambda$fAnotherAssertionOfASoftOne$12(OwnSoftTest.java:295)
+      == a chain
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --name bob but ann
+      at OwnSoftTest.lambda$gAnAssertionClassOfTheProgram$0(OwnSoftTest.java:302)
+      -- failure 2 --name carl but ann
+      at OwnSoftTest.lambda$gAnAssertionClassOfTheProgram$0(OwnSoftTest.java:302)
+      == checks called by a check
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --name x but ann
+      at OwnSoftTest.lambda$gAnAssertionClassOfTheProgram$1(OwnSoftTest.java:304)
+      -- failure 2 --name z but ann
+      at OwnSoftTest.lambda$gAnAssertionClassOfTheProgram$1(OwnSoftTest.java:304)
+      == an assertion in a check
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: -1
+       but was: 3
+      at OwnSoftTest$PersonAssert.isOld(OwnSoftTest$PersonAssert.java:61)
+      -- failure 2 --
+      expected: -1
+       but was: 3
+      at OwnSoftTest$PersonAssert.isOld(OwnSoftTest$PersonAssert.java:61)
+      == another exception
+      threw java.lang.IllegalStateException:other
+      0 collected, the last check passed
+      == an assertion it answers is no soft one
+      threw org.opentest4j.AssertionFailedError:
+      expected: "bob"
+       but was: "ann"
+      0 collected, the last check passed
+      == what a failed check answers
+      0 false null true null
+      5 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (5 failures)
+      -- failure 1 --count failed
+      at OwnSoftTest$PersonAssert.count(OwnSoftTest$PersonAssert.java:70)
+      -- failure 2 --flag failed
+      at OwnSoftTest$PersonAssert.flag(OwnSoftTest$PersonAssert.java:74)
+      -- failure 3 --text failed
+      at OwnSoftTest$PersonAssert.text(OwnSoftTest$PersonAssert.java:78)
+      -- failure 4 --object failed
+      at OwnSoftTest$PersonAssert.object(OwnSoftTest$PersonAssert.java:82)
+      -- failure 5 --
+      Expecting actual not to be null
+      at OwnSoftTest$PersonAssert.name(OwnSoftTest$PersonAssert.java:94)
+      == a protected check
+      2 collected, the last check failed
+      org.assertj.core.error.AssertJMultipleFailuresError:
+      Multiple Failures (2 failures)
+      -- failure 1 --guarded failed
+      at OwnSoftTest$PersonAssert.guarded(OwnSoftTest$PersonAssert.java:86)
+      -- failure 2 --name 1 but ann
+      at OwnSoftTest.lambda$gAnAssertionClassOfTheProgram$6(OwnSoftTest.java:316)
+      == a final method is no check
+      threw java.lang.AssertionError:final failed
+      0 collected, the last check passed
+      on a test: true
+      Tests run: 9, Failures: 2, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.OwnSoftTest
+      q.OwnSoftTest.a1theExampleOfTheDoc <<< FAILURE!
+
+      Multiple Failures (3 failures)
+      -- failure 1 --
+      expected: 2000
+       but was: 2100
+      at OwnSoftTest.a1theExampleOfTheDoc(OwnSoftTest.java:126)
+      -- failure 2 --
+      Expecting actual:
+        "cup"
+      to start with:
+        "t"
+      at OwnSoftTest.a1theExampleOfTheDoc(OwnSoftTest.java:127)
+      -- failure 3 --
+      Expected size: 4 but was: 3 in:
+      "cup"
+      at OwnSoftTest.a1theExampleOfTheDoc(OwnSoftTest.java:127)
+      	at q.OwnSoftTest.a1theExampleOfTheDoc(OwnSoftTest.java:128)
+      q.OwnSoftTest.iTheExtensionOnATest <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: 5
+       but was: 1
+      at OwnSoftTest.iTheExtensionOnATest(OwnSoftTest.java:325)
+      -- failure 2 --
+      expected: 6
+       but was: 1
+      at OwnSoftTest.iTheExtensionOnATest(OwnSoftTest.java:326)
+      Running q.OwnSoftExtensionTest
+      before: collected 0
+      false
+      after: collected 2, the last check failed
+      before: collected 0
+      after: collected 2, the last check failed
+      before: collected 0
+      after: collected 1, the last check passed
+      before: collected 0
+      after: collected 2, the last check failed
+      Running q.OwnSoftExtensionTest$AnInnerClass
+      before: collected 0
+      true false
+      after: collected 2, the last check failed
+      Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in q.OwnSoftExtensionTest$AnInnerClass
+      q.OwnSoftExtensionTest$AnInnerClass.nested <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: "b"
+       but was: "before"
+      at OwnSoftExtensionTest.before(OwnSoftExtensionTest.java:31)
+      -- failure 2 --
+      expected: 18
+       but was: 1
+      at OwnSoftExtensionTest$AnInnerClass.nested(OwnSoftExtensionTest$AnInnerClass.java:71)
+      Tests run: 4, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in q.OwnSoftExtensionTest
+      q.OwnSoftExtensionTest.a01aParameter <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: "b"
+       but was: "before"
+      at OwnSoftExtensionTest.before(OwnSoftExtensionTest.java:31)
+      -- failure 2 --
+      expected: 2
+       but was: 1
+      at OwnSoftExtensionTest.a01aParameter(OwnSoftExtensionTest.java:43)
+      q.OwnSoftExtensionTest.a02aField <<< FAILURE!
+
+      Multiple Failures (2 failures)
+      -- failure 1 --
+      expected: "b"
+       but was: "before"
+      at OwnSoftExtensionTest.before(OwnSoftExtensionTest.java:31)
+      -- failure 2 --
+      expected: 3
+       but was: 1
+      at OwnSoftExtensionTest.a02aField(OwnSoftExtensionTest.java:48)
+      q.OwnSoftExtensionTest.a03nothingMore <<< FAILURE!
+
+      Multiple Failures (1 failure)
+      -- failure 1 --
+      expected: "b"
+       but was: "before"
+      at OwnSoftExtensionTest.before(OwnSoftExtensionTest.java:31)
+      q.OwnSoftExtensionTest.a04theTestThrows <<< ERROR!
+      java.lang.IllegalStateException: thrown
+      	at q.OwnSoftExtensionTest.a04theTestThrows(OwnSoftExtensionTest.java:59)
+
+      Results:
+
+      Tests run: 14, Failures: 6, Errors: 1, Skipped: 0
   # Compiled keeping the parameters' names (javac -parameters, --java-parameters): every
   # method's and constructor's of the program and of a library read as source -- final
   # ones marked, those the compiler adds named as javac names them (an inner class's
