@@ -332,8 +332,8 @@ given to `spy`. `mockStatic` and `mockConstruction` name theirs in the same ways
 
 | | |
 | --- | --- |
-| Mocked | An interface, an abstract or a concrete class, one of the JDK's too, a `final` class or method, a record; one with `native` methods, whose calls on a mock Mockito's handler answers (`Scanner`, `DateTimeFormatter` and its builder, `Field`, `Method`, `Constructor`, `ClassLoader`); the static methods of a class or an interface (`mockStatic`); the objects a class's constructors make (`mockConstruction`) |
-| Refused where the test runs, by an `UnsupportedOperationException` naming it | A mock with `extraInterfaces`, of an enum, of a local or an anonymous class, or of a type only the running test knows; the static methods of a local class, the construction of a local or an inner one, and both of `String`, `StringBuilder`, `Math` and the boxes; a sealed interface or abstract class, which Mockito refuses on a JDK too (`MethodHandle` is one there) |
+| Mocked | An interface, an abstract or a concrete class, one of the JDK's too, a `final` class or method, a record; one with `native` methods, whose calls on a mock Mockito's handler answers (`Scanner`, `DateTimeFormatter` and its builder, `Field`, `Method`, `Constructor`, `ClassLoader`); the static methods of a class or an interface (`mockStatic`); the objects a class's constructors make (`mockConstruction`), an inner class's too, with the instance around them first among its context's arguments and constructor parameters as a JDK's |
+| Refused where the test runs, by an `UnsupportedOperationException` naming it | A mock with `extraInterfaces`, of an enum, of a local or an anonymous class, or of a type only the running test knows; the static methods of a local class, the construction of a local one, and both of `String`, `StringBuilder`, `Math` and the boxes; a sealed interface or abstract class, which Mockito refuses on a JDK too (`MethodHandle` is one there) |
 
 Where it differs from a JDK:
 

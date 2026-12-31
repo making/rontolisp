@@ -5486,8 +5486,9 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
 - **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
   and abstract classes (Mockito's inline maker refuses these too), a type no call names; the
   static methods and the construction of a class with no source in the library
-  (`JavaClass.intrinsic`) and of a local one, the construction of an inner one, whose constructor
-  takes more than is written.
+  (`JavaClass.intrinsic`) and of a local one; the construction of an inner class made with
+  `outer.super(..)`. An inner class's construction mock takes the instance around it first with
+  the constructor's parameters, as a JDK's context and constructor answer.
   `String`, `Class` and the boxes are refused in Mockito's words, by its own `isTypeMockable`, and so
   are the static methods of `System` and `Thread`.
 - **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one

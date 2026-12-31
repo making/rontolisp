@@ -1003,8 +1003,8 @@ final class JavaMocks {
 
 	/**
 	 * What a mock of the construction of a type's objects is told by, as
-	 * {@link #statics}: {@code null} for a type no mock is of, for an inner class, whose
-	 * constructors take more than they are written with, and for an enum.
+	 * {@link #statics}: {@code null} for a type no mock is of, for an inner class
+	 * extending an inner one, and for an enum.
 	 */
 	@Nullable Bound constructions(JavaClass type, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
@@ -1024,7 +1024,7 @@ final class JavaMocks {
 	private @Nullable Bound bind(JavaClass type, boolean construction, JavaTypes types,
 			Function<JavaClass.Method, @Nullable List<JavaType>> reflected) {
 		if (type.absent != null || type.intrinsic || !JavaProxies.nameable(type) || type.name.equals("java.lang.Thread")
-				|| (construction && (type.isEnum || type.hasOuterInstance()))) {
+				|| (construction && (type.isEnum || type.superOuterGiven))) {
 			return null;
 		}
 		Made mock = construction ? of(type, types, reflected) : null;
@@ -1045,6 +1045,16 @@ final class JavaMocks {
 				// an
 				// enum a compiler writes
 				continue;
+			}
+			if (construction && type.hasOuterInstance()) {
+				// an inner class's constructor takes the instance around it first, which
+				// the type's maker is given first too
+				JavaType outer = types.erased(new ClassType(Objects.requireNonNull(type.outer), List.of()));
+				parameters.add(0, outer);
+				List<JavaType> enclosing = new ArrayList<>();
+				enclosing.add(outer);
+				enclosing.addAll(found);
+				found = enclosing;
 			}
 			if ((construction && method.emitter != null)
 					|| !Stream.concat(parameters.stream(), found.stream()).allMatch(JavaProxies::nameable)) {

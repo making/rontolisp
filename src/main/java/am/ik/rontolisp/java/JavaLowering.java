@@ -4420,8 +4420,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			instance = JavaForms.let(THIS, instance, made);
 		}
 		if (mocked != null && handing != null) {
-			instance = call("if", list(JavaNames.function(mocked.told())),
-					form(JavaNames.function(handing), List.copyOf(parameters)), instance);
+			List<LispVal> given = new ArrayList<>();
+			if (owner.hasOuterInstance()) {
+				given.add(OUTER);
+			}
+			given.addAll(parameters);
+			instance = call("if", list(JavaNames.function(mocked.told())), form(JavaNames.function(handing), given),
+					instance);
 		}
 		LispVal first = initializationOf(owner);
 		if (first != null) {
