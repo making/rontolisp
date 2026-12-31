@@ -231,6 +231,13 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return canonical != null && canonical.isEmpty() && simpleName.isEmpty();
     }
 
+    // a class declared in a block, whose binary name has digits before its simple name,
+    // where a member class's has a dollar sign (JLS 13.1)
+    public boolean isLocalClass() {
+        return canonical != null && canonical.isEmpty() && !simpleName.isEmpty() && (kind & 2) == 0 && !isSynthetic()
+                && name.charAt(name.length() - simpleName.length() - 1) != '$';
+    }
+
     // the class of a lambda's values is the one synthetic class a program holds: the
     // lowering sets a bit above every place in its kind, and a Java source declares none
     public boolean isSynthetic() {
@@ -803,6 +810,16 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     public boolean isMemberClass() {
         return getDeclaringClass() != null;
+    }
+
+    // the method whose code declares a local or an anonymous class, which the subset does
+    // not know; none of any other class
+    public Method getEnclosingMethod() {
+        if (canonical != null && canonical.isEmpty() && !isSynthetic()) {
+            throw new UnsupportedOperationException("getEnclosingMethod() of " + name
+                    + ", a local or an anonymous class, is not supported by the experimental Java subset yet");
+        }
+        return null;
     }
 
     private static native Object enclosing0(Class<?> type);

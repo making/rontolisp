@@ -171,6 +171,14 @@ signatures have to be theirs ([java-frontend.md](java-frontend.md), "Tests of a 
   census's method names; what else is needed is asked of JUnit running under a JDK. The runner
   (`JavaTests`, `TestRun`, `TestSources`) calls JUnit's API and carries none of it; nothing of
   the JUnit Platform or of the Jupiter engine is carried.
+- **Mockito (MIT) and Byte Buddy (Apache-2.0): not in the jar, not read**, as JUnit: a run with
+  mocks compiles Mockito from the program's own source path, and the library implements its public
+  plugin interfaces (`rontolisp.internal.Mocks`). What they have to do is from Mockito's API
+  documentation, `javap` and probes of Mockito 5.24.0 on JDK 25
+  ([java-frontend.md](java-frontend.md), "Mocks"); the messages the library says itself (an
+  abstract method run as a real one, a type no mock is of, a second mock of a type's static methods
+  or construction, one of `System`'s, of an abstract type's construction, an initializer that throws)
+  are what those probes printed.
 - **The Clojure front end's `clojure.core` (EPL-1.0's names): not the same treatment** (judged
   by the session that did l93, not decided by the user). JUnit could leave the jar because a
   program brings the real one and the front end compiles it. `clojure.core` is the language a
@@ -504,10 +512,12 @@ own" is a number of our own, not a JDK's.
 - **k95 `Duration.dividedBy`, a format's relative index, `usePattern`, `namedGroups`, the
   empty collections' fields**: `MatchResult`'s members by name are the defaults its
   documentation states. **A format's control refused before it writes**
-  (`JavaFormatControls`, `%java-format-check`): which flags, widths and precisions a
+  (`JavaFormatControls`, `%java-format-walk`): which flags, widths and precisions a
   conversion takes is the `Formatter` documentation's table; the order of the refusals, their
   words, the text after a `%` that is no specifier and a number past an int are JDK 25's
-  answers (`fmt/`), as the Clojure front end's table of steps was. **The sort of objects**
+  answers (`fmt/`), as the Clojure front end's table of steps was; what a print has written before
+  the argument it is refused at, that a refused control's arguments are evaluated and how a
+  specifier with no argument is spelled are answers to a program of ours. **The sort of objects**
   (`rontolisp.internal.Sorting`, the insertion of `Arrays.merge`): the description of the list
   sort `Arrays.sort`'s documentation names (Tim Peters, `listsort.txt`, a text of CPython's
   source, read as text), what it leaves open settled by the pairs a JDK's comparator is asked
@@ -539,6 +549,11 @@ own" is a number of our own, not a JDK's.
   `VectorWalk.java`, `TableForEach.java`). **When a class is initialized and what a constant
   variable is** (`init/`): JLS 4.12.4, 12.4 and JVMS 6.5 `new`; that a constant read through a
   `null` throws, JDK 25's answer (`Through.java`).
+- **The text of a null object and of a `toString()` that answers null**: JLS 5.1.11 and 15.18.1 for a
+  concatenation, the documentation of `String.valueOf(Object)` and `Objects.toString` for theirs; that
+  a collection's text, `println` and a plain `%s` write its name, and `print`, a width, a precision and
+  a capital conversion refuse it, JDK 25's answers (`java-spec.yaml`:
+  `a-string-concatenation-converts-by-static-type`).
 - **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:
@@ -642,6 +657,10 @@ own" is a number of our own, not a JDK's.
   the domain matching and every refusal's words from JDK 25's answers. The in-memory
   store's name is what `getClass()` answered; its index of the cookies, and the order of
   its answers, are ours (`deviations.md`). The epoch day of a date is our own arithmetic.
+- **q97 `java.util.zip`'s decompressors and checksums**: the formats, the dictionary and
+  the checksums from RFC 1950-1952; the ground of each behaviour, row by row, in
+  `.todo/artefacts/q97-java-util-zip/BEHAVIOUR.md` beside the probes. Whether a further
+  gzip member is read is our own rule (`deviations.md`).
 - **k29 Unicode normalization** (`eval/unicode-normalization.lisp`): written from Unicode
   Standard Annex #15 and the Unicode Standard's sections 3.11 (decomposition, canonical
   ordering, canonical composition) and 3.12 (Hangul by arithmetic); nobody opened OpenJDK's

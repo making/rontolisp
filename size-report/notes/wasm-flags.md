@@ -7,12 +7,12 @@
 | [`programs/hello_world/`](../programs/hello_world) | Write `Hello, World!` to stdout, and nothing else |
 | [`programs/pi_approx/`](../programs/pi_approx) | Approximate pi with the Leibniz series, 1,000,000 terms, to 15 decimal places |
 | [`programs/dom_reactor/`](../programs/dom_reactor) | A browser-facing reactor: four host DOM imports, four exports a page calls, a recursive `fib`. No stdout, no `_start`, nothing to print -- the shape a module takes when the host is a web page |
-| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it with [chipz](https://github.com/froydnj/chipz) 0.8, write the octets to stdout |
+| [`programs/zlib/`](../programs/zlib) | Read gzip data from stdin, decompress it -- the Lisp program with [chipz](https://github.com/froydnj/chipz) 0.8, the Java one with `java.util.zip` -- and write the octets to stdout |
 
-Each but `zlib` is written twice, in Common Lisp and in Java (`(Java)` in the
-table): the same program, checked by the same line. A `.java` file is the Java
-program, and a JDK runs it to the same output -- `java HelloWorld.java`,
-`java PiApprox.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
+Each is written twice, in Common Lisp and in Java (`(Java)` in the table): the
+same program, checked by the same line. A `.java` file is the Java program, and a
+JDK runs it to the same output -- `java HelloWorld.java`, `java PiApprox.java`,
+`java Zlib.java`, and [`JdkPage`](../programs/dom_reactor/JdkPage.java) for
 `dom_reactor`, whose page a JDK does not have.
 
 The two micro programs follow
@@ -39,15 +39,17 @@ imports anything: [`dom.wit`](../programs/dom_reactor/dom.wit), the interface
 So its imports are `page:dom/env`'s `js-log` where the Lisp ones are `env`'s
 `js_log`, and [`host.mjs`](../programs/dom_reactor/host.mjs) answers either.
 
-**There is no `zlib` in Java**: a Java program would decompress with
-`java.util.zip`, which rontolisp's Java library does not have yet.
-
 **`zlib` is the same program as its upstream namesake**, down to the 8192-byte
 input buffer the C and Zig versions use: read all of stdin, inflate, write the
-octets to stdout. Nothing is embedded and nothing is reported, so the row
-measures an inflate state machine over typed bit buffers, the Huffman tables, a
-32 KB window and CRC32, compiled in from a third-party library's unmodified
-sources. It also **carries the runtime, not just the library**: chipz calls
+octets to stdout. Nothing is embedded and nothing is reported.
+
+**The Java row is a decompressor written for this**: rontolisp's own
+`java.util.zip` over a streaming decoder in its runtime, whose input and output
+are a buffer at a time where the Lisp program holds both whole.
+
+**The Lisp row is a third-party library**: an inflate state machine over typed bit
+buffers, the Huffman tables, a 32 KB window and CRC32, compiled in from its
+unmodified sources. It also **carries the runtime, not just the library**: chipz calls
 `apply`, which turns the embedded `eval` runtime on, and uses `catch`/`throw`,
 which puts the module in EH mode -- hence the exception-handling flag at run time
 and why the unoptimized row is hundreds of KB rather than the ~100 KB the inflate
@@ -185,9 +187,9 @@ up.
 ### zlib
 
 Same program in every row -- gzip on stdin, decompressed octets on stdout -- with
-one thing worth keeping in view: the rontolisp row is a dynamic language's whole
-runtime plus a library that pulls in `eval` and exceptions, where the others are
-a decompressor and nothing else.
+one thing worth keeping in view: the rontolisp row in Lisp is a dynamic language's
+whole runtime plus a library that pulls in `eval` and exceptions, where the others,
+the one in Java too, are a decompressor and nothing else.
 
 | Language | WASI | Size (bytes) | What it does |
 | --- | --- | ---: | --- |

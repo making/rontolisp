@@ -47,6 +47,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `:include`; a field named as one above it is the slot `name%n`
   (`JavaClass.Field.slot`), the static type it is read through picking the accessor (`super.x` is
   `this` typed as the class above). A constructor doing nothing is never called.
+- **A program that is Java alone has bare structures** (`(:%bare)`, `JavaLowering.isJavaAlone`: no session, no
+  file Common Lisp loads, no `native` method of a class of the program; 2026-12-30): `toString` prints its
+  objects, so the names of the fields are no data ([instance-syntax.md](instance-syntax.md), "A bare
+  structure"). Where Common Lisp meets an object it prints with its slots, and `json-stringify` reads them.
 - **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
   check their object"; 2026-12-10): a field read or written through null is the table's
   `NullPointerException` whatever the field, so no accessor's failure names it or its class. What
@@ -93,7 +97,9 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   class it uses is refused.
 - **The program is closed, so a call is direct when it can be**: one body under the receiver's
   static type is a plain call, several a `cond` over the structure predicates, deepest owner
-  first, ending in `%java-no-receiver`; a receiver that can be a lambda is tested by `functionp`
+  first, ending in `%java-no-receiver` -- null is a `NullPointerException`, a value an unchecked type
+  argument let through a `ClassCastException` with no message, as where a field is read, so no method's
+  signature is data (2026-12-30: spring-di at the size level 948,606 / 578,389 -> 940,441 / 570,792 raw / gzip -9); a receiver that can be a lambda is tested by `functionp`
   first ("Lambdas" below). `super.m()` and a `private` method are direct.
 - **Overloads** go by the arguments fitting with no boxing, else with it, else as variable arity
   elements, then the one whose parameters convert to every other's, else
@@ -125,9 +131,11 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
 - **`Object`'s methods** through a type none of whose classes declares one are the program-wide
   `%string` / `%equals` / `%hash` (the declaring classes deepest first, then `%java-to-string` /
   `-equals` / `-hash-code`; a structure's identity is a number an `eq` table keeps from the first
-  ask). `super.toString()` / `.equals(o)` / `.hashCode()` with no class above declaring it is the
-  run-time function on `this`, `super.getClass()` (`Name.super.getClass()` too) `getClass()` of
-  the object (`askedForItsClass`), a class read like any other. **A
+  ask), a text only where the type does not tell its classes or the program holds `%string` anyway
+  ("The text of an object whose type tells its classes"). `super.toString()` / `.equals(o)` /
+  `.hashCode()` with no class above declaring it is the run-time function on `this`,
+  `super.getClass()` (`Name.super.getClass()` too) `getClass()` of the object
+  (`askedForItsClass`), a class read like any other. **A
   class compared with a class, or asked its name, is its name**: compared (`==`, `!=`, `.equals`:
   `equal` binary names, `JavaLowering.sameClass`) or before `.getName()` / `.getSimpleName()`,
   `getClass()` and a class literal make no object, elsewhere the class object ("A class as a value"
@@ -299,6 +307,10 @@ the program's own files refused where written.** Asked for YAVI
   signature does not resolve (a lost overload can change a call's pick: `f(null)` beside
   `f(Object)`), and refusing the class (YAVI's `ValidatorBuilder` named `java.time` in its
   `constraint` overloads while the library lacked it: no program would have got past it).
+- **A method takes over the one above it only where it overrides it** (JLS 8.4.8.1;
+  `JavaLowering.takesOver`): a private one overrides none, one of package access is overridden
+  in its package alone. A program's `void more()` in a subclass of a library class took over
+  that class's package-private `boolean more()`, and its reads never ended.
 - **A method of an interface overrides the one of an interface above it among a class's
   supertypes** (JLS 8.4.8), whichever the walk met first (`JavaLowering.methods`,
   `overrides`): Byte Buddy's `InDefinedShape.AbstractBase` calls `getDeclaringType()`, which
@@ -1906,8 +1918,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   lookup naming a member by constants** (`String.class.getMethod("length")`) puts it in
   (`literalLookup`), as GraalVM's native image folds it. Any other use is refused where the
   program runs, the member still found with its types: `invoke of java.lang.String.isBlank() is
-  not supported by the experimental Java subset where the program uses it only by reflection`; a
-  member the library lacks `.. is not supported by the experimental Java subset yet`;
+  not supported by the experimental Java subset where the program uses it only by reflection`, of
+  a member the library lacks too, which the record does not tell from it (below);
   `Object.getClass()` always (it would carry every class's class object, k89).
 - **The representation (measured, m18)**: for the lookups by a name, ONE text of methods and one
   of fields (`%jdk-named-methods`, `%jdk-named-fields`), a line a class by its class object's place
@@ -1915,7 +1927,7 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   a class in `%class-method` and `%class-field` (an `eq` test of some 45 B of wasm, the call) cost
   the shiori 73 KB. A line: `+`/`-` public, the class's test number, a module other than
   `java.base`, `|`, entries `name flags returned index [exceptions]` (fields `name flags type`), the
-  flags `d` default, `l` the library lacks it, `a` the program does not hold it, `uN` its use. The
+  flags `d` default, `a` the program does not hold it, `uN` its use. The
   calls are three functions of a number (`jdkFunctions`): `%jdk-tests` a class's instance test,
   `%jdk-methods` a method's call, `%jdk-fields` a field's read and write; numbered by member, kept
   across a session's buffers (`Session.jdkNumbers`: a `Method` a variable holds calls by its
@@ -1978,12 +1990,18 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   `StringBuilder` is `Object`), though `getMethods` gathers by the JDK's; a JDK's private and
   package members (none usable: `setAccessible` of one is refused under a JDK) and its order of
   `getDeclaredMethods` (ours by name).
+- **A member added to a JDK class of the library moves no byte of a program that does not call
+  it**: the record says `a` of a member the library lacks as of one the program does not hold.
+  With a letter of its own for the first (`l`, until 2026-12-31) the packed data of every
+  program holding the record moved: `AtomicBoolean.getPlain` alone was +106 B of
+  hello-mvcfn-spring's Worker. The letter gone, with seven more such members: that Worker
+  451,809 -> 451,032 B, rest-controller's 1,245,561 -> 1,244,078.
 - Pins: java-spec `a-class-is-a-value` (`jdk()`: the answers above against a JDK's on four
   backends, a template engine's walk to `Enum.name`, a name alone past `Serializable` and `Iterable`
   (and past `Proxy` in `a-program-uses-a-library-read-as-source-from-its-source-path`), the protected members of `AbstractList` and
   `Object.clone` from under and outside, the `String[]` of `split` and an enum's `values()`
   cast and named); `JavaLoweringTest` (`L14`: a member called is in the
-  class's function, one called nowhere `a`, one the library lacks `l`, a member's type and `Class`
+  class's function, one called nowhere or not in the library `a`, a member's type and `Class`
   answer none); `JavaJdkMembersTest` (the table and the algorithms against the JDK).
 
 ## java.lang.reflect.Array and java.lang.invoke (2026-11-25, l65)
@@ -2888,6 +2906,12 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
   java-spec with every such table a text (the threshold 1): the JDK's lines on the four
   backends.
+  **A text of lines has where each group of places begins, not where each line does** (2026-12-30,
+  `linesText`; `%java-text-line`, `Types.line`): 3 digits a place were what no compressor takes. A line is found
+  behind the newlines of its group in front of it, by the backend's own search (`%java-index-of-char`): 16
+  places a group at the size levels, where spring-di is 940,441 / 570,792 -> 937,038 / 567,263, and one
+  elsewhere: 4 would be 15,316 B less of spring-di there, and took a loop over generic signatures from
+  0.140 to 0.170 s of CPU.
   **Rejected (2026-12-08): a text's words written each as one character** (U+0100 up, the
   word at its code less 255 of a text of the words; `%java-text-line`'s three tables over 1
   KB saved): the lines repeat names (`toString` 646 times among Spring's declared methods),
@@ -3930,7 +3954,10 @@ and the annotations of members" above.
   place holds `== null`; `x instanceof C` of a variable and a class of Java source of which the
   program makes no instance, nor of one under it (`isLive`), a class made later lowering the
   asking body again (2026-12-23: hello-mvcfn-spring's Worker 743,400 -> 742,758 B raw, 415,956 ->
-  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). **Trap (2026-12-10)**: the second was once asked of a class's
+  415,323 `gzip -9`; the JDK's own library tests a list's kind so at no cost). A `catch` clause of
+  a dependency's asks the same of its exceptions (`takesNothing`): one whose every class the
+  program makes no instance of, and the run time raises none of, is not lowered (2026-12-31:
+  spring-di `--optimize=size` 1,019,861 -> 1,018,308 raw, 615,415 -> 614,536). **Trap (2026-12-10)**: the second was once asked of a class's
   annotations alone, so Spring's `Nullness` asking a parameter's annotated type for JSpecify's
   `TYPE_USE` `@Nullable` was answered `false`, and `@EnableWebMvc`'s `@Qualifier(..) @Nullable
   ApiVersionStrategy` parameter injected as required (no bean). Cost of the wider census (raw /
@@ -4597,9 +4624,9 @@ JDK in the front end's semantics, the library and the host.
   `java.lang.AssertionError` where the JDK run (opentest4j on its class path) throws
   `org.opentest4j.AssertionFailedError`, 8 `NoSuchMethodError` (`Thread.getStackTrace()` in the
   text of a group's check), 29 another text (a stack trace's frames, the opentest4j classes).
-  **Decided**: the library's part answers `org.assertj` in a run of tests and a project's
-  AssertJ on the source path is not read for it (`JavaClasses.isPlatform`): 14x the module
-  and 5x the compile for ten checks, and fewer messages AssertJ's own.
+  **Decided**: the library's part answers `org.assertj` in a run of tests while it suffices,
+  and a project's AssertJ on the source path is not read for it (`JavaClasses.isPlatform`):
+  14x the module and 5x the compile for ten checks, and fewer messages AssertJ's own.
 - **A project's own AssertJ, as its choice: measured** (AssertJ 3.27.7, JUnit 6.0.3, JDK 25,
   2026-11-29; pinned by the `tests:` case
   `a-project-s-own-assertj-from-its-sources-jar-says-what-it-says-under-a-jdk`, four backends
@@ -4612,6 +4639,16 @@ JDK in the front end's semantics, the library and the host.
   library-origin class). Not "AssertJ on the source path": the plugin puts every test
   dependency's sources jar there. A case naming `org.assertj:assertj-core` in
   `dependencies:` runs so (`Standalone.ownAssertj`).
+  - **A run falls back to it by itself** (2026-12-31, `JavaLowering.lowered`; the case's
+    interpreter leg, `JavaSpecE2eTest.whatThePartOfAssertjLacksIsReadFromTheProgramsOwn`): where
+    what the library's part lacks is refused and AssertJ's sources are on the source path, the
+    lowering starts over against the program's own and says so in a note. A static import and a name
+    under one on demand carry no class to blame, so there the program's own files are asked for the
+    name (`JavaClasses.ownDeclares`, `missingName`): `Assertions.*` is how most tests name it. A
+    library's statement naming such a member, a warning and a throw elsewhere, counts where the
+    program's own code calls the method it is in (`directlyReached`): Spring's `JsonContentAssert`
+    and `MvcTestResultAssert` extend AssertJ's classes, and a run failing where it runs would be
+    worse than a longer one. A project never asks for it, and pays one more reading of its sources.
   - **What decides a failure's class, asked of AssertJ under a JDK** (`probes/jdk/`: a
     loader printing what `Class.forName` asks, AssertJ's public `ConstructorInvoker` and
     `AssertionErrorCreator` given a logging invoker and a watched `MultipleFailuresError`):
@@ -4648,11 +4685,10 @@ JDK in the front end's semantics, the library and the host.
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
     `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; soft
-    assertions: `new SoftAssertions()` throws `ExceptionInInitializerError` where it runs
-    (Byte Buddy's class file version of the running VM: `Java version property is not set`,
-    `System.getProperty` answering `null`; 2026-12-01), and Byte Buddy could not make a class
-    where the program runs anyway (it was refused at compile time until the inference read a
-    bound on the type called on, 2026-11-29). A `Date` is written and compared as on a JDK
+    assertions: `new SoftAssertions()` throws `NoClassDefFoundError` where it runs, of the class
+    `SoftProxies`, and the warning says why: Byte Buddy, which could make no class where the
+    program runs, is read from no source path in a run with the program's own AssertJ
+    (`JavaClasses.isPlatform`, 2026-12-31). A `Date` is written and compared as on a JDK
     (AssertJ's `DateUtil` through `SimpleDateFormat`, 2026-12-25). `JavaTests`' code for the soft extension and
     `JavaLowering.softCheck` are written for the library's part (the extension with the
     program's own AssertJ: not measured).
@@ -4683,8 +4719,8 @@ JDK in the front end's semantics, the library and the host.
   types there, it would compile and be skipped (measured: a `@TempDir` field stayed `null`,
   a `@RepeatedTest` never ran, green). Refused where written, in every file whose classes
   run: an annotation of a package under `org.junit.` that `JavaTests.RAN` does not hold
-  (JUnit 4's included), an element of one it holds that the run does not read, an
-  `@ExtendWith` on an annotation type (JUnit would find it on a field or a parameter too), a
+  (JUnit 4's included), an element of one it holds that the run does not read, an extension
+  the run would not do all of ("Extensions of the program's" below), a
   parameterized test's parameter of JUnit's type (`ArgumentsAccessor`, `Named`), which JUnit
   makes, an `ArgumentsProvider` or `TempDirFactory` the run cannot `new` (`JavaTests.made`:
   abstract, inner, no constructor of no parameter), an `AnnotationConsumer` whose annotation
@@ -5228,9 +5264,9 @@ JDK in the front end's semantics, the library and the host.
     `PER_CLASS` the field keeps its provider and the collector is new each test.
     **A compile error here, a `ParameterResolutionException` of every test under JUnit**:
     soft assertions given to what runs around tests ("Only test methods are supported").
-    Refused: the extension on a method (JUnit: that test, fields too), any other
-    extension, a static or final field, and `SoftAssertionsExtension.getSoftAssertionsProvider`
-    / `getAssertionErrorCollector` (they take an `ExtensionContext`, which a run has none of).
+    Refused: the extension on a method (JUnit: that test, fields too), a static or final
+    field, and `SoftAssertionsExtension.getSoftAssertionsProvider` / `getAssertionErrorCollector`
+    (what they answer is a local of the generated code, no entry of a store).
   - **BDD and the extension on a method** (measured JUnit 6.0.3, AssertJ 3.27.7, 2026-11-28; in
     the same case): `BDDSoftAssertions`, `AutoCloseableBDDSoftAssertions` and their providers
     are the `then..` twins of the standard ones (`thenSoftly` too), a `BDDSoftAssertions`
@@ -5248,6 +5284,217 @@ JDK in the front end's semantics, the library and the host.
     assertion made before its first soft one has no slot for it.
   - Seen, not this item's: `asInstanceOf` beside a property read by name prints `warning:
     the function java.io.FileDescriptor? is undefined` on a compiled leg (`.todo/n10`).
+
+## Extensions of the program's (2026-12-30)
+
+**Invariant: an extension `@ExtendWith` names -- the program's or a library's, on a class, a
+class above, an interface, an annotation type or a test method -- is made and called where
+JUnit Jupiter's engine makes and calls it, through JUnit's own interfaces, and ends a test
+with the exception and the words JUnit does. One a run would not do all of is refused where
+it is written, never skipped. No extension is known by name but AssertJ's: Spring's
+`SpringExtension` is one like another.** Pinned on five legs by the `tests:` case
+`a-run-s-extensions-are-called-where-junit-calls-them-and-its-server-answers-its-client`, whose
+files are the probes and whose text is JUnit 6.1.3's run of them (130 tests), and by
+`JavaSpecE2eTest#whatARunOfTestsDoesNotRunIsRefusedByName`.
+
+- **Two shapes of generated code.** `JavaTests.extended` asks a top-level class once, its
+  `@Nested` classes included. With no extension the code of "Tests of a program" is written as it
+  was, byte for byte. With one, `extendedRun` and `extendedInvocation` hand each part of a class's
+  and of a test's life to a `rontolisp.internal.TestLevel` -- the engine, a class, a template, a
+  test, each inside the one above --, which has the extensions registered, what was thrown and
+  what still runs; `TestStore` is its stores. Rejected: JUnit's engine compiled (its discovery
+  needs class files and `Method.invoke` over every member), and one shape for both (every run of
+  tests would carry the levels).
+- **JUnit's interfaces are implemented by generated classes** (`JavaTests.views`:
+  `ExtensionContext`, `Store`, `ParameterContext`), written against the source path's JUnit, whose
+  versions differ in their members. A member with no answer throws an
+  `UnsupportedOperationException` naming it.
+- **Called**: `JavaTests.CALLED`. An extension implementing another interface of
+  `org.junit.jupiter.api.extension` (`InvocationInterceptor`, `TestInstanceFactory`,
+  `TestTemplateInvocationContextProvider`) is refused; so are `@RegisterExtension` and
+  `@ExtendWith` on a field or a parameter (measured: JUnit registers them after the class's,
+  sorted by `@Order`; not made), and a `TestReporter` parameter.
+- **What the documentation does not say and the case pins** (each measured with JUnit 6.1.3):
+  a type registered twice is made once; the extensions of a disabled class are still made; a
+  `PER_CLASS` instance is made and post-processed before `BeforeAllCallback`; `@AfterAll` runs
+  only where the `@BeforeAll` stage was reached, `AfterAllCallback`s always; an instance whose
+  constructor throws is given to no `TestInstancePreDestroyCallback`; a condition that throws is
+  `ConditionEvaluationException: Failed to evaluate condition [..]`; a class's non-positive
+  `@Timeout` stops it after its conditions, a test's after its instance; a template's
+  conditions are asked for it and again for each run; a store closes what it holds in the
+  reverse order of the puts; every parameter no row gives is offered to every resolver, two
+  that take one are an error naming both with their hash codes.
+- **What an extension reflects on**: the test class, the classes and interfaces of the program
+  above it and those in it keep their members, annotations and parameters
+  (`JavaClasses.reflected`), as an extension looks through them for what annotates them.
+- **Kept different** (`doc/en/java/testing.md`, "Extensions"): soft assertions are checked
+  before every `AfterTestExecutionCallback`; `ExtensionContextException` has no cause; the
+  warnings of a watcher and of a store take one line (`TestLevel.warn`), JUnit's with a stack
+  trace; a resource of the root's store that fails to close ends the run with status 1.
+- **`PER_CLASS` in `PER_METHOD`**: the plain shape makes a new instance of the class around for
+  every test of a `@Nested` class that is `PER_CLASS`; JUnit, and the extended shape, use the
+  one the shared instance was made in.
+
+## A server in a run of tests (2026-12-30)
+
+**Invariant: in a run of tests a `com.sun.net.httpserver.HttpServer` of the program answers the
+program's own `java.net.http` client, on every backend, with the exchange a JDK's sockets give.**
+Pinned by `x/HttpTest.java` of the case above.
+
+- **The interpreter and the JVM** use the host's sockets, as any program does. **A `.wasm`
+  command has no socket to listen on** (a served component's server is the host's
+  `wasi:http/handler`, `servlet-httpserver.md`), so `Context.servesItself()` -- a run of tests
+  compiled for a wasm host with no server of its own, `JavaBoundary.commandServes` false -- puts
+  `rontolisp.internal.Loopback` in the place of the host: the natives of `HttpServing` and `Http`
+  (`JavaIntrinsics.loopback`) call it, a port is an entry of its table (free ones from 49152), a
+  request an `Exchange` both ends hold, answered on a daemon thread. The client asks the table
+  first (`localhost`, `127.*`, `[::1]` at a bound port), then the host: a component's `wasi:http`,
+  so `wasmtime run -S http=y`; a Preview 1 module has none and says to compile `--component`.
+- **Several servers and several starts** in one run (`Context.servesSeveral()`,
+  `HttpServing.second0`): two contexts of Spring's cached beside each other. An application still
+  binds one, and its module is byte-identical.
+- **Only where the program serves and asks**: without a server the client's natives are the
+  host's (`asked("serves")`), without a client nothing of the client's is compiled.
+- **Measured on the JDK for the transport** (`.todo/artefacts/r06-spring-boot-tests/`): a request
+  given a body publisher sends its length, an empty one's 0 too, whatever its method, one of
+  `GET()`, `HEAD()` or `DELETE()` none; a server stopped with
+  a request in hand cuts it, and a GET or HEAD, sent again as the module's
+  `jdk.httpclient.enableAllMethodRetry` documents, finds no server: `ConnectException`.
+
+## Spring's tests in a run (2026-12-30)
+
+**Invariant: the sources of a Spring Boot test pass under `rontolisp test` unchanged, in the way
+a native image runs them: `SpringExtension` is called as any extension, the context is the one
+Spring's AOT engine generated.** No code names Spring but the plugin's `test` goal, which runs the
+engine (`SpringTestAot.java`, a `TestAotProcessor` over the test classes the goal selects) where
+Spring Boot's own `process-test-aot` is not in the build, and puts its sources, resources and
+classes on the source path, ahead of the program's sources (the generated bean definitions are in
+its packages). On the command line the user puts them there.
+
+- **Measured** (a `@SpringBootTest(webEnvironment = RANDOM_PORT)` with `RestTestClient`, Spring
+  Boot 4.2.1, `servlet-httpserver` as the web server, this machine at load 15-30): the engine
+  ~5 s, 491 reflection entries. PASS on the four backends:
+
+  | | compile, wall / CPU / RSS | artifact, raw / gzip -9 | run |
+  |---|---|---|---|
+  | interpreter | -- | -- | 2:00 wall, the context 21.0 s of it |
+  | JVM | 8:19 / 18:59 / 16.7 GB | 77.9 MB of class files | 20.3 s, the context 14.5 s |
+  | Preview 1 | 5:36 / 25:01 / 10.6 GB | 21,710,619 / 5,662,169 | 23.6 s, the context 1.9 s |
+  | component | 5:12 / 24:52 / 10.4 GB | 21,804,202 / 5,688,386 | 17.1 s, the context 1.2 s |
+
+  A wasm run is mostly wasmtime's own compile of the module. 382 statements of the libraries
+  throw where they run, none reached.
+- **The shapes, on the interpreter and in one component of seventeen test classes, each against the
+  JDK's run** (2026-12-31): PASS `RANDOM_PORT` with `RestTestClient` (a record, a `Map` and a text as
+  JSON, a `List` of records and a `ProblemDetail` back) and with `TestRestTemplate`, the mock
+  environment with `MockMvc` (`jsonPath`, `content().json(..)`), `MockMvcTester` and
+  `RestTestClient`, `NONE`, `@WebMvcTest`, `@JsonTest`, `@RestClientTest`, `@SpringJUnitConfig`,
+  `standaloneSetup`, `@TestBean`, `@TestConfiguration` nested and by `@Import`, `@Nested`, a
+  constructor given beans, `@ActiveProfiles`, `@TestPropertySource`, `@DynamicPropertySource`,
+  `@DirtiesContext`, `@LocalServerPort`, `OutputCaptureExtension`, `@RecordApplicationEvents`.
+  `MockMvcTester` alone needs the project's own AssertJ, which the run falls back to: Spring's
+  assertion classes extend and call what the library's part lacks (`AbstractMapAssert`,
+  `AbstractCollectionAssert`, `Failures`, `BasicErrorMessageFactory`, `usingElementComparator`). Its
+  bean is in every context with `MockMvc`, so the part has `AssertProvider`, which a member class of
+  it implements.
+- **A proxy the test asks for**: `ApplicationEvents` is a JDK proxy made where the test runs, which
+  the engine's hints do not name, so `SpringTestAot` registers a proxy of every interface a test
+  class asks a bean of (an `@Autowired` field, a parameter of a constructor or a method).
+- **`@MockitoBean` and `@MockitoSpyBean`** are "Mocks" below.
+- **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
+  `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
+  `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
+  the cause of what its use throws, `AtomicBoolean.getPlain`, `HttpClient.Builder.sslContext` (a
+  method reference naming it is evaluated though no context is ever given),
+  `Class.getEnclosingMethod` (Jackson asks it of a top-level record a body is read into: `null`;
+  of a local or an anonymous class, whose method the subset does not know, it is refused where it
+  runs).
+- **json-smart's writers override `<E extends T> void write(E, ..)` of `Writer<T>`**: such a
+  parameter's erasure is the one of the type the class gives `T` (`JavaLowering.erased`), in the
+  method implemented as in the call.
+
+## Mocks (2026-12-31)
+
+**Invariant: a test written against Mockito passes, or fails with Mockito's words, as under a JDK,
+its Mockito compiled from the program's own source path; what no class written before the program
+runs can do is refused where it runs, by name.** Nothing of the program's says how. Pinned on five
+legs by the `tests:` case `mockito-s-mocks-do-in-a-compiled-run-what-they-do-under-a-jdk`, whose
+text is Mockito 5.24.0's run of the files on JDK 25, and by
+`JavaSpecE2eTest#whatARunOfTestsDoesNotRunIsRefusedByName` (no Mockito on the source path).
+
+- **Where it plugs in**: Mockito's public `org.mockito.plugins.MockMaker` and `MemberAccessor`,
+  implemented by the library's `rontolisp.internal.Mocks`, which Mockito finds as it finds any: the
+  resource `mockito-extensions/<interface>`, answered ahead of every other place's
+  (`JavaMocks.plugin`). So stubbing, verification, matchers, strictness and messages are Mockito's
+  own code. Byte Buddy is never read (`JavaClasses.isPlatform` where `mocks.any()`). The versions of
+  Mockito differ in the type arguments of those interfaces, so `Mocks` has their erased signatures
+  (run with 5.17.0, 5.23.0 and 5.24.0).
+- **One class a mocked type** (`JavaMocks`), Java source written where the program is compiled,
+  `<binary name>$MockitoMock$0` in the type's package: every method a call can find on the mock
+  hands the handler the most specific `Method` of its signature, `$real` runs the type's own. The
+  dispatch is closed-world and what is `final` is a check of the source alone, which a mock's file
+  passes (`JavaMocks.wrote`), so a final class or method is mocked. `equals` and `hashCode` are the object's
+  (measured: told to no handler), the instance is made with no constructor run
+  (`JavaMocks.allocates`, `%class-mock`), a constant field is then read from the object
+  (`JavaMocks.unset`).
+- **Static methods and constructions**: a second class beside the type (`$MockitoStatic$0`,
+  `$MockitoConstruction$0`), which each static method of the type, or the function making an
+  instance (`JavaNames.creator`: `new`, `X::new` and reflection, no `super(..)`), asks first:
+  `$told()` is whether the thread has such a mock open. The real method is a call that passes once
+  (`Mocking.pass`), so what it calls is mocked. A static method the compiler answers in its place
+  (`ZonedDateTime.parse`) has no body to ask: its calls go to that class (`JavaLowering.asking`).
+  Making the mock initializes the type (`%mock-bound`, measured), so no static initializer is told
+  to one. The mocks open are a list of the library's own (`Mocking.Scopes`): the static methods of a
+  collection's class may be the mocked ones.
+- **What is mocked is found where the program is compiled**: the annotations of the program's
+  classes that ask for a mock (`JavaMocks.asks`: `@Mock`, `@Spy`, and one of a library whose file,
+  or the file of an element's type, imports Mockito -- Spring's, by no name), what their elements
+  name, the calls of `Mockito.mock`, `spy`, `mockStatic` and `mockConstruction` by their argument's
+  `Class<T>`, by the element type of the array `mock()` finds its type by (`JavaLowering.reified`),
+  through a method's own `Class` parameter (`JavaMocks.passed`), and the classes an object given to
+  `spy` can be of. Under
+  `RETURNS_DEEP_STUBS`, `RETURNS_MOCKS` or `RETURNS_SMART_NULLS` (their name in a file of the
+  program) also what a call on a mocked type answers. Any other is an
+  `UnsupportedOperationException` naming the type.
+- **What reflection must answer** is declared as metadata would (`JavaMocks.metadata`): the plugins
+  Mockito makes by name (`MockitoPlugins.getDefaultPlugin`, measured), `Class.getModule` and
+  `Module.addReads`, which it calls by reflection on each plugin, the members of what is injected
+  into, `matches` of each argument matcher.
+- **`-> at` lines** are Mockito's reading of `StackWalker`. A run knows the test's own line
+  (`TEST_MARK`); a mock called by the code under test is told by `MOCK_MARK` (`%java-mock-at`): the
+  caller's frame, set around a call of a mocked type's method in code that is not the tests' and
+  0 after it. Mockito's strict stubs compare those files
+  (`PotentialStubbingProblem` only where the other call stands in another file than the stubbing,
+  measured). Where no line of the run's own runs -- an extension making a
+  `@Mock MockedStatic` field -- the walk hands a frame of the run (`TestRun.test`): Mockito throws
+  where it finds no frame but its own.
+- **Kept different**: `getClass()` of a mock of a concrete class is the mock's own class; the
+  `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
+  method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
+  what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
+- **Refused where it runs**: extra interfaces, enums, local and anonymous classes, sealed interfaces
+  and abstract classes (Mockito's inline maker refuses these too), a type no call names, a class of
+  the library with a `native` method, which no override is asked for (`Scanner`, `ClassLoader`); the
+  static methods and the construction of a class with no source in the library
+  (`JavaClass.intrinsic`) and of a local one, the construction of an inner one, whose constructor
+  takes more than is written.
+  `String`, `Class` and the boxes are refused in Mockito's words, by its own `isTypeMockable`, and so
+  are the static methods of `System` and `Thread`.
+- **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one
+  of a library such a file imports, one of the source path in its package). `spring-boot-starter-test`
+  puts its sources on every test's path and Spring's listener resetting mocks names it, which brought
+  its core into a run with no mock (a component of 19,532,000 B +93,863 raw, +27,978 gzip); there
+  (`idle`) it is refused as a class nobody has, and the listener finds none by name, as on a class
+  path without it. Pinned: `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
+- **A program without mocks is byte-identical**; the rules of reflection Mockito needs are the mocks'
+  alone, as each costs a Spring application that never asks: a called intrinsic of `Class` answers by
+  reflection (`inProgram`, spring-di +285 B raw), a class of reflection's own named by another's
+  list has its members (`jdkRow`, +157 B; without it `Module.class.getMethods()` throws a
+  `NullPointerException`), `Module`'s class object, the two frames of `StackWalker`.
+- **Measured** (this machine, load 15-30): 47 tests of Mockito alone, a component of 1,407,354 /
+  602,000 B, compiled in 44 s; four `@WebMvcTest` / `@SpringBootTest` classes with `@MockitoBean`
+  and `@MockitoSpyBean` a component of 21,469,161 / 5,547,997 B, compiled in 5:59 wall, 1,645 s
+  CPU, 12.8 GB, run in 26.5 s.
 
 ## Declarations and statements past the first slice (2026-11-17)
 
@@ -6175,7 +6422,9 @@ measured programs.
   entry form sets `%launched` (the thread and the class) only in a program naming the class
   (`walksStack`, `launchedMain`), so no other program changes; a suite, another thread and a
   static initializer of the main class walk none. Spring Boot's
-  `deduceMainApplicationClass` asks exactly that frame. A walker without
+  `deduceMainApplicationClass` asks exactly that frame. A run of tests with mocks walks two: the
+  code calling `walk`, told where it is compiled (`JavaLowering.WALKS`), and the test's own line, or
+  that of the code calling a mock ("Mocks" above). A walker without
   `RETAIN_CLASS_REFERENCE` refuses `getDeclaringClass` with a JDK's words; a stream kept past
   its walk throws a JDK's `IllegalStateException` (probe `Walk4`). Pinned: java-spec
   `the-class-named-as-the-file-starts-when-the-first-has-no-main`.
@@ -6563,11 +6812,10 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   zero (`native` members over `truncate`, `floor` and `mod`: the longest duration times a
   long takes 128 bits); by one, the duration itself. `Div.java`: 0 of 435 grid lines and 0
   of 400,000 seeded draws differ from that rule; the refusals' words are its answers.
-- **The relative index** (`%java-format-to`): the argument the specifier before took,
+- **The relative index** (`%java-format-walk`): the argument the specifier before took,
   whatever index is written beside the flag; the specifiers with no index count on apart;
   `%n` and `%%` take none. With nothing before it: `MissingFormatArgumentException`, its
-  text the specifier as written without the index (a JDK writes the flags in its own
-  order, `- # + space 0 , ( <`, an index after them: not taken, as before; `deviations.md`).
+  text the specifier without the index.
 - **`usePattern`** (`%regex-matcher-use`, [regex-engine.md](regex-engine.md)) is a new
   matcher of the engine standing where the old one stands. `start()` and `end()` are the
   bounds of the last match, which a JDK keeps while every group is lost (`start(0)` is -1,
@@ -6582,7 +6830,7 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   makes no empty collection and holds none of their classes. A program using the class and
   no field is byte-identical.
 - **A scan written in line was 0.5 to 2.2 KB of wasm a call site**: `position` 474 B (0.9 KB
-  inside `%java-format-to`), `find` 558, `parse-integer` 2,186, where `count`, `search`,
+  inside the walk of a control), `find` 558, `parse-integer` 2,186, where `count`, `search`,
   `remove` and `member` are calls of 80 to 220 B (measured 2026-12-03, a defun of the one
   call each; on the JVM a `position` is 2.8 KB of class). A program of two sites now calls
   one function of each ([position-runtime.md](position-runtime.md)). `java.lisp` tested a format's
@@ -6646,12 +6894,12 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
 - **Where the check is**: `JavaFormatControls` parses every constant control the lowering
   names (`namesFormat`). A program with a control computed where it runs (`everyFormat`), one
   the library formats unseen (`unseenFormat`), a session, or a constant control refused
-  formats through `%java-format-checked` / `%java-format-to-checked`, which run
-  `%java-format-check` over the whole control after the arguments are evaluated
-  (`checksFormats`); any other is the bytes it was. The two parses are one rule written twice,
-  each held to a JDK: the Java one by `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt`
-  (every conversion, every set of flags in both orders, an index none, `1$`, `0$`, a width, a
-  precision, and the syntax's edges), the Lisp one on the four backends by the corpus case
+  has `%java-format-walk` read the whole control for its refusals after the arguments are
+  evaluated, ahead of the walk that writes (`checksFormats`). The two parses are one rule
+  written twice, each held to a JDK: the Java one by
+  `JavaLoweringTest#aConstantControlIsRefusedWhereAJdkRefusesIt` (every conversion, every set
+  of flags in both orders, an index none, `1$`, `0$`, a width, a precision, and the syntax's
+  edges), the Lisp one on the four backends by the corpus case
   `a-formatter-writes-to-an-appendable-and-a-format-has-every-conversion` (every set of at most
   two flags; the full grid, `Grid.java`, was run on the four by hand). `Conversions.check` (a
   refusal of `%h %g %a %t` made where the walk reached it) is gone.
@@ -6685,8 +6933,8 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   point 287 B, `%java-format-one` 258 B); a computed control: 150,394 -> 154,977 / 152,719 ->
   157,281 / 161,004 -> 169,865 (`%java-format-checked-one` 2,335 B, `-steps` 1,216 B with their
   integers declared; 6.4 KB undeclared); catching and formatting: +806 / +682 / +812.
-- **Not made, measured**: a `MissingFormatArgumentException` spelled as a JDK spells it
-  (`%java-format-spelled` reached from `%java-format-to`): +560 B in every program that formats;
+- **Not made, measured**: a `MissingFormatArgumentException` spelled as a JDK spells it by a walk
+  that checks nothing (`%java-format-spelled`): 270 B of a program (2026-12-31);
   a class of the program named in an `IllegalFormatConversionException` (`%java-structure-name`
   from `%java-class-name-or`): +580 B. A print of a format refused at an argument writes
   nothing, where a JDK writes the text before it: `printf` makes the whole text first.
@@ -6703,23 +6951,67 @@ artefacts; [java-frontend-provenance.md](java-frontend-provenance.md)).
   `#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (where the checked entry is lowered),
   `JavaJdkMembersTest` (the three public exceptions).
 
-## A format of a constant control is its pieces (2026-12-30)
+## A format of a known control is its pieces (2026-12-31)
 
-**Invariant: a call whose control is a constant the static types of its arguments decide writes
-what `%java-format` would, without it.** `JavaFormatPieces`: `%s`, `%b` and `%h` of anything, `%d`
-`%x` `%o` of a whole number or a `BigInteger`, `%f` `%e` `%g` of a floating number or a `BigDecimal`,
-`%c` of a `char`, the boxes of these, with every flag, width, precision and index a JDK takes, `%n`,
-`%%`. A control with one part outside that (`%a`, `%t`, `%c` of an `int`, a `Number` under `%d`, a
-`Formattable`'s `%s`), a value the walk refuses or a locale the program makes (`foreignLocales`) goes
-to the walk whole.
+**Invariant: a call whose control the lowering knows writes what `%java-format` would, without
+it.** Known is a constant, each text a conditional, a `switch`, a local or a field of the
+program's own can be (`Context.knownTexts`), and constants joined to whole numbers no wider than an
+`int` (`Context.joinedTexts`). `JavaFormatPieces` writes every conversion with every flag, width,
+precision and index a JDK takes, `%n`, `%%`, but the `%s` of a type that can be a `Formattable` in a
+program that makes one, and a `%t` whose argument's type does not tell its fields. A control with
+one of those two, or a locale the program makes (`foreignLocales`), goes to the walk whole.
 
+- **What the static type does not decide is not the walk's either**: of an `Object`, a `Number` or
+  a `Comparable` under a number's or a character's conversion the run time takes the value or
+  refuses it (`%java-format-whole`, `-double`, `-character`, `-bits`, which the walk's
+  `%java-format-one` and `-float` call too), the library's exact numbers tried first
+  (`Conversions.exact`) where the program makes one; of a type the conversion does not take, the
+  refusal is a constant raise. A control a JDK refuses is its raise after the arguments; a missing
+  argument is one behind the texts before it, spelled as a JDK spells it. A program whose walk no
+  computed control needs has no check for either (`classes.formatRefusals` makes their classes).
+- **A choice of texts** is tested once: by the conditional's own test, bound ahead of the arguments,
+  else by the length of the text where the lengths differ, else by `equal`. Controls of as many
+  conversions as one share them, a text or a conversion that differs an `if` of the two; others are
+  an `if` of the whole formats.
+- **A field's texts** are its declaration's and every assignment's, all known: `private` or
+  package-private, not `volatile`, in a program that is no session and whose reflection writes no
+  field (`declaredTexts`). One that can be `null` is asked after the arguments.
+
+- **A `%t` is the fields its argument's static type has** (`JavaFormatTimes`): what a JDK 25 takes and
+  refuses of each class of `java.time` was asked by a program of ours. A composite (`R T r D F c`) is
+  its letters, a width pads the whole. A `long`'s and a `Date`'s fields are read once
+  (`rontolisp.internal.Dates.fields`), a `Date`'s at each text where the program's own code runs
+  between two. Words of a locale not read as English, and a `Temporal`, an `Object` or a `Calendar`,
+  are the walk's. `%tZ` of `UT`, and of an offset behind `UTC` or `UT`, is `GMT` as a JDK's, walked
+  too; a piece in a program that makes no region holds no formatter for it (`Conversions.regions`).
+- **A walked `%t` holds that formatter in every program that writes a zone.** Asked there too,
+  `Conversions.regions()` (by its class's name: a question of the library's is answered of the class
+  named, or of the current one, so not in a nested class) takes `%tF` of an `Object` from 61,061 to
+  55,139 B and `%tc` of a handed `OffsetDateTime` from 72,141 to 60,481. Not done: a branch lowered
+  only once a region is made has the Boot Worker's classes reached in another order, and its tables of
+  classes, the same bytes in that order, pack to 959 B more (code 109 B less).
+- **A stream or a writer held in a variable is handed the joined text** (`JavaIntrinsics.streamed`,
+  `PrintStream.formatted`), unless a class of the program declares a `printf` or a `format` below its
+  type. Refused at an argument it has written nothing, as the walk has; `System.out`'s own has.
+- **A control joined of texts and numbers** (`"%-" + w + "s"`, `JavaFormatNumbers`) is read with a number
+  of no program's own standing for each, 2,147,480,000 on. What a JDK refuses of zero, of a negative
+  number and of the least `int` is asked of `JavaFormatControls` with each in the number's place, of
+  every two numbers together too, and tested of the number ahead of the first text: zero is a flag
+  or no width, a negative width the flag `-`, a negative precision refused by the character behind
+  the `%`. An index, a width of `%%` or `%n`, a number beside digits: the walk's. The numbers of a
+  local's text are held beside it only where a format reads them (`readsJoined`), and its text is not
+  made where nothing else does. Where the program's walk writes every conversion anyway
+  (`walksEvery`) such a control is the walk's.
 - **The pieces and the walk share a flag's function over the number's text** (`%java-grouped-text`,
   `-signed-text`, `-parenthesized`, `-pointed`, `-zero-pad`, `-cut`, `-pad`): what differs is who asks
-  for it, the lowering or `%java-format-flagged`. Both are held to a JDK by java-spec's
-  `format-renders-the-conversions-programs-write`: `pieces()` writes each conversion by a constant
-  control, and the walk writes the same controls computed. Beside it a grid of every flag, width and
-  precision over each type (35 programs, JDK 25) was run on the interpreter, the JVM and wasm, pieces
-  and walk: the one difference is the width of a character outside the first plane, a JDK's two units.
+  for it, the lowering or `%java-format-flagged`. The walk is held to a JDK by java-spec's
+  `format-renders-the-conversions-programs-write`, whose constant controls of more than three parts are
+  the walk's too (it holds computed ones); the pieces by the standalone
+  `a-format-of-a-known-control-is-written-in-pieces`, which holds no walk. Beside them a grid of every
+  flag, width and precision over each type (35 programs, JDK 25) was run on the interpreter, the JVM
+  and wasm, pieces and walk: the one difference is the width of a character outside the first plane, a
+  JDK's two units. Another, of every letter of `%t` over each class and of computed widths and
+  precisions (5,400 lines), on the four backends: none.
 - `%.nf`, `%.ne` and `%.ng` are `(%shortest-decimal value places)`, `%shortest-scientific` and
   `%shortest-general`, primitives of every backend ([format.md](format.md)); a `BigDecimal`'s are
   `%java-exact-fixed`, `-scientific` and `-general` of its digits (`Conversions.fixed` ..).
@@ -6735,12 +7027,12 @@ to the walk whole.
   (`held`), a mutable object's text after the last argument.
 - `String.format` answers a string of its own (`==` a literal is false, as on a JDK): a lone piece
   that is another's text is copied, a number's is not.
-- **More than four parts go to the walk where the program holds it anyway, for arguments of
-  those kinds** (`walksFormats(arguments)`, and every conversion of the control one the walk has
-  there; a `%.2f` and a `%s` in five parts beside a computed control given an `int` brought the
-  walk a double's half, 33,532 B at `size`, in pieces 22,995): spring-di at `size`, 1,028,651 B
-  before any of this, is 1,028,951 with pieces for every control, and with the walk wherever it
-  is held 1,028,590, from four parts on 1,028,547, from five on 1,028,516.
+- **More than three parts, and an argument only the run tells, go to the walk where the program
+  holds it anyway, for arguments of those kinds** (`walksFormats(arguments)`, and every conversion
+  of the control one the walk has there; a `%.2f` and a `%s` in five parts beside a computed
+  control given an `int` brought the walk a double's half, 33,532 B at `size`, in pieces 22,995).
+  spring-di at `size`, 1,023,971 B before `formatted` of a literal was known: 1,023,979 with four
+  parts in pieces, 1,023,835 with three, 1,023,897 with two.
 - Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /
   24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
   n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /
@@ -6750,9 +7042,43 @@ to the walk whole.
   `String` 37,748 -> 5,594, `%.3s` 28,331 -> 5,298, `%e` 37,291 -> 4,170, `%g` 38,350 -> 4,192, `%+.2f`
   37,282 -> 4,939, `%d` of a `BigInteger` 37,854 -> 7,130, `%.2f` of a `BigDecimal` 47,776 -> 38,522, six
   of them 36,363 -> 5,626.
-- **A local no body assigns is the constant it is declared with** (`Context.knownText`,
-  `classes.assignedVariables`), `final` or not, for the pieces and for what a control names:
-  `String f = "%d items%n"; printf(f, n)` 45,543 -> 4,115 B at `size`.
+- With what the types do not decide (2026-12-31, raw / gzip -9 at `size`, one format printed; the
+  first column is a walk of a constant control):
+
+  | Format | before | after |
+  |---|---|---|
+  | `%c` of an `int` | 18,530 / 10,882 | 4,423 / 2,567 |
+  | `%c` of an `Object` | 25,719 | 4,767 / 2,750 |
+  | `%a` of a `double` | 24,331 | 13,824 / 7,347 |
+  | `%d` of a `Number` | 25,723 | 4,905 / 2,821 |
+  | `%.2f` of a `Number` | 28,954 | 5,035 / 3,048 |
+  | `"%d items".formatted(n)` | 21,778 / 13,001 | 4,109 / 2,329 |
+  | `n == 1 ? "%d item%n" : "%d items%n"` | 21,809 | 4,275 / 2,440 |
+  | a `switch` of three controls | 21,821 | 4,317 / 2,464 |
+  | `static String fmt = "%d items%n"`, never assigned | 21,804 / 13,017 | 4,167 / 2,378 |
+  | a specifier with no argument | 18,543 | 4,312 / 2,459 |
+  | a control a JDK refuses | 21,006 / 12,546 | 3,503 / 2,039 |
+- Of a date, a stream and a computed number (2026-12-31, raw / gzip -9 at `size`, one format printed;
+  the first column is the walk):
+
+  | Format | before | after |
+  |---|---|---|
+  | `%tF` of a `LocalDate` | 46,751 / 27,235 | 15,061 / 8,624 (`%04d-%02d-%02d` of its getters 15,100) |
+  | `%tR` of a `LocalTime` | 45,931 | 9,238 (`%02d:%02d` 10,416) |
+  | `%tc` of a `ZonedDateTime` at `UTC` | 58,521 / 33,410 | 18,099 / 10,410 |
+  | `%tF %<tT` of a `long` | 40,359 / 24,130 | 28,610 / 16,962 |
+  | `out.printf("%d items%n", n)` of a `PrintStream` | 14,475 / 9,009 | 5,406 / 3,113 (`print` 5,406) |
+  | the same of a `PrintWriter` over a `StringWriter` | 20,542 / 12,306 | 14,000 / 7,565 (`print` 13,984) |
+  | `"%" + w + "d%n"` of an `int`, also in a local | 17,494 / 10,944 | 4,856 / 2,751 |
+  | `"%-" + w + "s|%n"` of a `String` | 17,518 | 4,122 / 2,408 |
+  | `"%." + p + "f%n"` of a `double` | 32,743 / 18,842 | 4,388 / 2,652 |
+
+  CPU at the default level: 300,000 of `"row %" + w + "d|%-" + v + "s|%x and %c of%%%n"` 6.7 -> 0.5 s,
+  100,000 of `%tF %<tT %d%n` of a `LocalDateTime` 0.79 -> 0.19, 200,000 of `row %5d|%-8s|%n` to a
+  `PrintStream` 1.06 -> 0.46; walked, both controls as before. Raw at the levels they ship at:
+  spring-di 1,016,016 -> 1,015,987, `rest-controller` 1,240,811 -> 1,240,628, the Boot Worker
+  2,752,121 -> 2,752,029, `hello-mvcfn-spring`, `hello-servlet`, `hello-mvcfn` and the listed Lisp
+  programs identical.
 - **What the walk holds for a computed control is decided by what the program's formats are
   given** (`JavaEmitter.Formatted`, by the static types where each is called; an array given as
   it is may hold anything): no argument at all is `%java-format-bare` (the check, the `%n` and
@@ -6760,10 +7086,31 @@ to the walk whole.
   `more`, `%java-format-flags`, `-hash`, `-float`, last `-none`, which refuses a conversion no
   argument of the program can take; `%s` and `%h` of texts and boxes alone are
   `%java-number-string`, `%java-value-string` and `%java-value-hash`, unless the program asks an
-  object of any class for its text anyway (`objectStrings`). At `size`, from 45.6 KB each:
-  `printf(args[0])` 13,363, `printf("Hello " + args[0] + "%n")` 10,160, a computed control given
-  an `int` or a `String` 21,925, a `double` 33,426 (its `%a` some 3 KB). The walk of a constant
-  control a type does not decide: `%d` of a `Number` 28,299 -> 25,723.
+  object of any class for its text anyway (`objectStrings`).
+- **One function reads a control, twice where it is checked** (`%java-format-walk`, 2026-12-31). What
+  a program's walks differ in (`checked`, `given`, the `sink` of a `Formatter`) is a constant of
+  every call of one program, so `WasmConstantParams` folds it: a walk that checks nothing holds no
+  refusal, one given no argument (`%java-format-bare`) no conversion, and a text is joined where the
+  program has no `Formatter`'s walk and no `Formattable` (else a builder, `%java-format-built`). The
+  text it reads ends in a character no specifier has, so that no place is tested against a length;
+  every integer is declared. The refusals are the first reading's alone: at both, 300,000 formats of
+  five specifiers took 9.8 s of CPU on wasm at the default level, where once is 7.5 (5.4 and 4.2 on
+  the JVM), for 8 to 20 B. Before, the check and the walk each parsed, and the walk's builder and
+  undeclared integers brought a character vector's code and that of integers of any size. Raw /
+  gzip -9 at `size`:
+
+  | A computed control | before | after |
+  |---|---|---|
+  | given an `int` | 21,929 / 13,048 | 17,592 / 10,984 |
+  | given a `double` | 33,448 / 19,028 | 32,784 / 18,831 |
+  | given nothing, `printf(args[0])` | 13,363 / 7,049 | 13,338 / 7,035 |
+  | `"%" + w + "d%n"` | 21,813 / 13,030 | 17,497 / 10,940 |
+  | a method's `String control, Object... args` | 27,880 / 15,822 | 25,723 / 14,693 |
+
+  A walk that checks nothing: `%tF` of a `LocalDate` 46,970 -> 46,823; spring-di 1,019,407 ->
+  1,019,163. 22,042 controls drawn at random over the specifiers' characters, five ways of giving
+  arguments, were a JDK 25's on the four backends but for 27 of a `t` or `T` a digit follows behind a
+  flag or a width, which a JDK names as the character 0.
 - Programs (raw at `size` but the first two, default): `examples/java/shop` 96,044 -> 88,043,
   `http/Server.java` as a component 188,944 -> 178,855, `hello-servlet` 132,183 -> 130,322,
   spring-di 1,025,610 -> 1,023,971. 200,000 formats of random doubles on wasm at the default
@@ -6771,6 +7118,74 @@ to the walk whole.
 - A width is filled from `make-string`, not by `String.repeat`, whose refusal of a negative count
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
+
+## The text of an object whose type tells its classes (2026-12-31)
+
+**Invariant: the text of one class's object brings no other value's.** `%string` ends in
+`%java-to-string`, 10 KB at `size`: a double's digits, every box, an array, a lambda.
+
+- `JavaLowering.told(type)`: a class or an interface of Java source, or a type variable such a one
+  bounds, with no lambda made for one under it and no Lisp value under it. In a program that holds
+  `%string` nowhere (`JavaClasses.objectStrings`) its text is `|C.toString()%s|` -- the test for null,
+  then the one body or `|C.toString()%v|` over the bodies under the type --, the body's call alone
+  where the object is no null; `Object`'s own arm is `%java-identity-string`. A program that holds
+  `%string` calls it: the shorter call, and what it brings is there. A body lowered before another
+  asks the text of any object is lowered again (`toldStrings`).
+- A type under which no class declares `toString()` keeps `(%java-to-string x)`: a function of the type
+  over `%java-identity-string` was 58 B more. A box and a `StringBuilder` are the text of their value
+  by the same rule (`boxString`).
+- **Null** (JLS 5.1.11, 15.18.1): a null object, and a `toString()` that answers null, is `"null"` in a
+  concatenation, `append`, `insert`, a record's text, a plain `%s`, `println`; `toString()`,
+  `String.valueOf(Object)` and `Objects.toString` answer that null, and `print` (`PrintStream`,
+  `PrintWriter`, `IO`), a width, a precision and a capital conversion refuse it with
+  `NullPointerException`. `stringOf` is the first, `textOf` the second (`JavaEmitter.Context`). Not
+  so: a program's `CharSequence` whose `toString()` answers null, which breaks that interface's
+  contract; `PrintWriter.write((String) null)` and a width or a precision of a control the run time
+  walks, which write `null` where a JDK throws.
+- **The test a null-answering `toString()` needs is made only where one can answer it**
+  (`textsPresent`; else `|%text|`, which is `%string` or `"null"`). `presence()`, at the end of a pass
+  thrown away, tells the methods and the locals whose every value is an instance made, a constant, a
+  concatenation, a member that answers none (`JavaIntrinsics.isPresent`, a `toString()` of the library
+  that returns a variable) or a call of such a method: the most of them that hold together. A pass that
+  took one for such and finds it is none lowers again (`JavaClasses.nullable`). A dereference of one
+  makes no test either. A field is never one: `return name;` of a program's class may answer null. Nor
+  is a native of the library (`nativeTexts`), whose text is trusted only where it is read at once:
+  `Matcher.group0` answers null, and nothing says so but the member of its class that asks.
+- **A local that is assigned is dereferenced as `(progn x)`, not as its variable** (`presentLocals`): an
+  emitter reads a receiver that is a bare variable behind the arguments, and
+  `text.charAt((text = "abcdef").length() - 5)` reads the text of before the assignment. One never
+  assigned (`assignedLocals`) stays its variable.
+- Raw / gzip -9 at `size`, one text printed:
+
+  | Program | before | after |
+  |---|---|---|
+  | a record | 14,865 / 7,595 | 4,333 / 2,477 |
+  | a record holding records | 17,465 / 8,829 | 4,582 / 2,614 |
+  | an enum with a body | 18,960 / 9,616 | 7,484 / 4,192 |
+  | a sealed interface | 14,962 / 7,647 | 4,506 / 2,573 |
+  | an exception caught | 24,403 / 13,433 | 13,433 / 7,846 |
+  | a `LocalDate` | 23,852 / 13,068 | 15,735 / 9,074 |
+  | an `Integer` | 13,384 / 6,946 | 3,583 / 2,084 |
+  | a class that declares no `toString()` | 13,410 / 6,918 | the same |
+  | a `List` (its elements are any object) | 26,379 / 14,304 | the same |
+- Programs, none larger (raw / gzip -9): spring-di 1,017,582 / 614,311 -> 1,016,337 / 613,962; the
+  Workers `hello-servlet` 130,154 / 71,635 -> 129,925 / 71,519, `hello-mvcfn` 160,486 / 90,075 ->
+  160,352 / 90,036, `hello-session` 155,489 / 85,400 -> 155,214 / 85,384, `hello-mvcfn-spring`
+  451,003 / 308,842 -> 450,911 / 308,789, `rest-controller` 1,242,419 / 775,510 -> 1,241,134 /
+  775,187, `spring-boot-webmvc` 2,989,903 / 1,798,790 -> 2,986,363 / 1,797,428;
+  `examples/java/shop` 55,639 / 31,252 -> 55,568 / 31,178, `logging` 128,563 / 72,282 -> 128,439 /
+  72,249, `http/Server.java` 96,623 / 52,951 -> 96,565 / 52,933. All but the last hold `%string`
+  anyway: what they lose is tests for null. It costs spring-di one more pass of the front end
+  (2 -> 3, 4.6 s of its compile's 97).
+- Not worth more (spring-di at `size`, 1,017,751 / 614,331 B): with no test for null of a variable at
+  all (8,997 of 13,235) it was 4,619 / 2,544 B less, with none of another form 4,101 / 1,586, with no
+  `(or x "null")` 3,120 / 1,477. What a constructor is given and a field holds would be the next step.
+- **`equals` and `hashCode` through such a type** (raw / gzip -9 at `size`): `%java-equals` is small --
+  `Objects.equals` of two records 3,871 / 2,268 B, `a.equals(b)` 3,797 / 2,229 --, and a record's
+  component of a record's type calls its body. The hash code is not: `hashCode()` of an interface's
+  value 12,007 / 6,096, `Objects.hashCode(p)` 11,667 / 5,918 and `Objects.hash(x, s)` 11,347 / 5,825
+  hold `%java-hash-code`, 7.5 KB more than a record's own (4,184 / 2,427), in a program with no hash
+  map; one with a map holds `%hash` for its keys.
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
@@ -7997,7 +8412,10 @@ Four leads, each measured first (wasm):
   every region 90,405 -> 53,865 characters, one region 517 B more for the lookup. The regions
   are told by their places in the table of rules (`ZoneChanges.place`, `JavaZones.order`), not by
   their ids again, and the root's city that is the last part of the id (356 of 562) is in no
-  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. Not
+  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. The city
+  is the region's own column, a mark in the names that begin with it (`JavaZoneNames.CITY`), so zones
+  of no metazone share their groups (2026-12-30): 570 groups -> 257, 37,827 -> 23,899; spring-di at the size level 937,038 / 567,263 -> 935,053 /
+  565,313 raw / gzip -9. Not
   taken: `Los_Angeles` for `Los Angeles` too (393 B less in rest-controller's packed data, but
   `String.replace` is 900 B of code in a program of one region).
 - **The names read are two tables, short and in full** (`ZoneNames.shorts0`, `fulls0`, 2026-12-25,
@@ -8572,8 +8990,10 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   PrintWriter(System.out)` has no type); `System` as source (every program would hold the
   class and its initialization).
 - **`StandardOutput`** buffers nothing, nor do the direct forms, so their lines keep their
-  order; `close()` flushes and leaves it open (`deviations.md`).
-- **`StandardInput`**: a read of several goes on while `%java-input-more` says so: `listen` on
+  order; its byte writes are `write-byte` / `write-sequence` of the standard stream, octets as
+  they are; `close()` flushes and leaves it open (`deviations.md`).
+- **`StandardInput`**: its byte reads are `read-byte`, octets as they are, its characters
+  `read-char`. A read of several goes on while `%java-input-more` says so: `listen` on
   the interpreter and the JVM, to the line's end on wasm, where `listen` of the standard
   input traps (measured, wasmtime 49 and 51.0.0); so a bulk `System.in.read(buf)` mixed with
   another reader splits otherwise on wasm (`deviations.md`).
@@ -8622,6 +9042,23 @@ it.** The classes: `doc/en/java/classes.md`; files: "Files" below.
   pair's halves appended one `char` at a time are one character on every backend (a JDK: 2
   units); a string constant holding a lone surrogate keeps it on wasm ("The copies of `copyOf`
   and the halves of a surrogate pair").
+
+## java.util.zip (2026-12-30, q97)
+
+**`Inflater` is the decoder of `.kb/fetch-http.md`, "Decompression", counted and worded;
+`InflaterInputStream` feeds it a buffer at a time; `GZIPInputStream` gives it the whole file,
+headers and trailers too, and says what an end of the input means at each phase.** Every
+behaviour with its ground, and what differs from a JDK:
+`.todo/artefacts/q97-java-util-zip/BEHAVIOUR.md`; the visible part in `deviations.md`.
+
+- A `ByteBuffer`'s input is a class of its own (`BufferSupply`), so a program that gives arrays
+  holds no buffer; `CRC32`'s table is made at its first octet, so a `GZIPInputStream`, whose
+  `crc` asks the decoder, holds none.
+- `new GZIPInputStream(System.in, 8192).transferTo(System.out)`
+  (`size-report/programs/zlib/Zlib.java`), raw / gzip -9: `--optimize=size` 33,547 / 18,418,
+  its component 35,162 / 19,226, the default level 106,768 / 32,811; 23 MB of text out of 4.5:
+  wasm 14.1 s at `size`, 4.3 s at the default level, the JVM 6.3 s.
+- **Pinned by** java-spec `java-util-zip-decompresses-what-a-jdk-writes` and the decoder's tests.
 
 ## Files (2026-11-21, k86)
 
@@ -10559,7 +10996,10 @@ object.**
 - **A class object initializes nothing; an enum's constants do**: what holds an enum's class
   object counts as calling its `values()` (`enumValues`), only in a program reaching
   `getEnumConstants` (an `EnumSet` or `EnumMap` names its enum instead: "The enum
-  collections").
+  collections"). `Object.getClass()` counts so for the enums the program makes a constant of
+  (`isLive`), not for one a signature alone names, as every enum the class objects of a JDK
+  class's members' parameters bring in: spring-di `--optimize=size` 1,025,610 -> 1,021,134 raw,
+  618,823 -> 616,031 gzip -9 (2026-12-30).
 - **`==` of two parameterizations no value has both of** is the compiler's `incomparable
   types: Class<String> and Class<Integer>` (`distinctArguments`).
 - **Not the language's** (`deviations.md`): reflection beyond "Annotations read where the
@@ -11029,7 +11469,7 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   stream (8.5 KB).
   - **No print site of the run time's keeps them alone** (2026-12-04; `Throws` 47,843 B, its IR
     compiled back 48,145): every print operator of such a program calls `%print-object-str`
-    (`expandPrintObjectHook`), here from `%java-raise`'s and `%java-no-receiver`'s
+    (`expandPrintObjectHook`), here from `%java-raise`'s
     `(error "~A" ..)`, the loop's `%decimal-piece`, `%struct-type-error` (the checked accessor
     in `getMessage()`), and the `:report` arms of `type-error`, `unbound-slot` and
     `no-applicable-method-error`: the readers of `%java-throwable` are generic functions over
@@ -12574,7 +13014,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
 | `a + b` (int) | `(%mask-signed-field 32 (+ a b))`, a call or a field operand as `(the (signed-byte 32) ..)`; `/` is `truncate` asserted `(integer -2147483648 2147483648)`, `%` `rem` |
 | `int x = v;`, `int f(int p)` | `(let ((x v)) (declare (type (signed-byte 32) x)) ..)`; `(defun .. (p) (declare (type (signed-byte 32) p)) ..)`; a `double` `double-float`, a `float` `single-float` |
 | `a << n`, `a >>> n` | `(ash a n)` wrapped; `(ash (logand a mask) (- n))` wrapped; a variable count `(logand n 31)` |
-| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%double-text d)`, `(%string o)` |
+| `s + x` | `(%string-concat s' x')`, each operand by its type: `(or s "null")`, `(%decimal-piece i)`, `(%java-char-string c)`, `(if b "true" "false")`, `(%double-text d)`, `(%string o)` or, of a type that tells its classes, `(C.toString()%s o)` |
 | `a && b`, `a & b` (boolean) | `(and a b)`; both operands bound first unless the second runs nothing |
 | `x op= v`, `x++` | the place's operands bound once (`let*`) when more than a variable; the result cast to the place's type |
 | `a * b` (long), `a >>> 3` | `(%mask-signed-field 64 (* a b))`; `(logand (ash a -3) 2305843009213693951)` |

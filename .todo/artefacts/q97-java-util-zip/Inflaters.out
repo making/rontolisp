@@ -1,0 +1,109 @@
+an output array the data fills exactly
+  zlib 23 of 23 -> 23 hello hello hello world | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709
+  raw 23 of 23 -> 23 hello hello hello world | rem=0 in=15 out=23 fin=true needs=true dict=false adler=0
+  zlib 23 of 23, the check cut -> 23 hello hello hello world | rem=0 in=18 out=23 fin=false needs=true dict=false adler=1753024709
+    then 5 -> 0  | rem=0 in=18 out=23 fin=false needs=true dict=false adler=1753024709
+    the rest given -> rem=3 in=18 out=23 fin=false needs=false dict=false adler=1753024709
+    then 5 -> 0  | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709
+  nothing, into an empty array -> 0  | rem=0 in=8 out=0 fin=true needs=true dict=false adler=1
+  nothing raw, into an empty array -> 0  | rem=0 in=2 out=0 fin=true needs=true dict=false adler=0
+  no octet asked -> 0  | rem=17 in=4 out=0 fin=false needs=false dict=false adler=1
+    then 100 -> 23 hello hello hello world | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709
+output that waits while no input is left
+  200 of a run of 600 -> 200 | rem=5 in=4 out=200 fin=false needs=false dict=false adler=0
+  200 of a run of 600 -> 200 | rem=3 in=6 out=400 fin=false needs=false dict=false adler=0
+  200 of a run of 600 -> 200 | rem=0 in=9 out=600 fin=true needs=true dict=false adler=0
+  200 of a run of 600 -> 0 | rem=0 in=9 out=600 fin=true needs=true dict=false adler=0
+a malformed stream after octets
+  abc then a bad block into 100 -> THREW java.util.zip.DataFormatException: invalid block type
+    the array -> abc | rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+    again -> THREW java.util.zip.DataFormatException: invalid block type
+    after -> rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+    new input -> THREW java.util.zip.DataFormatException: invalid block type
+  abc then a bad block into 3 -> THREW java.util.zip.DataFormatException: invalid block type
+    the array -> abc | rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+    again -> THREW java.util.zip.DataFormatException: invalid block type
+    after -> rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+    new input -> THREW java.util.zip.DataFormatException: invalid block type
+  abc then a bad block into 2 -> 2
+    the array -> ab | rem=5 in=7 out=2 fin=false needs=false dict=false adler=0
+    again -> THREW java.util.zip.DataFormatException: invalid block type
+    after -> rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+    new input -> THREW java.util.zip.DataFormatException: invalid block type
+  a bad check into 100 -> THREW java.util.zip.DataFormatException: incorrect data check
+    after -> rem=0 in=21 out=23 fin=false needs=true dict=false adler=1753024709
+    again -> THREW java.util.zip.DataFormatException: incorrect data check
+  a bad check into 23 -> THREW java.util.zip.DataFormatException: incorrect data check
+    after -> rem=0 in=21 out=23 fin=false needs=true dict=false adler=1753024709
+    again -> THREW java.util.zip.DataFormatException: incorrect data check
+  a bad check into 22 -> 22 hello hello hello worl | rem=4 in=17 out=22 fin=false needs=false dict=false adler=1605896289
+    after -> rem=4 in=17 out=22 fin=false needs=false dict=false adler=1605896289
+    again -> THREW java.util.zip.DataFormatException: incorrect data check
+  the same, buffers -> THREW java.util.zip.DataFormatException: invalid block type
+    after -> in 9 out 3 | rem=3 in=9 out=3 fin=false needs=false dict=false adler=0
+input
+  5 octets -> 5 hello | rem=12 in=9 out=5 fin=false needs=false dict=false adler=103547413
+    input replaced by the whole again, 100 -> rem=21 in=9 out=5 fin=false needs=false dict=false adler=103547413
+  an array changed after setInput -> THREW java.util.zip.DataFormatException: invalid block type
+  finished -> 23 hello hello hello world | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709
+    new input without reset -> rem=21 in=21 out=23 fin=true needs=false dict=false adler=1753024709
+    inflate -> 0  | rem=21 in=21 out=23 fin=true needs=false dict=false adler=1753024709
+  two streams back to back -> 23 hello hello hello world | rem=21 in=21 out=23 fin=true needs=false dict=false adler=1753024709
+    reset -> rem=0 in=0 out=0 fin=false needs=true dict=false adler=1
+  7 octets of input, 100 -> 4 hell | rem=0 in=7 out=4 fin=false needs=true dict=false adler=68616614
+    one more -> rem=1 in=7 out=4 fin=false needs=false dict=false adler=68616614
+    100 -> 1 o | rem=0 in=8 out=5 fin=false needs=true dict=false adler=103547413
+input as a buffer
+  made -> 0 | rem=21 in=0 out=0 fin=false needs=false dict=false adler=1
+  5 octets -> 5 hello | rem=12 in=9 out=5 fin=false needs=false dict=false adler=103547413 | 9
+  the buffer moved back by the program -> rem=21 in=9 out=5 fin=false needs=false dict=false adler=103547413
+  moved on to its end -> rem=0 in=9 out=5 fin=false needs=true dict=false adler=103547413 | 1   | rem=0 in=9 out=6 fin=false needs=true dict=false adler=140575285
+  read-only, 100 -> 23 hello hello hello world | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709 | 21
+  5 octets, then an array -> 5 hello | rem=12 in=9 out=5 fin=false needs=false dict=false adler=103547413 | 9 | rem=12 in=9 out=5 fin=false needs=false dict=false adler=103547413 | 18  hello hello world | rem=0 in=21 out=23 fin=true needs=true dict=false adler=1753024709
+  output buffer from its position -> 7 10 hello h
+  output buffer with no room -> 0 | rem=17 in=4 out=0 fin=false needs=false dict=false adler=1
+a dictionary
+  raw, the dictionary before -> rem=8 in=0 out=0 fin=false needs=false dict=false adler=0 | 23 hello hello hello world | rem=0 in=8 out=23 fin=true needs=true dict=false adler=0
+  raw, no dictionary -> THREW java.util.zip.DataFormatException: invalid distance too far back
+  raw, a dictionary after 5 octets -> 5 hello | rem=8 in=7 out=5 fin=false needs=false dict=false adler=0 | 18  hello hello world | rem=0 in=15 out=23 fin=true needs=true dict=false adler=0
+  raw, a dictionary after the end -> rem=0 in=15 out=23 fin=true needs=true dict=false adler=0
+  zlib: 0 -> 0  | rem=12 in=6 out=0 fin=false needs=false dict=true adler=436929629
+    0 again -> 0  | rem=12 in=6 out=0 fin=false needs=false dict=true adler=436929629
+    the dictionary -> rem=12 in=6 out=0 fin=false needs=false dict=false adler=436929629
+    100 -> 23 hello hello hello world | rem=0 in=18 out=23 fin=true needs=true dict=false adler=1753024709
+closed
+  state -> 0 true false false
+  setInput -> 21 false
+  setInput of a buffer -> 4 false
+  inflate -> THREW java.lang.IllegalStateException: Inflater has been closed
+  inflate a buffer -> THREW java.lang.IllegalStateException: Inflater has been closed
+  inflate a read-only buffer -> THREW java.nio.ReadOnlyBufferException: null
+  end again, close -> 
+  closed after its end: finished -> true 0
+  closed while it needs a dictionary -> true 0
+  is AutoCloseable -> true
+counts octet by octet: size of the output array; then after each call: octets in, out
+  zlib level 0 1736 octets, by 1: 8/1 9/2 10/3 11/4 12/5 13/6 ... 1725 calls, sum 1715742467911370026
+  zlib level 0 1736 octets, by 7: 14/7 21/14 28/21 35/28 42/35 49/42 ... 247 calls, sum -7492530760562185269
+  zlib level 0 1736 octets, by 100: 107/100 207/200 307/300 407/400 507/500 607/600 ... 18 calls, sum -7131329679659738211
+  zlib level 0 1736 octets, by 700: 707/700 1407/1400 1736/1725 ... 3 calls, sum 724780
+  zlib level 1 400 octets, by 1: 40/1 41/2 42/3 43/4 44/5 44/6 ... 1725 calls, sum 5695265390941791128
+  zlib level 1 400 octets, by 7: 45/7 50/14 52/21 57/28 59/35 64/42 ... 247 calls, sum -8102795481794785761
+  zlib level 1 400 octets, by 100: 78/100 99/200 120/300 140/400 158/500 177/600 ... 18 calls, sum 968209061409273379
+  zlib level 1 400 octets, by 700: 196/700 332/1400 400/1725 ... 3 calls, sum 199048
+  zlib level 9 356 octets, by 1: 41/1 42/2 43/3 43/4 44/5 45/6 ... 1725 calls, sum 8082519194171888010
+  zlib level 9 356 octets, by 7: 45/7 50/14 52/21 58/28 61/35 65/42 ... 247 calls, sum 6555185971756208690
+  zlib level 9 356 octets, by 100: 81/100 103/200 123/300 140/400 154/500 169/600 ... 18 calls, sum 2745254673447023055
+  zlib level 9 356 octets, by 700: 185/700 295/1400 356/1725 ... 3 calls, sum 187286
+  raw level 0 1730 octets, by 1: 6/1 7/2 8/3 9/4 10/5 11/6 ... 1725 calls, sum -7666886597228462940
+  raw level 0 1730 octets, by 7: 12/7 19/14 26/21 33/28 40/35 47/42 ... 247 calls, sum -3804466980398218619
+  raw level 0 1730 octets, by 100: 105/100 205/200 305/300 405/400 505/500 605/600 ... 18 calls, sum -4271273976669628071
+  raw level 0 1730 octets, by 700: 705/700 1405/1400 1730/1725 ... 3 calls, sum 722790
+  raw level 1 394 octets, by 1: 38/1 39/2 40/3 41/4 42/5 42/6 ... 1725 calls, sum -3687363674198041838
+  raw level 1 394 octets, by 7: 43/7 48/14 50/21 55/28 57/35 62/42 ... 247 calls, sum -4414731701630819111
+  raw level 1 394 octets, by 100: 76/100 97/200 118/300 138/400 156/500 175/600 ... 18 calls, sum 3828264764399383519
+  raw level 1 394 octets, by 700: 194/700 330/1400 394/1725 ... 3 calls, sum 197058
+  raw level 9 350 octets, by 1: 39/1 40/2 41/3 41/4 42/5 43/6 ... 1725 calls, sum -1300109870967944956
+  raw level 9 350 octets, by 7: 43/7 48/14 50/21 56/28 59/35 63/42 ... 247 calls, sum -8203494321789376276
+  raw level 9 350 octets, by 100: 79/100 101/200 121/300 138/400 152/500 167/600 ... 18 calls, sum 5605310376437133195
+  raw level 9 350 octets, by 700: 183/700 293/1400 350/1725 ... 3 calls, sum 185296

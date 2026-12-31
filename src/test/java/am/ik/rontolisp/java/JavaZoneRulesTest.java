@@ -672,14 +672,15 @@ class JavaZoneRulesTest {
 		// many regions write it, and what a JDK reads as each -- a name a JDK reads as a
 		// region the program does not hold read as the one it holds that writes it.
 		JavaZoneNames names = JavaZoneNames.shipped();
-		assertThat(names.written(List.of("Asia/Tokyo")))
-			.startsWith("GMT+09:00\u0001\u0001GMT+10:00\u0001\u0001GMT+09:00\u0001\u0002JST\u0001")
+		assertThat(names.written(List.of("Asia/Tokyo"))).startsWith(
+				"GMT+09:00\u0001\u0004 (+0)\u0001GMT+10:00\u0001\u0004 (+1)\u0001GMT+09:00\u0001\u0004\u0002JST\u0001")
 			.contains("\u0001Japan Standard Time\u0001")
-			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0002");
-		// (a city is written where it is not the last part of the id)
+			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0001\u0002");
+		// (a city is written where it is not the last part of the id, and is
+		// JavaZoneNames.CITY in the names that begin with it)
 		assertThat(names.written(List.of("Europe/Berlin", "Europe/Paris")))
-			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0002" + "0\u00011\u00012\u00012\u0001\u0002");
-		assertThat(names.written(List.of("America/St_Johns"))).contains("\u0001St. John\u2019s\u0002");
+			.endsWith("\u00030\u00011\u00012\u00012\u0001\u0001\u0002" + "0\u00011\u00012\u00012\u0001\u0001\u0002");
+		assertThat(names.written(List.of("America/St_Johns"))).contains("\u0001St. John\u2019s\u0001\u0002");
 		// (a name read alike in English, British and Canadian is one entry, N its kinds;
 		// the short names are a table of their own)
 		assertThat(names.read(List.of("Asia/Tokyo"), true)).contains("\u0001N0Japan Standard Time\u0001")
@@ -690,7 +691,7 @@ class JavaZoneRulesTest {
 		assertThat(names.read(List.of("Africa/Accra", "Africa/Abidjan", "Europe/London"), true))
 			.contains("J2Accra Time\u0001")
 			.contains("\u0002\u0002");
-		assertThat(names.written(null)).hasSizeLessThan(38_000);
+		assertThat(names.written(null)).hasSizeLessThan(24_000);
 		assertThat(names.read(null, true)).hasSizeLessThan(23_000);
 		assertThat(names.read(null, false)).hasSizeLessThan(1_400);
 		// A session goes on holding what a buffer named: the zone lives on in a variable.

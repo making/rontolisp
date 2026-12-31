@@ -83,8 +83,14 @@ interface JavaEmitter {
 	/** What a member asks of the lowering it is called from. */
 	interface Context {
 
-		/** A value as text, as string concatenation makes it. */
+		/** A value as text, as string concatenation makes it: no {@code null}. */
 		LispVal stringOf(Typed value, int pos);
+
+		/**
+		 * A value as text, as {@code String.valueOf} makes it: {@code null} where the
+		 * {@code toString()} of an object answers it.
+		 */
+		LispVal textOf(Typed value, int pos);
 
 		/**
 		 * The arguments a call's variable arity took, by the array made of them: each as
@@ -99,6 +105,12 @@ interface JavaEmitter {
 		 * kind these are of.
 		 */
 		boolean walksFormats(List<Typed> arguments);
+
+		/**
+		 * {@link #walksFormats} where the walk writes every conversion: a control of the
+		 * program's is one only the run knows.
+		 */
+		boolean walksEvery(List<Typed> arguments);
 
 		/**
 		 * Whether the program can have a thread beside the one it starts on, which can
@@ -116,6 +128,13 @@ interface JavaEmitter {
 		 * A call of one of {@code Object}'s methods no class of the receiver declares.
 		 */
 		LispVal objectMethod(String signature, Typed receiver, Invocation call);
+
+		/**
+		 * A call of an instance method with no parameter, by its name, of the class of
+		 * the library's Java source a receiver's type names.
+		 * @param receiver the receiver, no {@code null}
+		 */
+		Typed asks(Typed receiver, String name);
 
 		/**
 		 * {@code Object.clone()} of a receiver of a class around the call or under one,
@@ -174,6 +193,12 @@ interface JavaEmitter {
 		LispVal testChecks();
 
 		/**
+		 * Where the code calling a mock stands, as a mark of a run of tests: 0 for the
+		 * run's own files, and in a program without mocks.
+		 */
+		LispVal mockMark();
+
+		/**
 		 * Records that the program sets or clears a system property, by a constant key or
 		 * ({@code null}) a computed one: what read a property before is lowered again.
 		 */
@@ -220,6 +245,13 @@ interface JavaEmitter {
 		 * for calling them. The program is closed, so the answer is the program's.
 		 */
 		boolean declaresBelow(String className, Set<String> names);
+
+		/**
+		 * Whether a class below one of the library's that is none of its own -- the
+		 * program's, or a library's on its source path -- declares an instance method of
+		 * a name.
+		 */
+		boolean givenOutside(String className, String name);
 
 		/**
 		 * A call of an instance member with no parameter of a class whose values are Lisp
@@ -349,6 +381,30 @@ interface JavaEmitter {
 		boolean repliesOnTheStack();
 
 		/**
+		 * Whether a server the program makes answers the program's own client, over the
+		 * library's {@code Loopback}: a run of tests on a target whose commands take no
+		 * request ({@link JavaBoundary#commandServes}).
+		 */
+		boolean servesItself();
+
+		/**
+		 * Whether servers can be bound beside each other: in a run of tests, but for a
+		 * wasm module whose requests its host's one server hands it ({@code --native}).
+		 */
+		boolean servesSeveral();
+
+		/**
+		 * Whether the program's client asks such a server first: where the program makes
+		 * one.
+		 */
+		boolean asksItself();
+
+		/**
+		 * Whether the target has a transport for a request the program sends its host.
+		 */
+		boolean fetches();
+
+		/**
 		 * Whether the program reads the static field whose initializer is being lowered.
 		 */
 		boolean wantedField();
@@ -374,10 +430,42 @@ interface JavaEmitter {
 		String libraryText(String className, String field);
 
 		/**
-		 * The text an expression has whatever the program does: a constant's, or that a
-		 * local variable no body assigns is declared with; {@code null} for any other.
+		 * The texts an expression can have whatever the program does: a constant's alone,
+		 * those a conditional or a switch of constants chooses among, those a local
+		 * variable or a field is declared with and assigned where every one of them is
+		 * known so; {@code null} for any other expression. A field's can be {@code null}
+		 * too, ahead of its first ({@link #holdsNull}).
 		 */
-		@Nullable String knownText(Typed text);
+		@Nullable List<String> knownTexts(Typed text);
+
+		/**
+		 * What a text only the run knows is joined of, in order, where that is texts
+		 * known here, each a {@code String}, and whole numbers no wider than an
+		 * {@code int}, each a {@code Typed}: a concatenation, or a local declared with
+		 * one nothing assigns, of which {@link #readsJoined} is told; {@code null} for
+		 * any other expression.
+		 */
+		@Nullable List<Object> joinedTexts(Typed text);
+
+		/**
+		 * Tells that a text is read as its {@link #joinedTexts}: the numbers a local is
+		 * declared with are read where it is, not where it is declared.
+		 */
+		void readsJoined(Typed text);
+
+		/**
+		 * Which of its {@link #knownTexts} a conditional or a switch of constants
+		 * chooses, asked without making the text: a form answering the text's place among
+		 * them, or, of two, whether it is the first; {@code null} for an expression of
+		 * any other form.
+		 */
+		@Nullable LispVal choice(Typed text, List<String> texts);
+
+		/**
+		 * Whether an expression of {@link #knownTexts} can be {@code null} instead: a
+		 * field's read.
+		 */
+		boolean holdsNull(Typed text);
 
 		/**
 		 * Notes what a text given where this is called names: a known one's by itself;
@@ -430,6 +518,12 @@ interface JavaEmitter {
 		boolean formats(Formatted kind);
 
 		/**
+		 * Whether a value of a type can be a text or a box, of whatever class: one of
+		 * {@code Object}, {@code Number}, {@code Comparable}, of a type variable.
+		 */
+		boolean holdsBoxes(JavaType type);
+
+		/**
 		 * The function a format the run time walks makes {@code %s} of an argument by:
 		 * {@link #stringFunction}, or one that knows a text and the boxes alone where the
 		 * program's formats are given nothing else.
@@ -460,6 +554,12 @@ interface JavaEmitter {
 		 * {@code #} for {@code %#s}.
 		 */
 		boolean namesConversion(char conversion);
+
+		/**
+		 * Notes that a format written in pieces can raise a refusal of this class where
+		 * this is called: a {@code catch} above it makes the class.
+		 */
+		void raisesRefusal(String exception);
 
 		/**
 		 * Whether a format of the program checks its control where it runs: one of its

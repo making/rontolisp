@@ -49,8 +49,20 @@ site. Numbers: `.kb/string-write-runtime.md`, "In place".
 - **A read of a string's bytes tests the frame**: a symbol's name is a `TYPE_STRING` without the
   quotes, and `(char 'sym 0)` is a type-error.
 - **The arm clears the operator register**, as `_idx_in` does on its success.
-- `aref` / `elt` of a string in string form still goes by `_idx_ref` and `_arr_get`, 46 ns against
-  19 for `char`.
+- **An `aref` nothing pins the kind of has one call behind its inline arm, of `_vec_ref`**
+  (`WasmArrayRuntimeBuilder.buildVectorRefBody`, `WasmArrayCompiler.emitVectorRef`; a fused tree's
+  fallback too): a string's element, the byte in place as above or by the cursor
+  (`WasmStringRuntimeBuilder.emitStringElement`), then what every site had in line, `_idx_ref` and the
+  dispatch over the other representations. A read in ns, its loop included, the least of seven, before and
+  now (2026-12-31): a string in string form 46 -> 24, by `elt` 70 -> 42 (`char` 16); of 3-byte characters
+  49 -> 39; a view, for the call and the tests that fail, 35 -> 43 of a string and 40 -> 56 of a vector.
+  With `_vec_to_list` ([seq-conversion-runtime.md](seq-conversion-runtime.md)), raw at the default level:
+  zlib 80,826 -> 79,176; 77 small programs of `ci-spec.yaml` 5,069,470 -> 5,056,410, 29 of them smaller and
+  32 larger, by 236 B at most; at `--optimize=off`, where the wrappers of the built-ins stay, -4.5 KB.
+  Tried at the size levels and not taken: zlib -140 B, jzon -22, hello-clack +84, httpbin +34.
+- **A lowering reads an element by `aref` alone**, a string one more vector to it: `position` / `find` and
+  `map` asked `stringp` and had a `char` beside it (raw at the size level: `bench-report/heldout/words.lisp`
+  10,135 -> 9,992, a jzon parse and stringify -32, the Workers -13).
 
 ## WASM: the string carries its own cursor
 `TYPE_STRING` (rec-group type 4) gained three `(mut i32)` fields:

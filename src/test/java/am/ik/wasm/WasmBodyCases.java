@@ -108,9 +108,10 @@ final class WasmBodyCases {
 	 * slots } whose fields functions store, 3 struct { i64 }, the box; 4 (i64) -> eqref,
 	 * 5 (eqref) -> i64, 6 (eqref) -> (i64, i32), 7 (eqref) -> eqref, 8 a case's, 9
 	 * (eqref) -> i32, 10 () -> (), 11 (i32) -> i32, 12 (i32) -> an i32 a case that
-	 * answers, 13 (eqref) -> (ref 1). Function 8 stores where it throws alone, 9 catches
-	 * what it throws behind a store, and the last in front of the cases answers what no
-	 * null local can. The exports run a case each that traps, and all others.
+	 * answers, 13 (eqref) -> (ref 1). Function 8 stores where it throws alone, by a call
+	 * that does not come back, 9 catches what it throws behind a store, and the last in
+	 * front of the cases answers what no null local can. The exports run a case each that
+	 * traps, and all others.
 	 * @param next whether function 0 boxes the number behind the one it is handed
 	 */
 	static byte[] module(List<Case> cases, boolean next) {
@@ -124,7 +125,7 @@ final class WasmBodyCases {
 				"block eqref; local.get 0; br_on_cast_fail 0 3; struct.get 3 0; i32.const 0; return; end; drop; "
 						+ "i64.const 0; i32.const 1",
 				"global.get 1; i32.const 9; ref.i31; struct.set 2 0", "throw 0", "NUMBER; i32.wrap_i64", "CELL",
-				"local.get 0; ref.is_null; if; call 4; call 5; unreachable; end; i32.const 1",
+				"local.get 0; ref.is_null; if; call 4; call 5; end; i32.const 1",
 				"block; try_table i32 0 0; call 4; call 5; i32.const 0; end; unreachable; end; i32.const 2",
 				NEVER_NULL));
 		List<Integer> types = new ArrayList<>(List.of(4, 5, 5, 6, 10, 10, 9, 9, 9, 9, 13));

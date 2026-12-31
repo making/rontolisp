@@ -271,8 +271,8 @@ public final class Constructor<T> extends Executable {
         if ((constructor.flags & INNER) != 0 && taken[0] == null) {
             throw new InvocationTargetException(new NullPointerException());
         }
-        if ((constructor.flags & (LACKING | ABSENT)) != 0) {
-            throw new UnsupportedOperationException(missing(constructor.flags, "newInstance",
+        if ((constructor.flags & ABSENT) != 0) {
+            throw new UnsupportedOperationException(missing("newInstance",
                     constructor.declaring.getName() + "(" + names(constructor.parameterTypes) + ")"));
         }
         if (constructor.maker == null) {
@@ -308,8 +308,8 @@ public final class Constructor<T> extends Executable {
         if ((constructor.flags & INNER) != 0 && args[0] == null) {
             throw new NullPointerException();
         }
-        if ((constructor.flags & (LACKING | ABSENT)) != 0) {
-            throw new UnsupportedOperationException(missing(constructor.flags, "newInstance",
+        if ((constructor.flags & ABSENT) != 0) {
+            throw new UnsupportedOperationException(missing("newInstance",
                     constructor.declaring.getName() + "(" + names(constructor.parameterTypes) + ")"));
         }
         if (constructor.maker == null) {

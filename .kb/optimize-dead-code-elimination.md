@@ -482,7 +482,8 @@ sites in hello-clack, some 100 in httpbin, ~65 B each, most of them arms a dispa
 with none 108).
 
 - **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
-  record, `_obj_in(x, start, span)` for a run of them. The type-test fold is told what each answers by
+  record, `_obj_in(x, start, span)` for a run of them; `_chr_is(x, code)` and `_chr_in(x, start, mask)`
+  for characters ([eq-numbers.md](eq-numbers.md), "A set of characters"). The type-test fold is told what each answers by
   its argument's type (`WasmBulkRuntimeBuilder.idTestAnswers`; "A classifier" in
   [wasm-ref-type-fold.md](wasm-ref-type-fold.md)) and the peepholes that it is pure, or a test of a value
   of known type stays: a dead `when` over a vector was 483 -> 668 B.
@@ -491,7 +492,7 @@ with none 108).
   25 four. A call a tag made a small module with one `handler-case` larger than its tests in line had.
 - An id test moves to its only site in a runtime function as well (`inlineLast`'s `tests`), where its
   instructions stood in line; else a module with one site pays for the function (11 B).
-- The three's body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
+- Their body is a `ref.test` and an `if`, not one `br_on_cast_fail`: a byte less, but three more
   where a module's only site takes the body in line.
 
 Measured 2026-12-25, raw / `gzip -9`, none larger; 58 of the ci-spec's cases one by one, 795,941 ->
@@ -639,12 +640,15 @@ use and arm numbers. A key an earlier arm tests is dead and dropped. `WasmKeyDis
 compiles it on wasm-GC as one `br_table` over `[lo, hi]` where its bytes, counted as written,
 are fewer than the chain's counted short (a key boxed as a 3-byte `global.get`; a key test 11 B
 with its `if`, an `or` link 6 more): the subject tested `ref.test i31` once (anything else is the
-miss, as `ref.eq` against a boxed fixnum is), `i31.get_s`, the bias an i64 constant (an
-`i32.const` can pin a string-blob range, "Sparse arity ladders"), **the miss's block innermost**
+miss, as `ref.eq` against a boxed fixnum is), `i31.get_s`, the bias an `i32.const` written a byte longer than
+it needs (`WasmEmitHelper.number`: a shorter one can pin a string-blob range, "Sparse arity ladders"),
+**the miss's block innermost**
 so a hole is the one-byte label 0, arms of most keys next (one-byte labels), each arm ended by
 `return` in tail position outside a catch region (1 B against `br` 2-3), the last arm falling
 through (the miss outermost, holes the label `n`, two bytes past 127 arms, and every arm
 branching out: the Spring Boot Worker 9,077 B larger).
+**Character keys** (2026-12-31): `ref.test $char` and the code, else the same; a chain ends where its keys
+change kind, what is behind being the miss.
 Only a subject in a plain eqref local, or in an unboxed local of no shadow whose range is within
 32 bits (`rawLocal`, 2026-12-25): the slot less the smallest key, wrapped to 32 bits, is the
 index with no test in front -- an integer of 32 bits less a fixnum is its low 32 bits and no
@@ -675,7 +679,8 @@ the lite hello-mvcfn 258,775 / 113,557 -> 258,563 / 113,525; spring-di Preview 1
 -3.5 KB, ASM's `ClassReader.readCode` switch -3.2 KB, each `%jdk-methods%N` -1.2 to -2.2 KB. The
 first request CPU the same or less (5 runs each, node 24, load 22: 1.89-2.07 s against
 1.92-2.31). Pinned by `WasmLispCompilerTest#aChainOverIntegerKeysIsATable` (256 arms over keys
-0..255 against keys 1,000 apart: 2,140 B apart, 310 as two chains) and ci-spec
+0..255 against keys 1,000 apart: 2,140 B apart, 310 as two chains; 256 characters in a row against 80
+apart) and ci-spec
 `case-over-integer-keys-as-a-table` (multi-key clauses, a dead key, negative keys, an `or`, a key
 first, `eq`, and subjects of no key -- a fixnum past the table, a bignum, a float, a ratio, a
 character, a string, nil -- in tail, value and effect position, on the four backends and SBCL).
@@ -1039,7 +1044,9 @@ What it leaves is a function nothing names, which `WasmOperandParams.merge` drop
 - **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
   function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
   process 20-29. The rule costs 0.6-0.85 KB a module. An id test is the exception ("A test is compiled
-  as a test" above).
+  as a test" above). A run of instructions made a function takes a body as well (`WasmOutliner.Outlined.made`,
+  2026-12-30), though no index of the emitted module is its: what it alone calls it calls wherever it
+  stood. Else a `cdr` in front of a `car`, five times, was 8 B larger than with no run made.
 - **An argument pushed right in front of the call is written again although one in front of it is
   computed**, in this move only: hello-clack 254 B smaller, `http/Server.java` 149; with the first move
   doing it as well they are 529 and 80 B larger than that (more bodies move than the merges get back).
@@ -1986,7 +1993,7 @@ again between its rounds, four at most; `outlineAside`, the speed levels' last s
 runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
 locals whose value it reads; it leaves one value at most, what a `try_table` of it catches lands
 inside it, and it branches to no label outside itself and holds no `return` or tail call but where
-it leaves its function (below); 8 parameters and 48 instructions at most, 6 body bytes a place at
+it leaves its function (below); 8 parameters and 48 instructions at most, 4 body bytes a place at
 least. A run is taken where its places pay for the calls, the body, a type and
 the indices (`Selection.saving`, by use tier as `WasmIndexOrder` gives them), the most saving
 first; a module with a table comes back as it is.
@@ -1996,7 +2003,7 @@ first; a module with a table comes back as it is.
   `return` from there to the function's end (`Fn.exits`). Its place is a `return_call`, a `br` or
   `return` right behind it gone, and it may leave from inside its blocks by a return, a tail call or
   a branch to such an end that carries what the function returns (`Fn.leaving`), each the made
-  function's own. No frame is added: 4 body bytes a place are enough and any call in it may come
+  function's own. No frame is added: any call in it may come
   back. **Never under a `try_table` of the function** (`Fn.guarded`): what is thrown behind a tail
   call passes the catch by. A last call that answers all a run leaves is the made function's tail
   call wherever the run stands, so a last `call X` and a last `return_call X` are one run; a host's
@@ -2009,7 +2016,7 @@ first; a module with a table comes back as it is.
   `WasmLocalFlow.MAX_BITS`.
 - **Cold code** (`WasmColdCode`, the literals' too: [wasm-gc-strings.md](wasm-gc-strings.md), "A
   literal read in one place that runs once"): its runs are held to neither of the next two
-  rules, and 4 bytes a place are enough, the frame being paid once or with a throw. **What only a
+  rules, the frame being paid once or with a throw. **What only a
   loop or a recursion separates from the exit is not cold**: a rule that called everything every
   path from which ends in a throw or in `System.exit` cold took a server's loop and all behind a
   `main` that ends in an exit.
@@ -2060,10 +2067,29 @@ first; a module with a table comes back as it is.
 - **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
   no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
   (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round
-  made 575,110, the two together 497,787. The least body bytes a place: 4 saves 687,883 (decoder whole) for 4.65 M made calls
-  in the first request and 95 K a warm one, 6 saves 639,596 for 2.88 M and 47 K, 8 saves
-  565,147 for 2.05 M and 35 K. The window, the parameters, the rounds and the least saving of
+  made 575,110, the two together 497,787. The window, the parameters, the rounds and the least saving of
   a run move the result by under 300 B.
+- **The least body bytes a place are 4**, a call and an index being 3 (2026-12-30). On rest-controller 4 saved
+  687,883 (decoder whole) for 4.65 M made calls in the first request and 95 K a warm one, 6 saved 639,596
+  for 2.88 M and 47 K, 8 saved 565,147 for 2.05 M and 35 K. With what the passes in front leave now,
+  6 -> 4 is spring-di 987,815 -> 977,901 B, hello-clack's Worker 139,560 -> 139,002, for a Macro
+  bench of 3.75 -> 3.79 s of CPU. 3 make six modules of eight larger (+527 B in all), ten rounds in
+  place of four spring-di 185 B smaller and others up to 56 larger.
+- **A boxed constant alone is no run** (`isBox`): a place reads one from a global in the bytes of a call, and
+  an argument may lose its box. Made runs, they left five ci-spec cases of 278 up to 21 B larger.
+- **Counted on spring-di at the size level and not built (2026-12-30), at most**: a run that differs by a
+  constant in its middle, the constant a parameter, 1,711 B in 79 functions; whole bodies that differ
+  by constants alone 127 B, by constants and callees 1,075; a function answering a boolean as `i32`
+  1,094 B (168 of 499 such functions pay).
+- **The size levels' levers of 2026-12-30 together** -- the literals in one array
+  ([wasm-gc-strings.md](wasm-gc-strings.md)), the runs of four bytes, the bare structures
+  ([instance-syntax.md](instance-syntax.md)), a failed dispatch unnamed, the texts of lines and the zones'
+  cities ([java-frontend.md](java-frontend.md)) --, raw / gzip -9: spring-di 1,016,337 / 613,962 -> 933,594 /
+  564,588, the Workers hello-mvcfn-spring 450,911 / 308,789 -> 430,813 / 297,690, rest-controller 1,241,134 /
+  775,187 -> 1,170,399 / 729,884, hello-servlet 129,925 / 71,519 -> 121,739 / 67,183, hello-clack 144,116 /
+  80,065 -> 138,637 / 78,617, hello-ningle 490,063 / 246,407 -> 464,427 / 238,847, httpbin 70,342 / 36,037 ->
+  68,964 / 35,722, spring-boot-webmvc 2,752,121 / 1,769,577 -> 2,616,906 / 1,671,191 (its start-up run where
+  it is compiled; the 2,986,363 / 1,797,428 of the tree before was of one that refused to).
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
@@ -2666,7 +2692,9 @@ whatever locals the operands are in.
   behind a store answers what was stored, not where a packed field or element cuts it.
 - **A function is asked what it did where it came back** (`Doing`): what stands in front of a throw
   or a trap in one frame, no branch between the two, it did not do. So a checked access whose miss
-  signals stores nothing, `_car` and `_cdr` among them. A `try_table` around the call sees what one
+  signals stores nothing, `_car` and `_cdr` among them, nor one whose miss calls what never comes back
+  (`WasmDeadEnds.never`, 2026-12-31): `_chr_code(v, op)`, asked again of one value at 55 of hello-clack's 78
+  sites, -231 B at size. A `try_table` around the call sees what one
   that threw had done (`Module.thrown`), in the function too: all in front of the exception's edge
   counts.
 - **A frame that only computes is one value** (`whole`), of its instructions, the values of the locals
@@ -4245,8 +4273,7 @@ message path, and its removal changes an answer.
   `%java-substring` etc.). `conditionNarrowing` bailed to `none()` on `(error FAILURE)` (computed
   datum, java.lisp `%java-http-failed` and the delayed responder; it no longer does,
   [error-handling.md](error-handling.md), "The condition floor"), so the renderer was not
-  declined; literal-datum signals with format args (`%java-no-receiver`'s
-  `(error "~A has no implementation for its receiver" signature)`, `(error "~A" failure)`) call
+  declined; literal-datum signals with format args (`(error "~A" failure)`) call
   the renderer at the signal site whatever `declineRenderer` says.
 - `%JAVA-FLOAT-STRING`: direct calls from `HashMap.<init>(int,float)` (called 27x; the
   "Illegal load factor: " branch), `WeakHashMap.<init>(int,float)` (reflection),

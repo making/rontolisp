@@ -188,7 +188,8 @@ public class PrintWriter extends Writer {
     }
 
     public void print(Object obj) {
-        text(String.valueOf(obj), false);
+        // toString(): refused where the object's own answers null
+        text(String.valueOf(obj).toString(), false);
     }
 
     public void println() {
@@ -242,18 +243,20 @@ public class PrintWriter extends Writer {
     }
 
     public PrintWriter format(java.util.Locale l, String format, Object... args) {
-        text(String.format(l, format, args), false);
-        if (autoFlush) {
-            flush();
-        }
-        return this;
+        return formatted(this, String.format(l, format, args));
     }
 
     public PrintWriter format(String format, Object... args) {
-        text(String.format(format, args), false);
-        if (autoFlush) {
-            flush();
+        return formatted(this, String.format(format, args));
+    }
+
+    // A format's text: what a call whose control is known where it is compiled hands
+    // the writer, with no walk of it (JavaIntrinsics.streamed).
+    static PrintWriter formatted(PrintWriter writer, String text) {
+        writer.text(text, false);
+        if (writer.autoFlush) {
+            writer.flush();
         }
-        return this;
+        return writer;
     }
 }

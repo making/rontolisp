@@ -102,6 +102,8 @@ public final class TestRuns {
 
 	private final Path outputDirectory;
 
+	private final String optimize;
+
 	private final Consumer<String> log;
 
 	private final @Nullable Consumer<String> details;
@@ -109,14 +111,17 @@ public final class TestRuns {
 	/**
 	 * @param baseDirectory the project's directory, where every process runs
 	 * @param outputDirectory where the compiled runs are written
+	 * @param optimize the level a compiled backend's run is compiled at
+	 * ({@code --optimize})
 	 * @param log what is told each line a run prints, and what the run is doing
 	 * @param details what is told the command lines and what each stage of a compile made
 	 * ({@code --progress=details}), or {@code null} where nobody asks for it
 	 */
-	public TestRuns(Path baseDirectory, Path outputDirectory, Consumer<String> log,
+	public TestRuns(Path baseDirectory, Path outputDirectory, String optimize, Consumer<String> log,
 			@Nullable Consumer<String> details) {
 		this.baseDirectory = baseDirectory;
 		this.outputDirectory = outputDirectory;
+		this.optimize = optimize;
 		this.log = log;
 		this.details = details;
 	}
@@ -265,16 +270,13 @@ public final class TestRuns {
 			Path output = directory.resolve(backend.name().toLowerCase(Locale.ROOT));
 			Files.createDirectories(output);
 			compiled = output.resolve(backend == Backend.JVM ? CLASS_NAME + ".class" : "tests.wasm");
-			command
-				.addAll(List.of("-o", compiled.toString(), this.details == null ? "--progress" : "--progress=details"));
+			command.addAll(List.of("-o", compiled.toString(), "--optimize=" + this.optimize,
+					this.details == null ? "--progress" : "--progress=details"));
 			if (backend == Backend.COMPONENT) {
 				command.add("--component");
 			}
-			// a module reaches the directory a @TempDir is made in where it is preopened
 			artifact = backend == Backend.JVM ? List.of(java, "-cp", output.toString(), CLASS_NAME)
-					: Files.isDirectory(Path.of("/tmp"))
-							? List.of("wasmtime", "run", "--dir", "/tmp::/tmp", compiled.toString())
-							: List.of("wasmtime", "run", compiled.toString());
+					: wasmtime(backend, compiled);
 		}
 		Ended ended = compiled == null ? ran("reading and running the tests", command, problem, summary)
 				: compiled(command, compiled, problem, summary);
@@ -288,6 +290,23 @@ public final class TestRuns {
 				? (ended.errors().isEmpty() ? "it exited " + ended.status() : String.join("\n", ended.errors()))
 				: "failed: " + String.join(", ", ended.problems());
 		return "rontolisp test on " + backend + ": " + what;
+	}
+
+	/**
+	 * What runs a compiled module: the directory a {@code @TempDir} is made in is
+	 * preopened, and a component is given the {@code wasi:http} that one whose tests send
+	 * requests imports.
+	 */
+	private static List<String> wasmtime(Backend backend, Path compiled) {
+		List<String> command = new ArrayList<>(List.of("wasmtime", "run"));
+		if (backend == Backend.COMPONENT) {
+			command.addAll(List.of("-S", "http=y"));
+		}
+		if (Files.isDirectory(Path.of("/tmp"))) {
+			command.addAll(List.of("--dir", "/tmp::/tmp"));
+		}
+		command.add(compiled.toString());
+		return command;
 	}
 
 	/** What a process said and how it ended. */

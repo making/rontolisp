@@ -205,15 +205,35 @@ public final class JvmLispCompiler implements LispCompiler {
 	private boolean needsAsyncRuntime;
 
 	/**
-	 * The decoder of a compressed HTTP reply ({@code rontolisp::%inflate-new},
-	 * {@code %inflate-update}, {@code %inflate-finish}), in internal form: the class
+	 * The decoder of compressed data (the {@code rontolisp::%inflate-} primitives of an
+	 * HTTP reply and of {@code java.util.zip}), in internal form: the class
 	 * {@code JvmExprCompiler} calls them on, which travels with the output.
 	 */
 	static final String INFLATE_CLASS = "am/ik/rontolisp/runtime/RontoInflate";
 
 	/** Each {@code %inflate-} primitive's method of {@link #INFLATE_CLASS}. */
-	static final Map<String, String> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL, "create",
-			LispNames.INFLATE_UPDATE_INTERNAL, "update", LispNames.INFLATE_FINISH_INTERNAL, "finish");
+	static final Map<String, InflateMethod> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL,
+			new InflateMethod("create", 1), LispNames.INFLATE_UPDATE_INTERNAL, new InflateMethod("update", 3),
+			LispNames.INFLATE_FINISH_INTERNAL, new InflateMethod("finish", 1), LispNames.INFLATE_INPUT_INTERNAL,
+			new InflateMethod("input", 4), LispNames.INFLATE_INTO_INTERNAL, new InflateMethod("into", 4),
+			LispNames.INFLATE_MESSAGE_INTERNAL, new InflateMethod("message", 1), LispNames.INFLATE_REMAINING_INTERNAL,
+			new InflateMethod("remaining", 1), LispNames.INFLATE_PHASE_INTERNAL, new InflateMethod("phase", 1),
+			LispNames.INFLATE_CHECK_VALUE_INTERNAL, new InflateMethod("checkValue", 1),
+			LispNames.INFLATE_DICTIONARY_INTERNAL, new InflateMethod("dictionary", 4));
+
+	/**
+	 * A static method of {@link #INFLATE_CLASS}: objects in, an object out.
+	 *
+	 * @param name its name
+	 * @param arity how many arguments it takes
+	 */
+	record InflateMethod(String name, int arity) {
+
+		String descriptor() {
+			return "(" + "Ljava/lang/Object;".repeat(this.arity) + ")Ljava/lang/Object;";
+		}
+
+	}
 
 	/**
 	 * The runtime class files a program that decompresses carries beside it: the decoder
@@ -2659,7 +2679,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				&& (programUsesAnyArrayOp(program) || forcedGroups.contains(GROUP_ARRAYS))
 				&& (LispMacroExpander.programUsesSeqConversion(program)
 						|| LispMacroExpander.programUsesSeqConversion(wrappers))) {
-			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false)) {
+			for (LispVal helper : LispMacroExpander.seqConversionWrappers(false, false)) {
 				inject(helper, defuns, injectedForms, specialVars);
 			}
 			if (LispMacroExpander.programRebuildsVector(program)) {
@@ -4615,7 +4635,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			FieldRefEntry pathnameLayoutField = null;
 			if (readerInstances) {
 				for (am.ik.rontolisp.LispLayout layout : closRegistry.layouts().values()) {
-					if (layout.kind() == am.ik.rontolisp.LispLayout.Kind.STRUCT) {
+					if (layout.kind() == am.ik.rontolisp.LispLayout.Kind.STRUCT && !layout.bare()) {
 						mainCtx.layoutPool.intern(cp, className, layout);
 					}
 				}
@@ -4961,16 +4981,18 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
+		MethodRefEntry opaqueTest = mainCtx.layoutPool.anyBare()
+				? cp.methodRef(stringClass, "endsWith", "(Ljava/lang/String;)Z") : objectEquals;
 		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
 				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
-				cp.stringEntry("#P"), cp.stringEntry("O"), slotKeyMethod, null, renderGuard) : null;
+				cp.stringEntry("#P"), opaqueTest, cp.stringEntry("O"), slotKeyMethod, null, renderGuard) : null;
 		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
 				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
-				cp.stringEntry("P"), null, cp.stringEntry("O"),
+				cp.stringEntry("P"), null, opaqueTest, cp.stringEntry("O"),
 				layoutKeys == LispLayout.Keys.NAME ? null : slotKeyMethod,
 				layoutKeys == LispLayout.Keys.BOTH ? JvmObjCompiler.namedKeysMethod(cp, thisClass) : null, renderGuard)
 				: null;
@@ -8704,6 +8726,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	static final class LayoutPool {
 
 		/**
+		 * The kind of a bare structure ({@link LispLayout#bare()}): equal to itself alone
+		 * as every kind is that starts with an {@code S}, printed with no slot as every
+		 * one is that ends with an {@code O}.
+		 */
+		private static final String BARE_KIND = "SO";
+
+		/**
 		 * One interned layout: the field name constant, the fieldref to load it, and the
 		 * layout whose strings {@code <clinit>} materializes.
 		 *
@@ -8750,6 +8779,14 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		LispLayout.Keys slotKeys() {
 			return LispLayout.Keys.of(this.byTag.values().stream().map(LayoutField::layout).toList());
+		}
+
+		/**
+		 * Whether an interned layout is a bare one.
+		 * @return whether there is one
+		 */
+		boolean anyBare() {
+			return this.byTag.values().stream().anyMatch(field -> field.layout().bare());
 		}
 
 		/**
@@ -8826,7 +8863,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				parts.add(lf.layout().tag());
 				parts.add(lf.layout().printName());
 				parts.add(switch (lf.layout().kind()) {
-					case STRUCT -> "S";
+					case STRUCT -> lf.layout().bare() ? BARE_KIND : "S";
 					case CLASS -> "C";
 					case PATHNAME -> "P";
 					case OPAQUE -> "O";

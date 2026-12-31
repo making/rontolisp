@@ -62,9 +62,8 @@ through a type argument where it is used; rontolisp trusts the type. A value of 
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
 is then used as it is, where the language throws `ClassCastException`. An operation the value
 cannot serve, as `length()` of an `Integer` or a call of it as a lambda, does throw one. A call
-through an interface that a class implements too, or of a lambda taking another number of
-arguments, is a `RuntimeException` instead, a value read as a `boolean` a
-`NullPointerException`, and a `.wasm` module may stop with a trap. In a module
+of a lambda taking another number of arguments is a `RuntimeException` instead, a value read as
+a `boolean` a `NullPointerException`, and a `.wasm` module may stop with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
 a method given such a value may stop with an error instead. A cast to a type variable tests
 its bound, a cast to a parameterized type its class. A method taking a narrower type than the
@@ -227,8 +226,10 @@ the test's own where the exception was made. A `StackWalker` walks one frame, th
 the program was launched by, on the thread running it and once it is called: the name of
 the class declaring it, the method's name and, to a walker made with
 `RETAIN_CLASS_REFERENCE`, that class; it names no file, line or bytecode index. Any other
-thread, a run of tests and a program no `main` launches walk no frame. A library finds
-the class a program started at so (Spring Boot's `SpringApplication`).
+thread, a run of tests and a program no `main` launches walk no frame; a run with
+[mocks](testing.md#mockito) walks the code that called the walker and the test's own frame,
+or, where no code of the test runs, a frame of the run.
+A library finds the class a program started at so (Spring Boot's `SpringApplication`).
 
 ```java
 public class Uncaught {
@@ -381,13 +382,20 @@ has room for: a `Scanner` of a `File` whose bytes stop being text past its first
 characters gives the tokens before another read than a JDK's does.
 
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
-before it writes anything, as a JDK does. A `MissingFormatArgumentException` names its
-specifier as the control writes it, where a JDK writes the flags in an order of its own and an
-index after them. An `IllegalFormatConversionException` names an object of a class of the
-program, an array and a lambda as `an object`, where a JDK names the class, and its
-`getArgumentClass()` is `null`. A print of a format (`printf` and `format` of a `PrintStream`
-or a `PrintWriter`) refused at an argument has written nothing, where a JDK has written the
-text before that argument; a `Formatter` has appended it, as a JDK's has. A width counts the
+before it writes anything, as a JDK does. The compiler writes a format conversion by
+conversion where its control is a constant, a choice between constants, or constants joined
+to `int`s (`"%" + width + "d"`). Of any other an `IllegalFormatConversionException` names an
+object of a class of the program, an array and a lambda as `an object`, where a JDK names the
+class. A print of a format (`printf` and `format` of a `PrintStream` or a `PrintWriter`)
+refused at an argument has written nothing, where a JDK has written the text before that
+argument; `System.out.printf` and `System.err.printf` have written it where the compiler
+writes the format conversion by conversion. A `Formatter`
+has appended that text, as a JDK's has. A format written conversion by conversion names the
+class of an argument declared of a `final` class and `an object` for another. The
+`getArgumentClass()` of the exception a format raises is `null`. The
+`MissingFormatArgumentException` of a constant control given an array of arguments can name
+its specifier as the control writes it, where a JDK writes the flags in an order of its own
+and an index after them. A width counts the
 code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
 one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
 name the zone as `Date.toString()` does. The default locale is `Locale.US` until the program
@@ -538,16 +546,22 @@ each member's words, as a JDK does; a negative index words what a JDK words by i
 capacity (`Index -1 out of bounds for length 10`) with the size, since the list keeps no
 capacity.
 
-**The standard streams are streams of characters.** `System.in` reads the characters of
-the host's standard input as the bytes of their UTF-8, so input that is no text does not
-come through as its bytes; a byte written to `System.out` or `System.err` is a byte of
-UTF-8, and its character is written once its last byte is. A read of several bytes from
-`System.in` waits for the first and takes what is at hand after it; a `.wasm` cannot ask
-its host what is at hand and reads to the end of the line. `System.out` and `System.err`
-stay open after `close()`, and what `main` leaves uncaught is written to the host's standard
-error whatever `System.setErr` was given. A closed `System.in`
-is at its end, so a `Scanner` made over it again has no token, as under a JDK, whose read
-throws `IOException` there.
+**The standard streams are the host's.** Their bytes are read and written as they are, and a
+printed character is its UTF-8. A read of several bytes from `System.in` waits for the first
+and takes what is at hand after it; a `.wasm` cannot ask its host what is at hand and reads
+to the next line feed. `System.out` and `System.err` stay open after `close()`, and what
+`main` leaves uncaught is written to the host's standard error whatever `System.setErr` was
+given. A closed `System.in` is at its end, so a `Scanner` made over it again has no token, as
+under a JDK, whose read throws `IOException` there.
+
+**A `GZIPInputStream` always looks for a further member.** It reads on behind a member until
+the stream beneath ends or fails, or gives bytes that are no member's header, and reads
+`cat a.gz b.gz` whole on every target. A JDK asks the stream's `available()`, and where that is
+0 it drops a further member of which it holds fewer than 19 bytes; it does not wait for a stream
+that stays open behind a member and sends nothing, as a socket's may. The constructor reads
+a whole buffer, and `inf` counts the headers, the trailers and all members. In both
+decompressing streams a wrong checksum is refused at every read, where a JDK's second read of a
+zlib stream says that the input ended.
 
 **A `PrintStream` writes without calling its own other members.** A class of the program that extends
 it and overrides `print(String)` sees the calls of `print(String)`, where a JDK's `println`,

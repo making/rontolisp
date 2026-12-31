@@ -14,13 +14,11 @@ public class AccessibleObject implements AnnotatedElement {
 
     // the lowering's bits of a member's flags, above the modifiers: its class can be
     // named outside its package; it is a member of a class of the JDK (whose module the
-    // member holds where another holds the top-level class it stands in), of which the
-    // library has no implementation, or one the compiled program holds none of
+    // member holds where another holds the top-level class it stands in), one the compiled
+    // program holds nothing of
     static final int VISIBLE = 1 << 21;
 
     static final int JDK = 1 << 26;
-
-    static final int LACKING = 1 << 27;
 
     static final int ABSENT = 1 << 28;
 
@@ -183,12 +181,11 @@ public class AccessibleObject implements AnnotatedElement {
     }
 
     // the words refusing a use of a member of a class of the JDK where nothing of it is in
-    // the compiled program: the library has no implementation of it, or the program calls
-    // it nowhere, which reflection does not add to what it holds
-    static String missing(int flags, String use, String member) {
-        return use + " of " + member + ((flags & LACKING) != 0
-                ? " is not supported by the experimental Java subset yet"
-                : " is not supported by the experimental Java subset where the program uses it only by reflection");
+    // the compiled program: the program calls it nowhere, which reflection does not add to
+    // what it holds, or the library has no implementation of it to call
+    static String missing(String use, String member) {
+        return use + " of " + member
+                + " is not supported by the experimental Java subset where the program uses it only by reflection";
     }
 
     // a class of the JDK's line of the lowering's text of its classes' members of a kind,
@@ -296,8 +293,8 @@ public class AccessibleObject implements AnnotatedElement {
     }
 
     // a member's flags as the lowering writes them: its modifiers, then a letter for each
-    // bit of the lowering's -- d an interface's default, l of no implementation, a held by
-    // no part of the program --, with its class's bits; then its use (AccessibleObject.use)
+    // bit of the lowering's -- d an interface's default, a held by no part of the
+    // program --, with its class's bits; then its use (AccessibleObject.use)
     static int flags(String written, int classFlags) {
         int end = 0;
         while (end < written.length() && written.charAt(end) <= '9') {
@@ -305,8 +302,7 @@ public class AccessibleObject implements AnnotatedElement {
         }
         int flags = Integer.parseInt(written.substring(0, end)) | classFlags;
         for (int at = end; at < written.length() && written.charAt(at) != 'u'; at++) {
-            char letter = written.charAt(at);
-            flags |= letter == 'd' ? 1 << 20 : letter == 'l' ? LACKING : ABSENT;
+            flags |= written.charAt(at) == 'd' ? 1 << 20 : ABSENT;
         }
         return flags;
     }

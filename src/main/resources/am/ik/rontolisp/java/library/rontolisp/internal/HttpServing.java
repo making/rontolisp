@@ -359,7 +359,7 @@ public final class HttpServing {
             if (inet == null && !ofName(addr)) {
                 throw new SocketException("Unresolved address");
             }
-            if (bound != null) {
+            if (second0(bound)) {
                 throw new UnsupportedOperationException("a second HttpServer bound while one is is not supported by"
                         + " the experimental Java subset: a program serves through one server");
             }
@@ -1128,6 +1128,13 @@ public final class HttpServing {
     }
 
     // ---- the transport
+
+    /**
+     * Whether a server bound beside this one is one too many: there is one, unless the
+     * program is a run of tests, whose fixtures each start their own, where the target
+     * serves through several.
+     */
+    private static native boolean second0(Object bound);
 
     /** Binds, and hands the transport answer() for each request: the server, or what failed as text. */
     private static native Object open0(Object server, int port, String host);

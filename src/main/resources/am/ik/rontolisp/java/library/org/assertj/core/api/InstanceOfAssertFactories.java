@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 // The factories asInstanceOf takes: of each kind of value the assertion Assertions makes.
 @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -64,6 +65,9 @@ public interface InstanceOfAssertFactories {
     InstanceOfAssertFactory<String, AbstractStringAssert<?>> STRING = new InstanceOfAssertFactory<>(String.class,
             actual -> new StringAssert(actual));
 
+    InstanceOfAssertFactory<CharSequence, AbstractCharSequenceAssert<?, ? extends CharSequence>> CHAR_SEQUENCE = new InstanceOfAssertFactory<>(
+            CharSequence.class, actual -> new CharSequenceAssert(actual));
+
     InstanceOfAssertFactory<Class, ClassAssert> CLASS = new InstanceOfAssertFactory<>(Class.class,
             actual -> new ClassAssert(actual));
 
@@ -97,6 +101,8 @@ public interface InstanceOfAssertFactories {
 
     InstanceOfAssertFactory<List, ListAssert<Object>> LIST = list(Object.class);
 
+    InstanceOfAssertFactory<Stream, ListAssert<Object>> STREAM = stream(Object.class);
+
     InstanceOfAssertFactory<Map, MapAssert<Object, Object>> MAP = map(Object.class, Object.class);
 
     InstanceOfAssertFactory<Optional, OptionalAssert<Object>> OPTIONAL = optional(Object.class);
@@ -121,6 +127,11 @@ public interface InstanceOfAssertFactories {
     static <ELEMENT> InstanceOfAssertFactory<List, ListAssert<ELEMENT>> list(Class<ELEMENT> elementType) {
         return new InstanceOfAssertFactory<>(List.class, new Type[] { elementType },
                 actual -> new ListAssert<ELEMENT>((List<ELEMENT>) actual));
+    }
+
+    static <ELEMENT> InstanceOfAssertFactory<Stream, ListAssert<ELEMENT>> stream(Class<ELEMENT> elementType) {
+        return new InstanceOfAssertFactory<>(Stream.class, new Type[] { elementType },
+                actual -> new ListAssert<ELEMENT>(((Stream<ELEMENT>) actual).toList()));
     }
 
     static <K, V> InstanceOfAssertFactory<Map, MapAssert<K, V>> map(Class<K> keyType, Class<V> valueType) {

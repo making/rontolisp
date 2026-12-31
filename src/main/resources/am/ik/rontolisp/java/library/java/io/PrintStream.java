@@ -216,7 +216,8 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public void print(Object obj) {
-        text(String.valueOf(obj), false);
+        // toString(): refused where the object's own answers null
+        text(String.valueOf(obj).toString(), false);
     }
 
     public void println() {
@@ -256,7 +257,8 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public void println(Object obj) {
-        text(String.valueOf(obj), true);
+        // the text of a text: null where the object's own toString() answers it
+        text(String.valueOf(String.valueOf(obj)), true);
     }
 
     public PrintStream append(CharSequence csq) {
@@ -284,12 +286,17 @@ public class PrintStream extends FilterOutputStream implements Appendable {
     }
 
     public PrintStream format(java.util.Locale l, String format, Object... args) {
-        text(String.format(l, format, args), false);
-        return this;
+        return formatted(this, String.format(l, format, args));
     }
 
     public PrintStream format(String format, Object... args) {
-        text(String.format(format, args), false);
-        return this;
+        return formatted(this, String.format(format, args));
+    }
+
+    // A format's text: what a call whose control is known where it is compiled hands
+    // the stream, with no walk of it (JavaIntrinsics.streamed).
+    static PrintStream formatted(PrintStream stream, String text) {
+        stream.text(text, false);
+        return stream;
     }
 }

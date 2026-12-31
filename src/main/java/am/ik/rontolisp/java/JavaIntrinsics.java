@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -127,6 +128,12 @@ final class JavaIntrinsics {
 
 	/** The server of {@code com.sun.net.httpserver}, Java source over the transport. */
 	static final String SERVING = "rontolisp.internal.HttpServing";
+
+	/** The client of {@code java.net.http}, Java source over {@code rontolisp:fetch}. */
+	private static final String HTTP = "rontolisp.internal.Http";
+
+	/** The transport between the two in a run of tests its target sends no request. */
+	private static final String LOOPBACK = "rontolisp.internal.Loopback";
 
 	private static final String PATTERN = "java.util.regex.Pattern";
 
@@ -327,6 +334,27 @@ final class JavaIntrinsics {
 			case "java.lang.StringBuilder", STRING_BUFFER, NUMBER -> true;
 			default -> BOXES.containsKey(declaration.name);
 		};
+	}
+
+	/**
+	 * The methods of the library's Java source that answer a field or what a native does,
+	 * which their bodies do not tell to be no {@code null}, and answer none by what is
+	 * specified of them.
+	 */
+	private static final Set<String> PRESENT = Set.of("java.lang.Enum.name()", "java.lang.Enum.toString()",
+			"java.lang.Class.getName()", "java.lang.Class.getTypeName()", "java.lang.Class.getSimpleName()",
+			"java.lang.reflect.Method.getName()", "java.lang.reflect.Field.getName()",
+			"java.math.BigInteger.toString()", "java.security.SecureRandom.toString()", "java.time.ZoneId.toString()",
+			"java.time.ZoneOffset.toString()", "java.util.Locale.toString()");
+
+	/** Whether a method of the library is one of {@link #PRESENT}. */
+	static boolean isPresent(String member) {
+		return PRESENT.contains(member);
+	}
+
+	/** Whether a class is one of the two whose values are texts that grow. */
+	static boolean isBuilder(JavaClass declaration) {
+		return declaration.name.equals("java.lang.StringBuilder") || declaration.name.equals(STRING_BUFFER);
 	}
 
 	/**
@@ -636,6 +664,12 @@ final class JavaIntrinsics {
 	private static final String RUN_OVERRIDDEN = THREAD + ".overridden()";
 
 	/**
+	 * Whether a class below {@code Properties} has a {@code put} of its own, which then
+	 * keeps a file's entries.
+	 */
+	private static final String PUT_OVERRIDDEN = PROPERTIES_CLASS + ".overridden()";
+
+	/**
 	 * Whether the program uses a thread's group: it asks for one, or names a handler or a
 	 * method of {@code ThreadGroup}. What a thread is of its group -- its constructor,
 	 * its text, its priority's cap, the handler that takes what it left -- is lowered
@@ -668,6 +702,9 @@ final class JavaIntrinsics {
 
 	/** The member keeping the default locale a program sets. */
 	private static final String LOCALE_CHOOSE = "java.util.Locale.choose";
+
+	/** What a {@code Formatter}'s format appends each text by. */
+	private static final String FORMATTER_PUT = "java.util.Formatter.put";
 
 	private static final String STANDARD_OUTPUT = "java.io.StandardOutput";
 
@@ -749,9 +786,10 @@ final class JavaIntrinsics {
 	 * MessageFormat's DecimalFormat or ChoiceFormat written back or chosen through where
 	 * it makes one.
 	 */
-	private static final Map<String, String> MADE = Map.of("java.time.format.Texts.quarters()",
-			"java.time.temporal.IsoFields.Field", "java.time.format.Parsed.periods()",
-			"java.time.format.Step.DayPeriod", "java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
+	private static final Map<String, String> MADE = Map.of(CONVERSIONS + ".regions()", "java.time.ZoneRegion",
+			"java.time.format.Texts.quarters()", "java.time.temporal.IsoFields.Field",
+			"java.time.format.Parsed.periods()", "java.time.format.Step.DayPeriod",
+			"java.time.format.Parsed.zoneTexts()", "java.time.format.Step.ZoneText",
 			"java.time.format.Step.zoneTexts()", "java.time.format.Step.ZoneText", "java.time.format.Step.templated()",
 			"java.time.format.Step.Templated", "java.time.format.Parsed.calendarsRead()",
 			"java.time.format.Step.CalendarName", "java.text.MessageFormat.decimals()", "java.text.DecimalFormat",
@@ -848,7 +886,8 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
-				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS);
+				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS)
+				|| member.equals(FORMATTER_PUT);
 	}
 
 	/**
@@ -948,6 +987,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(RUN_OVERRIDDEN)) {
 			return lowering.declaresBelow(THREAD, Set.of("run"));
+		}
+		if (member.equals(PUT_OVERRIDDEN)) {
+			return lowering.givenOutside(PROPERTIES_CLASS, "put");
 		}
 		if (member.equals(SPLIT_OVERRIDDEN)) {
 			return lowering.sourceGives("java.util.Collection", "spliterator");
@@ -1705,6 +1747,7 @@ final class JavaIntrinsics {
 					.method("toString", classes.libraryType(STRING),
 							(lowering, call) -> lowering.objectMethod("toString()",
 									java.util.Objects.requireNonNull(call.receiver()), call))
+					.nullable()
 					.method("equals", Primitive.BOOLEAN,
 							(lowering, call) -> lowering.objectMethod("equals(Object)",
 									java.util.Objects.requireNonNull(call.receiver()), call),
@@ -1919,6 +1962,8 @@ final class JavaIntrinsics {
 				// an array of chars is an object to IO, where a PrintStream prints its
 				// characters
 				JavaEmitter said = (lowering, call) -> lowering.stringOf(call.arguments().get(0), call.pos());
+				JavaEmitter printed = (lowering, call) -> lowering
+					.present(lowering.textOf(call.arguments().get(0), call.pos()));
 				return new Builder(name, false, classes)
 					.any("println", true, Primitive.VOID, object,
 							(lowering, call) -> say(lowering, said.emit(lowering, call), true))
@@ -1926,7 +1971,7 @@ final class JavaIntrinsics {
 							(lowering, call) -> lowering.reaches(OUT_REPLACE)
 									? lowering.library(STANDARD_OUTPUT, "say", List.of()) : newline(lowering, OUT))
 					.any("print", true, Primitive.VOID, object,
-							(lowering, call) -> say(lowering, said.emit(lowering, call), false))
+							(lowering, call) -> say(lowering, printed.emit(lowering, call), false))
 					.statik("readln", string, (lowering, call) -> readln(lowering))
 					.nullable()
 					.statik("readln", string,
@@ -1976,8 +2021,16 @@ final class JavaIntrinsics {
 				: stream.equals(OUT) ? call("terpri") : call("terpri", stream);
 	}
 
+	/**
+	 * A print of any argument: a {@code toString()} answering null ends a line as
+	 * {@code null}, where a print of it alone is refused.
+	 */
 	private static LispVal print(Context lowering, Invocation call, boolean line, LispVal stream) {
-		return write(lowering, text(lowering, call, 0), line, stream);
+		Typed argument = call.arguments().get(0);
+		boolean characters = argument.type().equals(new ArrayType(Primitive.CHAR));
+		return write(lowering,
+				line || characters ? text(lowering, call, 0) : lowering.present(lowering.textOf(argument, call.pos())),
+				line, stream);
 	}
 
 	/**
@@ -2043,7 +2096,7 @@ final class JavaIntrinsics {
 		JavaFormatPieces pieces = pieces(lowering, control, arguments, locale, apart, call.pos());
 		if (pieces != null) {
 			LispVal written = apart ? pieces.written((text, line) -> write(lowering, text, line, call.self()))
-					: write(lowering, pieces.text(), false, call.self());
+					: write(lowering, pieces.handed(), false, call.self());
 			return locale == null ? written : after(locale.form(), written);
 		}
 		if (locale != null && !foreignLocales(lowering) && !localized(lowering, locale)) {
@@ -2054,6 +2107,31 @@ final class JavaIntrinsics {
 		return write(lowering, text, false, call.self());
 	}
 
+	/** The classes writing a format as one text ({@link #streamed}). */
+	private static final Set<String> STREAMS = Set.of("java.io.PrintStream", "java.io.PrintWriter");
+
+	/**
+	 * A print of a format to a {@code PrintStream} or a {@code PrintWriter} of the
+	 * library's Java source, where its pieces can be written: one text, made where it is
+	 * called and handed to the class, whose own {@code printf} is the walk of any
+	 * control. A class of the program that prints its formats itself is asked to.
+	 * @param owner the class
+	 * @param control the index of the control among the arguments, a locale ahead of it
+	 * @param stream what is written to, no {@code null}
+	 * @return the print, the stream its value, or {@code null}
+	 */
+	static @Nullable LispVal streamed(Context lowering, String owner, int control, LispVal stream,
+			List<Typed> arguments, int pos) {
+		if (!STREAMS.contains(owner) || lowering.declaresBelow(owner, Set.of("printf", "format"))) {
+			return null;
+		}
+		Typed locale = control == 0 ? null : arguments.get(0);
+		JavaFormatPieces pieces = pieces(lowering, arguments.get(control), arguments.get(control + 1), locale, false,
+				pos);
+		return pieces == null ? null : lowering.library(owner, "formatted",
+				List.of(stream, locale == null ? pieces.handed() : after(locale.form(), pieces.handed())));
+	}
+
 	/**
 	 * The pieces of a format, where its control is a constant they can write and no
 	 * locale the program makes, given or the default it sets, may write a number's digits
@@ -2061,8 +2139,9 @@ final class JavaIntrinsics {
 	 */
 	private static @Nullable JavaFormatPieces pieces(Context lowering, Typed control, Typed arguments,
 			@Nullable Typed locale, boolean apart, int pos) {
-		return (locale != null || lowering.reaches(LOCALE_CHOOSE)) && foreignLocales(lowering) ? null
-				: JavaFormatPieces.of(lowering, control, arguments, apart, pos);
+		boolean chosen = locale != null || lowering.reaches(LOCALE_CHOOSE);
+		return chosen && foreignLocales(lowering) ? null : JavaFormatPieces.of(lowering, control, arguments,
+				!chosen || (locale != null && lowering.readsEnglish(locale.form())), apart, pos);
 	}
 
 	/**
@@ -2130,11 +2209,14 @@ final class JavaIntrinsics {
 	 */
 	private static LispVal formatted(Context lowering, Typed control, Typed arguments, @Nullable Typed locale) {
 		lowering.names(control, FORMAT_NAMING);
-		lowering.formatsArguments(arguments, lowering.knownText(control) == null);
+		lowering.formatsArguments(arguments, lowering.knownTexts(control) == null);
 		if (locale == null && !lowering.formats(JavaEmitter.Formatted.ANY)) {
 			return runtimeCall("format-bare", control.form());
 		}
-		String format = lowering.checksFormats() ? "format-checked" : "format";
+		// a Formatter's walk and an argument that writes itself into one take a builder,
+		// which no other format needs
+		String walk = lowering.reaches(FORMATTER_PUT) || lowering.makesUnder(FORMATTABLE) ? "format-built" : "format";
+		String format = lowering.checksFormats() ? walk + "-checked" : walk;
 		if (locale == null) {
 			return runtimeCall(format, control.form(), arguments.form(), lowering.formattedString(),
 					lowering.formatFunction());
@@ -2164,7 +2246,9 @@ final class JavaIntrinsics {
 				&& (lowering.namesConversion('t') || lowering.makesUnder(FORMATTABLE));
 	}
 
-	/** An argument as the text {@code String.valueOf} makes of it. */
+	/**
+	 * An argument as the text concatenation makes of it, an array of chars as its own.
+	 */
 	private static LispVal text(Context lowering, Invocation call, int index) {
 		Typed argument = call.arguments().get(index);
 		if (argument.type().equals(new ArrayType(Primitive.CHAR))) {
@@ -2184,7 +2268,8 @@ final class JavaIntrinsics {
 				|| argument.type() instanceof ClassType type && type.declaration().name.equals(STRING)) {
 			return asked ? argument.form() : lowering.present(argument.form());
 		}
-		return lowering.stringOf(new Typed(lowering.present(argument.form()), argument.type()), call.pos());
+		LispVal text = lowering.textOf(new Typed(lowering.present(argument.form()), argument.type()), call.pos());
+		return asked ? text : lowering.present(text);
 	}
 
 	/**
@@ -2352,7 +2437,10 @@ final class JavaIntrinsics {
 					characters)
 			.statik("copyValueOf", string, runtime("chars-string"), characters, i, i)
 			.statik("valueOf", string, runtime("chars-string"), characters, i, i)
-			.any("valueOf", true, string, object, (lowering, call) -> text(lowering, call, 0)).made;
+			.any("valueOf", true, string, object,
+					(lowering, call) -> call.arguments().get(0).type().equals(new ArrayType(Primitive.CHAR))
+							? text(lowering, call, 0) : lowering.textOf(call.arguments().get(0), call.pos()))
+			.nullable().made;
 	}
 
 	/**
@@ -3187,6 +3275,7 @@ final class JavaIntrinsics {
 						? call("setf", list(JavaLowering.THROWN_MARK, call.argument(0)), call.argument(1))
 						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
 		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
+		natives.put(where + "calling()", (lowering, call) -> lowering.mockMark());
 		natives.put("java.lang.StackWalker.launched0()", (lowering, call) -> lowering.launchedMain());
 		natives.put("java.lang.Throwable.frames0(Throwable)",
 				(lowering, call) -> lowering.testRun()
@@ -3250,9 +3339,12 @@ final class JavaIntrinsics {
 						standard(call.argument(0))));
 		natives.put("java.io.StandardOutput.put0(boolean,int)", (lowering, call) -> call("write-char",
 				call("code-char", call.argument(1)), standard(call.argument(0))));
+		natives.put("java.io.StandardOutput.octet0(boolean,int)", runtime("standard-octet"));
+		natives.put("java.io.StandardOutput.octets0(boolean,byte[],int,int)", runtime("standard-octets"));
 		natives.put("java.io.StandardOutput.flush0(boolean)",
 				(lowering, call) -> call("finish-output", standard(call.argument(0))));
 		natives.put("java.io.StandardInput.read0()", runtime("read-character"));
+		natives.put("java.io.StandardInput.octet0()", runtime("standard-input-octet"));
 		natives.put("java.io.StandardInput.line0()", runtime("readln"));
 		natives.put("java.io.StandardInput.ready0()", runtime("input-ready"));
 		natives.put("java.io.StandardInput.more0(int)", runtime("input-more"));
@@ -3426,6 +3518,13 @@ final class JavaIntrinsics {
 		natives.put("java.lang.reflect.Proxy.proxied0(Class)", (lowering, call) -> lowering.classReflection(call, 54));
 		natives.put("java.lang.reflect.Proxy.sealed0(Class)", (lowering, call) -> lowering.classReflection(call, 55));
 		natives.put("java.lang.reflect.Proxy.handler0(Object)", (lowering, call) -> lowering.classReflection(call, 56));
+		// an instance of the class written for the mocks of a type, that class, and what
+		// makes a mock a copy of an object
+		String mocking = "rontolisp.internal.Mocking.";
+		natives.put(mocking + "mock0(Class)", (lowering, call) -> lowering.classReflection(call, 59));
+		natives.put(mocking + "type0(Class)", (lowering, call) -> lowering.classReflection(call, 60));
+		natives.put(mocking + "fields0(Class,Object,Object)", (lowering, call) -> lowering.classReflection(call, 61));
+		natives.put(mocking + "bound0(Class,boolean)", (lowering, call) -> lowering.classReflection(call, 62));
 		arrays(natives);
 		nativesB(natives);
 		nativesC(natives);
@@ -3485,6 +3584,8 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.oneThread() && lowering.reaches(REST) ? JavaForms.T : JavaForms.NIL);
 		natives.put(RUN_OVERRIDDEN,
 				(lowering, call) -> lowering.declaresBelow(THREAD, Set.of("run")) ? JavaForms.T : JavaForms.NIL);
+		natives.put(PUT_OVERRIDDEN,
+				(lowering, call) -> lowering.givenOutside(PROPERTIES_CLASS, "put") ? JavaForms.T : JavaForms.NIL);
 		natives.put(thread + "groups()", (lowering, call) -> groups(lowering) ? JavaForms.T : JavaForms.NIL);
 		natives.put(thread + "groupOf0(Object)", runtime("thread-group"));
 		natives.put(thread + "groupSet0(Object,ThreadGroup)", runtime("thread-group-set"));
@@ -3580,7 +3681,7 @@ final class JavaIntrinsics {
 		natives.put(matcher + "text0(Object)", (lowering, call) -> call.argument(0));
 		// java.net.http over rontolisp:fetch, which the program itself calls: the
 		// transports see a program that fetches, and a target with none refuses it
-		String http = "rontolisp.internal.Http.";
+		String http = HTTP + ".";
 		// the future is held in a vector: a function a thread is suspended in answers
 		// its value through an await, which would wait for a future handed back bare
 		natives.put(http + "start0(String,String,String[],byte[])", (lowering, call) -> {
@@ -3634,6 +3735,8 @@ final class JavaIntrinsics {
 									call.argument(2)),
 							list(cl("error"), list(condition), call("princ-to-string", condition)))));
 		});
+		natives.put(serving + "second0(Object)", (lowering, call) -> lowering.servesSeveral() ? JavaForms.NIL
+				: call("not", call("null", call.argument(0))));
 		natives.put(serving + "failed0(Object)", host("stringp"));
 		natives.put(serving + "text0(Object)", (lowering, call) -> call.argument(0));
 		natives.put(serving + "port0(Object)", (lowering, call) -> call("or",
@@ -3673,6 +3776,7 @@ final class JavaIntrinsics {
 		natives.put(serving + "finish0(Object)", runtime("http-finish"));
 		natives.put(serving + "cut0(Object,String)", runtime("http-cut"));
 		natives.put(serving + "handling0(Object,boolean)", runtime("http-handling"));
+		loopback(natives, http, serving);
 		// java.net.Socket and ServerSocket over the program's own rontolisp:tcp-*, which
 		// java.lisp's socket functions call (eval/SocketsLibrary splices a wasm target's
 		// provider for a program naming them): a call answers its value or the text of
@@ -3761,6 +3865,53 @@ final class JavaIntrinsics {
 	}
 
 	/**
+	 * The two ends of HTTP in a run of tests on a target whose commands take no request
+	 * ({@link JavaEmitter.Context#servesItself}): the server's natives are the members of
+	 * the same names of the library's {@code Loopback}, and so are the client's where the
+	 * program makes a server, which hands a request for any other address to the host's
+	 * transport, or refuses it where the target has none.
+	 */
+	private static void loopback(Map<String, JavaEmitter> natives, String http, String serving) {
+		String own = LOOPBACK + ".";
+		String start = "start0(String,String,String[],byte[])";
+		String timed = "timed0(String,String,String[],byte[],long,long)";
+		natives.put(own + "agent0()", (lowering, call) -> call("%string-concat", new LispString("rontolisp/"),
+				call("lisp-implementation-version")));
+		natives.put(own + "fetch0(String,String,String[],byte[])", outward(given(natives, http + start)));
+		natives.put(own + "fetchTimed0(String,String,String[],byte[],long,long)",
+				outward(given(natives, http + timed)));
+		JavaEmitter reply = given(natives, http + "reply0(Object)");
+		natives.put(own + "fetched0(Object)",
+				(lowering, call) -> lowering.fetches() ? reply.emit(lowering, call) : call.argument(0));
+		for (String member : List.of(start, timed, "reply0(Object)")) {
+			JavaEmitter host = given(natives, http + member);
+			JavaEmitter inside = library(LOOPBACK, member.substring(0, member.indexOf("0(")));
+			natives.put(http + member,
+					(lowering, call) -> (lowering.asksItself() ? inside : host).emit(lowering, call));
+		}
+		for (String member : List.of("open0(Object,int,String)", "port0(Object)", "address0(Object)",
+				"close0(Object,boolean)", "gate0()", "turn0(Object,Object,boolean)", "admitted0(Object)",
+				"method0(Object)", "target0(Object)", "protocol0(Object)", "fields0(Object,Object)", "body0(Object)",
+				"end0(Object,boolean)", "respond0(Object,int,String[],byte[])", "stream0(Object,int,String[])",
+				"write0(Object,byte[])", "finish0(Object)", "cut0(Object,String)", "handling0(Object,boolean)")) {
+			JavaEmitter host = given(natives, serving + member);
+			JavaEmitter inside = library(LOOPBACK, member.substring(0, member.indexOf("0(")));
+			natives.put(serving + member,
+					(lowering, call) -> (lowering.servesItself() ? inside : host).emit(lowering, call));
+		}
+	}
+
+	private static JavaEmitter given(Map<String, JavaEmitter> natives, String member) {
+		return Objects.requireNonNull(natives.get(member), member);
+	}
+
+	/** A request {@code Loopback} finds no server of the program's for. */
+	private static JavaEmitter outward(JavaEmitter fetch) {
+		return (lowering, call) -> lowering.fetches() ? fetch.emit(lowering, call)
+				: lowering.library(LOOPBACK, "unreached", List.of(call.argument(0)));
+	}
+
+	/**
 	 * A group of the natives, split off to keep each method under HotSpot's
 	 * HugeMethodLimit.
 	 */
@@ -3802,6 +3953,13 @@ final class JavaIntrinsics {
 		// (eval/unicode-normalization.lisp)
 		natives.put("java.text.Normalizer.normalize0(String,boolean,boolean)",
 				(lowering, call) -> JavaForms.form(new LispSymbol("RONTOLISP::%UNORM-NORMALIZE"), operands(call)));
+		// java.util.zip's decompressor: the streaming DEFLATE decoder every front end
+		// shares (eval/inflate.lisp, runtime/RontoInflate)
+		Map.of("create(int)", "NEW", "input(Object,byte[],int,int)", "INPUT", "into(Object,byte[],int,int)", "INTO",
+				"message(Object)", "MESSAGE", "remaining(Object)", "REMAINING", "phase(Object)", "PHASE",
+				"check(Object)", "CHECK-VALUE", "dictionary(Object,byte[],int,int)", "DICTIONARY")
+			.forEach((member, primitive) -> natives.put("rontolisp.internal.Inflate." + member, (lowering,
+					call) -> JavaForms.form(new LispSymbol("RONTOLISP::%INFLATE-" + primitive), operands(call))));
 		// a double against a decimal, exactly: whether the double's own value stands
 		// above,
 		// at or below digits times ten to a power (a DecimalFormat's tie)
@@ -3963,10 +4121,11 @@ final class JavaIntrinsics {
 					}
 					LispVal write = JavaForms.list(JavaForms.cl("lambda"), JavaForms.list(piece),
 							lowering.library("java.util.Formatter", "put", piece));
-					return runtimeCall(lowering.checksFormats() ? "format-to-checked" : "format-to", call.argument(0),
-							write, call.argument(2), call.argument(3), lowering.formattedString(),
+					return runtimeCall("format-walk", call.argument(0), write, call.argument(2), call.argument(3),
+							lowering.formattedString(),
 							lowering.namesConversion('t') ? lowering.formatFunction(call.argument(1))
-									: lowering.formatFunction());
+									: lowering.formatFunction(),
+							lowering.checksFormats() ? JavaForms.T : JavaForms.NIL, JavaForms.T);
 				});
 		// a date or a time is asked its calendar only where the program can ask it
 		for (String calendars : CALENDARS) {

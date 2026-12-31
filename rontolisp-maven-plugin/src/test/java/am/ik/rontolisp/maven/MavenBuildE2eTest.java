@@ -739,7 +739,13 @@ class MavenBuildE2eTest {
 	 * it was. {@code examples/java/spring-boot-runtime-hints}, on the same starter, finds
 	 * a class by a name it computes, which its {@code RuntimeHintsRegistrar} declares:
 	 * {@code process-aot} writes the registrar's hints as reachability metadata, and the
-	 * component finds the classes declared and no other, as the jar does.
+	 * component finds the classes declared and no other, as the jar does. The tests of
+	 * {@code examples/java/spring-boot-test} pass as surefire's do through the
+	 * {@code test} goal, which generates their application contexts itself, and with them
+	 * a class of further shapes of a test: a nested class, a constructor given beans, a
+	 * profile, a property registered where the test runs, the captured output, the
+	 * recorded events and a bean Mockito spies on. One that fails fails the build by its
+	 * name.
 	 */
 	@Test
 	void aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage() throws Exception {
@@ -791,6 +797,97 @@ class MavenBuildE2eTest {
 				404 no greeter com.example.greeters.Esperanto""");
 		assertThat(answered(hinted, wasmtimeServe("target/spring-boot-runtime-hints.wasm"), greetings))
 			.isEqualTo(greeted);
+
+		Path tested = copyTree(Path.of(checkout, "examples", "java", "spring-boot-test"),
+				this.project.resolve("spring-boot-test"));
+		Files.writeString(tested.resolve("src/main/resources/application-shapes.properties"), "hello.name=shapes\n");
+		Files.writeString(tested.resolve("src/test/java/com/example/ShapesTests.java"),
+				"""
+						package com.example;
+
+						import org.junit.jupiter.api.Nested;
+						import org.junit.jupiter.api.Test;
+						import org.junit.jupiter.api.extension.ExtendWith;
+						import org.springframework.beans.factory.annotation.Autowired;
+						import org.springframework.beans.factory.annotation.Value;
+						import org.springframework.boot.test.context.SpringBootTest;
+						import org.springframework.boot.test.system.CapturedOutput;
+						import org.springframework.boot.test.system.OutputCaptureExtension;
+						import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+						import org.springframework.context.ApplicationEventPublisher;
+						import org.springframework.test.context.ActiveProfiles;
+						import org.springframework.test.context.DynamicPropertyRegistry;
+						import org.springframework.test.context.DynamicPropertySource;
+						import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+						import org.springframework.test.context.event.ApplicationEvents;
+						import org.springframework.test.context.event.RecordApplicationEvents;
+						import org.springframework.test.web.servlet.MockMvc;
+
+						import static org.assertj.core.api.Assertions.assertThat;
+						import static org.mockito.Mockito.verify;
+						import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+						import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+						@SpringBootTest
+						@AutoConfigureMockMvc
+						@ActiveProfiles("shapes")
+						@RecordApplicationEvents
+						@ExtendWith(OutputCaptureExtension.class)
+						class ShapesTests {
+
+						    private final MockMvc mockMvc;
+
+						    private final String name;
+
+						    @MockitoSpyBean
+						    GreetingController controller;
+
+						    ShapesTests(@Autowired MockMvc mockMvc, @Value("${hello.name}") String name) {
+						        this.mockMvc = mockMvc;
+						        this.name = name;
+						    }
+
+						    @DynamicPropertySource
+						    static void greeting(DynamicPropertyRegistry registry) {
+						        registry.add("hello.greeting", () -> "Hei");
+						    }
+
+						    @Test
+						    void recordsAnEvent(@Autowired ApplicationEventPublisher publisher, @Autowired ApplicationEvents events) {
+						        publisher.publishEvent(new Greeting("event", "Hei"));
+						        assertThat(events.stream(Greeting.class)).containsExactly(new Greeting("event", "Hei"));
+						    }
+
+						    @Nested
+						    class Asked {
+
+						        @Test
+						        void greetsByTheProfilesName(CapturedOutput output) throws Exception {
+						            mockMvc.perform(get("/greeting").param("name", name))
+						                .andExpect(jsonPath("$.message").value("Hei, shapes!"));
+						            verify(controller).greeting("shapes");
+						            System.out.println("asked for " + name);
+						            assertThat(output).contains("asked for shapes");
+						        }
+
+						    }
+
+						}
+						""");
+		assertThat(run(tested, ready.maven("-nsu", "-Drontolisp.version=" + ready.version(), "test")))
+			.contains("Spring's AOT engine made the application contexts of 4 test classes in ")
+			.contains("rontolisp test on the interpreter: 3 files of src/test/java")
+			.contains("Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in com.example.ApplicationTests",
+					"Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- in com.example.GreetingControllerTests",
+					"Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in com.example.ShapesTests$Asked",
+					"Tests run: 6, Failures: 0, Errors: 0, Skipped: 0\n");
+		Path properties = tested.resolve("src/main/resources/application.properties");
+		Files.writeString(properties, Files.readString(properties).replace("=Hello", "=Hey"));
+		ProcessResult failed = runAllowingFailure(tested, ready.maven("-nsu", "-Drontolisp.version=" + ready.version(),
+				"-Dmaven.test.failure.ignore=true", "test"));
+		assertThat(failed.status()).isNotZero();
+		assertThat(failed.output())
+			.contains("rontolisp test on the interpreter: failed: com.example.ApplicationTests.greetsByName -> ");
 	}
 
 	/**

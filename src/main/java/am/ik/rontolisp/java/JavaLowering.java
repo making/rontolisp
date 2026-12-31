@@ -181,11 +181,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		@Nullable Object constant;
 
 		/**
-		 * The text it has where no body assigns it
-		 * ({@link JavaClasses#assignedVariables}): that of the constant it is declared
-		 * with, {@code final} or not.
+		 * The texts it can be declared with ({@link JavaLowering#knownTexts}), none where
+		 * it is a {@code String} declared with nothing; {@code null} where it can be
+		 * another.
 		 */
-		@Nullable String text;
+		@Nullable List<String> texts;
+
+		/**
+		 * What it is joined of where it is declared ({@link JavaLowering#joinedTexts}),
+		 * or {@code null}.
+		 */
+		@Nullable List<Object> joined;
 
 		/** The method it is a written parameter of, or {@code null}. */
 		@Nullable Method parameterOf;
@@ -329,6 +335,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private static final LispSymbol OBJECT_STRING = new LispSymbol("%string");
+
+	/**
+	 * {@link #OBJECT_STRING}, or {@code "null"} where a {@code toString()} answers null.
+	 */
+	private static final LispSymbol OBJECT_TEXT = new LispSymbol("%text");
 
 	private static final LispSymbol OBJECT_EQUALS = new LispSymbol("%equals");
 
@@ -546,7 +557,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** The values of the fields the lowering decides ({@link #decidedOf}). */
 	private final Map<Field, Object> decided = new HashMap<>();
 
-	/** The string forms known to be no {@code null}. */
+	/** The forms known to be no {@code null}. */
 	private final Set<LispVal> nonNull = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
@@ -919,6 +930,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private @Nullable Session session;
 
 	/**
+	 * Whether the program is lowered again against its own AssertJ where the library's
+	 * part of it does not suffice.
+	 */
+	private boolean falls;
+
+	/**
 	 * Lowers a program, a session's buffer when {@code session} is given: then no
 	 * {@code main} is looked for, every class is initialized at its first use, and only
 	 * the classes the buffer declares or never initialized are set up.
@@ -986,6 +1003,44 @@ final class JavaLowering implements JavaEmitter.Context {
 			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
 			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
 			JavaBoundary boundary, @Nullable String tests, List<String> testFiles) {
+		// a run of tests has the library's part of AssertJ while it suffices (the whole
+		// is slow to compile), else the program's own
+		boolean ownAssertj = files.ownAssertj();
+		boolean falls = tests != null && !ownAssertj && files.library(ASSERTJ) != null;
+		try {
+			return lowered(tree, source, file, files, session, loaded, warnings, suspended, counted, boundary, tests,
+					testFiles, ownAssertj, falls);
+		}
+		catch (LispReadException ex) {
+			if (!falls || !JavaClasses.ownAssertjAnswers(ex)) {
+				throw ex;
+			}
+			if (warnings != null) {
+				warnings
+					.accept("note: the subset's part of AssertJ does not suffice, so the run reads the program's own "
+							+ "(at once with --assertj-from-source-path): "
+							+ String.valueOf(ex.getMessage()).replace(JavaClasses.OWN_ASSERTJ_ANSWERS, "") + "\n");
+			}
+			return lowered(tree, source, file, files, session, loaded, warnings, suspended, counted, boundary, tests,
+					testFiles, true, false);
+		}
+	}
+
+	/** Where AssertJ's sources are known to be on the source path. */
+	private static final String ASSERTJ = "org/assertj/core/api/Assertions.java";
+
+	/**
+	 * The lowering against the library's part of AssertJ or the program's own.
+	 * @param ownAssertj whether {@code org.assertj.core} is read from the source path
+	 * @param falls whether a refusal of what the library's part lacks has the program
+	 * lowered again against its own: a library's statement naming such a member, which
+	 * would throw where it runs, is then refused too where the program's own code calls
+	 * the method it is in
+	 */
+	private static Lowered lowered(CompilationUnit tree, String source, @Nullable String file, JavaFiles files,
+			@Nullable Session session, boolean loaded, java.util.function.@Nullable Consumer<String> warnings,
+			boolean suspended, java.util.function.@Nullable Consumer<JavaResumable.Census> counted,
+			JavaBoundary boundary, @Nullable String tests, List<String> testFiles, boolean ownAssertj, boolean falls) {
 		Source program = new Source(file, source, JavaClass.Origin.PROGRAM);
 		if (tree.classes().isEmpty()) {
 			throw JavaClasses.error(program, 0, "the file declares no class");
@@ -1019,13 +1074,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		long totalWalks = 0;
 		int totalArms = 0;
 		while (true) {
-			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, JavaTypes::new);
+			JavaClasses classes = new JavaClasses(JavaIntrinsics.LIBRARY, files, file, root, ownAssertj,
+					JavaTypes::new);
 			if (first && session == null) {
 				base = classes.foreseesAnnotations();
 			}
 			first = false;
 			classes.annotationsBase = base;
 			classes.trees = trees;
+			classes.mocks.entry = source;
 			classes.wit.boundary = boundary;
 			classes.session = session != null;
 			// a later buffer may ask the class of an array an earlier one widened, and
@@ -1079,13 +1136,17 @@ final class JavaLowering implements JavaEmitter.Context {
 				lowering.loaded = loaded;
 				lowering.suspended = suspended;
 				lowering.counted = counted;
+				lowering.falls = falls;
 				List<LispVal> forms;
 				classes.wit.startPass();
 				try {
 					forms = lowering.program();
 				}
 				catch (JavaClass.Absent ex) {
-					throw JavaClasses.error(lowering.unit.source(), 0, Objects.requireNonNull(ex.getMessage()));
+					LispReadException refused = JavaClasses.error(lowering.unit.source(), 0,
+							Objects.requireNonNull(ex.getMessage()));
+					refused.initCause(ex);
+					throw refused;
 				}
 				totalDecisions += lowering.orderDecisions;
 				totalWalks += lowering.walks;
@@ -1346,6 +1407,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** Whether the program binds or reads {@link #TEST_CHECKS}: it is defined then. */
 	private boolean testChecked;
 
+	/**
+	 * The mark of a call of a mocked type's method ({@link JavaMocks#mocked}) that is
+	 * made outside the run's own files, while it runs, 0 for none: a walk of the stack
+	 * finds there the code calling the mock, as a JDK's does, where the run's own mark
+	 * names the test. Every other throwable keeps naming the test.
+	 */
+	static final LispSymbol MOCK_MARK = JavaForms.runtime("mock-at");
+
+	/** Whether the program sets {@link #MOCK_MARK}: it is defined then. */
+	private boolean mockMarked;
+
 	/** The lines a mark has room for, below its frame. */
 	private static final int MARK_LINES = 1 << 16;
 
@@ -1379,8 +1451,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * method ({@link #methodName}) --, or 0 where it marks none.
 	 */
 	private int frameMark() {
+		return marking() ? frameIndex() : 0;
+	}
+
+	/**
+	 * The index of the frame of the code now being lowered among those marks name, or 0
+	 * where it has none.
+	 */
+	private int frameIndex() {
 		String file = this.unit.source().file();
-		if (!marking() || file == null || this.methodName == null) {
+		if (file == null || this.methodName == null) {
 			return 0;
 		}
 		String frame = this.currentClass.binaryName + "." + this.methodName + "("
@@ -1564,6 +1644,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.generationOver = false;
 		}
+		if (!this.classes.session && (discarded() || !this.classes.presenceKnown)) {
+			presence();
+		}
 		if (discarded()) {
 			return List.of();
 		}
@@ -1573,6 +1656,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.variables.add(0, list(cl("defvar"), TEST_MARK, integer(0)));
 			if (this.testChecked) {
 				this.variables.add(1, list(cl("defvar"), TEST_CHECKS, NIL));
+			}
+			if (this.mockMarked) {
+				this.variables.add(1, list(cl("defvar"), MOCK_MARK, integer(0)));
 			}
 			LispSymbol index = new LispSymbol("index");
 			this.functions
@@ -1599,7 +1685,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.reporter != null) {
 			made.add(this.reporter);
 		}
-		if (this.suspended && this.session == null && !this.loaded && !this.classes.callsLisp) {
+		if (this.suspended && isJavaAlone()) {
 			// a module whose program is Java alone: a failure of its code is the
 			// exception it is where it is met
 			made.add(rawFailure(LispNames.RAW_FAILURE_INTERNAL, "raw-failure", new LispSymbol("datum")));
@@ -1672,12 +1758,11 @@ final class JavaLowering implements JavaEmitter.Context {
 						namesake.declaration == null ? 0 : namesake.declaration.pos(),
 						"a class named as the class of the lambdas of " + target.name + ",");
 			}
-			forms.add(list(cl("defstruct"),
-					list(lambdaStructure(target),
-							list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
-							list(new LispSymbol(":PREDICATE"), lambdaTest(target)),
-							list(new LispSymbol(":COPIER"), NIL), UNNAMED_MISS),
-					LAMBDA_FUNCTION));
+			List<LispVal> header = new ArrayList<>(List.of(lambdaStructure(target),
+					list(new LispSymbol(":CONSTRUCTOR"), lambdaMaker(target), list(LAMBDA_FUNCTION)),
+					list(new LispSymbol(":PREDICATE"), lambdaTest(target)), list(new LispSymbol(":COPIER"), NIL)));
+			header.addAll(structureOptions());
+			forms.add(list(cl("defstruct"), list(header), LAMBDA_FUNCTION));
 		}
 		forms.addAll(made);
 		if (this.suspended && scheduled() && !runs) {
@@ -2878,6 +2963,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		else {
 			return null;
 		}
+		if (this.falls && directlyReached() && JavaClasses.ownAssertjAnswers(why)) {
+			return null;
+		}
 		String file = this.unit.source().file();
 		SourceLocation place = at != null && Objects.equals(at.file(), file) ? at
 				: SourceLocation.at(file, pos, this.unit.source().text());
@@ -3119,7 +3207,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * so the failure of an accessor names nothing, and the accessors of one slot index
 	 * are one body of a module that holds no field's name.
 	 */
-	private static final LispVal UNNAMED_MISS = list(new LispSymbol(":%UNNAMED-MISS"));
+	private static final LispVal UNNAMED_MISS = list(new LispSymbol(LispNames.DEFSTRUCT_UNNAMED_MISS));
+
+	/**
+	 * What it ends with behind that in a program that is Java alone: {@code toString} is
+	 * what prints an object there, so no field's name is data of the program.
+	 */
+	private static final LispVal BARE = list(new LispSymbol(LispNames.DEFSTRUCT_BARE));
+
+	/** Whether no Common Lisp but the library's meets an object of the program. */
+	private boolean isJavaAlone() {
+		return this.session == null && !this.loaded && !this.classes.callsLisp;
+	}
+
+	/** The options a structure's header ends with. */
+	private List<LispVal> structureOptions() {
+		return isJavaAlone() ? List.of(UNNAMED_MISS, BARE) : List.of(UNNAMED_MISS);
+	}
 
 	/** The tags of the structures of the classes, as a list. */
 	private static LispVal structureTags(List<JavaClass> classes) {
@@ -3145,7 +3249,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		header.add(list(new LispSymbol(":CONSTRUCTOR"), JavaNames.allocator(declaration), NIL));
 		header.add(list(new LispSymbol(":PREDICATE"), tested == null ? JavaNames.predicate(declaration) : NIL));
 		header.add(list(new LispSymbol(":COPIER"), NIL));
-		header.add(UNNAMED_MISS);
+		header.addAll(structureOptions());
 		List<LispVal> structure = new ArrayList<>();
 		structure.add(cl("defstruct"));
 		structure.add(list(header));
@@ -3888,6 +3992,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Local> bound = bindParameters(method);
 		parameters.addAll(symbols(bound));
+		Values savedValues = this.values;
+		this.values = new Values();
 		LispVal body = framed(() -> functionBody(Objects.requireNonNull(written.body())));
 		this.comparisons.left(compared);
 		LispSymbol name = JavaNames.function(method);
@@ -3895,6 +4001,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		// own, called by what hands a failure of it to the assertion's collector
 		LispSymbol thrown = isCheck(method, written) ? new LispSymbol(name.name() + "%thrown") : null;
 		LispVal check = thrown == null ? null : softCheck(method, written, form(thrown, parameters));
+		JavaMocks.Bound mocked = method.isStatic && this.classes.mocks.statics.contains(method.owner)
+				? this.classes.mocks.statics(method.owner, this.types, this::reflectedBy) : null;
+		Method handing = mocked == null ? null : mocked.handing().get(method);
+		if (mocked != null && handing != null) {
+			called(mocked.told());
+			called(handing);
+		}
+		answers(method, thrown != null || handing != null);
+		this.values = savedValues;
 		this.currentMethod = savedMethod;
 		this.scopes.pop();
 		this.effects = saved;
@@ -3903,6 +4018,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			// an instance method holds its object's monitor, a static one its class's
 			body = holding(method.isStatic ? JavaForms.quote(JavaNames.structure(method.owner)) : THIS,
 					new JavaResumable.Lock(method.owner, false, method.isStatic), List.of(body));
+		}
+		if (mocked != null && handing != null) {
+			body = call("if", list(JavaNames.function(mocked.told())), form(JavaNames.function(handing), parameters),
+					body);
 		}
 		LispVal first = method.isStatic ? initializationOf(method.owner) : null;
 		if (first != null) {
@@ -4162,7 +4281,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				break;
 			}
 		}
-		if (constructor.passesTo == null && givesSuperOuter(owner)
+		if (constructor.passesTo == null && givesSuperOuter(owner) && !this.classes.mocks.allocates(constructor)
 				&& (explicit == null || (explicit.onSuper() && explicit.outer() == null))) {
 			// the instance around an inner superclass the instance around this one does
 			// not hold is given by outer.super(..)
@@ -4195,7 +4314,7 @@ final class JavaLowering implements JavaEmitter.Context {
 									prepend(THIS, List.copyOf(parameters))));
 						}
 					}
-					else if (owner.superclass != null) {
+					else if (owner.superclass != null && !this.classes.mocks.allocates(constructor)) {
 						List<Expression> arguments = new ArrayList<>();
 						if (owner.isEnum) {
 							for (String name : ENUM_PARAMETERS) {
@@ -4230,6 +4349,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.frames.pop();
 		this.scopes.pop();
 		this.constructing = null;
+		JavaMocks.Bound mocked = this.classes.mocks.constructions.contains(owner)
+				? this.classes.mocks.constructions(owner, this.types, this::reflectedBy) : null;
+		Method handing = mocked == null ? null : mocked.handing().get(constructor);
+		if (mocked != null && handing != null) {
+			called(mocked.told());
+			called(handing);
+		}
 		this.effects = saved;
 		this.classes.methodParameters = List.of();
 		boolean trivial = isTrivial(constructor);
@@ -4283,6 +4409,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			made.add(THIS);
 			instance = JavaForms.let(THIS, instance, made);
+		}
+		if (mocked != null && handing != null) {
+			instance = call("if", list(JavaNames.function(mocked.told())),
+					form(JavaNames.function(handing), List.copyOf(parameters)), instance);
 		}
 		LispVal first = initializationOf(owner);
 		if (first != null) {
@@ -4829,6 +4959,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(objectFunction(OBJECT_STRING, "toString()", List.of(), deepestFirst,
 					runtimeCall("to-string", RECEIVER), bodies));
 		}
+		if (this.generated.contains(OBJECT_TEXT)) {
+			forms.add(list(cl("defun"), OBJECT_TEXT, list(RECEIVER),
+					call("or", list(OBJECT_STRING, RECEIVER), string("null"))));
+		}
 		if (this.generated.contains(OBJECT_EQUALS)) {
 			LispSymbol other = new LispSymbol("%a0");
 			forms.add(objectFunction(OBJECT_EQUALS, "equals(Object)", List.of(other), deepestFirst,
@@ -4845,7 +4979,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal otherwise = this.namesOfAny.contains(name)
 					? runtimeCall("class-name", RECEIVER, name == CLASS_NAME ? T : NIL)
-					: runtimeCall("no-receiver", RECEIVER, string("getClass()"));
+					: runtimeCall("no-receiver", RECEIVER);
 			LispSymbol held = new LispSymbol("%c");
 			LispVal named = list(slotAccessor(this.classes.library(CLASS), name == CLASS_NAME ? "name" : "simpleName"),
 					held);
@@ -5776,7 +5910,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * owner's type parameters replaced by what the class gives them, then erased. What an
 	 * override shares with the method it overrides, whichever of the two is written with
 	 * a type parameter: {@code compareTo(T)} of {@code Comparable<T>} is
-	 * {@code compareTo(A)} in a class implementing {@code Comparable<A>}.
+	 * {@code compareTo(A)} in a class implementing {@code Comparable<A>}, and so is
+	 * {@code <E extends T> compareTo(E)}.
 	 */
 	private String signatureIn(JavaClass viewer, Method method) {
 		if (method.owner == viewer || method.owner.typeParameters.isEmpty()) {
@@ -5789,10 +5924,25 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<TypeParameter, JavaType> bindings = this.types.bindings(above);
 		StringBuilder signature = new StringBuilder(method.name).append('(');
 		for (int i = 0; i < method.parameters.size(); i++) {
-			signature.append(i > 0 ? "," : "")
-				.append(JavaTypes.substitute(method.parameters.get(i), bindings).erasure());
+			signature.append(i > 0 ? "," : "").append(erased(method.parameters.get(i), bindings));
 		}
 		return signature.append(')').toString();
+	}
+
+	/**
+	 * The erasure of a type whose class's type parameters are bound: a type parameter of
+	 * the method's own that one of those bounds has the bound's.
+	 */
+	private static String erased(JavaType type, Map<TypeParameter, JavaType> bindings) {
+		if (type instanceof ArrayType array) {
+			return erased(array.element(), bindings) + "[]";
+		}
+		if (type instanceof Variable variable && !bindings.containsKey(variable.parameter())
+				&& !variable.parameter().bounds.isEmpty()
+				&& variable.parameter().bounds.get(0) instanceof Variable bound) {
+			return erased(bound, bindings);
+		}
+		return JavaTypes.substitute(type, bindings).erasure();
 	}
 
 	/**
@@ -5858,7 +6008,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass type = declaration; type != null; type = type.superclass) {
 			for (Method candidate : type.methods) {
 				if (!candidate.isAbstract && !candidate.isStatic && candidate.name.equals(method.name)
-						&& signatureIn(declaration, candidate).equals(signature)) {
+						&& signatureIn(declaration, candidate).equals(signature) && takesOver(candidate, method)) {
 					return candidate;
 				}
 			}
@@ -5879,6 +6029,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		return found;
+	}
+
+	/**
+	 * Whether a method of a class runs for the one of its signature declared above it: a
+	 * private one does for none, and one of package access is overridden in its package
+	 * alone (JLS 8.4.8.1), so a program's method takes over no hook of a library class.
+	 */
+	private boolean takesOver(Method candidate, Method method) {
+		return candidate == method || (!candidate.isPrivate && (access(method) != 1
+				|| Objects.equals(this.classes.packageOf(candidate.owner), this.classes.packageOf(method.owner))));
 	}
 
 	/** What a compiler checks of {@code @FunctionalInterface}: the type is one. */
@@ -6778,7 +6938,23 @@ final class JavaLowering implements JavaEmitter.Context {
 		return elements;
 	}
 
-	/** A value as text, as string concatenation and {@code String.valueOf} make it. */
+	@Override
+	public LispVal textOf(Typed value, int pos) {
+		if (value.constant() != null || !value.type().isReference() || value.type() == JavaType.Null.NULL
+				|| value.type().equals(this.stringType) || isPlain(value.type()) || textsPresent(value.type())) {
+			return stringOf(value, pos);
+		}
+		JavaClass type = told(value.type());
+		if (type == null || holdsObjectStrings()) {
+			return objectString(value);
+		}
+		LispVal form = value.form();
+		LispVal held = JavaForms.isSimple(form) ? form : temporary();
+		LispVal chosen = call("if", held, toldCall(type, ofObject("toString()"), held), string("null"));
+		return held == form ? chosen : JavaForms.let((LispSymbol) held, form, List.of(chosen));
+	}
+
+	/** A value as text, as string concatenation makes it: no null (JLS 5.1.11). */
 	@Override
 	public LispVal stringOf(Typed value, int pos) {
 		JavaType type = value.type();
@@ -6789,7 +6965,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal text;
 		if (type.equals(this.stringType)) {
-			return this.nonNull.contains(form) ? form : call("or", form, string("null"));
+			return isPresent(form) || this.nativeTexts.contains(form) ? form : call("or", form, string("null"));
 		}
 		else if (type == Primitive.INT || type == Primitive.LONG || type == Primitive.BYTE || type == Primitive.SHORT) {
 			text = call("%decimal-piece", form);
@@ -6814,13 +6990,49 @@ final class JavaLowering implements JavaEmitter.Context {
 			throw error(pos, "'void' type not allowed here");
 		}
 		else if (isPlain(type)) {
-			text = runtimeCall("to-string", form);
+			LispVal told = boxString(value, pos);
+			text = told != null ? told : runtimeCall("to-string", form);
 		}
 		else {
-			text = objectString(value);
+			LispVal told = toldString(value);
+			text = told != null ? told : objectString(value);
+			if (told == null && !textsPresent(type)) {
+				this.generated.add(OBJECT_TEXT);
+				text = list(OBJECT_TEXT, form);
+			}
 		}
 		this.nonNull.add(text);
 		return text;
+	}
+
+	/**
+	 * The text of a box or a {@code StringBuilder} by its own type, in a program that
+	 * holds the text of any object nowhere ({@link #holdsObjectStrings}), so that it
+	 * holds no other value's; {@code null} for any other value.
+	 */
+	private @Nullable LispVal boxString(Typed value, int pos) {
+		Primitive primitive = JavaIntrinsics.unboxed(value.type());
+		boolean builder = primitive == null && value.type() instanceof ClassType named
+				&& JavaIntrinsics.isBuilder(named.declaration());
+		if ((primitive == null && !builder) || holdsObjectStrings()) {
+			return null;
+		}
+		LispVal form = value.form();
+		LispVal held = JavaForms.isSimple(form) ? form : temporary();
+		LispVal text;
+		if (primitive == null) {
+			text = runtimeCall("sb-string", held);
+		}
+		else if (primitive == Primitive.BOOLEAN) {
+			text = call("if", call("eq", held, T), string("true"), string("false"));
+		}
+		else {
+			LispVal number = primitive == Primitive.CHAR ? call("char-code", held)
+					: JavaForms.boxTag(primitive) != null ? call("car", held) : held;
+			text = stringOf(new Typed(number, primitive), pos);
+		}
+		LispVal chosen = call("if", held, text, string("null"));
+		return held == form ? chosen : JavaForms.let((LispSymbol) held, form, List.of(chosen));
 	}
 
 	/** Notes that the program holds the text of any object. */
@@ -6828,7 +7040,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.generated.add(OBJECT_STRING);
 		if (!this.classes.objectStrings) {
 			this.classes.objectStrings = true;
-			if (this.questions.containsKey("objectStrings")) {
+			if (this.toldStrings) {
 				this.classes.changed();
 			}
 		}
@@ -6837,6 +7049,427 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal objectString(Typed value) {
 		notesObjectString();
 		return list(OBJECT_STRING, value.form());
+	}
+
+	/**
+	 * The text of an object whose static type tells its classes ({@link #told}), as
+	 * concatenation makes it, in a program that holds the text of any object nowhere else
+	 * ({@link #holdsObjectStrings}): a function of the type over the classes under it, so
+	 * that the program holds the text of no value the type leaves out -- a double's
+	 * digits, a box, an array, a lambda. {@code null} for any other value.
+	 */
+	private @Nullable LispVal toldString(Typed value) {
+		JavaClass type = told(value.type());
+		if (type == null || holdsObjectStrings()) {
+			return null;
+		}
+		Method method = ofObject("toString()");
+		LispVal form = value.form();
+		if (bodies(type, method).isEmpty()) {
+			dispatches(type, method, false);
+			// an object's own, which the run time answers, or no object at all
+			return runsObjectsOwn(type, method) ? runtimeCall("to-string", form)
+					: JavaForms.progn(List.of(form, string("null")));
+		}
+		boolean present = textsPresent(value.type());
+		if (present && isPresent(form)) {
+			return toldCall(type, method, form);
+		}
+		LispSymbol name = JavaNames.text(type);
+		LispVal text = toldCall(type, method, RECEIVER);
+		this.dispatchers.putIfAbsent(name.name(),
+				list(cl("defun"), name, list(RECEIVER),
+						present ? list(cl("cond"), list(call("null", RECEIVER), string("null")), list(T, text))
+								: call("or", list(cl("cond"), list(RECEIVER, text)), string("null"))));
+		return list(name, form);
+	}
+
+	/**
+	 * Whether the {@code toString()} of no object of a type answers null: of one that
+	 * tells no class ({@link #told}) asked once a pass.
+	 */
+	private boolean textsPresent(JavaType type) {
+		JavaClass told = told(type);
+		if (told != null) {
+			return allPresent(texts(told));
+		}
+		if (this.everyTextPresent == null) {
+			this.everyTextPresent = allPresent(texts(this.objectType.declaration()));
+		}
+		return this.everyTextPresent;
+	}
+
+	private boolean allPresent(List<Method> bodies) {
+		boolean present = true;
+		for (Method body : bodies) {
+			if (!answersPresent(body)) {
+				present = false;
+				this.presenceAsked.add(body);
+			}
+		}
+		return present;
+	}
+
+	/** What {@link #textsPresent} answers of a type that tells no class. */
+	private @Nullable Boolean everyTextPresent;
+
+	/**
+	 * The bodies the {@code toString()} of an object of a type runs: those under a type
+	 * that tells its classes ({@link #told}), every class's of the program under
+	 * {@code Object}. {@code Object}'s own, which answers no {@code null}, is none.
+	 */
+	private List<Method> texts(JavaClass type) {
+		if (type != this.objectType.declaration()) {
+			return bodies(type, ofObject("toString()")).stream().map(Body::method).toList();
+		}
+		return this.classes.all()
+			.stream()
+			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface && isLive(declaration))
+			.flatMap(declaration -> declaration.methods.stream())
+			.filter(method -> !method.isStatic && !method.isAbstract && method.signature().equals("toString()"))
+			.toList();
+	}
+
+	// ---- what is no null
+
+	/**
+	 * A call of a method answering a reference, whose value is no {@code null} where no
+	 * body it runs answers one.
+	 *
+	 * @param receiver the type it is called through, or {@code null} for a call that runs
+	 * the method itself
+	 * @param method the method
+	 */
+	private record Called(@Nullable JavaClass receiver, Method method) {
+	}
+
+	/** What the values of the body being lowered are, as far as {@code null} goes. */
+	private static final class Values {
+
+		/** The calls that may answer {@code null} as far as the pass knows, by form. */
+		final Map<LispVal, Called> calls = new IdentityHashMap<>();
+
+		/**
+		 * The values a form's is one of that may be {@code null} as far as the pass
+		 * knows, by the form: a conditional's two, and a local's, by its variable, that
+		 * it is declared with and assigned.
+		 */
+		final Map<LispVal, List<LispVal>> alternatives = new IdentityHashMap<>();
+
+		/** What declares each local of {@link #alternatives}, by its variable. */
+		final Map<LispVal, Object> locals = new IdentityHashMap<>();
+
+		/** What the method returned. */
+		final List<LispVal> returned = new ArrayList<>();
+
+	}
+
+	private Values values = new Values();
+
+	/**
+	 * The calls whose values a method answers and a local holds, by the method and by
+	 * what declares the local: {@code null} for one that may be {@code null} whatever
+	 * they answer.
+	 */
+	private final Map<Object, @Nullable Set<Called>> valuesOf = new IdentityHashMap<>();
+
+	/** The methods and the locals this pass took for ones that are no {@code null}. */
+	private final Set<Object> presenceTaken = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The methods this pass did not know to answer no {@code null} where it asked. */
+	private final Set<Method> presenceAsked = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The texts the natives of the library answered, taken for no {@code null} where they
+	 * are read at once: one answering {@code null} to its own class tells so where it is
+	 * asked, so that nothing is told by it of what a method answers or a local holds.
+	 */
+	private final Set<LispVal> nativeTexts = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The variables of the locals that hold no {@code null}, but another value behind an
+	 * assignment than before it.
+	 */
+	private final Set<LispVal> presentLocals = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * Whether a form is known to be no {@code null}: an instance the program makes, a
+	 * constant, a concatenation, what a member of the run time or a method found to
+	 * ({@link #answersPresent}) answers, a local given nothing else.
+	 */
+	private boolean isPresent(LispVal form) {
+		return form == THIS || form == RECEIVER || form instanceof LispString || this.nonNull.contains(form)
+				|| this.presentLocals.contains(form)
+				|| (form instanceof LispSymbol symbol && symbol.name().startsWith("*"));
+	}
+
+	/**
+	 * Whether a method of Java source answers no {@code null}: as the passes before found
+	 * ({@link #presence}), or by its specification where it returns a field.
+	 */
+	private boolean answersPresent(Method body) {
+		if (this.classes.present.contains(body)) {
+			this.presenceTaken.add(body);
+			return true;
+		}
+		return specifiesPresent(body);
+	}
+
+	private boolean specifiesPresent(Method body) {
+		return isLibrary(body.owner) && JavaIntrinsics.isPresent(body.owner.name + "." + body.signature());
+	}
+
+	/**
+	 * Whether a method is a {@code toString()} of the library, whose variable returned is
+	 * the text its class is specified to answer, no {@code null}.
+	 */
+	private boolean namesItself(@Nullable Method method) {
+		return method != null && isLibrary(method.owner) && method.signature().equals("toString()");
+	}
+
+	/**
+	 * Notes what a call of a method answers: no {@code null}, or what the method's bodies
+	 * do.
+	 * @param receiver the type it is called through, or {@code null} for a call that runs
+	 * the method itself
+	 */
+	private void answersReference(@Nullable JavaClass receiver, Method method, LispVal form) {
+		if (!method.returnType.isReference() || this.classes.session) {
+			return;
+		}
+		Called called = new Called(method.isStatic || method.isPrivate ? null : receiver, method);
+		if (isPresent(called, this::answersPresent)) {
+			this.nonNull.add(form);
+		}
+		else {
+			this.values.calls.put(form, called);
+		}
+	}
+
+	/** Whether no body a call runs is one that answers {@code null}. */
+	private boolean isPresent(Called called, Predicate<Method> body) {
+		JavaClass receiver = called.receiver();
+		if (receiver == null) {
+			return body.test(called.method());
+		}
+		if (called.method().owner == this.objectType.declaration()) {
+			return (receiver == called.method().owner || told(receiver.self()) != null)
+					&& texts(receiver).stream().allMatch(body);
+		}
+		List<Body> bodies = bodies(receiver, called.method());
+		return !bodies.isEmpty() && bodies.stream().allMatch(each -> body.test(each.method()))
+				&& told(receiver.self()) != null;
+	}
+
+	/** Notes a local of a reference type declared, with a value or with none. */
+	private void declares(Local local, @Nullable LispVal value) {
+		// one declared with no value is read behind an assignment
+		boolean present = value == null || isPresent(value);
+		this.values.alternatives.put(local.symbol(), new ArrayList<>(present ? List.of() : List.of(value)));
+		this.values.locals.put(local.symbol(), local.key);
+		if (present && value != null && !this.classes.assignedLocals.contains(local.key)) {
+			this.nonNull.add(local.symbol());
+		}
+		else if (this.classes.present.contains(local.key)) {
+			this.presenceTaken.add(local.key);
+			this.presentLocals.add(local.symbol());
+		}
+	}
+
+	/**
+	 * Notes a value a local is assigned. One read so far as a value that stays is read
+	 * again as one that does not: a form read behind the ones after it in an expression
+	 * has the value of before an assignment among them.
+	 */
+	private void assigns(Local local, LispVal value) {
+		List<LispVal> held = this.values.alternatives.get(local.symbol());
+		if (held != null && !isPresent(value)) {
+			held.add(value);
+		}
+		if (this.nonNull.remove(local.symbol()) && this.classes.assignedLocals.add(local.key)) {
+			this.classes.changed();
+		}
+	}
+
+	/** Notes what the values of the method lowered last are. */
+	private void answers(Method method, boolean nullable) {
+		this.values.locals
+			.forEach((variable, local) -> found(local, Objects.requireNonNull(this.values.alternatives.get(variable))));
+		if (method.returnType.isReference()) {
+			found(method, nullable ? List.of(NIL) : this.values.returned);
+		}
+	}
+
+	/**
+	 * Notes what a method answers or a local holds, by every lowering of it where a
+	 * lambda's body has more than one a pass. One taken for no {@code null} that may be
+	 * one is none for good, and the program is lowered again.
+	 */
+	private void found(Object of, List<LispVal> values) {
+		Set<Called> calls = new LinkedHashSet<>();
+		boolean present = values.stream().allMatch(form -> collect(form, calls, new ArrayList<>()));
+		Set<Called> before = this.valuesOf.getOrDefault(of, Set.of());
+		if (present && before != null) {
+			calls.addAll(before);
+			this.valuesOf.put(of, calls);
+		}
+		else {
+			this.valuesOf.put(of, null);
+		}
+		if (!present || !calls.isEmpty()) {
+			this.classes.present.remove(of);
+			if (this.presenceTaken.contains(of) && this.classes.nullable.add(of)) {
+				this.classes.changed();
+			}
+		}
+	}
+
+	/**
+	 * Collects the calls a form's value is no {@code null} by.
+	 * @return whether they tell it
+	 */
+	private boolean collect(LispVal form, Set<Called> calls, List<LispVal> seen) {
+		if (isPresent(form)) {
+			return true;
+		}
+		Called called = this.values.calls.get(form);
+		if (called != null) {
+			calls.add(called);
+			return true;
+		}
+		List<LispVal> alternatives = this.values.alternatives.get(form);
+		if (alternatives == null || seen.stream().anyMatch(each -> each == form)) {
+			return alternatives != null;
+		}
+		seen.add(form);
+		return alternatives.stream().allMatch(each -> collect(each, calls, seen));
+	}
+
+	/**
+	 * Tells at the end of a pass, by the calls whose values they are, the methods and the
+	 * locals that are no {@code null}: the most of which each is none where the others
+	 * are. The next pass takes them for such, and finds each to be one again
+	 * ({@link #found}).
+	 */
+	private void presence() {
+		Set<Object> present = Collections.newSetFromMap(new IdentityHashMap<>());
+		this.valuesOf.forEach((of, calls) -> {
+			if (calls != null && !this.classes.nullable.contains(of)) {
+				present.add(of);
+			}
+		});
+		Predicate<Method> known = body -> present.contains(body) || specifiesPresent(body);
+		while (present.removeIf(of -> !Objects.requireNonNull(this.valuesOf.get(of))
+			.stream()
+			.allMatch(called -> isPresent(called, known)))) {
+			// one fewer can leave another without
+		}
+		this.classes.present.clear();
+		this.classes.present.addAll(present);
+		if (!this.classes.presenceKnown) {
+			this.classes.presenceKnown = true;
+			if (this.presenceAsked.stream().anyMatch(present::contains)) {
+				this.classes.changed();
+			}
+		}
+	}
+
+	/**
+	 * The class whose values a static type names, where each is an instance of a class of
+	 * Java source, whose structure tells it: no value of the type is a Lisp value or a
+	 * lambda. {@code null} for any other type.
+	 */
+	private @Nullable JavaClass told(JavaType type) {
+		if (!(type instanceof ClassType) && !(type instanceof Variable)) {
+			return null;
+		}
+		JavaClass declaration = this.types.site(type).declaration();
+		if (declaration.intrinsic || declaration == this.objectType.declaration()) {
+			return null;
+		}
+		try {
+			for (JavaClass made : this.classes.lambdaTargets) {
+				if (made.isSubclassOf(declaration)) {
+					return null;
+				}
+			}
+			for (JavaClass held : heldIntrinsics()) {
+				if (held.isSubclassOf(declaration)) {
+					return null;
+				}
+			}
+		}
+		catch (JavaClass.Absent ex) {
+			return null;
+		}
+		return declaration;
+	}
+
+	/** One of the methods of {@code Object}. */
+	private Method ofObject(String signature) {
+		for (Method method : this.objectType.declaration().methods) {
+			if (method.signature().equals(signature)) {
+				return method;
+			}
+		}
+		throw new IllegalStateException("no method " + signature + " of Object");
+	}
+
+	/**
+	 * A call of {@code toString()} on an object of a type that tells its classes
+	 * ({@link #told}), no {@code null}: the one body under the type, or the function
+	 * choosing by the object's class, whose last arm is the last body's, or
+	 * {@code Object}'s own where a class under the type has none.
+	 */
+	private LispVal toldCall(JavaClass type, Method method, LispVal object) {
+		List<Body> bodies = bodies(type, method);
+		dispatches(type, method, false);
+		for (Body body : bodies) {
+			called(body.method());
+		}
+		boolean own = runsObjectsOwn(type, method);
+		if (bodies.isEmpty() && !own) {
+			// no object at all: the test for null raises
+			return object;
+		}
+		if (bodies.size() == 1 && !own) {
+			return list(JavaNames.function(bodies.get(0).method()), object);
+		}
+		LispSymbol name = JavaNames.dispatcher(type, method);
+		if (!this.dispatchers.containsKey(name.name())) {
+			List<LispVal> arms = new ArrayList<>();
+			arms.add(cl("cond"));
+			List<JavaClass> armed = new ArrayList<>();
+			List<LispVal> calls = new ArrayList<>();
+			for (Body body : bodies) {
+				LispVal call = list(JavaNames.function(body.method()), RECEIVER);
+				armed.add(body.tested());
+				calls.add(call);
+				arms.add(list(list(JavaNames.predicate(body.tested()), RECEIVER), call));
+			}
+			LispVal otherwise = own ? runtimeCall("identity-string", RECEIVER, runtimeCall("structure-name", RECEIVER))
+					: calls.get(calls.size() - 1);
+			if (!own) {
+				arms.remove(arms.size() - 1);
+			}
+			arms.add(list(T, otherwise));
+			this.dispatchers.put(name.name(),
+					list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
+							? structureDispatch(clauses(armed), calls, otherwise) : list(arms)));
+		}
+		return list(name, object);
+	}
+
+	/** Whether a class made under a type runs {@code Object}'s own of a method. */
+	private boolean runsObjectsOwn(JavaClass type, Method method) {
+		Map<JavaClass, List<JavaClass>> under = madeUnder();
+		for (JavaClass candidate : under == null ? this.classes.all() : under.getOrDefault(type, List.of())) {
+			if (!candidate.isAbstract && (under != null || (isMade(candidate) && candidate.isSubclassOf(type)))
+					&& implementation(candidate, method) == null) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -6887,7 +7520,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal formattedString() {
 		if (formats(JavaEmitter.Formatted.OBJECT) || holdsObjectStrings()) {
-			return stringFunction();
+			LispVal string = stringFunction();
+			if (textsPresent(this.objectType)) {
+				return string;
+			}
+			this.generated.add(OBJECT_TEXT);
+			return function(OBJECT_TEXT);
 		}
 		return function(formats(JavaEmitter.Formatted.DOUBLE) ? NUMBER_STRING : VALUE_STRING);
 	}
@@ -6903,8 +7541,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private boolean holdsObjectStrings() {
-		return asked("objectStrings", () -> this.classes.session || this.classes.objectStrings);
+		boolean held = asked("objectStrings", () -> this.classes.session || this.classes.objectStrings);
+		this.toldStrings |= !held;
+		return held;
 	}
+
+	/**
+	 * Whether a body of this pass was lowered for a program that holds the text of any
+	 * object nowhere: lowered again once something does.
+	 */
+	private boolean toldStrings;
 
 	@Override
 	public LispVal formatFunction() {
@@ -6922,7 +7568,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean doubles = (namesConversion('f') || namesConversion('e') || namesConversion('g')
 				|| this.classes.unseenFormat) && (objects || formats(JavaEmitter.Formatted.DOUBLE));
 		List<LispVal> parameters = new ArrayList<>();
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < 7; i++) {
 			parameters.add(temporary());
 		}
 		// a number written by its own digits and a Formattable are the library's before
@@ -6941,7 +7587,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (namesConversion('h')) {
 			List<LispVal> arguments = new ArrayList<>(parameters);
-			arguments.set(7, formattedHash());
+			arguments.set(6, formattedHash());
 			parts.add(form(JavaForms.runtime("format-hash"), arguments));
 		}
 		if (doubles) {
@@ -7083,6 +7729,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean holdsBoxes(JavaType type) {
+		return !(type instanceof ArrayType)
+				&& (!(type instanceof ClassType named) || BOX_HOLDERS.contains(named.declaration().name));
+	}
+
+	@Override
 	public boolean convertsIn(char conversion) {
 		return namesConversion(conversion) && (formats(JavaEmitter.Formatted.OBJECT)
 				|| (conversion == 'a' && formats(JavaEmitter.Formatted.DOUBLE))
@@ -7136,6 +7788,14 @@ final class JavaLowering implements JavaEmitter.Context {
 	public boolean namesConversion(char conversion) {
 		return asked("namesConversion " + conversion, () -> this.classes.session || this.classes.everyFormat
 				|| this.classes.formatConversions.contains(conversion));
+	}
+
+	@Override
+	public void raisesRefusal(String exception) {
+		if (this.classes.formatRefusals.add(exception)) {
+			// a catch lowered before it made no class of the refusal's
+			this.classes.changed();
+		}
 	}
 
 	@Override
@@ -7261,6 +7921,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
+	public boolean walksEvery(List<Typed> arguments) {
+		return this.classes.everyFormat && walksFormats(arguments);
+	}
+
+	@Override
 	public boolean walksFormats(List<Typed> arguments) {
 		return formats(JavaEmitter.Formatted.ANY)
 				&& arguments.stream().allMatch(argument -> kinds(argument.type()).stream().allMatch(this::formats));
@@ -7284,6 +7949,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean repliesOnTheStack() {
 		return this.classes.wit.boundary.oneThread() && this.classes.wit.boundary.component();
+	}
+
+	@Override
+	public boolean servesItself() {
+		return this.suite != null && !this.classes.wit.boundary.commandServes();
+	}
+
+	@Override
+	public boolean servesSeveral() {
+		return this.suite != null && (servesItself() || !this.classes.wit.boundary.hostImports());
+	}
+
+	@Override
+	public boolean asksItself() {
+		return servesItself() && asked("serves", this::serves);
+	}
+
+	@Override
+	public boolean fetches() {
+		return this.classes.wit.boundary.commandServes() || this.classes.wit.boundary.component();
 	}
 
 	@Override
@@ -7389,19 +8074,192 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public @Nullable String knownText(Typed text) {
+	public @Nullable List<String> knownTexts(Typed text) {
+		List<String> texts = this.fieldTexts.get(text.form());
+		return texts != null ? texts : chosenTexts(text);
+	}
+
+	@Override
+	public boolean holdsNull(Typed text) {
+		return this.fieldTexts.containsKey(text.form());
+	}
+
+	/** {@link #knownTexts} of a value that is no field's read. */
+	private @Nullable List<String> chosenTexts(Typed text) {
 		if (text.constant() instanceof String constant) {
-			return constant;
+			return List.of(constant);
+		}
+		if (text.form() instanceof LispString literal) {
+			return List.of(literal.value());
 		}
 		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
-		return local == null || this.classes.assignedVariables.contains(local.key) ? null : local.text;
+		return local == null ? this.choiceTexts.get(text.form()) : assignedTexts(local.key, local.texts);
+	}
+
+	/**
+	 * The texts a local or a field can have by those it is declared with and those the
+	 * program's bodies assign it; {@code null} where one can be another.
+	 */
+	private @Nullable List<String> assignedTexts(Object key, @Nullable List<String> declared) {
+		if (declared == null || this.classes.computedTexts.contains(key)) {
+			return null;
+		}
+		Set<String> texts = new LinkedHashSet<>(declared);
+		texts.addAll(this.classes.assignedTexts.getOrDefault(key, Set.of()));
+		return texts.isEmpty() ? null : List.copyOf(texts);
+	}
+
+	/** The texts of the conditionals and the switches of {@link #knownTexts}. */
+	private final Map<LispVal, List<String>> choiceTexts = new IdentityHashMap<>();
+
+	/** What the concatenations of {@link #joinedTexts} are of. */
+	private final Map<LispVal, List<Object>> joinedTexts = new IdentityHashMap<>();
+
+	@Override
+	public @Nullable List<Object> joinedTexts(Typed text) {
+		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		if (local == null) {
+			return this.joinedTexts.get(text.form());
+		}
+		return this.classes.computedTexts.contains(local.key) || this.classes.assignedTexts.containsKey(local.key)
+				? null : local.joined;
+	}
+
+	@Override
+	public void readsJoined(Typed text) {
+		Local local = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
+		if (local != null && this.classes.heldTexts.add(local.key)) {
+			this.classes.grown();
+		}
+	}
+
+	/**
+	 * An operand of a concatenation as a part of {@link #joinedTexts}, or {@code null}.
+	 */
+	private @Nullable List<Object> joinedParts(Typed operand) {
+		if (operand.constant() != null) {
+			return List.of(String.valueOf(operand.constant()));
+		}
+		return operand.type() == Primitive.INT || operand.type().isBelowInt() && operand.type() != Primitive.CHAR
+				? List.of(operand) : isString(operand) ? this.joinedTexts.get(operand.form()) : null;
+	}
+
+	/** The texts of the fields read of {@link #knownTexts}. */
+	private final Map<LispVal, List<String>> fieldTexts = new IdentityHashMap<>();
+
+	/** Notes that a value is one of others, where each is of {@link #chosenTexts}. */
+	private void choosesTexts(LispVal form, List<Typed> values) {
+		Set<String> texts = new LinkedHashSet<>();
+		for (Typed value : values) {
+			List<String> known = chosenTexts(value);
+			if (known == null) {
+				return;
+			}
+			texts.addAll(known);
+		}
+		this.choiceTexts.put(form, List.copyOf(texts));
+	}
+
+	@Override
+	public @Nullable LispVal choice(Typed text, List<String> texts) {
+		return this.choiceTexts.containsKey(text.form()) ? chosen(text.form(), texts) : null;
+	}
+
+	/**
+	 * {@link #choice} of a value's form: its operands' and arms' texts by their places.
+	 */
+	private @Nullable LispVal chosen(LispVal form, List<String> texts) {
+		String text = form instanceof LispString literal ? literal.value() : null;
+		for (Map.Entry<String, LispSymbol> held : this.interned.entrySet()) {
+			text = held.getValue() == form ? held.getKey() : text;
+		}
+		if (text != null) {
+			int at = texts.indexOf(text);
+			return texts.size() == 2 ? at == 0 ? T : NIL : integer(at);
+		}
+		List<LispVal> parts = elements(form);
+		if (parts.isEmpty() || !(parts.get(0) instanceof LispSymbol operator)) {
+			return null;
+		}
+		if (parts.size() == 1 && operator.equals(JavaForms.runtime("no-match"))) {
+			// what no arm of a switch takes
+			return form;
+		}
+		// the parts a value is one of: a conditional's operands, the last form of a
+		// sequence and of each clause
+		boolean clauses = operator.equals(cl("cond"));
+		int from = operator.equals(cl("if")) && parts.size() == 4 ? 2
+				: clauses ? 1 : operator.equals(PROGN_OP) || operator.equals(cl("let")) || operator.equals(cl("let*"))
+						? parts.size() - 1 : parts.size();
+		if (from >= parts.size()) {
+			return null;
+		}
+		for (int i = from; i < parts.size(); i++) {
+			List<LispVal> clause = clauses ? elements(parts.get(i)) : List.of(parts.get(i));
+			LispVal chosen = clause.isEmpty() ? null : chosen(clause.get(clause.size() - 1), texts);
+			if (chosen == null) {
+				return null;
+			}
+			if (clauses) {
+				clause.set(clause.size() - 1, chosen);
+			}
+			parts.set(i, clauses ? list(clause) : chosen);
+		}
+		return list(parts);
+	}
+
+	/**
+	 * Notes that a field is read of the texts it can have: one only the program's own
+	 * assignments change, no other language, no reflection and no {@code final} one,
+	 * whose constant is read as it is.
+	 */
+	private void readsText(Field field, LispVal read) {
+		List<String> texts = this.unit.source().library() || !ownText(field) ? null
+				: assignedTexts(field, declaredTexts(field.initializer));
+		if (texts != null) {
+			this.fieldTexts.put(read, texts);
+		}
+		else {
+			// a static's variable is one form wherever it is read
+			this.fieldTexts.remove(read);
+		}
+	}
+
+	private boolean ownText(Field field) {
+		return !field.isFinal && field.declaration != null && field.type.equals(this.stringType)
+				&& !this.classes.session && !this.classes.reflectsFieldWrites && !isVolatile(field)
+				&& !field.declaration.modifiers().contains("public")
+				&& !field.declaration.modifiers().contains("protected");
+	}
+
+	private static @Nullable List<String> declaredTexts(@Nullable Expression initializer) {
+		String text = joinedLiterals(initializer);
+		return text != null ? List.of(text) : initializer == null ? List.of() : null;
+	}
+
+	/**
+	 * The texts of the value the assignment being lowered gives, {@code null} where they
+	 * are not known or it is no plain one.
+	 */
+	private @Nullable List<String> assignedValue;
+
+	/**
+	 * Notes that a local or a field of {@code String} is assigned where this is called.
+	 */
+	private void assignsText(Object key) {
+		List<String> texts = this.assignedValue;
+		if (texts == null ? this.classes.computedTexts.add(key)
+				: this.classes.assignedTexts.computeIfAbsent(key, variable -> new LinkedHashSet<>()).addAll(texts)) {
+			// a text read from it can be one more
+			this.classes.grown();
+		}
 	}
 
 	@Override
 	public void names(Typed text, JavaEmitter.Naming naming) {
-		String known = knownText(text);
+		List<String> known = knownTexts(text);
 		if (known != null) {
-			naming.name(this, known);
+			known.forEach(each -> naming.name(this, each));
 			return;
 		}
 		Local parameter = text.form() instanceof LispSymbol symbol ? localOf(symbol) : null;
@@ -7827,6 +8685,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		return TEST_CHECKS;
 	}
 
+	@Override
+	public LispVal mockMark() {
+		if (this.suite == null || this.classes.mocks.asked.isEmpty()) {
+			return integer(0);
+		}
+		this.mockMarked = true;
+		return MOCK_MARK;
+	}
+
 	/**
 	 * What a walk of the stack reads: the record of the thread the program's {@code main}
 	 * runs on and the class object of the class declaring it, set where {@code main} is
@@ -7907,6 +8774,23 @@ final class JavaLowering implements JavaEmitter.Context {
 		});
 	}
 
+	@Override
+	public boolean givenOutside(String className, String name) {
+		return asked("givenOutside " + className + "." + name, () -> {
+			if (this.classes.session) {
+				return true;
+			}
+			JavaClass above = this.classes.library(className);
+			for (JavaClass declaration : List.copyOf(this.classes.all())) {
+				if (!isLibrary(declaration) && declaration.isSubclassOf(above)
+						&& declaration.methods.stream().anyMatch(own -> !own.isStatic && own.name.equals(name))) {
+					return true;
+				}
+			}
+			return false;
+		});
+	}
+
 	/**
 	 * A call of one of {@code Object}'s methods no class of the receiver's type declares:
 	 * the run time's answer where no class under that type declares it either -- what the
@@ -7918,7 +8802,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean plain = isPlain(receiver.type()) || runTimeAnswers(receiver.type(), signature);
 		switch (signature) {
 			case "toString()":
-				return plain ? runtimeCall("to-string", receiver.form()) : objectString(receiver);
+				JavaClass type = told(receiver.type());
+				LispVal text = plain ? runtimeCall("to-string", receiver.form()) : type != null && !holdsObjectStrings()
+						? toldCall(type, ofObject(signature), receiver.form()) : objectString(receiver);
+				if (plain || textsPresent(receiver.type())) {
+					this.nonNull.add(text);
+				}
+				else {
+					this.values.calls.put(text,
+							new Called(type != null ? type : this.objectType.declaration(), ofObject(signature)));
+				}
+				return text;
 			case "equals(Object)":
 				if (plain) {
 					return runtimeCall("equals", receiver.form(), call.argument(0));
@@ -7938,6 +8832,13 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				return list(OBJECT_HASH, receiver.form());
 		}
+	}
+
+	@Override
+	public Typed asks(Typed receiver, String name) {
+		JavaClass through = ((ClassType) receiver.type()).declaration();
+		Method method = plainMethod(through, name);
+		return new Typed(virtual(through, method, receiver.form(), List.of()), method.returnType);
 	}
 
 	/**
@@ -8079,13 +8980,25 @@ final class JavaLowering implements JavaEmitter.Context {
 		throw error(pos, method.signature() + " has protected access in " + method.owner.simpleName());
 	}
 
+	/**
+	 * The classes a member may be of by its simple name: those the static imports on
+	 * demand name, and the ones around.
+	 */
+	private List<JavaClass> scopes() {
+		List<JavaClass> scopes = new ArrayList<>(this.unit.staticOnDemand());
+		for (JavaClass around = this.currentClass; around != null; around = around.outer) {
+			scopes.add(around);
+		}
+		return scopes;
+	}
+
 	/** A simple name read as a value. */
 	private Typed read(Name written) {
 		String name = written.identifier();
 		int pos = written.pos();
 		Named variable = variable(name, pos, false);
 		return switch (variable) {
-			case null -> throw this.classes.unknown(name, pos, this.unit);
+			case null -> throw this.classes.unknown(name, pos, this.unit, scopes());
 			case LocalRef found -> {
 				this.facts.variables.put(written, found.local().key);
 				yield new Typed(found.local().symbol(), found.local().type(), found.local().constant);
@@ -8750,6 +9663,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				List<LispVal> bindings = new ArrayList<>();
 				read = bound(bindings, ordered(list(JavaNames.accessor(field), stabilized(object, true, bindings))));
 			}
+			readsText(field, read);
 			return new Typed(read,
 					inScope(this.types.upward(this.types.memberType(field.type, site, field.owner)), pos));
 		}
@@ -8771,10 +9685,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal read = isVolatile(field) ? ordered(global) : global;
 		LispVal first = initializationFor(field);
 		if (first != null) {
-			return new Typed(call("progn", first, read), field.type);
+			LispVal initialized = call("progn", first, read);
+			readsText(field, initialized);
+			return new Typed(initialized, field.type);
 		}
 		// a static's variable is no local, which a declaration would cover
 		LispVal asserted = JavaForms.asserted(field.type, read);
+		readsText(field, asserted);
 		if (field.owner.name.equals("java.util.Locale") && (field.name.equals("US") || field.name.equals("ENGLISH"))) {
 			this.englishReads.add(asserted);
 		}
@@ -8959,7 +9876,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * for a field that holds {@code null}.
 	 */
 	private @Nullable Object instanceConstant(Field field) {
-		if (this.classes.session || this.classes.reflectsFieldWrites || this.classes.reflectiveConstructions) {
+		if (this.classes.session || this.classes.reflectsFieldWrites || this.classes.reflectiveConstructions
+				|| this.classes.mocks.unset(field.owner)) {
 			return null;
 		}
 		if (field.isStatic || !field.isFinal || field.declaration == null || field.accessor != null
@@ -9687,8 +10605,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			Field field = field(named, select.name());
 			if (field == null) {
 				throw named.intrinsic || isLibrary(named)
-						? JavaClasses.missingField(this.unit.source(), select.pos(),
-								named.simpleName() + "." + select.name())
+						? JavaClasses.missingField(this.unit.source(), select.pos(), select.name(), named)
 						: error(select.pos(),
 								"cannot find symbol: variable " + select.name() + " in class " + named.simpleName());
 			}
@@ -9719,7 +10636,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						if (local.isFinal) {
 							throw error(name.pos(), "cannot assign a value to final variable " + name.identifier());
 						}
-						if ((local.parameterOf != null || local.text != null
+						if ((local.parameterOf != null || (local.texts != null && !local.texts.isEmpty())
 								|| local.key instanceof JavaSyntax.Declarator declarator
 										&& this.namingCalls.containsKey(declarator.initializer()))
 								&& this.classes.assignedVariables.add(local.key)) {
@@ -9728,6 +10645,10 @@ final class JavaLowering implements JavaEmitter.Context {
 							// constant names
 							this.classes.grown();
 						}
+						if (local.texts != null || local.joined != null) {
+							assignsText(local.key);
+						}
+						assigns(local, value);
 						return call("setq", local.symbol(), value);
 					}, bindings);
 				}
@@ -9788,8 +10709,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				if (field == null) {
 					throw type.declaration().intrinsic || isLibrary(type.declaration())
-							? JavaClasses.missingField(this.unit.source(), select.pos(),
-									type.declaration().simpleName() + "." + select.name())
+							? JavaClasses.missingField(this.unit.source(), select.pos(), select.name(),
+									type.declaration())
 							: error(select.pos(), "cannot find symbol: variable " + select.name() + " in class "
 									+ type.declaration().simpleName());
 				}
@@ -9869,6 +10790,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (field.isStatic || object != THIS || this.constructing != field.owner) {
 				this.comparisons.stores();
 			}
+			if (field.type.equals(this.stringType)) {
+				assignsText(field);
+			}
 			if (!field.isStatic) {
 				if (isVolatile(field)) {
 					// the object, then the value, then the store alone ordered
@@ -9936,7 +10860,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					assignment.pos())
 				.form();
 		}
-		return new Typed(bound(place.bindings(), place.store(stored, discard)), place.type());
+		this.assignedValue = simple ? chosenTexts(value) : null;
+		LispVal store = place.store(stored, discard);
+		this.assignedValue = null;
+		return new Typed(bound(place.bindings(), store), place.type());
 	}
 
 	private Typed unary(Unary unary, boolean discard) {
@@ -10027,6 +10954,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal joined = call("%string-concat", stringOf(left, pos), stringOf(right, pos));
 			this.nonNull.add(joined);
+			List<Object> first = joinedParts(left);
+			List<Object> last = joinedParts(right);
+			if (first != null && last != null) {
+				List<Object> parts = new ArrayList<>(first);
+				parts.addAll(last);
+				this.joinedTexts.put(joined, parts);
+			}
 			// a constant operand joins the other's prefix or suffix
 			Affixes before = affixes(left);
 			Affixes after = affixes(right);
@@ -10365,8 +11299,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		LispVal form = branch(test.form(), whenTrue, whenFalse);
-		if (type.equals(this.stringType) && this.nonNull.contains(whenTrue) && this.nonNull.contains(whenFalse)) {
-			this.nonNull.add(form);
+		if (type.isReference()) {
+			if (isPresent(whenTrue) && isPresent(whenFalse)) {
+				this.nonNull.add(form);
+			}
+			else {
+				this.values.alternatives.put(form, List.of(whenTrue, whenFalse));
+			}
+		}
+		if (type.equals(this.stringType)) {
+			choosesTexts(form, List.of(a, b));
 		}
 		if (!conditional.parenthesized() && !(test.constant() instanceof Boolean) && type == Primitive.FLOAT
 				&& (roundedByFloat(a) || roundedByFloat(b))) {
@@ -12804,9 +13746,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						.anyMatch(method -> method.isProtected && method.name.equals(name)))) {
 				// a member the library does not have yet; an interface has no protected
 				// method of Object's
-				throw JavaClasses.missing(this.unit.source(), pos,
+				throw JavaClasses.missingMember(this.unit.source(), pos,
 						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
-						null);
+						in);
 			}
 			if ((in.intrinsic || isLibrary(in)) && ofArity > 0
 					&& jdkOverloads(in, name, count, isConstructor) > candidates.stream()
@@ -12814,9 +13756,9 @@ final class JavaLowering implements JavaEmitter.Context {
 						.count()) {
 				// an overload the JDK's class declares beside those the library has:
 				// Currency.getInstance(Locale) beside getInstance(String)
-				throw JavaClasses.missing(this.unit.source(), pos,
+				throw JavaClasses.missingMember(this.unit.source(), pos,
 						(isConstructor ? "new " + in.simpleName() : in.simpleName() + "." + name) + "(" + given + ")",
-						null);
+						in);
 			}
 			JavaJdkMembers.Type above = ofArity == 0 && !isConstructor ? jdkDeclaring(in, name, count) : null;
 			if (above != null) {
@@ -12825,6 +13767,12 @@ final class JavaLowering implements JavaEmitter.Context {
 						above.name.substring(above.name.lastIndexOf('.') + 1).replace('$', '.') + "." + name + "("
 								+ given + ")",
 						null);
+			}
+			JavaClass own = isConstructor ? null : this.classes
+				.ownDeclares(candidates.isEmpty() && in == this.currentClass ? scopes() : List.of(in), name);
+			if (own != null) {
+				throw JavaClasses.missingMember(this.unit.source(), pos,
+						own.simpleName() + "." + name + "(" + given + ")", own);
 			}
 			if (candidates.isEmpty()) {
 				throw error(pos, "cannot find symbol: " + what + "(" + given + ")");
@@ -14976,7 +15924,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		if (this.classes.enumConstants) {
 			for (JavaClass candidate : List.copyOf(this.classes.all())) {
-				if (candidate.isEnum && candidate.absent == null
+				// a value is of no enum the program makes no constant of, as one only a
+				// signature names
+				if (candidate.isEnum && candidate.absent == null && (this.classes.session || isLive(candidate))
 						&& (declaration == this.objectType.declaration() || candidate.isSubclassOf(declaration))) {
 					enumValues(candidate);
 				}
@@ -15061,6 +16011,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		reached.addAll(this.classes.nativeReflection);
+		if (reached.contains("mock0")) {
+			this.classes.mocks.gather(this::isMade);
+		}
 		if (reached.stream().anyMatch(REFLECTED::contains)) {
 			declare(reached.contains("forName"));
 		}
@@ -15243,6 +16196,15 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (reached.contains("sealed0")) {
 				generated.add(classSealedFunction(making));
+			}
+			if (reached.contains("mock0")) {
+				generated.add(classMockFunction(making));
+			}
+			if (reached.contains("mockFields0")) {
+				generated.add(mockFieldsFunction(making));
+			}
+			if (reached.contains("bound0")) {
+				generated.add(mockBoundFunction(making));
 			}
 			if (this.classes.reflectionReport()) {
 				generated.add(classUnregisteredFunction(made));
@@ -16621,7 +17583,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<Long> places = clause.size() == 2 ? kindPlaces(clause.get(0)) : List.of();
 			LispVal answer = clause.size() == 2 ? clause.get(1) : NIL;
 			boolean literal = answer instanceof LispInteger number && number.value() >= 0 && number.value() < 1 << 24
-					|| answer instanceof LispString
+					|| answer instanceof LispString text && text.value().indexOf('\n') < 0
 					|| answer instanceof LispSymbol object && texts.places.containsKey(object.name());
 			if (places.isEmpty() || !literal) {
 				break;
@@ -16763,20 +17725,37 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * A text of lines a place ({@code %java-text-line}): the count of digits a number is
-	 * written with, where each line ends among them in characters (code points, as the
-	 * run time counts them), then the lines.
+	 * The places of a group of a text of lines ({@link #linesText}), where size is
+	 * preferred and where speed is: a line is found behind the others of its group in
+	 * front of it, so where speed is there are none.
 	 */
-	private static String linesText(List<String> lines) {
+	private static final int SMALL_TEXT_GROUP = 16;
+
+	private static final int FAST_TEXT_GROUP = 1;
+
+	/**
+	 * A text of lines a place ({@code %java-text-line}): a text of numbers, the places of
+	 * a group and where the lines of each group behind the first begin among the lines,
+	 * in characters (code points, as the run time counts them), then each line and a
+	 * newline, which no line holds.
+	 */
+	private String linesText(List<String> lines) {
+		int group = this.classes.wit.boundary.prefersSizeOverSpeed() ? SMALL_TEXT_GROUP : FAST_TEXT_GROUP;
+		List<Integer> numbers = new ArrayList<>(List.of(group));
 		StringBuilder joined = new StringBuilder();
-		List<Integer> ends = new ArrayList<>();
-		int end = 0;
-		for (String line : lines) {
-			joined.append(line);
-			end += line.codePointCount(0, line.length());
-			ends.add(end);
+		int at = 0;
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i);
+			if (line.indexOf('\n') >= 0) {
+				throw new IllegalStateException("a line of a text of lines holds a newline: " + line);
+			}
+			if (i > 0 && i % group == 0) {
+				numbers.add(at);
+			}
+			joined.append(line).append('\n');
+			at += line.codePointCount(0, line.length()) + 1;
 		}
-		return numbersText(ends) + joined;
+		return numbersText(numbers) + joined;
 	}
 
 	/**
@@ -17376,7 +18355,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void declare(boolean found) {
 		Set<String> types = reachedTypes();
 		Map<String, JavaReachabilityMetadata.Declared> entries = new LinkedHashMap<>();
-		for (JavaReachabilityMetadata.Entry entry : this.classes.metadata()) {
+		List<JavaReachabilityMetadata.Entry> metadata = new ArrayList<>(this.classes.metadata());
+		metadata.addAll(this.classes.mocks.metadata());
+		for (JavaReachabilityMetadata.Entry entry : metadata) {
 			String condition = entry.condition();
 			if (condition == null || types.contains(condition)) {
 				entries.computeIfAbsent(entry.type(), name -> new JavaReachabilityMetadata.Declared()).add(entry);
@@ -17398,6 +18379,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				declared.computeIfAbsent(named.declaration().binaryName,
 						key -> new JavaReachabilityMetadata.Declared()).flags |= JavaReachabilityMetadata.DECLARED_METHODS;
 			}
+		}
+		// a matcher of Mockito's tells the type it takes by its method of that name
+		for (JavaClass matcher : this.classes.mocks.matchers()) {
+			declared.computeIfAbsent(matcher.binaryName, key -> new JavaReachabilityMetadata.Declared());
 		}
 		// the classes and interfaces of a library above one declared answer their members
 		// too, none of which runs past the constructor of no parameter, as a JDK's do:
@@ -17428,6 +18413,12 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.reflectedMoves++;
 			this.classes.grown();
 		}
+		// a library tells by finding the class of Mockito's whether there are mocks
+		JavaClass factory = found && !this.classes.mocks.asked.isEmpty() ? this.classes.metadataClass(JavaMocks.FACTORY)
+				: null;
+		if (factory != null && factory.absent == null && this.classes.findable.add(factory)) {
+			this.classes.grown();
+		}
 		for (Map.Entry<String, JavaReachabilityMetadata.Declared> entry : entries.entrySet()) {
 			JavaClass type = found || this.classes.isPlatform(entry.getKey())
 					? this.classes.metadataClass(entry.getKey()) : null;
@@ -17439,6 +18430,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaJdkMembers.Type row = jdkRow(type);
 			if (row != null) {
+				if (type.binaryName.equals(JavaMocks.MODULE) && this.classes.mocks.any()
+						&& types.contains(JavaMocks.FACTORY)) {
+					// Mockito names it by the type of a member reflection found alone
+					classValue(raw(type));
+				}
 				jdkMetadataMembers(row, entry.getValue());
 			}
 		}
@@ -18387,6 +19383,18 @@ final class JavaLowering implements JavaEmitter.Context {
 			case 56:
 				// no object is a proxy in a program that has no proxy class
 				return proxied() ? library(PROXY, "handlerOf", List.of(call.argument(0))) : NIL;
+			case 59:
+				asks("mock0");
+				return list(CLASS_MOCK, call.argument(0), NIL);
+			case 60:
+				asks("mock0");
+				return list(CLASS_MOCK, call.argument(0), T);
+			case 61:
+				asks("mockFields0");
+				return list(MOCK_FIELDS, call.argument(0), call.argument(1), call.argument(2));
+			case 62:
+				asks("bound0");
+				return list(MOCK_BOUND, call.argument(0), call.argument(1));
 			case 3:
 				break;
 			default:
@@ -19141,10 +20149,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol JDK_GENERICS = new LispSymbol("%jdk-generics");
 
 	/**
-	 * The text of the JDK's generic signatures ({@link #JDK_GENERICS}): the count of
-	 * digits an offset is written with, then where each place's line ends among the
-	 * lines, in digits of a base of 64 from {@code 0}, then the lines one after another,
-	 * so that a line is found by its place alone: skipping lines by their ends took 400
+	 * The text of the JDK's generic signatures ({@link #JDK_GENERICS}), a text of lines
+	 * ({@link #linesText}): skipping every line in front of the one asked took 400
 	 * microseconds a call on wasm.
 	 */
 	private void jdkGenericText(List<LispVal> inits, List<LispVal> forms) {
@@ -20430,8 +21436,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (row == null || !row.listed) {
 			return null;
 		}
-		for (JavaJdkMembers.Member member : row.methods) {
-			if (!member.isBridge() && !member.isStatic() && member.name().equals(method.name)
+		for (JavaJdkMembers.Member member : method.isConstructor() ? row.constructors : row.methods) {
+			if (!member.isBridge() && member.isStatic() == method.isStatic
+					&& (method.isConstructor() || member.name().equals(method.name))
 					&& jdkImplementation(owner, row, member) == method) {
 				return erasedAll(jdkTypes(member.parameters()));
 			}
@@ -20454,6 +21461,265 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal classSealedFunction(Making making) {
 		return classSetFunction(CLASS_SEALED, making, declaration -> declaration.isSealed);
+	}
+
+	private static final LispSymbol CLASS_MOCK = new LispSymbol("%class-mock");
+
+	private static final LispSymbol MOCK_FIELDS = new LispSymbol("%mock-fields");
+
+	private static final LispSymbol MOCK_BOUND = new LispSymbol("%mock-bound");
+
+	/**
+	 * The function Mockito's maker of mocks asks, of the class object of a type: an
+	 * instance of the class of its mocks ({@link JavaMocks}), written here the first
+	 * time, for each type the program asks a mock of that has a class object, made with
+	 * no constructor run; {@code NIL} for any other. Asked with another argument, the
+	 * class object of the class of its mocks, whose constructors reflection runs.
+	 */
+	private LispVal classMockFunction(Making making) {
+		LispSymbol constructed = new LispSymbol("%c");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass type : List.copyOf(this.classes.mocks.asked)) {
+			LispVal object = making.made().get(raw(type));
+			if (object == null) {
+				continue;
+			}
+			JavaMocks.Made made = this.classes.mocks.of(type, this.types, this::reflectedBy);
+			if (made == null) {
+				continue;
+			}
+			LispVal answer;
+			if (made.declaration() == null) {
+				String refusal = "java.lang.UnsupportedOperationException";
+				answer = raise(form(creator(refusal), creatorArguments(refusal,
+						string(made.unsupported() + " is not supported by the experimental Java subset yet"))));
+			}
+			else {
+				Method allocating = constructors(made.declaration()).get(0);
+				reach(allocating);
+				makes(allocating.owner);
+				answer = list(JavaNames.creator(allocating), NIL);
+				if (this.classes.mocks.constructed.contains(type)) {
+					answer = call("if", constructed, classObject(raw(made.declaration()), making), answer);
+				}
+			}
+			arms.add(list(call("eq", RECEIVER, object), answer));
+		}
+		arms.add(list(T, NIL));
+		return list(cl("defun"), CLASS_MOCK, list(RECEIVER, constructed), list(arms));
+	}
+
+	/**
+	 * The function giving a mock the fields of the object it is a copy of, by the class
+	 * object of the object's class: every field of the class and of those above it, the
+	 * instance around an object of an inner class and the locals one of a local class
+	 * reads among them.
+	 */
+	private LispVal mockFieldsFunction(Making making) {
+		LispSymbol from = new LispSymbol("%f");
+		LispSymbol to = new LispSymbol("%m");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		for (JavaClass type : List.copyOf(this.classes.mocks.spied)) {
+			LispVal object = making.made().get(raw(type));
+			if (object == null) {
+				continue;
+			}
+			List<LispVal> arm = new ArrayList<>(List.of(call("eq", RECEIVER, object)));
+			for (JavaClass each = type; each != null; each = each.superclass) {
+				List<String> slots = new ArrayList<>();
+				if (each.hasOuterInstance()) {
+					slots.add(outerSlot(each));
+				}
+				for (JavaClass.Capture capture : each.captures.values()) {
+					slots.add(capture.slot());
+				}
+				for (Field field : each.fields) {
+					if (!field.isStatic) {
+						slots.add(field.slot());
+					}
+				}
+				for (String slot : slots) {
+					arm.add(call("setf", list(slotAccessor(each, slot), to), list(slotAccessor(each, slot), from)));
+				}
+			}
+			arm.add(NIL);
+			arms.add(list(arm));
+		}
+		arms.add(list(T, NIL));
+		return list(cl("defun"), MOCK_FIELDS, list(RECEIVER, from, to), list(arms));
+	}
+
+	/**
+	 * What a call of a static method the compiler answers in its place runs where the
+	 * program mocks the static methods of its class: the method that asks the mock first;
+	 * {@code null} for any other method.
+	 */
+	private @Nullable Method asking(Method method) {
+		if (!method.isStatic || method.emitter == null || !this.classes.mocks.statics.contains(method.owner)) {
+			return null;
+		}
+		JavaMocks.Bound mocked = this.classes.mocks.statics(method.owner, this.types, this::reflectedBy);
+		return mocked == null ? null : mocked.handing().get(method);
+	}
+
+	/**
+	 * The function answering whether the static methods of the type of a class object, or
+	 * with another argument its constructors, ask for a mock first. It initializes the
+	 * class, as making such a mock does (measured): no static initializer is told to one.
+	 */
+	private LispVal mockBoundFunction(Making making) {
+		LispSymbol construction = new LispSymbol("%c");
+		List<LispVal> arms = new ArrayList<>(List.of(cl("cond")));
+		JavaMocks mocks = this.classes.mocks;
+		making.made().forEach((type, object) -> {
+			if (type instanceof ClassType named) {
+				boolean statics = mocks.statics.contains(named.declaration())
+						&& mocks.statics(named.declaration(), this.types, this::reflectedBy) != null;
+				boolean constructions = mocks.constructions.contains(named.declaration())
+						&& mocks.constructions(named.declaration(), this.types, this::reflectedBy) != null;
+				if (statics || constructions) {
+					LispVal asks = statics && constructions ? T
+							: constructions ? construction : call("not", construction);
+					LispVal first = initializationOf(named.declaration());
+					arms.add(list(call("eq", RECEIVER, object), first == null ? asks : call("progn", first, asks)));
+				}
+			}
+		});
+		arms.add(list(T, NIL));
+		return list(cl("defun"), MOCK_BOUND, list(RECEIVER, construction), list(arms));
+	}
+
+	/**
+	 * A call of one of Mockito's methods that make a mock, whose type is what the program
+	 * asks a mock of: the class a {@code Class} is of by its type, or the element type of
+	 * the array a compiler makes for the call; of {@code spy}, the class of the object
+	 * given where it is written, else any under its static type.
+	 */
+	private void mocks(Method method, List<Typed> arguments, List<Expression> written) {
+		JavaMocks mocks = this.classes.mocks;
+		JavaType first = arguments.isEmpty() ? null : arguments.get(0).type();
+		JavaMocks.Kind kind = switch (method.name) {
+			case "mockStatic" -> JavaMocks.Kind.STATICS;
+			case "mockConstruction", "mockConstructionWithAnswer" -> JavaMocks.Kind.CONSTRUCTION;
+			case "spy" -> JavaMocks.Kind.CONSTRUCTED;
+			default -> arguments.stream()
+				.limit(2)
+				.anyMatch(each -> each.type() instanceof ClassType settings
+						&& settings.declaration().name.equals(JavaMocks.MOCKITO + "MockSettings"))
+								? JavaMocks.Kind.CONSTRUCTED : JavaMocks.Kind.OBJECT;
+		};
+		if (first instanceof ClassType named && named.declaration().name.equals(CLASS)) {
+			mockOf(first, written.get(0), kind);
+			return;
+		}
+		if (method.varargs && !arguments.isEmpty()
+				&& arguments.get(arguments.size() - 1).type() instanceof ArrayType array) {
+			JavaClass type = erasedClass(array.element());
+			if (type != null) {
+				mocks.ask(kind, type);
+			}
+			return;
+		}
+		JavaClass type = method.name.equals("spy") && first != null ? erasedClass(first) : null;
+		if (type != null) {
+			Expression given = written.get(0);
+			if (given instanceof Name name && variable(name.identifier(), name.pos(), true) instanceof LocalRef local
+					&& local.local().key instanceof Declarator declarator && declarator.initializer() != null
+					&& !this.classes.assignedVariables.contains(declarator)) {
+				given = declarator.initializer();
+			}
+			if (given instanceof New made && made.body() == null && this.classes.find(made.type().name(),
+					this.currentClass, this.unit, made.pos()) instanceof JavaClass exact) {
+				mocks.askSpied(exact);
+			}
+			else {
+				mocks.askSpiedUnder(type);
+			}
+		}
+	}
+
+	/**
+	 * Notes the type a {@code Class} given for a mock is of: by its type argument, or,
+	 * where that tells none and it is a parameter of the method around the call, by what
+	 * each call of that method gives there ({@code <T> T mocked(Class<T> type)}).
+	 * @param kind what of the type the mock is of
+	 */
+	private void mockOf(JavaType given, Expression written, JavaMocks.Kind kind) {
+		JavaMocks mocks = this.classes.mocks;
+		JavaType of = given instanceof ClassType named && named.arguments().size() == 1 ? named.arguments().get(0)
+				: null;
+		Local passed = of instanceof ClassType || of instanceof ArrayType ? null : unassignedParameter(written);
+		if (passed != null) {
+			if (mocks.passes(Objects.requireNonNull(passed.parameterOf), passed.parameterIndex, kind)) {
+				lowerAgain(this.callersLowered.get(passed.parameterOf));
+			}
+			return;
+		}
+		JavaClass type = of == null ? null : erasedClass(of);
+		if (type == this.objectType.declaration() && !(of instanceof ClassType)) {
+			// a type the program computes
+			return;
+		}
+		if (type != null) {
+			mocks.ask(kind, type);
+		}
+	}
+
+	/**
+	 * Notes a call of a method on what can be a mock, or of a static method of a type the
+	 * program mocks those of: where the program has mocks whose answers are mocks, the
+	 * type a call on a mock answers is mocked too.
+	 * @return whether the call tells where it stands ({@link #MOCK_MARK}): one of the
+	 * code the tests are of or of a library, which marks no line of its own
+	 */
+	private boolean callsMock(JavaClass in, Resolved resolved) {
+		JavaMocks mocks = this.classes.mocks;
+		JavaClass.Source source = this.unit.source();
+		boolean isStatic = resolved.method().isStatic;
+		JavaClass owner = resolved.method().owner;
+		if (this.suite == null || source.library()
+				|| !(isStatic ? mocks.statics.contains(owner) || mocks.binds(owner) : mocks.mocked(in))
+				|| mocks.ofMockito(this.currentClass) || mocks.wrote(source.file())) {
+			return false;
+		}
+		if (mocks.deep() && !fromJar(source)) {
+			for (JavaType answered : List.of(resolved.returnType(), resolved.method().returnType)) {
+				if (erasedClass(this.types.upward(answered)) instanceof JavaClass type) {
+					mocks.askAnswered(isStatic ? null : in, type);
+				}
+			}
+		}
+		return !source.program();
+	}
+
+	/** Whether a file is one of a library's jar, not of a directory of sources. */
+	private static boolean fromJar(JavaClass.Source source) {
+		return source.file() != null && source.file().contains(".jar");
+	}
+
+	/**
+	 * A call of a method of Mockito's that finds a type by the class of the array a
+	 * compiler makes for its last parameter, {@code T... reified}: the array has the
+	 * element type the call gives {@code T}.
+	 */
+	private Resolved reified(Resolved resolved) {
+		List<Typed> arguments = resolved.arguments();
+		if (!resolved.method().varargs || arguments.isEmpty()) {
+			return resolved;
+		}
+		Typed last = arguments.get(arguments.size() - 1);
+		LispVal told = widened(last.form(), last.type(), resolved.method().parameters.get(arguments.size() - 1));
+		if (told == last.form()) {
+			return resolved;
+		}
+		List<Typed> given = new ArrayList<>(arguments);
+		given.set(given.size() - 1, new Typed(told, last.type(), last.constant()));
+		return new Resolved(resolved.method(), given, resolved.returnType(), resolved.thrown());
+	}
+
+	/** The class a type is erased to, or {@code null}. */
+	private @Nullable JavaClass erasedClass(JavaType type) {
+		return this.types.erased(type) instanceof ClassType named ? named.declaration() : null;
 	}
 
 	/**
@@ -21850,6 +23116,12 @@ final class JavaLowering implements JavaEmitter.Context {
 					// a class of the JDK no list names yet is the last arm's
 					continue;
 				}
+				if (row == null && type instanceof ClassType named && !reflected(named.declaration())
+						&& isReflection(named.declaration())) {
+					// one of reflection's own answers only where a list names it
+					// (AnnotatedElement, by Module's), which one read later may do
+					continue;
+				}
 				answered.add(type);
 				more = true;
 				LispVal test = call("eq", RECEIVER, object.getValue());
@@ -21923,11 +23195,30 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		arms.add(list(T, NIL));
+		arms.add(list(T, matcherMembers(made, kind)));
 		forms.add(list(cl("defun"), CLASS_MEMBERS, list(RECEIVER, kind), list(arms)));
 		if (!this.ownUses.isEmpty()) {
 			classUsesFunction(forms);
 		}
+	}
+
+	/**
+	 * What {@code %class-members} answers of a class it has no arm for: of the class of
+	 * the lambdas of Mockito's {@code ArgumentMatcher} the members of the interface,
+	 * whose {@code matches} Mockito looks for in the class of a matcher, as a JDK's class
+	 * of a lambda has it; {@code NIL} of any other.
+	 */
+	private LispVal matcherMembers(Map<JavaType, LispVal> made, LispSymbol kind) {
+		JavaClass matcher = this.classes.mocks.matcher();
+		LispVal object = matcher == null || !this.classes.classedLambdas.contains(matcher) ? null
+				: made.get(raw(matcher));
+		if (object == null) {
+			return NIL;
+		}
+		return ofLambdas(call("if",
+				call("eq", object, call("svref",
+						list(slotAccessor(this.classes.library(CLASS), "interfaces"), RECEIVER), integer(0))),
+				list(CLASS_MEMBERS, object, kind), NIL), NIL);
 	}
 
 	/**
@@ -22760,7 +24051,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.modifiers() | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0))
-				.append(implementation == null ? "l" : held ? "" : "a")
+				.append(held ? "" : "a")
 				.append(use)
 				.append(' ')
 				.append(jdkPlaces(member.parameters(), true, reached, made, inits, forms))
@@ -22959,8 +24250,6 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int CONSTRUCTOR_INNER = 1 << 24;
 
 	private static final int MEMBER_JDK = 1 << 26;
-
-	private static final int MEMBER_LACKING = 1 << 27;
 
 	private static final int MEMBER_ABSENT = 1 << 28;
 
@@ -23310,13 +24599,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The row of the JDK's table for a class of the library, or {@code null} for a class
 	 * of the program or of a library the program uses, and for one of the library's own
-	 * that is no public class of the JDK.
+	 * that is no public class of the JDK. One of reflection's own classes has it where
+	 * metadata declares the class; where another's list names it ({@link #jdkTabled}) in
+	 * a program with mocks alone, for which Mockito asks {@code Module} for a method: 157
+	 * B of a Spring application no reflection of it asks for.
 	 */
 	private JavaJdkMembers.@Nullable Type jdkRow(JavaClass declaration) {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
 				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
 						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty())
-						&& !this.classes.declared.containsKey(declaration.binaryName))) {
+						&& !this.classes.declared.containsKey(declaration.binaryName)
+						&& !(this.jdkTabled.contains(declaration) && this.classes.mocks.any()))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
@@ -23509,6 +24802,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * the class can run is lowered -- some call of the program's reaches each. Reflection
 	 * adds nothing to what the program holds: a member a program calls nowhere would
 	 * bring its implementation into every program that can look it up by a computed name.
+	 * An intrinsic of the library's source the program calls is no such body but where
+	 * the program has mocks, for which Mockito calls {@code Class.getModule()} so: three
+	 * members and 285 B of a Spring application no reflection of it calls.
 	 */
 	private boolean inProgram(JavaClass declaration, Method method) {
 		if (ALWAYS_HELD.contains(method.owner.name + "." + method.signature())) {
@@ -23520,7 +24816,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		List<Body> bodies = bodies(declaration, method);
 		for (Body body : bodies) {
-			if (isPartial(body.method().owner) && !this.loweredMethods.contains(body.method())) {
+			if (isPartial(body.method().owner) && !this.loweredMethods.contains(body.method())
+					&& (body.method().emitter == null || !this.classes.mocks.any())) {
 				return false;
 			}
 		}
@@ -23651,7 +24948,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private int jdkPlace(JavaType type, Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits,
 			List<LispVal> forms) {
-		JavaType erased = type instanceof Primitive ? type : this.types.erased(type);
+		JavaType erased = loadable(type instanceof Primitive ? type : this.types.erased(type));
 		Integer known = this.jdkTypePlaces.get(erased);
 		if (known != null) {
 			return known;
@@ -23681,13 +24978,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The flags of a method of a class of the JDK as the library reads them
 	 * ({@code AccessibleObject.flags}): its modifiers, then a letter for each of the
-	 * lowering's bits -- {@code d} an interface's default, {@code l} the library lacks
-	 * it, {@code a} the program does not hold it ({@link #inProgram}). Its class's bits
-	 * are the table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
+	 * lowering's bits -- {@code d} an interface's default, {@code a} the program does not
+	 * hold it ({@link #inProgram}), the library may lack it --. Its class's bits are the
+	 * table's ({@link #jdkFlags(JavaJdkMembers.Type)}).
 	 */
 	private String jdkFlags(JavaClass declaration, JavaJdkMembers.Member member, @Nullable Method implementation) {
 		return member.modifiers() + (member.isDefault() ? "d" : "")
-				+ (implementation == null ? "l" : inProgram(declaration, implementation) ? "" : "a");
+				+ (implementation != null && inProgram(declaration, implementation) ? "" : "a");
 	}
 
 	/**
@@ -23941,6 +25238,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal answer;
 		boolean held = this.heldCalls;
 		this.heldCalls = true;
+		if (asking(implementation) instanceof Method asking) {
+			implementation = asking;
+		}
 		try {
 			if (implementation.emitter != null) {
 				answer = intrinsicCall(implementation, new Invocation(
@@ -24004,7 +25304,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		StringBuilder text = new StringBuilder();
 		for (JavaJdkMembers.Member member : row.fields) {
 			Field implementation = jdkField(declaration, member);
-			String flags = member.modifiers() + (implementation == null ? "l" : readable(implementation) ? "" : "a");
+			String flags = member.modifiers() + (implementation != null && readable(implementation) ? "" : "a");
 			text.append(text.isEmpty() ? "" : ";")
 				.append(member.name())
 				.append(' ')
@@ -24112,7 +25412,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			maker = jdkMaker(declaration, member, Objects.requireNonNull(implementation));
 		}
 		int flags = member.modifiers() | jdkFlags(row) | (isAbstract ? CONSTRUCTOR_ABSTRACT : 0)
-				| (implementation == null ? MEMBER_LACKING : held ? 0 : MEMBER_ABSENT);
+				| (held ? 0 : MEMBER_ABSENT);
 		return library(CONSTRUCTOR, "found", List.of(object, integer(member.index()), vector(types), vector(thrown),
 				integer(flags), string(""), string(row.module), maker));
 	}
@@ -24821,6 +26121,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * The type a class object is made of for a type a class object or a member found by
+	 * reflection names: a class a JVM loads and refuses to link by the class standing for
+	 * it, whose members refuse to link it, and so an array's element; any other type
+	 * itself.
+	 */
+	private JavaType loadable(JavaType type) {
+		if (type instanceof ArrayType array) {
+			JavaType element = loadable(array.element());
+			return element == array.element() ? type : new ArrayType(element);
+		}
+		if (type instanceof ClassType named && named.declaration().absent != null) {
+			JavaClass loaded = this.classes.loadedOnly(named.declaration());
+			if (loaded != null) {
+				return raw(loaded);
+			}
+		}
+		return type;
+	}
+
+	/**
 	 * The variable holding a type's class object, the object made after the ones it
 	 * names; {@code NIL} for no type.
 	 * @param reached the names of the methods of {@code Class} the program reaches
@@ -24833,6 +26153,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (type == null) {
 			return NIL;
 		}
+		type = loadable(type);
 		LispVal known = made.get(type);
 		if (known != null) {
 			return known;
@@ -25625,6 +26946,25 @@ final class JavaLowering implements JavaEmitter.Context {
 			// as it holds one a lookup written with those constants names
 			literalLookup(literal, "getDeclaredMethod", named.value(), List.of());
 		}
+		Map<Integer, Set<JavaMocks.Kind>> mocked = this.classes.mocks.passed.get(method);
+		if (mocked != null) {
+			for (Map.Entry<Integer, Set<JavaMocks.Kind>> passed : Map.copyOf(mocked).entrySet()) {
+				if (passed.getKey() < Math.min(resolved.arguments().size(), call.arguments().size())) {
+					for (JavaMocks.Kind kind : List.copyOf(passed.getValue())) {
+						mockOf(resolved.arguments().get(passed.getKey()).type(), call.arguments().get(passed.getKey()),
+								kind);
+					}
+				}
+			}
+		}
+		if (method.isStatic && method.owner.name.startsWith(JavaMocks.MOCKITO)) {
+			resolved = reified(resolved);
+			if (method.owner.name.equals(JavaMocks.FACTORY)
+					&& (method.name.startsWith("mock") && !method.name.equals("mockingDetails")
+							|| method.name.equals("spy"))) {
+				mocks(method, resolved.arguments(), call.arguments());
+			}
+		}
 		enumUniverse(method, resolved.returnType());
 		int caret = callCaret(pos, call.name());
 		raises(call, caret >= 0 ? caret : pos, resolved.thrown(), null);
@@ -25647,6 +26987,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal through = method.isStatic && receiver != null && !isSimple(receiver.form()) ? receiver.form() : null;
 		// in a run's own file, the line the call is on once its operands are evaluated
 		LispVal mark = callMark(caret, marked);
+		if (!this.classes.mocks.wrote(this.unit.source().file()) && asking(method) instanceof Method asking) {
+			method = asking;
+			resolved = new Resolved(asking, resolved.arguments(), resolved.returnType(), resolved.thrown());
+		}
 		if (method.emitter != null) {
 			if (VISIBLE.contains(method.owner.name)) {
 				this.effects.visible = true;
@@ -25668,18 +27012,32 @@ final class JavaLowering implements JavaEmitter.Context {
 					new Invocation(method.isStatic ? null : receiver, given, discard, pos));
 			LispVal placed = located(form, pos);
 			LispVal answer = through == null ? placed : call("progn", through, placed);
-			if (resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType)
-					&& !method.answersNull) {
+			boolean text = resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType);
+			if ((text && (isPresent(form) || (method.owner.intrinsic && !method.answersNull)))
+					|| (JavaIntrinsics.isBuilder(method.owner) && method.returnType instanceof ClassType)) {
 				this.nonNull.add(answer);
+			}
+			else if (text && !method.answersNull) {
+				this.nativeTexts.add(answer);
 			}
 			return answered(resolved, answer);
 		}
 		LispVal form;
 		Integer control = JavaIntrinsics.formatControl(method.owner.name + "." + method.signature());
+		if (control != null && !method.isStatic && mark == null) {
+			LispVal stream = Objects.requireNonNull(receiver).form();
+			LispVal written = JavaIntrinsics.streamed(this, method.owner.name, control,
+					call.target() == null ? stream : dereferenced(stream), resolved.arguments(), pos);
+			if (written != null) {
+				LispVal placed = located(written, pos);
+				this.nonNull.add(placed);
+				return answered(resolved, placed);
+			}
+		}
 		if (control != null) {
 			names(resolved.arguments().get(control), JavaIntrinsics.FORMAT_NAMING);
 			formatsArguments(resolved.arguments().get(control + 1),
-					knownText(resolved.arguments().get(control)) == null);
+					knownTexts(resolved.arguments().get(control)) == null);
 		}
 		namesMessagePattern(method, resolved.arguments());
 		if (method.isStatic || method.isPrivate) {
@@ -25690,10 +27048,19 @@ final class JavaLowering implements JavaEmitter.Context {
 			arguments = markedLast(arguments, mark);
 			mark = null;
 		}
+		int calling = callsMock(in, resolved) ? frameIndex() : 0;
+		LispVal here = calling == 0 ? NIL : call("setq", MOCK_MARK,
+				integer((long) calling * MARK_LINES + lineOf(this.unit.source(), caret >= 0 ? caret : pos)));
 		if (method.isStatic) {
 			called(method);
 			uses(method.owner);
+			if (calling != 0 && !arguments.isEmpty()) {
+				arguments = markedLast(arguments, here);
+			}
 			form = form(JavaNames.function(method), arguments);
+			if (calling != 0 && arguments.isEmpty()) {
+				form = call("progn", here, form);
+			}
 		}
 		else {
 			LispVal object = toldReceiver(method, Objects.requireNonNull(receiver).form(), arguments);
@@ -25701,7 +27068,23 @@ final class JavaLowering implements JavaEmitter.Context {
 				object = call("prog1", object, mark);
 				mark = null;
 			}
-			form = virtual(in, method, call.target() != null ? object : null, object, arguments);
+			if (calling != 0) {
+				if (arguments.isEmpty()) {
+					object = call("prog1", object, here);
+				}
+				else {
+					arguments = markedLast(arguments, here);
+				}
+			}
+			form = this.suite != null && this.classes.mocks.any() && method.owner.name.equals(STACK_WALKER)
+					&& WALKS.containsKey(method.name)
+							? library(STACK_WALKER, Objects.requireNonNull(WALKS.get(method.name)),
+									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
+							: virtual(in, method, call.target() != null ? object : null, object, arguments);
+		}
+		if (calling != 0) {
+			this.mockMarked = true;
+			form = form(cl("unwind-protect"), List.of(form, call("setq", MOCK_MARK, integer(0))));
 		}
 		this.passing = null;
 		LispVal placed = located(form, pos);
@@ -25711,7 +27094,35 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (mark != null) {
 			placed = call("progn", mark, placed);
 		}
-		return answered(resolved, through == null ? placed : call("progn", through, placed));
+		LispVal answer = through == null ? placed : call("progn", through, placed);
+		answersReference(in, method, answer);
+		return answered(resolved, answer);
+	}
+
+	private static final String STACK_WALKER = "java.lang.StackWalker";
+
+	/**
+	 * What a call of {@code StackWalker} makes in a run of tests with mocks, whose places
+	 * Mockito walks the stack for, by the method called: the frames known there are told
+	 * by the call.
+	 */
+	private static final Map<String, String> WALKS = Map.of("walk", "walked", "forEach", "eached");
+
+	/**
+	 * What {@link #WALKS} takes: the walker, what it hands the frames, and the frame of
+	 * the code being lowered as a JDK's walk names the code calling it -- its class, its
+	 * method, its file and its line --, no class in a run's own files, whose mark names
+	 * it.
+	 * @param pos where it calls
+	 */
+	private List<LispVal> callingFrame(LispVal walker, LispVal function, int pos) {
+		String file = this.unit.source().file();
+		boolean told = !marking() && this.methodName != null && file != null;
+		return List.of(walker, function, told ? string(this.currentClass.binaryName) : NIL,
+				told ? string(Objects.requireNonNull(this.methodName)) : NIL,
+				told ? string(Objects.requireNonNull(file).substring(file.replace('\\', '/').lastIndexOf('/') + 1))
+						: NIL,
+				integer(told ? lineOf(this.unit.source(), pos) : 0));
 	}
 
 	/**
@@ -25955,7 +27366,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 		if (ownBody != null && resolved.method().owner == this.objectType.declaration()) {
 			// no class above declares it: Object's own body, which the run time has
-			return answered(resolved, form(JavaForms.runtime(ownBody), prepend(object, resolved.forms())));
+			LispVal own = form(JavaForms.runtime(ownBody), prepend(object, resolved.forms()));
+			this.nonNull.add(own);
+			return answered(resolved, own);
 		}
 		if (resolved.method().emitter != null && !resolved.method().isAbstract
 				&& (isExtended(resolved.method().owner) || resolved.method().owner == this.objectType.declaration())) {
@@ -25985,7 +27398,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal placed = located(form(JavaNames.function(body), prepend(object, arguments)), pos);
 		acquires(body, null, self.self(), placed);
-		return answered(resolved, mark == null ? placed : call("progn", mark, placed));
+		LispVal answer = mark == null ? placed : call("progn", mark, placed);
+		answersReference(null, body, answer);
+		return answered(resolved, answer);
 	}
 
 	/**
@@ -26237,7 +27652,7 @@ final class JavaLowering implements JavaEmitter.Context {
 									.emit(this, new Invocation(new Typed(RECEIVER, intrinsic.getKey().self()),
 											List.copyOf(arguments), false, 0)))));
 			}
-			arms.add(list(T, runtimeCall("no-receiver", RECEIVER, string(method.signature()))));
+			arms.add(list(T, runtimeCall("no-receiver", RECEIVER)));
 			LispVal dispatch = list(arms);
 			if (searched) {
 				dispatch = structureDispatch(clauses(armed), calls, dispatch);
@@ -26401,11 +27816,21 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	private LispVal dereferenced(LispVal form) {
-		if (form == THIS || form == RECEIVER || form instanceof LispString || this.nonNull.contains(form)
-				|| (form instanceof LispSymbol symbol && symbol.name().startsWith("*"))) {
-			return form;
+		if (isPresent(form) || this.nativeTexts.contains(form)) {
+			if (!this.presentLocals.contains(form)) {
+				return form;
+			}
+			// no variable: what is read behind the forms after it is not this
+			LispVal read = list(PROGN_OP, form);
+			this.nonNull.add(read);
+			return read;
 		}
-		return call("or", form, runtimeCall("npe"));
+		LispVal present = call("or", form, runtimeCall("npe"));
+		List<String> texts = knownTexts(new Typed(form, this.stringType));
+		if (texts != null) {
+			this.choiceTexts.put(present, texts);
+		}
+		return present;
 	}
 
 	/**
@@ -26544,8 +27969,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		namesMessagePattern(resolved.method(), resolved.arguments());
 		if (resolved.method().emitter != null) {
 			this.classes.intrinsicsCalled.add(resolved.method());
-			return new Typed(
-					resolved.method().emitter.emit(this, new Invocation(null, resolved.arguments(), false, pos)), type);
+			LispVal value = resolved.method().emitter.emit(this,
+					new Invocation(null, resolved.arguments(), false, pos));
+			if (!isSimple(value)) {
+				this.nonNull.add(value);
+			}
+			return new Typed(value, type);
 		}
 		if (!constant) {
 			checkAccess(resolved.method().isPrivate, resolved.method().declaration, made,
@@ -26555,9 +27984,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		uses(made);
 		makes(made);
 		recordConstruction(made, creation, resolved.method(), creation.arguments(), resolved.arguments());
-		return new Typed(
-				made(made, resolved.method(), instanceArguments(made, creation.outer(), resolved.forms(), pos), pos),
-				type);
+		LispVal instance = made(made, resolved.method(),
+				instanceArguments(made, creation.outer(), resolved.forms(), pos), pos);
+		this.nonNull.add(instance);
+		return new Typed(instance, type);
 	}
 
 	/**
@@ -26756,11 +28186,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				if (hoisted != null) {
 					for (Declarator declarator : variable.declarators()) {
-						Declared declared = declare(variable, declarator);
-						hoisted.add(list(declared.local().symbol(), defaultValue(declared.local().type())));
-						if (declarator.initializer() != null) {
-							forms.add(located(call("setq", declared.local().symbol(), declared.value()),
-									declarator.pos()));
+						List<Declared> locals = new ArrayList<>();
+						locals.add(declare(variable, declarator, locals));
+						for (Declared declared : locals) {
+							hoisted.add(list(declared.local().symbol(), defaultValue(declared.local().type())));
+							if (declarator.initializer() != null) {
+								forms.add(located(call("setq", declared.local().symbol(), declared.value()),
+										declarator.pos()));
+							}
 						}
 					}
 					continue;
@@ -26910,12 +28343,18 @@ final class JavaLowering implements JavaEmitter.Context {
 	private record Declared(Local local, LispVal value) {
 	}
 
-	private Declared declare(LocalVariable variable, Declarator declarator) {
+	/**
+	 * Declares a local.
+	 * @param before takes what is bound ahead of it: the numbers of a text the program
+	 * reads as what it is joined of ({@link #readsJoined})
+	 */
+	private Declared declare(LocalVariable variable, Declarator declarator, List<Declared> before) {
 		boolean inferred = variable.type().name().equals("var") && variable.type().dimensions() == 0;
 		JavaType type = inferred ? null : type(variable.type());
 		LispVal value;
 		Object constant = null;
-		String text = null;
+		List<String> texts = null;
+		List<Object> joined = null;
 		boolean throwing = false;
 		Expression initializer = declarator.initializer();
 		if (initializer == null) {
@@ -26923,6 +28362,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				throw error(declarator.pos(), "cannot infer type for local variable " + declarator.name());
 			}
 			value = defaultValue(type);
+			texts = type.equals(this.stringType) ? List.of() : null;
 		}
 		else {
 			List<Local> saved = this.patternVariables;
@@ -26952,15 +28392,45 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			this.patternVariables = saved;
 			constant = variable.isFinal() ? constantValue(initial, type) : null;
-			text = initial.constant() instanceof String written ? written : null;
+			texts = chosenTexts(initial);
+			joined = this.joinedTexts.get(value);
+			if (joined != null && this.classes.heldTexts.contains(declarator)) {
+				joined = joined.stream()
+					.map(part -> part instanceof Typed number ? held(number, before) : part)
+					.toList();
+				value = joinedText(joined, declarator.pos());
+			}
 		}
 		Local local = bind(declarator.name(), type, declarator.pos(), declarator);
 		local.isFinal = variable.isFinal() && initializer != null;
 		local.constant = constant;
-		local.text = text;
+		local.texts = texts;
+		local.joined = joined;
+		if (type.isReference() && JavaIntrinsics.unboxed(type) == null) {
+			declares(local, initializer == null ? null : value);
+		}
 		// said last: an initializer's own locals said theirs meanwhile
 		this.throwingInitializer = throwing;
 		return new Declared(local, value);
+	}
+
+	/** A number held in a local no name reaches. */
+	private Typed held(Typed number, List<Declared> locals) {
+		Local local = new Local(temporary(), Primitive.INT, number);
+		locals.add(new Declared(local, number.form()));
+		return new Typed(local.symbol(), Primitive.INT);
+	}
+
+	/** The concatenation of {@link #joinedTexts} parts. */
+	private LispVal joinedText(List<Object> parts, int pos) {
+		LispVal text = null;
+		for (Object part : parts) {
+			LispVal next = part instanceof Typed number ? stringOf(number, pos) : JavaForms.string((String) part);
+			text = text == null ? next : call("%string-concat", text, next);
+		}
+		LispVal joined = Objects.requireNonNull(text);
+		this.nonNull.add(joined);
+		return joined;
 	}
 
 	/**
@@ -26972,7 +28442,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal localVariable(LocalVariable variable, List<Statement> statements, int rest, boolean tail) {
 		List<Declared> locals = new ArrayList<>();
 		for (Declarator declarator : variable.declarators()) {
-			Declared declared = declare(variable, declarator);
+			Declared declared = declare(variable, declarator, locals);
 			if (this.throwingInitializer) {
 				// what follows a local whose initializer throws where it runs never runs
 				// and is not lowered, as after a statement that does: the locals before
@@ -26981,7 +28451,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			locals.add(declared);
 		}
-		return boundInTurn(locals, sequence(statements, rest, tail), "let");
+		List<LispVal> body = sequence(statements, rest, tail);
+		// a text read only as what it is joined of is not made
+		List<LispVal> readers = new ArrayList<>(body);
+		locals.forEach(declared -> readers.add(declared.value()));
+		locals.removeIf(declared -> this.classes.heldTexts.contains(declared.local().key)
+				&& readers.stream().noneMatch(reader -> occurs(reader, declared.local().symbol())));
+		return boundInTurn(locals, body, "let");
 	}
 
 	private List<LispVal> scoped(Statement statement, boolean tail) {
@@ -27208,7 +28684,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				for (Statement initializer : loop.initializers()) {
 					if (initializer instanceof LocalVariable variable) {
 						for (Declarator declarator : variable.declarators()) {
-							locals.add(declare(variable, declarator));
+							locals.add(declare(variable, declarator, locals));
 						}
 					}
 					else {
@@ -27270,6 +28746,10 @@ final class JavaLowering implements JavaEmitter.Context {
 						int since = this.warnings.size();
 						Typed given = expression(exit.value(), this.returnType);
 						value = returned(given, this.returnType, exit.value().pos());
+						if (!this.lambdaBody && given.constant() == null && !given.type().isPrimitive()
+								&& !(exit.value() instanceof Name && namesItself(this.currentMethod))) {
+							this.values.returned.add(given.form());
+						}
 						if (this.currentMethod != null && this.classes.arrayTypes) {
 							JavaType overridden = narrowedArrayReturn(this.currentMethod);
 							if (overridden != null) {
@@ -27459,7 +28939,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		// an array is read by a counter; anything else is asked for its iterator
 		LispVal next = through == null ? elementRead(element, call("aref", items, index))
 				: virtual(this.classes.library("java.util.Iterator"),
-						iteratorMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
+						plainMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
 		LispVal value = assign(new Typed(next, element), type, loop.pos());
 		this.targets.push(target);
 		List<LispVal> body = scoped(loop.body(), false);
@@ -27481,10 +28961,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					counted);
 		}
 		else {
-			LispVal walked = virtual(through.declaration(), iteratorMethod(through.declaration(), "iterator"),
+			LispVal walked = virtual(through.declaration(), plainMethod(through.declaration(), "iterator"),
 					iterable.form(), iterable.form(), List.of());
 			LispVal test = virtual(this.classes.library("java.util.Iterator"),
-					iteratorMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
+					plainMethod(this.classes.library("java.util.Iterator"), "hasNext"), items, List.of());
 			this.resumable.asks.put(test, items);
 			this.resumable.takes.put(next, items);
 			form = list(cl("let*"), list(list(items, walked)), form(cl("while"), prepend(test, round)));
@@ -27523,8 +29003,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		return lowered;
 	}
 
-	/** A method of no argument the enhanced {@code for} calls: of a class, by name. */
-	private Method iteratorMethod(JavaClass declaration, String name) {
+	/** The instance method of no parameter a class has, by name. */
+	private Method plainMethod(JavaClass declaration, String name) {
 		for (Method method : methods(declaration, name)) {
 			if (method.parameters.isEmpty() && !method.isStatic) {
 				return method;
@@ -27555,6 +29035,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispSymbol entered = this.suite != null ? temporary() : null;
 			List<LispVal> clauses = new ArrayList<>();
 			for (Catch clause : attempt.catches()) {
+				if (takesNothing(clause)) {
+					continue;
+				}
 				List<JavaClass> taken = new ArrayList<>();
 				JavaType type = null;
 				boolean takesLispErrors = false;
@@ -27773,6 +29256,27 @@ final class JavaLowering implements JavaEmitter.Context {
 		return field != null && field.isFinal ? field : null;
 	}
 
+	/**
+	 * Whether nothing thrown is of a class a library's clause names: the program makes no
+	 * instance of one, nor of a class under it, and none is an exception of the run
+	 * time's. A class made later has the body that asked lowered again.
+	 */
+	private boolean takesNothing(Catch clause) {
+		if (!this.unit.source().dependency() || this.classes.session) {
+			return false;
+		}
+		for (TypeName written : clause.types()) {
+			if (type(written) instanceof ClassType named && named.declaration().absent != null) {
+				continue;
+			}
+			JavaClass one = caught(written);
+			if (one.intrinsic || asked("live " + one.name, () -> isLive(one)) || takesRaised(one)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** The class a {@code catch} names, which is a {@code Throwable}. */
 	private JavaClass caught(TypeName written) {
 		JavaClass throwable = this.classes.library("java.lang.Throwable");
@@ -27800,7 +29304,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						|| makesUnder(JavaIntrinsics.FORMATTABLE);
 				default -> checksFormats();
 			};
-			if (made) {
+			if (made || this.classes.formatRefusals.contains(name)) {
 				raised.add(name);
 			}
 		}
@@ -28211,8 +29715,16 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.yields.add(value);
 			return value.form();
 		}
+		if (this.armTexts != null) {
+			this.armTexts.add(value);
+		}
 		return assign(value, Objects.requireNonNull(this.yieldType), pos);
 	}
+
+	/**
+	 * The values the arms of a switch expression of {@code String} being lowered give.
+	 */
+	private @Nullable List<Typed> armTexts;
 
 	/**
 	 * A switch expression: a {@code cond} whose clauses' values are the arms'. Its type
@@ -28228,7 +29740,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.patternVariables.subList(mark, this.patternVariables.size()).clear();
 			type = switchType(results, block.pos());
 		}
+		List<Typed> savedTexts = this.armTexts;
+		this.armTexts = type.equals(this.stringType) ? new ArrayList<>() : null;
 		Typed value = new Typed(located(switchArms(block, type, null), block.pos()), type);
+		if (this.armTexts != null) {
+			choosesTexts(value.form(), this.armTexts);
+		}
+		this.armTexts = savedTexts;
 		JavaType alone = type;
 		if (results.stream().anyMatch(result -> !result.type().equals(alone))) {
 			this.choices.put(value.form(), results.stream().flatMap(result -> results(result).stream()).toList());

@@ -32,6 +32,14 @@ public class AtomicLong extends Number {
         set(newValue);
     }
 
+    public final long getPlain() {
+        return get();
+    }
+
+    public final void setPlain(long newValue) {
+        set(newValue);
+    }
+
     public final synchronized long getAndSet(long newValue) {
         long previous = this.value;
         this.value = newValue;

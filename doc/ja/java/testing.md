@@ -89,14 +89,17 @@ $ rontolisp test --java-source-path src/main/java src/test/java/shop/CartTest.ja
 error: src/test/java/shop/CartTest.java:12:5: the class org.junit.jupiter.api.Test is not on the source path: JUnit Jupiter is a dependency of the program, compiled from its sources (--java-source-dep org.junit.jupiter:junit-jupiter-params:VERSION)
 ```
 
-AssertJ は、ソース jar がソースパスにあっても（Maven プロジェクトではテスト依存がそこに
-置かれます）ソースパスからは読みません。サブセットがその一部を、同じ名前で自前で持っています
-（[AssertJ のうちあるもの](#what-there-is-of-assertj)）。
+サブセットは AssertJ の一部を、同じ名前で自前で持っています
+（[AssertJ のうちあるもの](#what-there-is-of-assertj)）。AssertJ のソース jar がソースパスに
+あっても（Maven プロジェクトではテスト依存がそこに置かれます）、テストの実行にはこの一部を
+使います。テストがそこにないものを使うときは、代わりにプロジェクト自身の AssertJ をその jar から
+JUnit Jupiter と同じように読み、opentest4j も一緒に読みます。何が足りなかったかは注記で
+知らせます。jar がなければ、足りないものを拒否します。
 
-`--assertj-from-source-path` を付けると、代わりにプロジェクト自身の AssertJ を JUnit Jupiter と
-同じくソースパスから読み、opentest4j も一緒に読みます。検査はすべて AssertJ のもので、文言も、
-失敗が投げるクラスも AssertJ のものです。その分、実行は数倍大きく、コンパイルも数倍遅くなります
-（10 個の検査で、`.wasm` は 0.33 MB に対して 3.0 MB、コンパイルは 8 秒に対して 43 秒）。
+プロジェクト自身の AssertJ を読むと、検査はすべて AssertJ のもので、文言も、失敗が投げるクラスも
+AssertJ のものです。その分、実行は数倍大きく、コンパイルも数倍遅くなります（10 個の検査で、
+`.wasm` は 0.33 MB に対して 3.0 MB、コンパイルは 8 秒に対して 43 秒）。
+`--assertj-from-source-path` を付けると、最初からプロジェクト自身の AssertJ を読みます。
 
 ```bash
 rontolisp test --assertj-from-source-path --java-source-path src/main/java \
@@ -148,6 +151,16 @@ $T -o cart-tests-comp.wasm --component && \
 `@TempDir` のディレクトリは `/tmp` に作ります。`.wasm` から使うには `/tmp` をプリオープン
 します (`wasmtime run --dir /tmp cart-tests.wasm`)。
 
+テストの中でサーバーを起動し、そのサーバーにリクエストを送ることができます。
+`com.sun.net.httpserver.HttpServer` と `java.net.http` のほか、その上に作られたもの
+(ランダムなポートで起動する Spring Boot のサーバーなど) も同じです。インタプリタと JVM では、
+マシンのソケットで通信します。`.wasm` には待ち受けるポートがないため、サーバーにはプログラムの
+中で届けます。`localhost`、`127.0.0.1`、`[::1]` 宛てで、実行中に起動したサーバーのポートを
+指すリクエストは、そのサーバーに渡します。プログラムの外からそのサーバーにリクエストを送る
+ことはできません。それ以外のアドレスへのリクエストを、コンポーネントは `wasi:http` で送ります。
+送るかどうかにかかわらず `wasmtime run -S http=y` が必要です。Preview 1 のモジュールには送る
+手段がなく、その旨を示す `IOException` で失敗します。
+
 `@Timeout` は、待機しているテストにはどのバックエンドでも割り込みます。`.wasm` ではスレッドが
 交代で実行されるため、待機しないテストには実行中に割り込みません。そのテストは終了した時点で
 同じ `TimeoutException` で失敗します。
@@ -162,7 +175,7 @@ $T -o cart-tests-comp.wasm --component && \
 
 | アノテーション | 実行されるもの |
 | --- | --- |
-| `@Test` | `@TempDir`、`TestInfo`、および AssertJ のエクステンションが与える[ソフトアサーション](#soft-assertions)以外のパラメータのないメソッド |
+| `@Test` | `@TempDir`、`TestInfo`、AssertJ のエクステンションが与える[ソフトアサーション](#soft-assertions)、および[エクステンション](#extensions)が解決するもの以外のパラメータのないメソッド |
 | `@RepeatedTest` | メソッドを `value` 回実行します。各回には `RepetitionInfo` を与え、`name` (`{displayName}`、`{currentRepetition}`、`{totalRepetitions}`) で名前を付けます。失敗が `failureThreshold` 回に達すると残りはスキップします。JUnit と同じく、スキップする回にもインスタンスは作ります。`value` が正でない、しきい値が範囲外、名前が空白のときはテストのエラーです |
 | `@ParameterizedTest` | ソースが与える行ごとに 1 回ずつメソッドを実行し、そのあと `AutoCloseable` である引数を最後のものから閉じます (`autoCloseArguments = false` なら閉じません)。ソースは `@ValueSource` (要素は 1 つ。`classes` も可)、`@CsvSource` (全要素。引用符で囲んだ値は複数行にわたってよく、`textBlock` の行で `commentCharacter` から始まるものはコメント)、`@CsvFileSource` (全要素。`resources` はファイルのコンパイル時に、クラスリテラルの `getResourceAsStream` と同じくテストのクラスから探し、`files` は実行する場所で読む)、`@MethodSource` (文字列リテラルで名前を書いたそのクラスの static メソッドか、`@TestInstance(PER_CLASS)` なら共有インスタンスのメソッド、名前を省いてテストと同名のもの、または `"pkg.Class#method"` と書いた別のクラスの static メソッド。戻り値は `Arguments`・配列・単一の引数の、`Stream`、`Iterable`、配列、`IntStream`、`LongStream`、`DoubleStream`)、`@FieldSource` (文字列リテラルで名前を書いたそのクラスのフィールドか、名前を省いてテストと同名のもの。static か、`@TestInstance(PER_CLASS)` なら共有インスタンスのもの。`"pkg.Class#field"` と書いた別のクラスの static フィールドも可。値は `Iterable`、配列、またはストリームかそのどちらかを返す `Supplier`)、`@EnumSource` (`value`、`names`、`mode`、`from`、`to`)、`@NullSource`、`@EmptySource`、`@NullAndEmptySource`、`@ArgumentsSource` (プログラムの `ArgumentsProvider`。順番が来たときに作り、`AnnotationConsumer` ならそれが受け取るアノテーションを 1 つずつ渡してから、テストの `ExtensionContext` と、JUnit 5.13 以降ではその `ParameterDeclarations` を与えて行を求めます) です。メソッド・フィールド・プロバイダが与える行は、次の行を求める前に実行します。そのため、ソースが出力するものや、いくつかの行の後で投げる例外は、それらの実行の間に現れます。引数は JUnit と同じように変換します。文字列はプリミティブ型とそのボックス (数値の `_` は除く)、enum、JUnit が変換する JDK の型 (`File`、`Path`、`URI`、`URL`、`UUID`、`BigDecimal`、`BigInteger`、`Charset`、言語タグによる `Locale`、`java.time` の型)、`String` を取る static ファクトリメソッドかコンストラクタを持つクラスに変換します。数値はプリミティブ型には拡大変換し、ボックスにはしません。JUnit が変換できない値は、JUnit と同じ文言でその実行のエラーになります。各回には JUnit と同じ名前を付け、その回の `TestInfo` と前後に実行するメソッドの `TestInfo` が示します。名前は `name` (既定は `[{index}] {argumentSetNameOrArgumentsWithNames}`) とそのプレースホルダで作り、文字列は `quoteTextArguments = false` でなければ引用符で囲み、`Named` の引数と引数セットはその名前、`useHeadersInDisplayName` の CSV ソースでは値の前にヘッダを書きます。javac を `-parameters` なしで使ったときと同じく、引数にパラメータの名前は付けません。空白だけの `name` や不正な `name` はテストのエラーです |
 | `@TestFactory` | メソッドが作るテストを実行します。戻り値は `DynamicNode`、その配列、または `DynamicNode` の `Stream`・`Iterable`・`Iterator` です。`DynamicTest` はそれぞれ 1 つのテストとして数え、順番で名前を付け (`prices[2]`。`DynamicContainer` の中なら `prices[2][1]`)、表示名とともに報告します。`@BeforeEach` と `@AfterEach` は各テストの前後ではなく、ファクトリの前後で 1 回実行します。ストリームはテストの後で閉じます。テストを作る途中でファクトリやコンテナが投げた例外は、それ自身のエラーです。それまでに作られたテストは実行済みです |
@@ -177,7 +190,7 @@ $T -o cart-tests-comp.wasm --component && \
 | `@Disabled` | テストをスキップとして数えます。クラスなら、そのテストと `@Nested` クラスをそれぞれ数えます |
 | `@TempDir` | 型が `Path` か `File` のフィールドまたはパラメータ (コンストラクタのものも含む)。それぞれに専用のディレクトリを `/tmp` に作ります。static フィールドと共有インスタンスのものはそのクラスのテスト全体の前後、ほかは各テストの前後で、終わると中身ごと削除します。`cleanup = NEVER` なら削除せず、`ON_SUCCESS` ならそのテストやクラスで失敗も中断もなかったときだけ削除します。`factory` は JUnit の `TempDirFactory.Standard`、またはプログラムの `TempDirFactory` です。後者はディレクトリごとに 1 つ作り、フィールドかパラメータ (`AnnotatedElementContext`) と、テストかクラスの `ExtensionContext` を与え、ディレクトリを削除した (または残した) 後で閉じます。例外を投げたものやディレクトリを作らなかったものは、JUnit と同じ文言でテストのエラーになり、閉じません |
 | `@DisplayName` | テストに付けたものは、失敗したときにテスト名の後ろに書かれます。テストやクラスに付けたものは `TestInfo` の表示名になります。JUnit と同じく前後の空白を除き、改行は `<CR>` か `<LF>`、ほかの制御文字は U+FFFD と表示します |
-| `@ExtendWith` | AssertJ の `SoftAssertionsExtension` だけを、クラスかテストメソッドに付けた場合に扱います。クラスに付けると、そのクラス、その下位クラス、その `@Nested` クラスの各テストに、テストメソッドに付けると、そのテストに[ソフトアサーション](#soft-assertions)を与えます |
+| `@ExtendWith` | クラス、インタフェース、テストメソッド、アノテーション型に付けます。プログラムとライブラリの[エクステンション](#extensions)と、AssertJ の `SoftAssertionsExtension` を扱います。後者は、クラスに付けるとそのクラス、その下位クラス、その `@Nested` クラスの各テストに、テストメソッドに付けるとそのテストに[ソフトアサーション](#soft-assertions)を与えます |
 
 同じソースを複数回書いたときは、JUnit と同じ順で行を与えます。同じ種類のソースをまとめて、
 そのうち最初のものを書いた位置で使います。`Named` の引数は、その中身を渡します。
@@ -188,15 +201,14 @@ $T -o cart-tests-comp.wasm --component && \
 最初に見つかったものです。タグとソースは、その順で見つかるものすべてです。ソースは種類ごとに
 まとめ、種類は最初に見つかった位置で使います。一度たどったアノテーション型からは何も見つけず、
 プログラムのアノテーションを繰り返して書いたもの (コンテナに入ります) に付いたものは、JUnit と
-同じく `@Test` や `@DisplayName` としては見つかりません。アノテーション型に付けた
-`@ExtendWith` は読みません。
+同じく `@Test` や `@DisplayName` としては見つかりません。
 
 プロバイダやファクトリに与える `ExtensionContext` は JUnit と同じ値を返します。テスト、テンプレートの
 各回、またはクラスの表示名と一意な ID、そのクラス・メソッド・要素・タグ・ライフサイクル・
 インスタンス、囲むクラス、エンジンまでの上位のコンテキストです。設定パラメータと実行時の例外は
 ありません。`getStore`、`publishReportEntry`、`publishFile`、`publishDirectory`、
-`getExecutableInvoker`、`getTestInstances` は、メソッド名を示す `UnsupportedOperationException`
-を投げます。
+`getExecutableInvoker`、`getTestInstances` は、[エクステンション](#extensions)を実行するクラスの
+ものを除き、メソッド名を示す `UnsupportedOperationException` を投げます。
 
 アサーションとアサンプションをはじめ JUnit Jupiter の API は、ソースからコンパイルした JUnit
 自身のものです。そのため、失敗したアサーションはそのバージョンの JUnit と同じメッセージを
@@ -212,6 +224,167 @@ default メソッドと、static の `@BeforeAll`・`@AfterAll`)。アノテー�
 最初のテストより前にすべてのクラスを並べます。順序付けがリストから外したテストも、ほかの
 テストの後で実行されます。実行に構成パラメータはないので、ランダムな順序を再現するシードは
 指定できません。
+
+## エクステンション
+
+`@ExtendWith` が挙げるエクステンションは、プログラムのものもライブラリのもの (Spring の
+`SpringExtension` など) も、JUnit と同じ時点で作り、同じ時点で呼び出します。登録の順は、上位
+クラスとインタフェースのものがクラス自身のものより先、囲むクラスのものが `@Nested` クラスの
+ものより先、テストメソッドのものが最後で、同じ型は 1 回だけ登録します。
+
+| インタフェース | 呼び出す時点 |
+| --- | --- |
+| `ExecutionCondition` | クラス、各テスト、テンプレートの各回の前。無効とされたものはスキップとして数えます |
+| `BeforeAllCallback`、`AfterAllCallback` | `@BeforeAll` メソッドの前と `@AfterAll` メソッドの後 |
+| `TestInstancePreConstructCallback`、`TestInstancePostProcessor`、`TestInstancePreDestroyCallback` | インスタンスを作る前と作った後、使い終わったとき |
+| `ParameterResolver` | コンストラクタ、テスト、テストの前後に実行するメソッドの各パラメータ。パラメータ化テストの行が与えるものは除きます |
+| `BeforeEachCallback`、`AfterEachCallback` | `@BeforeEach` メソッドの前と `@AfterEach` メソッドの後 |
+| `BeforeTestExecutionCallback`、`AfterTestExecutionCallback` | テストの直前と直後 |
+| `TestExecutionExceptionHandler`、`LifecycleMethodExecutionExceptionHandler` | テストや、その前後に実行するメソッドが例外を投げたとき |
+| `TestWatcher` | 各テストの結果が決まったとき |
+
+どれかが例外を投げた後に何を実行するか、テストがどの例外で終わるか、実行そのものが作る例外の
+文言は、JUnit と同じです。エクステンションに渡す `ExtensionContext` は、ストア (テスト、クラス、
+実行全体の終わりに、保持しているものを閉じます)、テストのインスタンス、`ExecutableInvoker` を
+返します。`publishReportEntry` は何も書かず、`publishFile` と `publishDirectory` は
+`UnsupportedOperationException` を投げます。
+
+エクステンションのすることの一部でも実行できないときは、ファイルをコンパイルするときに拒否
+します。JUnit のほかのインタフェース (`InvocationInterceptor`、`TestInstanceFactory`、
+`TestTemplateInvocationContextProvider`) を実装するもの、インスタンスを作れないもの (抽象クラス、
+内部クラス、パラメータのないコンストラクタを持たないクラス)、フィールドで登録するもの
+(`@RegisterExtension`)、フィールド、パラメータ、テストでないメソッドに付けた `@ExtendWith`、
+`TestReporter` のパラメータです。
+
+JUnit との違いは次のとおりです。ほかのエクステンションもあるクラスのソフトアサーションは、テストの
+直後、すべての `AfterTestExecutionCallback` より前に検査します。`ExtensionContextException` には
+原因がありません。例外を投げた `TestWatcher` と、ストアが閉じるものについての警告は、それぞれ
+1 行です。実行全体にわたって保持するもの (ルートのコンテキストのストアに入れたもの) を閉じられ
+なかったときは、その例外で実行が終わります。
+
+## Mockito
+
+Mockito も JUnit Jupiter と同じくプログラムの依存で、ソースからコンパイルします。
+`--java-source-dep org.mockito:mockito-junit-jupiter:VERSION` を付けると (`MockitoExtension` を
+使わないファイルなら `mockito-core` で足ります)、スタブ、検証、引数マッチャ、キャプター、厳密な
+スタブ、メッセージのどれもそのバージョンの Mockito のものになります。
+
+```console
+$ cat src/test/java/shop/CheckoutTest.java
+package shop;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class CheckoutTest {
+
+    @Mock
+    Prices prices;
+
+    @InjectMocks
+    Checkout checkout;
+
+    @Test
+    void theTotalIsMadeOfThePrices() {
+        given(this.prices.of("tea")).willReturn(450);
+        assertThat(this.checkout.total("tea", 2)).isEqualTo(900);
+        verify(this.prices).of("cup");
+    }
+
+}
+$ rontolisp test --java-source-path src/main/java \
+    --java-source-dep org.junit.jupiter:junit-jupiter-params:6.0.3 \
+    --java-source-dep org.mockito:mockito-junit-jupiter:5.24.0 src/test/java/shop/CheckoutTest.java
+Running shop.CheckoutTest
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CheckoutTest
+shop.CheckoutTest.theTotalIsMadeOfThePrices <<< FAILURE!
+
+Wanted but not invoked:
+prices.of("cup");
+-> at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+However, there was exactly 1 interaction with this mock:
+prices.of("tea");
+-> at shop.Checkout.total(Checkout.java:12)
+
+
+	at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+Results:
+
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+```
+
+JDK では、Mockito がテストの実行中にモックのクラスを作ります。コンパイルしたプログラムには
+それができないので、テストをコンパイルするときに、モックを求めている箇所を探して、その型ごとに
+モックのクラスを作っておきます。探すのは、`@Mock`、`@Spy`、`@MockitoBean`、`@MockitoSpyBean` を
+付けたフィールドとパラメータの型、これらのアノテーションが示す型 (`types = Repo.class`)、
+`mock(Repo.class)` や `spy(Repo.class)` に渡す型 (自分の `Class<T>` パラメータをそのまま渡す
+メソッドがあれば、その呼び出しに渡す型も)、`mock()` を代入する変数の型、`spy` に渡す
+オブジェクトのクラスです。`mockStatic` と `mockConstruction` の対象も同じように探し、
+`@Mock MockedStatic<Prices>` のフィールドなら型引数を見ます。テストやビルドに書き足すものは
+ありません。
+
+| | |
+| --- | --- |
+| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード。クラスとインタフェースの static メソッド (`mockStatic`)。クラスのコンストラクタで作るオブジェクト (`mockConstruction`) |
+| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | `extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、`ClassLoader`、`Scanner`、`DateTimeFormatter`、`java.lang.reflect` のクラス、実行するまで決まらない型。ローカルクラスの `mockStatic`、ローカルクラスと内部クラスの `mockConstruction`、`String`、`StringBuilder`、`Math`、ラッパークラスの `mockStatic` と `mockConstruction`。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します |
+
+JDK との違いは次のとおりです。
+
+- `mock.getClass()` は、モックのために作ったクラス (`Repo$MockitoMock$0`) を返します。JDK では、
+  具象クラスのモックなら、Mockito の既定の設定では元のクラスを返します。
+- クラスのモックや static メソッドのモックに対する `verify` が失敗したとき、
+  `Wanted but not invoked:` や `Never wanted here:` の下の `-> at` は、インタフェースのモックと
+  同じく `verify` の行を示します。JDK では、元のクラスのそのメソッドの最初の行を示します。
+- JDK のクラスを `mockStatic` でモックにしている間に、その static メソッドを本来の実装で
+  実行すると、JDK の実装とは別の static メソッドを呼ぶことがあります。JDK の
+  `ZonedDateTime.parse` は、モックになった `ZonedDateTime.from` の値を返します。
+
+## Spring Boot のテスト
+
+Spring Boot アプリケーションのテストは、書かれたまま実行できます。Spring の TestContext
+フレームワークは、アプリケーションと同じく sources jar からコンパイルします。
+
+| テスト | |
+| --- | --- |
+| `@SpringBootTest(webEnvironment = RANDOM_PORT)` | `RestTestClient` (`@AutoConfigureRestTestClient`) か `TestRestTemplate` でサーバーにリクエストを送ります。WebAssembly ではプログラムの中で届けます ([上](#on-the-four-backends)) |
+| `@SpringBootTest` (モック環境) | `MockMvc` (`@AutoConfigureMockMvc`)、`MockMvcTester`、`RestTestClient` を使えます。`jsonPath` や `content().json(..)` による検証もできます |
+| `@SpringBootTest(webEnvironment = NONE)` | Bean を直接呼び出します |
+| `@WebMvcTest` | コントローラだけのコンテキストです。使えるものはモック環境と同じです |
+| `@JsonTest`、`@RestClientTest` | `JacksonTester` と、クライアントがリクエストを送るサーバーの代わりの `MockRestServiceServer` を使えます |
+| `@SpringJUnitConfig` | Spring だけのコンテキストです |
+| `@TestBean` | コンテキストの Bean を、テストが作るものに置き換えます |
+| `@MockitoBean`、`@MockitoSpyBean` | コンテキストの Bean を、モックまたはその Bean のスパイに置き換えます ([Mockito](#mockito)) |
+
+`@Nested` クラス、コンストラクタの `@Autowired`、`@LocalServerPort`、`@TestConfiguration`、
+`@Import`、`@ActiveProfiles`、`@TestPropertySource`、`@DynamicPropertySource`、
+`@DirtiesContext`、`@RecordApplicationEvents`、`OutputCaptureExtension` は JDK と同じように
+動きます。`MockMvcTester` にはサブセットの AssertJ では足りないので、それを使うテストの実行では
+プロジェクト自身の AssertJ を読みます。
+
+コンパイルしたプログラムは、クラスパスをスキャンできず、クラスも作れません。そのため
+コンテキストには、ネイティブイメージのテストと同じく、Spring の AOT エンジンがテストクラスから
+生成したものを使います。Maven プラグインの
+[`test`](../compiling/maven-plugin.md#junit-jupiter-tests-srctestjava) ゴールは、エンジンを自分で
+実行します。コマンドラインでは、`spring-boot-maven-plugin` の `process-test-aot` でエンジンを
+実行し、`target/test-classes` と生成されたソース (`target/spring-aot/test/sources`) をソースパスの
+先頭に置きます。`@RecordApplicationEvents` のテストが受け取る `ApplicationEvents` はプロキシで、
+プラグインのゴールはこれを登録しますが、`process-test-aot` は登録しません。その場合は
+プログラムの `RuntimeHintsRegistrar` で登録します。
+
+[`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
+は、このようなテストを持つプロジェクトです。テストの実行では、Spring もアプリケーションと一緒に
+コンパイルします。インタプリタでは 1、2 分かかります。コンポーネントのコンパイルには約 4 分と
+8 GB のメモリが必要で、できたコンポーネントの実行は 30 秒ほどです。
 
 ## AssertJ のうちあるもの
 
@@ -229,10 +402,10 @@ default メソッドと、static の `@BeforeAll`・`@AfterAll`)。アノテー�
 | 任意の値 | `isEqualTo` (配列どうしは要素で比較)、`isNotEqualTo`、`isNull`、`isNotNull`、`isSameAs`、`isNotSameAs`、`isInstanceOf`、`isNotInstanceOf`、`isExactlyInstanceOf`、`isInstanceOfSatisfying`、`isIn`、`isNotIn` (値の並びか `Iterable`)、`hasToString`、`doesNotHaveToString`、`matches`、`satisfies` (渡した要件をすべて実行し、失敗をまとめて投げます)、`asInstanceOf`、および `as`、`describedAs`、`withFailMessage`、`overridingErrorMessage` |
 | オブジェクト | 関数を取る `extracting` とプロパティかフィールドの名前を取る `extracting` (複数の名前ならリスト)、`hasFieldOrProperty`、`hasFieldOrPropertyWithValue`、`usingRecursiveComparison` (`Map`、`Iterable`、オブジェクトの配列、`Optional` にもあります) とその `isEqualTo`、`isNotEqualTo`、`ignoringFields`、`comparingOnlyFields`、`ignoringActualNullFields`、`ignoringExpectedNullFields`、`ignoringCollectionOrder`、`withStrictTypeChecking` |
 | プログラムの `Comparable` (列挙型を含む) | `isGreaterThan`、`isGreaterThanOrEqualTo`、`isLessThan`、`isLessThanOrEqualTo`、`isBetween`、`isStrictlyBetween`、`isEqualByComparingTo`、`isNotEqualByComparingTo` |
-| `String` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`isBlank`、`isNotBlank`、`hasSize` とその 4 つの比較、`contains`、`doesNotContain`、`containsIgnoringCase`、`containsSubsequence`、`startsWith`、`doesNotStartWith`、`endsWith`、`doesNotEndWith`、`isEqualToIgnoringCase`、`matches`、`doesNotMatch` |
+| `String` とほかの `CharSequence` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`isBlank`、`isNotBlank`、`hasSize` とその 4 つの比較、`contains`、`doesNotContain`、`containsIgnoringCase`、`containsSubsequence`、`startsWith`、`doesNotStartWith`、`endsWith`、`doesNotEndWith`、`isEqualToIgnoringCase`、`matches`、`doesNotMatch` |
 | `int`、`long`、`float`、`double` とそのボックス | `isZero`、`isNotZero`、`isOne`、`isPositive`、`isNegative`、`isNotNegative`、`isNotPositive`、`isGreaterThan`、`isGreaterThanOrEqualTo`、`isLessThan`、`isLessThanOrEqualTo`、`isBetween`、`isStrictlyBetween`、`isEqualByComparingTo`、`isCloseTo`、`isNotCloseTo`。`double` と `float` には許容差を取る `isEqualTo`。`double` には `isNaN`、`isNotNaN` |
 | `char`、`boolean` | `isGreaterThan`、`isLessThan`。`isTrue`、`isFalse` |
-| `Iterable`、`List` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize` とその 4 つの比較、`contains`、`containsAll`、`doesNotContain`、`containsExactly`、`containsExactlyElementsOf`、`containsExactlyInAnyOrder`、`containsExactlyInAnyOrderElementsOf`、`containsOnly`、`containsSequence`、`containsSubsequence`、`anyMatch`、`allMatch`、`noneMatch`、`allSatisfy`、`anySatisfy`、`extracting` (名前を取るものは要素ごとに `Tuple`)、`map`、述語か名前と値を取る `filteredOn`、`first`、`last`、`element`、`singleElement` |
+| `Iterable`、`List`、`Stream` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize` とその 4 つの比較、`contains`、`containsAll`、`doesNotContain`、`containsExactly`、`containsExactlyElementsOf`、`containsExactlyInAnyOrder`、`containsExactlyInAnyOrderElementsOf`、`containsOnly`、`containsSequence`、`containsSubsequence`、`anyMatch`、`allMatch`、`noneMatch`、`allSatisfy`、`anySatisfy`、`extracting` (名前を取るものは要素ごとに `Tuple`)、`map`、述語か名前と値を取る `filteredOn`、`first`、`last`、`element`、`singleElement` |
 | オブジェクトの配列と、`byte`、`int`、`long`、`char`、`double` の配列 | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize`、`contains`、`doesNotContain`、`containsExactly`、`containsExactlyInAnyOrder`。オブジェクトの配列には `containsOnly`、プリミティブ型の配列には `startsWith` |
 | `Map` | `isEmpty`、`isNotEmpty`、`isNullOrEmpty`、`hasSize`、`containsKey`、`containsKeys`、`doesNotContainKey`、`doesNotContainKeys`、`containsValue`、`doesNotContainValue`、`containsEntry`、`doesNotContainEntry`、`contains`、`containsAllEntriesOf`、`containsOnly`、`containsOnlyKeys`、`containsExactly` |
 | `Optional` | `isPresent`、`isNotEmpty`、`isEmpty`、`isNotPresent`、`contains`、`hasValue`、`hasValueSatisfying`、`get` |
@@ -363,8 +536,8 @@ AssertJ との違いは次のとおりです。
 ## ないもの
 
 JUnit のアノテーションのうちテストの実行が扱わないもの、扱うアノテーションの要素のうち読まない
-もの、AssertJ のクラスや検査のうちサブセットにないものは、ファイルをコンパイルするときに名前を
-挙げて拒否します。黙って飛ばすことはありません。
+もの、AssertJ のクラスや検査のうちサブセットにもソースパスにもないものは、ファイルを
+コンパイルするときに名前を挙げて拒否します。黙って飛ばすことはありません。
 
 ```console
 $ rontolisp test --java-source-dep org.junit.jupiter:junit-jupiter-api:6.0.3 \
@@ -373,21 +546,21 @@ error: src/test/java/shop/PrinterTest.java:13:5: the annotation org.junit.jupite
 ```
 
 ないものの例は次のとおりです。条件 (`@EnabledOnOs`、`@EnabledIf`)、`@TestTemplate`、
-AssertJ の `SoftAssertionsExtension` 以外のエクステンションとテストでないメソッドに付けた
-`SoftAssertionsExtension`、テストの前後に実行するメソッドやコンストラクタに与える
+実行が呼び出さない[エクステンション](#extensions)、テストの前後に実行するメソッドや
+コンストラクタに与える
 ソフトアサーション、`static` や `final` の `@InjectSoftAssertions` フィールド、
 別スレッドで実行する `@Timeout` (`threadMode = SEPARATE_THREAD`)、
-アノテーション型に付けた `@ExtendWith`、実行がインスタンスを作れない `ArgumentsProvider` や
+実行がインスタンスを作れない `ArgumentsProvider` や
 `TempDirFactory` (抽象クラス、内部クラス、パラメータのないコンストラクタを持たないクラス)、
 アノテーション型を明示しない `AnnotationConsumer`、パラメータ化テストの `name` の書式型 (`{0,number}`)、`Class` のパラメータに与える文字列、`@TempDir`
 でも `TestInfo` でもエクステンションのソフトアサーションでもない `@Test` メソッドや
-`@TestFactory` メソッドのパラメータ、戻り値の型が
+`@TestFactory` メソッドのパラメータ (ほかのエクステンションのないクラスで)、戻り値の型が
 `DynamicNode` を示さない `@TestFactory` メソッド (`Object`、型引数のない `Stream`)、型が JUnit のもの (`ArgumentsAccessor`) か、
 JUnit が与えるパラメータの後ろで行が与えるパラメータ化テストのパラメータ、繰り返しでないテストの
 前後で与える `RepetitionInfo`。AssertJ では、上の表にない検査 (`Path` の
 `hasParent`、再帰比較の独自のコンパレータとイントロスペクション戦略、`ZonedDateTime`・`URI`・
 `BigDecimal` に固有の検査。これらの値は `Comparable` として扱います)。テストクラスのコンストラクタは 1 つで、
-パラメータは `TestInfo` と `@TempDir` のディレクトリにできます。テストクラスの中の `static` クラスは、ファイル直下のクラスとして
+パラメータは `TestInfo`、`@TempDir` のディレクトリ、エクステンションが解決するものにできます。テストクラスの中の `static` クラスは、ファイル直下のクラスとして
 書いたときだけ実行されます。アノテーションの文字列を含む JUnit のメッセージ (読めない CSV、
 不明な `encoding`) は要素を宣言順に書きます。JDK は独自の順で書きます。
 

@@ -122,6 +122,11 @@ instance, got 42` (a `simple-error`), the JVM a `ClassCastException` -- and, a c
   (`LispNames.DEFSTRUCT_NAMED_KEYS`, which every record type of the Scheme front end says): its
   slots are named in its own case, which a keyword needs bars for
   ([instance-syntax.md](instance-syntax.md)). A struct including one inherits it.
+- **`(:%bare)`: a structure whose language prints its objects itself** (`LispNames.DEFSTRUCT_BARE`,
+  2026-12-30; every structure of a program that is Java alone): an instance prints as `#<NAME>` and a
+  run-time `#S` names no such type, so no slot name is data of a module that cannot ask one by name
+  ([instance-syntax.md](instance-syntax.md), "A bare structure"). All else is a structure's. Not
+  inherited: each structure's header says it.
 - **Unchecked where nothing reads the report**: under `SignalMessages.LAZY` (wasm-GC outside EH
   mode) `expandTopLevelDefinitions` expands unchecked, so the module is byte-identical; a
   pruner-expanded library struct (`LibraryDefunPruner`, which cannot know the mode) keeps the

@@ -985,7 +985,7 @@ class LispMacroExpanderTest {
 		// The vector's fill is a definition of the JVM's alone, wasm's a function of its
 		// runtime.
 		for (boolean wasm : new boolean[] { true, false }) {
-			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(wasm);
+			List<LispVal> helpers = LispMacroExpander.seqConversionWrappers(wasm, false);
 			assertThat(helpers).hasSize(wasm ? 4 : 5);
 			String toList = helpers.get(0).print();
 			// The parameter names are spelled in lower case on purpose: the reader
@@ -1019,6 +1019,16 @@ class LispMacroExpanderTest {
 				.contains("(%SEQ-LIST-TO-VECTOR ")
 				.contains("(%SEQ-TO-LIST |%stg_x|)")
 				.doesNotContain("(COERCE ");
+			// The speed levels differ in one: wasm lists a vector by a function of its
+			// runtime there, the JVM as ever.
+			List<String> fast = LispMacroExpander.seqConversionWrappers(wasm, true)
+				.stream()
+				.map(LispVal::print)
+				.toList();
+			assertThat(fast.get(0))
+				.isEqualTo(wasm ? "(SETQ %SEQ-TO-LIST (LAMBDA (|%stl_x|) (IF (LISTP |%stl_x|) |%stl_x| "
+						+ "(%VECTOR-TO-LIST (%CHECK-SEQUENCE |%stl_x| 'COERCE)))))" : toList);
+			assertThat(fast.subList(1, fast.size())).isEqualTo(helpers.stream().skip(1).map(LispVal::print).toList());
 		}
 	}
 

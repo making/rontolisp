@@ -1072,6 +1072,8 @@ class StartupImageTest {
 			        });
 			        server.start();
 			        System.err.println("on the error stream");
+			        System.out.write(new byte[] { 111, 99, 116, 101, 116, 115 }, 0, 6);
+			        System.out.write(10);
 			        System.out.println("listening " + server.getAddress().getPort());
 			    }
 
@@ -1286,6 +1288,12 @@ class StartupImageTest {
 		// an interface of the host the start-up asks nothing of is imported as it was
 		List<LispVal> importing = new ArrayList<>(program.forms());
 		importing.add(0, HOST_STORE);
+		// a constant that is the backend's is the module's where the start-up runs
+		LispVal limit = LispReader.readAllFromString("(defvar |Heap.limit| most-positive-fixnum)").get(0);
+		importing.add(1, limit);
+		StartupImage.Run constants = new StartupImage.Run(program.features());
+		assertThat(constants.evaluate(List.of(limit), 0)).isNull();
+		assertThat(constants.valueOf(new LispSymbol("Heap.limit"))).isEqualTo(new LispInteger((1L << 30) - 1));
 		StartupImage.Outcome outcome = StartupImage.apply(importing, program.features(), StartupImage.Level.CONFIG,
 				null);
 		assertThat(outcome.declined()).isNull();
@@ -1313,6 +1321,8 @@ class StartupImageTest {
 		}
 		List<String> forms = outcome.program().stream().map(LispVal::print).toList();
 		assertThat(forms).contains(HOST_STORE.print());
+		// octets written on a standard stream are what the module writes, as text is
+		assertThat(forms).anyMatch(form -> form.startsWith("(WRITE-STRING \"octets\nlistening "));
 		// the flag the start-up set decides the handler's test: its other arm is a trap,
 		// and so is the body of a closure the start-up left that no run calls -- the
 		// server's turn, which a module the host calls for each request never takes
@@ -1516,7 +1526,8 @@ class StartupImageTest {
 		assertThat(started.evaluate(program.forms(), entry(program.forms()))).isNull();
 		StartupImage.Run made = new StartupImage.Run(program.features());
 		assertThat(made.evaluate(outcome.program(), outcome.program().size() - 1)).isNull();
-		assertThat(made.written()).isEqualTo(started.written()).isEqualTo("[error] on the error stream\nlistening 0\n");
+		assertThat(made.written()).isEqualTo(started.written())
+			.isEqualTo("[error] on the error stream\noctets\nlistening 0\n");
 		List<String> globals = new ArrayList<>();
 		for (LispVal form : program.forms()) {
 			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
@@ -1625,7 +1636,7 @@ class StartupImageTest {
 			.replaceAll(form -> !form.print().startsWith("(DEFUN |Clock.rareAgain()|") ? form
 					: LispReader
 						.readAllFromString("(defun |Clock.rareAgain()| nil"
-								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"14rare\" 1 1)))")
+								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"11rare\n\" 1 1)))")
 						.get(0));
 		// a start-up that keeps the clock's reading in a unit it gives -- seconds in an
 		// int, milliseconds and a deadline in a long field, nanoseconds boxed,

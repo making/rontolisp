@@ -1,0 +1,232 @@
+zlib, constructor 0
+  made ->    asked:  | at 0 of 21
+  read(b,0,100) -> 23 hello hello hello world   asked: read(0,512)=21 | at 21 of 21
+  read(b,0,100) -> -1   asked:  | at 21 of 21
+  available -> 0   asked:  | at 21 of 21
+  close ->    asked: close() | at 21 of 21
+  close ->    asked:  | at 21 of 21
+zlib, constructor 1
+  made ->    asked:  | at 0 of 21
+  read(b,0,100) -> 23 hello hello hello world   asked: read(0,512)=21 | at 21 of 21
+  read(b,0,100) -> -1   asked:  | at 21 of 21
+  available -> 0   asked:  | at 21 of 21
+  close ->    asked: close() | at 21 of 21
+  close ->    asked:  | at 21 of 21
+zlib, constructor 2
+  made ->    asked:  | at 0 of 21
+  read(b,0,100) -> 4 hell   asked: read(0,7)=7 | at 7 of 21
+  read(b,0,100) -> 16 o hello hello wo   asked: read(0,7)=7 | at 14 of 21
+  available -> 1   asked:  | at 14 of 21
+  close ->    asked: close() | at 14 of 21
+  close ->    asked:  | at 14 of 21
+zlib, no octet asked
+  read(b,0,0) -> 0   asked:  | at 0 of 21
+  skip(0) -> 0   asked:  | at 0 of 21
+  available -> 1   asked:  | at 0 of 21
+zlib, cut
+  read(b,0,100) -> 23 hello hello hello world   asked: read(0,512)=18 | at 18 of 18
+  available -> 1   asked:  | at 18 of 18
+  read(b,0,100) -> THREW java.io.EOFException: Unexpected end of ZLIB input stream   asked: read(0,512)=-1 | at 18 of 18
+  available -> 1   asked:  | at 18 of 18
+  read(b,0,100) -> THREW java.io.EOFException: Unexpected end of ZLIB input stream   asked: read(0,512)=-1 | at 18 of 18
+  read(b,0,0) -> 0   asked:  | at 18 of 18
+zlib, malformed
+  read(b,0,100) -> THREW java.util.zip.ZipException: incorrect header check   asked: read(0,512)=5 | at 5 of 5
+  available -> 1   asked:  | at 5 of 5
+  read(b,0,100) -> THREW java.util.zip.ZipException: incorrect header check   asked:  | at 5 of 5
+  skip(3) -> THREW java.util.zip.ZipException: incorrect header check   asked:  | at 5 of 5
+gzip, size -1, one member, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,512)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size -1, two members, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,512)=41 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,0) -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> 6 second   asked: available()=0 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size -1, one member, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,512)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size -1, two members, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,512)=41 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,0) -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> 6 second   asked: available()=0 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size 512, one member, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,512)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 512, two members, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,512)=41 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,0) -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> 6 second   asked: available()=0 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size 512, one member, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,512)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 512, two members, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,512)=41 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,0) -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> 6 second   asked: available()=0 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size 9, one member, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,9)=9 | at 19 of 25
+  available -> 0   asked:  | at 19 of 25
+  read(b,0,0) -> 0   asked:  | at 19 of 25
+  read(b,0,100) -> -1   asked: read()=113 read()=146 read()=5 read()=0 x3 available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 9, two members, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,9)=9 | at 19 of 51
+  available -> 0   asked:  | at 19 of 51
+  read(b,0,0) -> 0   asked:  | at 19 of 51
+  read(b,0,100) -> 6 second   asked: read()=113 read()=146 read()=5 read()=0 x3 available()=26 read()=31 read()=139 read()=8 read()=0 read(0,6)=6 read(0,9)=9 | at 44 of 51
+  available -> 0   asked:  | at 44 of 51
+  read(b,0,100) -> -1   asked: read()=17 read()=31 read()=182 read()=6 read()=0 x3 available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size 9, one member, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,9)=9 | at 19 of 25
+  available -> 0   asked:  | at 19 of 25
+  read(b,0,0) -> 0   asked:  | at 19 of 25
+  read(b,0,100) -> -1   asked: read()=113 read()=146 read()=5 read()=0 x3 available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 9, two members, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,9)=9 | at 19 of 51
+  available -> 0   asked:  | at 19 of 51
+  read(b,0,0) -> 0   asked:  | at 19 of 51
+  read(b,0,100) -> -1   asked: read()=113 read()=146 read()=5 read()=0 x3 available()=0 | at 25 of 51
+  available -> 0   asked:  | at 25 of 51
+  read(b,0,100) -> -1   asked:  | at 25 of 51
+  read(b,0,100) -> -1   asked:  | at 25 of 51
+  close ->    asked: close() | at 25 of 51
+  close ->    asked:  | at 25 of 51
+gzip, size 25, one member, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,25)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 25, two members, available what is left
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,25)=25 | at 35 of 51
+  available -> 0   asked:  | at 35 of 51
+  read(b,0,0) -> 0   asked:  | at 35 of 51
+  read(b,0,100) -> 6 second   asked: available()=16 read(0,25)=16 | at 51 of 51
+  available -> 0   asked:  | at 51 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 51 of 51
+  read(b,0,100) -> -1   asked:  | at 51 of 51
+  close ->    asked: close() | at 51 of 51
+  close ->    asked:  | at 51 of 51
+gzip, size 25, one member, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 25
+  available -> 1   asked:  | at 10 of 25
+  read(b,0,5) -> 5 first   asked: read(0,25)=15 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,0) -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked: available()=0 | at 25 of 25
+  available -> 0   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  read(b,0,100) -> -1   asked:  | at 25 of 25
+  close ->    asked: close() | at 25 of 25
+  close ->    asked:  | at 25 of 25
+gzip, size 25, two members, available 0
+  make ->    asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=6 | at 10 of 51
+  available -> 1   asked:  | at 10 of 51
+  read(b,0,5) -> 5 first   asked: read(0,25)=25 | at 35 of 51
+  available -> 0   asked:  | at 35 of 51
+  read(b,0,0) -> 0   asked:  | at 35 of 51
+  read(b,0,100) -> -1   asked: available()=0 | at 35 of 51
+  available -> 0   asked:  | at 35 of 51
+  read(b,0,100) -> -1   asked:  | at 35 of 51
+  read(b,0,100) -> -1   asked:  | at 35 of 51
+  close ->    asked: close() | at 35 of 51
+  close ->    asked:  | at 35 of 51
+gzip, a header refused
+  make -> THREW java.util.zip.ZipException: Not in GZIP format   asked: read()=31 read()=0 | at 2 of 13
+  make -> THREW java.io.EOFException: null   asked: read()=31 read()=139 read()=8 read()=0 read(0,6)=5 read(0,1)=-1 | at 9 of 9

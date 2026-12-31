@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import am.ik.rontolisp.SourceLocation;
 import am.ik.rontolisp.java.JavaClass.Source;
@@ -43,14 +44,17 @@ import org.jspecify.annotations.Nullable;
  */
 final class JavaClasses {
 
-	/** The packages of the library: what {@code import module java.base} imports. */
-	private static final List<String> LIBRARY_PACKAGES = List.of("java.lang", "java.lang.annotation", "java.lang.ref",
-			"java.lang.reflect", "java.util", "java.util.function", "java.io", "java.nio.charset",
-			"java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks", "java.net",
-			"java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
-			"java.security", "java.security.spec", "java.util.stream", "java.text", "java.math", "java.nio",
-			"java.nio.file", "java.nio.file.attribute", "javax.net", "javax.crypto", "javax.crypto.interfaces",
-			"javax.crypto.spec", "javax.security.auth");
+	/**
+	 * The packages of {@code java.base} the library has classes of: what
+	 * {@code import module java.base} imports.
+	 */
+	static final List<String> LIBRARY_PACKAGES = List.of("java.lang", "java.lang.annotation", "java.lang.invoke",
+			"java.lang.module", "java.lang.ref", "java.lang.reflect", "java.util", "java.util.function", "java.io",
+			"java.nio.charset", "java.util.concurrent", "java.util.concurrent.atomic", "java.util.concurrent.locks",
+			"java.net", "java.time", "java.time.chrono", "java.time.format", "java.time.temporal", "java.time.zone",
+			"java.security", "java.security.spec", "java.util.regex", "java.util.stream", "java.util.zip", "java.text",
+			"java.math", "java.nio", "java.nio.file", "java.nio.file.attribute", "javax.net", "javax.net.ssl",
+			"javax.crypto", "javax.crypto.interfaces", "javax.crypto.spec", "javax.security.auth");
 
 	/**
 	 * What the qualified name of a class with a file of the library starts with
@@ -86,22 +90,27 @@ final class JavaClasses {
 	 * does not have is refused by name, and no file of the program is looked for. Beside
 	 * {@code java} and {@code javax}, the Java SE modules export {@code org.w3c.dom},
 	 * {@code org.xml.sax} ({@code java.xml}) and {@code org.ietf.jgss}
-	 * ({@code java.security.jgss}) and their subpackages.
+	 * ({@code java.security.jgss}) and their subpackages. Byte Buddy's are refused so too
+	 * where the program's own AssertJ names them for its soft assertions, or its Mockito
+	 * for the mocks it would make ({@link #instead}), and Mockito's where the program has
+	 * no mocks ({@link JavaMocks#idle}).
 	 */
 	boolean isPlatform(String name) {
 		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith(SERVER_PACKAGE + ".")
 				|| name.startsWith("org.w3c.dom.") || name.startsWith("org.xml.sax.")
-				|| name.startsWith("org.ietf.jgss.") || (testLibrary(name) && !this.files.ownAssertj());
+				|| name.startsWith("org.ietf.jgss.") || (!this.ownAssertj && testLibrary(name))
+				|| (name.startsWith(BYTE_BUDDY) && (this.ownAssertj || this.mocks.any()))
+				|| (name.startsWith(JavaMocks.MOCKITO) && this.mocks.idle());
 	}
 
 	/**
 	 * Whether a qualified name is of the test libraries the library has a part of, for a
 	 * run of a file's tests: as with a JDK's, a class of them the library lacks is
 	 * refused by name and looked for on no source path -- unless the program's AssertJ is
-	 * its own ({@link JavaFiles#ownAssertj}), when both are read from the source path,
-	 * opentest4j as the class path of a run on a JDK has it. JUnit Jupiter is not one of
-	 * them: it is the program's own dependency, read from its source path
-	 * ({@link #junitMissing}).
+	 * its own ({@link #ownAssertj}), when both are read from the source path, opentest4j
+	 * as the class path of a run on a JDK has it. JUnit Jupiter is not one of them: it is
+	 * the program's own dependency, read from its source path
+	 * ({@link #dependencyMissing}), and so is Mockito.
 	 */
 	private static boolean testLibrary(String name) {
 		return name.startsWith(ASSERTJ) || name.startsWith(OPENTEST4J);
@@ -110,6 +119,73 @@ final class JavaClasses {
 	private static final String ASSERTJ = "org.assertj.core.";
 
 	private static final String OPENTEST4J = "org.opentest4j.";
+
+	private static final String BYTE_BUDDY = "net.bytebuddy.";
+
+	/** What is said behind the refusal of what the library's part of AssertJ lacks. */
+	static final String OWN_ASSERTJ_ANSWERS = ": a run reads the program's own AssertJ where its sources jar is on the "
+			+ "source path (--java-source-dep org.assertj:assertj-core:VERSION)";
+
+	/**
+	 * Whether what is refused is that the library's part of AssertJ lacks what the
+	 * program, or a library it uses, names: the program's own AssertJ has it.
+	 */
+	static boolean ownAssertjAnswers(LispReadException refused) {
+		return refused.reason().contains(OWN_ASSERTJ_ANSWERS);
+	}
+
+	/**
+	 * The class of the library's part of AssertJ whose member a name nothing declares may
+	 * be in the program's own, or {@code null}: one of the classes given, or above one,
+	 * whose file on the source path has the name. One the program misspells is in none.
+	 */
+	@Nullable JavaClass ownDeclares(List<JavaClass> scopes, String member) {
+		if (this.ownAssertj) {
+			return null;
+		}
+		for (JavaClass scope : scopes) {
+			if (scope.name.startsWith(ASSERTJ)) {
+				JavaFiles.Source own = this.files.library(scope.topLevel().name.replace('.', '/') + ".java");
+				if (own != null && Pattern.compile("\\b" + Pattern.quote(member) + "\\b").matcher(own.text()).find()) {
+					return scope;
+				}
+			}
+			List<JavaClass> above = new ArrayList<>(scope.interfaces);
+			if (scope.superclass != null) {
+				above.add(scope.superclass);
+			}
+			JavaClass found = ownDeclares(above, member);
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What is said behind the refusal of a class of a test library, or of a member of
+	 * one: what reads the whole of AssertJ, why no run has Byte Buddy, and which has
+	 * Mockito.
+	 */
+	private static String instead(@Nullable String className) {
+		if (className != null && className.startsWith(ASSERTJ)) {
+			return OWN_ASSERTJ_ANSWERS;
+		}
+		if (className != null && className.startsWith(BYTE_BUDDY)) {
+			return ": Byte Buddy makes a class while the tests run, which a compiled program cannot";
+		}
+		if (className != null && className.startsWith(JavaMocks.MOCKITO)) {
+			return ": a run of tests has Mockito where a file of theirs names it";
+		}
+		return "";
+	}
+
+	/** Whether the file of a class of a library imports a class of some packages. */
+	boolean imports(JavaClass declaration, String packages) {
+		JavaClass top = declaration.topLevel();
+		return top.source != null && top.source.dependency()
+				&& unit(top).tree().imports().stream().anyMatch(each -> each.name().startsWith(packages));
+	}
 
 	/**
 	 * The classes a program's own AssertJ finds by name and makes and calls by
@@ -124,15 +200,25 @@ final class JavaClasses {
 	private static final String JUNIT_JUPITER = "org.junit.jupiter.";
 
 	/**
-	 * What is said of a class of JUnit Jupiter where its artifact is on no root of the
-	 * source path: its API is the program's own dependency, which the program is compiled
-	 * with from its sources ({@code .kb/java-frontend.md}, "Tests of a program"), and the
-	 * coordinate that brings what the file imports of it -- the parameterized tests',
-	 * which bring the API, where it imports any of theirs. {@code null} for a class of no
-	 * package of JUnit Jupiter's, and for one the artifact on the source path lacks,
-	 * which is a class of another version.
+	 * What is said of a class of JUnit Jupiter or of Mockito where its artifact is on no
+	 * root of the source path: its API is the program's own dependency, which the program
+	 * is compiled with from its sources ({@code .kb/java-frontend.md}, "Tests of a
+	 * program"), and the coordinate that brings what the file imports of it -- the
+	 * parameterized tests', which bring the API, where it imports any of theirs.
+	 * {@code null} for a class of no package of theirs, and for one the artifact on the
+	 * source path lacks, which is a class of another version.
 	 */
-	private @Nullable String junitMissing(String qualified, Unit unit) {
+	@Nullable String dependencyMissing(String qualified, Unit unit) {
+		if (qualified.startsWith(JavaMocks.MOCKITO)) {
+			boolean extension = qualified.startsWith(JavaMocks.MOCKITO + "junit.jupiter.");
+			return onSourcePath(
+					extension ? JavaMocks.MOCKITO + "junit.jupiter.MockitoExtension" : JavaMocks.FACTORY) != null
+							? null
+							: "the class " + qualified
+									+ " is not on the source path: Mockito is a dependency of the program, "
+									+ "compiled from its sources (--java-source-dep org.mockito:"
+									+ (extension ? "mockito-junit-jupiter" : "mockito-core") + ":VERSION)";
+		}
 		if (!qualified.startsWith(JUNIT_JUPITER)) {
 			return null;
 		}
@@ -150,16 +236,26 @@ final class JavaClasses {
 
 	/**
 	 * The qualified name a simple name no class has is read as: what a file's single-type
-	 * import names, else the name in a package of JUnit Jupiter's the file imports on
-	 * demand (so that {@link #junitMissing} can say where it is), else the name.
+	 * import names, else the name in a package of AssertJ's the file imports on demand
+	 * whose class of it the program's own has and the library's part lacks, else in one
+	 * of Mockito's or JUnit Jupiter's (so that {@link #dependencyMissing} can say where
+	 * it is), else the name.
 	 */
-	private static String missingName(String name, Unit unit) {
+	private String missingName(String name, Unit unit) {
 		Import imported = unit.imports().get(name);
 		if (imported != null) {
 			return imported.name();
 		}
 		for (String onDemand : unit.onDemand()) {
-			if (onDemand.startsWith(JUNIT_JUPITER) && name.indexOf('.') < 0) {
+			if ((onDemand + ".").startsWith(ASSERTJ) && !this.ownAssertj && name.indexOf('.') < 0
+					&& this.files.library(onDemand.replace('.', '/') + "/" + name + ".java") != null) {
+				return onDemand + "." + name;
+			}
+		}
+		for (String onDemand : unit.onDemand()) {
+			if ((onDemand.startsWith(JUNIT_JUPITER)
+					|| ((onDemand + ".").startsWith(JavaMocks.MOCKITO) && !this.mocks.any()))
+					&& name.indexOf('.') < 0) {
 				return onDemand + "." + name;
 			}
 		}
@@ -268,6 +364,9 @@ final class JavaClasses {
 
 	/** The program's proxy classes ({@code java.lang.reflect.Proxy}). */
 	final JavaProxies proxies = new JavaProxies(this);
+
+	/** The classes of the program's mocks. */
+	final JavaMocks mocks = new JavaMocks(this);
 
 	private final Map<String, JavaClass> lispNames = new HashMap<>();
 
@@ -538,6 +637,12 @@ final class JavaClasses {
 	/** Whether the program writes a format, of any control. */
 	boolean formats;
 
+	/**
+	 * The refusals of a format, by their classes' names, that a format of the program
+	 * written in pieces can raise ({@code JavaFormatPieces}).
+	 */
+	final Set<String> formatRefusals = new java.util.TreeSet<>();
+
 	/** Whether the program writes a format of a control computed where it runs. */
 	boolean everyFormat;
 
@@ -612,6 +717,43 @@ final class JavaClasses {
 	 * by their declarations.
 	 */
 	final Set<Object> assignedVariables = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The methods of Java source that answer no {@code null}, and the declarations of the
+	 * locals that hold none, as the last pass thrown away found
+	 * ({@code JavaLowering.presence}).
+	 */
+	final Set<Object> present = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** Whether a pass found {@link #present}. */
+	boolean presenceKnown;
+
+	/**
+	 * What a pass took for one of {@link #present} and then found to be none.
+	 */
+	final Set<Object> nullable = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The locals declared with no {@code null} that some body assigns, by their
+	 * declarations.
+	 */
+	final Set<Object> assignedLocals = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/**
+	 * The texts known where the program is compiled that its bodies assign the locals and
+	 * the fields of {@code String}, by their declarations.
+	 */
+	final Map<Object, Set<String>> assignedTexts = new IdentityHashMap<>();
+
+	/**
+	 * The locals of a text read as what it is joined of
+	 * ({@code JavaLowering.readsJoined}), by their declarations: the numbers of one are
+	 * held in locals of their own.
+	 */
+	final Set<Object> heldTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The locals and the fields of {@code String} some body assigns any other text. */
+	final Set<Object> computedTexts = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
 	/**
 	 * The methods of the library some pass reached that a question of the library is
@@ -975,7 +1117,14 @@ final class JavaClasses {
 	boolean session;
 
 	/** Where the files of the program's source tree are read. */
-	private final JavaFiles files;
+	final JavaFiles files;
+
+	/**
+	 * Whether the program's AssertJ is read from the source path as its own, where else
+	 * the library's part of it answers ({@link JavaFiles#ownAssertj}; a run of tests
+	 * whose own the part lacks something of: {@code JavaLowering.lowered}).
+	 */
+	final boolean ownAssertj;
 
 	/** Whether the program reports its reflection questions on unkept classes. */
 	boolean reflectionReport() {
@@ -1003,10 +1152,11 @@ final class JavaClasses {
 	/** The trees of the files parsed ({@link JavaParser.Trees}). */
 	JavaParser.Trees trees = new JavaParser.Trees();
 
-	JavaClasses(Library library, JavaFiles files, @Nullable String entry, String root,
+	JavaClasses(Library library, JavaFiles files, @Nullable String entry, String root, boolean ownAssertj,
 			Function<JavaClasses, Relations> relations) {
 		this.library = library;
 		this.files = files;
+		this.ownAssertj = ownAssertj;
 		this.entry = entry;
 		this.root = root;
 		this.relationsMaker = relations;
@@ -1074,17 +1224,25 @@ final class JavaClasses {
 	 * @param named the class, or {@code null} for a member
 	 */
 	static LispReadException missing(@Nullable Source source, int pos, String what, @Nullable String named) {
-		return new Missing(what + " is not supported by the experimental Java subset yet",
+		return new Missing(what + " is not supported by the experimental Java subset yet" + instead(named),
 				source == null ? null : SourceLocation.at(source.file(), pos, source.text()),
 				named == null ? NO_METHOD : NO_CLASS, named);
 	}
 
+	/** {@link #missing} of a method or a constructor of a class. */
+	static LispReadException missingMember(@Nullable Source source, int pos, String what, JavaClass in) {
+		return new Missing(what + " is not supported by the experimental Java subset yet" + instead(in.name),
+				source == null ? null : SourceLocation.at(source.file(), pos, source.text()), NO_METHOD, null);
+	}
+
 	/**
-	 * {@link #unsupported} of a field the subset lacks, as {@link #missing} is of a
-	 * method.
+	 * {@link #unsupported} of a field of a class the subset lacks, as
+	 * {@link #missingMember} is of a method.
 	 */
-	static LispReadException missingField(@Nullable Source source, int pos, String what) {
-		return new Missing(what + " is not supported by the experimental Java subset yet",
+	static LispReadException missingField(@Nullable Source source, int pos, String name, JavaClass in) {
+		return new Missing(
+				in.simpleName() + "." + name + " is not supported by the experimental Java subset yet"
+						+ instead(in.name),
 				source == null ? null : SourceLocation.at(source.file(), pos, source.text()), NO_FIELD, null);
 	}
 
@@ -1449,8 +1607,9 @@ final class JavaClasses {
 				// an annotation type of the packages the library has a part of
 				throw unsupported(unit.source(), written.pos(), "the class " + qualified);
 			}
-			String junit = junitMissing(qualified, unit);
-			throw error(unit.source(), written.pos(), junit != null ? junit : "cannot find symbol: class " + name);
+			String dependency = dependencyMissing(qualified, unit);
+			throw error(unit.source(), written.pos(),
+					dependency != null ? dependency : "cannot find symbol: class " + name);
 		}
 		if (!type.isAnnotation) {
 			throw error(unit.source(), written.pos(),
@@ -1638,8 +1797,11 @@ final class JavaClasses {
 		}
 		JavaClass type = staticallyImported(typeName, unit, at);
 		if (type == null) {
-			String junit = junitMissing(typeName, unit);
-			throw error(unit.source(), at, junit != null ? junit
+			if (isPlatform(typeName)) {
+				throw missing(unit.source(), at, "the class " + typeName, typeName);
+			}
+			String dependency = dependencyMissing(typeName, unit);
+			throw error(unit.source(), at, dependency != null ? dependency
 					: "cannot find symbol: class " + typeName.substring(typeName.lastIndexOf('.') + 1));
 		}
 		accessible(type, unit, at);
@@ -1654,7 +1816,9 @@ final class JavaClasses {
 		}
 		Runnable check = () -> {
 			if (!hasStatic(type, member, new HashSet<>()) && member(type, member, new HashSet<>()) == null) {
-				throw error(unit.source(), imported.pos(), "cannot find symbol: static " + member);
+				JavaClass own = ownDeclares(List.of(type), member);
+				throw own != null ? missingMember(unit.source(), imported.pos(), own.simpleName() + "." + member, own)
+						: error(unit.source(), imported.pos(), "cannot find symbol: static " + member);
 			}
 		};
 		if (this.completing == 0) {
@@ -1720,7 +1884,7 @@ final class JavaClasses {
 	 * another package, as a compiler does.
 	 */
 	void accessible(JavaClass type, Unit from, int pos) {
-		if (this.proxies.wrote(from.source().file())) {
+		if (this.proxies.wrote(from.source().file()) || this.mocks.wrote(from.source().file())) {
 			// a proxy class names its interfaces' types as a JVM links them, by no access
 			return;
 		}
@@ -2097,7 +2261,7 @@ final class JavaClasses {
 				above.add(made.superclass);
 			}
 			for (JavaClass parent : above) {
-				if (parent.isFinal && !(parent.isEnum && made.isLocal)) {
+				if (parent.isFinal && !(parent.isEnum && made.isLocal) && !this.mocks.wrote(source.file())) {
 					throw error(source, declaration(made).pos(), "cannot inherit from final " + parent.simpleName());
 				}
 				if (!parent.isSealed || parent.isEnum) {
@@ -3168,8 +3332,8 @@ final class JavaClasses {
 		if (platform != null) {
 			throw platform;
 		}
-		String junit = junitMissing(qualified, unit);
-		throw new NotFound(junit != null ? junit : "cannot find symbol: class " + name,
+		String dependency = dependencyMissing(qualified, unit);
+		throw new NotFound(dependency != null ? dependency : "cannot find symbol: class " + name,
 				SourceLocation.at(unit.source().file(), pos, unit.source().text()));
 	}
 
@@ -3190,14 +3354,21 @@ final class JavaClasses {
 
 	/**
 	 * What is said of a simple name read as a value that is no variable: a compiler's
-	 * words, or, where the file imports a class of a JDK's packages under the name -- by
-	 * name, or on demand in a library's file ({@link #platformMissing}) --, that the
-	 * library does not have the class.
+	 * words, or that the library does not have it, where the file imports a class of a
+	 * JDK's packages under the name -- by name, or on demand in a library's file
+	 * ({@link #platformMissing}) -- and where the program's own AssertJ has a class
+	 * ({@link #missingName}) or a field ({@link #ownDeclares}) of it.
+	 * @param scopes the classes the name could be a field of
 	 */
-	LispReadException unknown(String name, int pos, Unit unit) {
+	LispReadException unknown(String name, int pos, Unit unit, List<JavaClass> scopes) {
 		Import imported = unit.imports().get(name);
-		if (imported != null && isPlatform(imported.name())) {
-			return missing(unit.source(), pos, "the class " + imported.name(), imported.name());
+		String qualified = missingName(name, unit);
+		if (isPlatform(qualified)) {
+			return missing(unit.source(), pos, "the class " + qualified, qualified);
+		}
+		JavaClass own = ownDeclares(scopes, name);
+		if (own != null) {
+			return missingField(unit.source(), pos, name, own);
 		}
 		if (imported == null && JAVA_LANG.contains(name)) {
 			return missing(unit.source(), pos, "the class java.lang." + name, "java.lang." + name);
@@ -3206,18 +3377,23 @@ final class JavaClasses {
 		if (platform != null) {
 			return platform;
 		}
-		String junit = imported == null ? null : junitMissing(imported.name(), unit);
-		if (junit == null && imported != null && unit.source().dependency()) {
+		String dependency = imported == null ? null : dependencyMissing(imported.name(), unit);
+		if (dependency == null && imported != null && unit.source().dependency()) {
 			// a class a library imports that no root has
 			return new Missing("cannot find symbol: class " + imported.name(),
 					SourceLocation.at(unit.source().file(), pos, unit.source().text()), NO_CLASS, imported.name());
 		}
-		return error(unit.source(), pos, junit != null ? junit : "cannot find symbol: variable " + name);
+		return error(unit.source(), pos, dependency != null ? dependency : "cannot find symbol: variable " + name);
 	}
 
 	/** The table's class of a qualified name, or {@code null}: no file is read for it. */
 	@Nullable JavaClass inTable(String name) {
 		return this.classes.get(name);
+	}
+
+	/** The file a root of the source path has of a class, or {@code null}. */
+	JavaFiles.@Nullable Source onSourcePath(String name) {
+		return this.files.library(name.replace('.', '/') + ".java");
 	}
 
 	/** The class of a qualified name: one declared already, or one of the library. */
@@ -3239,7 +3415,7 @@ final class JavaClasses {
 		}
 		String path = JavaParser.LIBRARY + name.replace('.', '/') + ".java";
 		String text;
-		try (InputStream in = testLibrary(name) && this.files.ownAssertj() ? null : libraryFile(name)) {
+		try (InputStream in = testLibrary(name) && this.ownAssertj ? null : libraryFile(name)) {
 			if (in == null) {
 				JavaClass found = programClass(name);
 				if (found == null) {
@@ -3260,7 +3436,8 @@ final class JavaClasses {
 		this.methodParameters = List.of();
 		this.declaringLibrary++;
 		try {
-			declare(this.trees.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.LIBRARY));
+			declare(this.trees.parse(text, path, simpleName), new Source(path, text,
+					name.equals(JavaMocks.MOCKS) ? JavaClass.Origin.DEPENDENCY : JavaClass.Origin.LIBRARY));
 		}
 		finally {
 			this.declaringLibrary--;
@@ -3527,6 +3704,10 @@ final class JavaClasses {
 
 	private List<Located> locate(String name, boolean tree, boolean first) {
 		List<Located> found = new ArrayList<>();
+		byte[] plugin = this.mocks.plugin(name);
+		if (plugin != null) {
+			found.add(new Located(name, false, plugin));
+		}
 		byte[] own = tree ? treeResource(name) : null;
 		if (own != null) {
 			// the tree's directory is named with its slash
@@ -3549,6 +3730,37 @@ final class JavaClasses {
 			}
 		}
 		return List.copyOf(first && found.size() > 1 ? found.subList(0, 1) : found);
+	}
+
+	/**
+	 * The lines of the files right below a directory of the roots of the source path and
+	 * of the source tree, a {@code #} starting a comment.
+	 */
+	List<String> lines(String directory) {
+		List<byte @Nullable []> files = new ArrayList<>();
+		for (int root = 0; root < this.files.libraryRoots(); root++) {
+			for (String entry : java.util.Objects.requireNonNullElse(this.files.libraryListing(root, directory),
+					List.<String>of())) {
+				files.add(entry.endsWith("/") ? null : this.files.libraryResource(root, directory + entry));
+			}
+		}
+		List<String> tree = this.entry == null ? this.files.treeListing(directory)
+				: this.files.findListing(this.entry, this.root + directory);
+		for (String entry : java.util.Objects.requireNonNullElse(tree, List.<String>of())) {
+			files.add(entry.endsWith("/") ? null : treeResource(directory + entry));
+		}
+		List<String> lines = new ArrayList<>();
+		for (byte[] octets : files) {
+			if (octets != null) {
+				for (String line : new String(octets, StandardCharsets.UTF_8).split("\\R")) {
+					String named = line.replaceFirst("#.*", "").strip();
+					if (!named.isEmpty()) {
+						lines.add(named);
+					}
+				}
+			}
+		}
+		return lines;
 	}
 
 	/**
@@ -3707,6 +3919,11 @@ final class JavaClasses {
 	private void select(boolean tree, JavaResourceTable.Selection written, JavaResourceTable.Selection resolved,
 			boolean directories, String selection) throws JavaResourceTable.Bounded {
 		if (!this.selections.contains("R " + selection)) {
+			if (this.mocks.any()) {
+				// what Mockito finds its plugins by, before any place of the program's
+				this.carried.select(JavaResourceTable.PLUGINS, 'J', JavaMocks::plugins, this.mocks::plugin, written,
+						null, "Mockito");
+			}
 			for (int i = 0; i < this.files.libraryRoots(); i++) {
 				int root = i;
 				boolean archive = this.files.libraryArchive(root);
@@ -3795,7 +4012,7 @@ final class JavaClasses {
 		return false;
 	}
 
-	private static final java.util.regex.Pattern SCHEME = java.util.regex.Pattern.compile("[a-z*]+");
+	private static final Pattern SCHEME = Pattern.compile("[a-z*]+");
 
 	private static boolean names(String value, String path) {
 		// a directory below the one a constant ends with
@@ -4055,7 +4272,7 @@ final class JavaClasses {
 	/**
 	 * The {@code .java} files of the program's source tree, by their paths below its top.
 	 */
-	private Map<String, JavaFiles.Source> treeSources() {
+	Map<String, JavaFiles.Source> treeSources() {
 		Map<String, JavaFiles.Source> known = this.treeSources;
 		if (known != null) {
 			return known;
@@ -4467,6 +4684,18 @@ final class JavaClasses {
 	 */
 	private @Nullable List<JavaReachabilityMetadata.Entry> metadata;
 
+	/** The classes {@link #reflected} names. */
+	private final Set<String> reflected = new java.util.LinkedHashSet<>();
+
+	/**
+	 * Has reflection find every member a class of the program's declares, as where the
+	 * metadata declares it: a test class, which JUnit's extensions look through. Named
+	 * before the program is lowered.
+	 */
+	void reflected(JavaClass type) {
+		this.reflected.add(type.binaryName);
+	}
+
 	/**
 	 * The reflection entries of the reachability metadata, read once: the files of
 	 * {@code META-INF/native-image/} of the source tree, then of each root, then the
@@ -4478,9 +4707,15 @@ final class JavaClasses {
 			return known;
 		}
 		List<JavaReachabilityMetadata.Entry> entries = new ArrayList<>();
+		for (String name : this.reflected) {
+			entries.add(new JavaReachabilityMetadata.Entry(name, null,
+					JavaReachabilityMetadata.DECLARED_METHODS | JavaReachabilityMetadata.DECLARED_FIELDS
+							| JavaReachabilityMetadata.DECLARED_CONSTRUCTORS | JavaReachabilityMetadata.PUBLIC_METHODS,
+					List.of(), List.of()));
+		}
 		metadataPlaces(JavaReachabilityMetadata.LEGACY_FILE,
 				(path, text, legacy, own) -> entries.addAll(JavaReachabilityMetadata.read(path, text, legacy)));
-		if (this.files.ownAssertj()) {
+		if (this.ownAssertj) {
 			for (String name : ASSERTJ_BY_NAME) {
 				entries.add(new JavaReachabilityMetadata.Entry(name, null,
 						JavaReachabilityMetadata.PUBLIC_CONSTRUCTORS | JavaReachabilityMetadata.PUBLIC_METHODS,
@@ -4660,6 +4895,7 @@ final class JavaClasses {
 		for (JavaFiles.Source document : repositoryMetadata()) {
 			resources.addAll(JavaReachabilityMetadata.resources(document.path(), document.text()));
 		}
+		resources.addAll(this.mocks.resources());
 		this.resourcesDeclared = declared[0];
 		this.metadataResources = List.copyOf(resources);
 		List<JavaReachabilityMetadata.Glob> counted = new ArrayList<>();

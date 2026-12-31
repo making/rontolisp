@@ -9225,9 +9225,13 @@ public final class LispPreludeLibrary {
 			}
 			if (cdr.car() instanceof LispCons header) {
 				for (LispVal e = header.cdr(); e instanceof LispCons c; e = c.cdr()) {
-					if (c.car() instanceof LispCons option && option.car() instanceof LispSymbol key
-							&& LispNames.DEFSTRUCT_NAMED_KEYS.equals(key.name())) {
-						return LispLayout.Keys.NAME;
+					if (c.car() instanceof LispCons option && option.car() instanceof LispSymbol key) {
+						if (LispNames.DEFSTRUCT_NAMED_KEYS.equals(key.name())) {
+							return LispLayout.Keys.NAME;
+						}
+						if (LispNames.DEFSTRUCT_BARE.equals(key.name())) {
+							return LispLayout.Keys.TEXT;
+						}
 					}
 				}
 			}

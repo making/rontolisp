@@ -1,0 +1,182 @@
+constructors
+  InflaterInputStream(null) -> THREW java.lang.NullPointerException: null
+  (null, inflater) -> THREW java.lang.NullPointerException: null
+  (in, null) -> THREW java.lang.NullPointerException: null
+  (in, inflater, 0) -> THREW java.lang.IllegalArgumentException: buffer size <= 0
+  (in, inflater, -1) -> THREW java.lang.IllegalArgumentException: buffer size <= 0
+  GZIPInputStream(null) -> THREW java.lang.NullPointerException: null
+  (in, 0) -> THREW java.lang.IllegalArgumentException: buffer size <= 0
+  (null, 0) -> THREW java.lang.NullPointerException: null
+read's arguments
+  null -> THREW java.lang.NullPointerException: null
+  null, length 0 -> THREW java.lang.NullPointerException: null
+  0, 11 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [0, 0 + 11) out of bounds for length 10
+  -1, 1 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 10
+  0, -1 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 10
+  11, 0 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [11, 11 + 0) out of bounds for length 10
+  10, 0 of 10 -> 0
+  null -> THREW java.lang.NullPointerException: null
+  null, length 0 -> THREW java.lang.NullPointerException: null
+  0, 11 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [0, 0 + 11) out of bounds for length 10
+  -1, 1 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 10
+  0, -1 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 10
+  11, 0 of 10 -> THREW java.lang.IndexOutOfBoundsException: Range [11, 11 + 0) out of bounds for length 10
+  10, 0 of 10 -> 0
+input that ends or is malformed
+  nothing, zlib -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  nothing, raw -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  zlib cut in its header -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  zlib cut in its data -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  raw cut -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  raw whole -> hello hello hello world
+  octets behind zlib -> hello hello hello world
+  a bad zlib header -> THREW java.util.zip.ZipException: incorrect header check
+a gzip header
+  0 octets -> THREW java.io.EOFException: null
+  1 octets -> THREW java.io.EOFException: null
+  2 octets -> THREW java.io.EOFException: null
+  3 octets -> THREW java.io.EOFException: null
+  4 octets -> THREW java.io.EOFException: null
+  5 octets -> THREW java.io.EOFException: null
+  6 octets -> THREW java.io.EOFException: null
+  7 octets -> THREW java.io.EOFException: null
+  8 octets -> THREW java.io.EOFException: null
+  9 octets -> THREW java.io.EOFException: null
+  10 octets -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  11 octets -> THREW java.io.EOFException: Unexpected end of ZLIB input stream
+  first octet wrong -> THREW java.util.zip.ZipException: Not in GZIP format
+  second octet wrong -> THREW java.util.zip.ZipException: Not in GZIP format
+  both wrong and the method -> THREW java.util.zip.ZipException: Not in GZIP format
+  method 9 -> THREW java.util.zip.ZipException: Unsupported compression method
+  FTEXT -> first
+  time, XFL, OS set -> first
+  FEXTRA of 4 -> first
+  FEXTRA of 300 -> first
+  FNAME -> first
+  FNAME empty -> first
+  FCOMMENT -> first
+  FHCRC -> first
+  all of them -> first
+  FHCRC wrong -> THREW java.util.zip.ZipException: Corrupt GZIP header
+  reserved flags 20 40 80 -> first
+  FEXTRA cut in its length -> THREW java.io.EOFException: null
+  FEXTRA cut -> THREW java.io.EOFException: null
+  FNAME cut -> THREW java.io.EOFException: null
+  FCOMMENT cut -> THREW java.io.EOFException: null
+  FHCRC cut -> THREW java.io.EOFException: null
+a gzip trailer
+  CRC-32 wrong -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+  size wrong -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+  17 octets of 25 -> THREW java.io.EOFException: null
+  18 octets of 25 -> THREW java.io.EOFException: null
+  19 octets of 25 -> THREW java.io.EOFException: null
+  20 octets of 25 -> THREW java.io.EOFException: null
+  21 octets of 25 -> THREW java.io.EOFException: null
+  22 octets of 25 -> THREW java.io.EOFException: null
+  23 octets of 25 -> THREW java.io.EOFException: null
+  24 octets of 25 -> THREW java.io.EOFException: null
+  GZIP_MAGIC -> 8b1f
+a second member of three
+  all three -> firstfirstfirst
+  a buffer of 1 -> firstfirstfirst
+  the second's CRC-32 wrong -> THREW java.util.zip.ZipException: Corrupt GZIP trailer
+  skip over a boundary -> 8
+Inflater's arguments
+  setInput(null) -> THREW java.lang.NullPointerException: Cannot read the array length because "input" is null
+  setInput(null, 0, 0) -> THREW java.lang.NullPointerException: Cannot read the array length because "input" is null
+  setInput -1, 1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 3
+  setInput 0, -1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 3
+  setInput 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  setInput 4, 0 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 0) out of bounds for length 3
+  setInput(null buffer) -> THREW java.lang.NullPointerException: null
+  inflate(null) -> THREW java.lang.NullPointerException: Cannot read the array length because "output" is null
+  inflate 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  inflate 4, 0 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 0) out of bounds for length 3
+  inflate(null buffer) -> THREW java.lang.NullPointerException: Cannot invoke "java.nio.ByteBuffer.isReadOnly()" because "output" is null
+  inflate(read-only buffer) -> THREW java.nio.ReadOnlyBufferException: null
+  setDictionary(null) -> THREW java.lang.NullPointerException: Cannot read the array length because "dictionary" is null
+  setDictionary 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  setDictionary(null buffer) -> THREW java.lang.NullPointerException: Cannot invoke "java.nio.ByteBuffer.position()" because "dictionary" is null
+  no input -> 0
+setDictionary
+  zlib, before the header -> THREW java.lang.IllegalArgumentException: null
+  zlib, none needed -> THREW java.lang.IllegalArgumentException: null
+  zlib, at the end -> THREW java.lang.IllegalArgumentException: null
+  needed -> 0 rem=10 needs=false dict=true fin=false in=6 out=0 adler=1753024709
+  another one -> THREW java.lang.IllegalArgumentException: null
+  a part of it -> THREW java.lang.IllegalArgumentException: null
+  none of it -> THREW java.lang.IllegalArgumentException: null
+  another buffer -> THREW java.lang.IllegalArgumentException: null
+  its position 0, rem=10 needs=false dict=true fin=false in=6 out=0
+  the buffer -> ok
+  its position 25 limit 25, rem=10 needs=false dict=false fin=false in=6 out=0
+  then -> hello world hello world rem=0 needs=true dict=false fin=true in=16 out=23 adler=1776748761
+closed
+  getRemaining -> 0
+  needsInput -> true
+  needsDictionary -> false
+  finished -> false
+  inflate -> THREW java.lang.IllegalStateException: Inflater has been closed
+  inflate of nothing -> THREW java.lang.IllegalStateException: Inflater has been closed
+  inflate(null) -> THREW java.lang.NullPointerException: Cannot read the array length because "output" is null
+  inflate 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  setDictionary -> THREW java.lang.IllegalStateException: Inflater has been closed
+  setDictionary(null) -> THREW java.lang.NullPointerException: Cannot read the array length because "dictionary" is null
+  setDictionary 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  setInput 2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  getAdler -> THREW java.lang.IllegalStateException: Inflater has been closed
+  getBytesRead -> THREW java.lang.IllegalStateException: Inflater has been closed
+  getBytesWritten -> THREW java.lang.IllegalStateException: Inflater has been closed
+  getTotalIn -> THREW java.lang.IllegalStateException: Inflater has been closed
+  getTotalOut -> THREW java.lang.IllegalStateException: Inflater has been closed
+  reset -> THREW java.lang.IllegalStateException: Inflater has been closed
+  end -> ok
+  close -> ok
+  close() calls an overridden end() -> 1
+  input given before end() -> 0 true
+CRC32
+  fresh -> 0
+  abc -> 891568578
+  one more, 0xff -> 2321516509
+  reset -> 0
+  256 -> 3523407757
+  -1 -> 1826356594
+  1, 3 of 5 -> 937669208
+  the array -> 3283113250
+  a buffer -> 3890287222 4 4
+  a read-only buffer -> 1922485299 5
+  an empty buffer -> 1922485299
+  null -> THREW java.lang.NullPointerException: Cannot read the array length because "b" is null
+  null, 0, 0 -> THREW java.lang.NullPointerException: null
+  null buffer -> THREW java.lang.NullPointerException: Cannot invoke "java.nio.ByteBuffer.position()" because "buffer" is null
+  2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  -1, 1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 3
+  0, -1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 3
+  4, 0 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 0) out of bounds for length 3
+  100,000 of ff -> 1529735945
+Adler32
+  fresh -> 1
+  abc -> 38600999
+  one more, 0xff -> 74646054
+  reset -> 1
+  256 -> 65537
+  -1 -> 16843008
+  1, 3 of 5 -> 68223241
+  the array -> 157352216
+  a buffer -> 213451041 4 4
+  a read-only buffer -> 310444336 5
+  an empty buffer -> 310444336
+  null -> THREW java.lang.NullPointerException: Cannot read the array length because "b" is null
+  null, 0, 0 -> THREW java.lang.NullPointerException: null
+  null buffer -> THREW java.lang.NullPointerException: Cannot invoke "java.nio.ByteBuffer.position()" because "buffer" is null
+  2, 2 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [2, 2 + 2) out of bounds for length 3
+  -1, 1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [-1, -1 + 1) out of bounds for length 3
+  0, -1 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [0, 0 + -1) out of bounds for length 3
+  4, 0 of 3 -> THREW java.lang.ArrayIndexOutOfBoundsException: Range [4, 4 + 0) out of bounds for length 3
+  100,000 of ff -> 2576167259
+  an implementor's update(ByteBuffer) -> (2,5) at 7 of 7
+  of a buffer without an array -> (0,4096) (0,904) at 5000 of 5000
+  an implementor's update(byte[]) -> (0,4) 
+exceptions
+  DataFormatException -> java.util.zip.DataFormatException | java.util.zip.DataFormatException: text | java.lang.Exception
+  ZipException -> java.util.zip.ZipException | java.util.zip.ZipException: text | java.io.IOException

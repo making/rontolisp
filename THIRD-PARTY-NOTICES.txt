@@ -661,6 +661,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractBooleanAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractByteArrayAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractCharArrayAssert.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractCharSequenceAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractCharacterAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractClassAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractComparableAssert.java
@@ -688,6 +689,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AbstractThrowableAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AfterAssertionErrorCollected.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertFactory.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertProvider.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AssertionErrorCollector.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/Assertions.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/AutoCloseableBDDSoftAssertions.java
@@ -698,6 +700,7 @@ Files:
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/BooleanAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/ByteArrayAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/CharArrayAssert.java
+  src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/CharSequenceAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/CharacterAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/ClassAssert.java
   src/main/resources/am/ik/rontolisp/java/library/org/assertj/core/api/CompletableFutureAssert.java

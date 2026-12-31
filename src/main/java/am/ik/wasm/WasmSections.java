@@ -482,6 +482,17 @@ public final class WasmSections {
 		p[0]++; // end
 	}
 
+	/** A vector-shaped section with {@code added} more entries at its end. */
+	static Section append(Section s, int added, ByteArrayOutputStream entries) {
+		int[] p = { 0 };
+		int count = WasmSections.readU(s.payload(), p);
+		ByteArrayOutputStream payload = new UnsynchronizedByteArrayOutputStream();
+		WasmSections.writeU(payload, count + added);
+		payload.write(s.payload(), p[0], s.payload().length - p[0]);
+		payload.write(entries.toByteArray(), 0, entries.size());
+		return new Section(s.id(), payload.toByteArray());
+	}
+
 	/**
 	 * A type section's payload with entries appended behind the ones it holds.
 	 * @param payload the type section's payload

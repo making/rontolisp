@@ -4023,21 +4023,25 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void noGcComponentPrintCrossesTheBridgeChunkCap() throws Exception {
-		// One princ larger than the 0.2-era bridge's 4096-byte chunk cap crosses intact
-		// (the 0.3 bridge pushes the whole iovec through one async stream.write, whose
-		// BLOCKED path parks on the waitable-set).
+		// One princ larger than the 0.2-era bridge's 4096-byte chunk cap crosses intact,
+		// its last line longer than what wasmtime's standard output takes of a write that
+		// has a newline (the 0.3 bridge writes the iovec on until the host has it all,
+		// and
+		// its BLOCKED path parks on the waitable-set).
 		String program = """
 				(defun spam ()
 				  (let ((s "0123456789abcdef"))
 				    (dotimes (i 4)
 				      (setq s (concatenate 'string s s s s)))
-				    (princ s)
+				    (princ (concatenate 'string "head
+				" s))
 				    (length s)))
 				(rontolisp:wasm-export 'spam :params '() :returns :int)
 				""";
 		String out = compileNoGcComponentAndInvoke(program, "spam()");
-		// 16 * 4^4 = 4096 printed characters, then wasmtime appends the return value.
-		assertThat(out).hasSize(4100).endsWith("0123456789abcdef4096");
+		// 16 * 4^4 = 4096 characters on the second line, then wasmtime appends the return
+		// value.
+		assertThat(out).isEqualTo("head\n" + "0123456789abcdef".repeat(256) + "4096");
 	}
 
 	@Test
@@ -6391,6 +6395,12 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void componentPrintsString() throws Exception {
 		assertThat(compileComponentAndRun("(print \"hello\")")).isEqualTo("\"hello\"");
+		// Text whose last line is 1,024 octets or more: wasmtime's standard output takes
+		// such a write as far as its newline and answers how much that was, so the rest
+		// has to be written again.
+		String tail = "b".repeat(3000);
+		assertThat(compileComponentAndRun("(write-string \"a\n%s\") (terpri) (write-line \"after\")".formatted(tail)))
+			.isEqualTo("a\n" + tail + "\nafter");
 	}
 
 	@Test
@@ -9183,10 +9193,12 @@ class WasmLispCompilerIntegrationTest {
 	// ELEMENT (_str_char_ref -> _arr_get); the site used to render the whole vector into
 	// a fresh string per index (_charvec_to_str), which made a scan O(n^2). The cost half
 	// is 655,360 stores into a 65,536-character buffer, as many reads of it and as many
-	// of a string in string form, each made where the character stands: 201 M fuel
-	// measured 2026-12-25 against a budget of 300 M, 397 M where a read or a store calls
-	// for its checks (.kb/string-index-cost.md, "In place"), and rendering per index is
-	// 65,536^2 element copies.
+	// of a string in string form, each made where the character stands, then ten rounds
+	// each of an aref loop, a count and a position over that string: 378 M fuel measured
+	// 2026-12-31 against a budget of 450 M, 564 M where an aref goes through the checks
+	// and the dispatch of a site and count lists the string by one such read an element,
+	// 196 M more where a char or a store calls for its checks (.kb/string-index-cost.md,
+	// "In place"), and rendering per index is 65,536^2 element copies.
 	@Test
 	void aCharacterVectorIndexAgreesAcrossTheFourSpellings() throws Exception {
 		assertThat(compileAndRun("""
@@ -9205,6 +9217,11 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (i (length s))
 				      (setq total (+ total (char-code (char s i)))))
 				    total))
+				(defun cv-aref-sum (s)
+				  (let ((total 0))
+				    (dotimes (i (length s))
+				      (setq total (+ total (char-code (aref s i)))))
+				    total))
 				(defun cv-rewrite (s)
 				  (dotimes (i (length s) s)
 				    (setf (char s i) #\\b)))
@@ -9214,8 +9231,12 @@ class WasmLispCompilerIntegrationTest {
 				  (print sum)
 				  (let ((text (concatenate 'string buffer "")) (sum 0))
 				    (dotimes (round 10) (setq sum (+ sum (cv-scan-sum text))))
+				    (print sum)
+				    (dotimes (round 10)
+				      (setq sum (+ sum (cv-aref-sum text) (count #\\b text) (or (position #\\a text) 1))))
 				    (print sum)))
-				""", 300_000_000L)).isEqualTo("%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98));
+				""", 450_000_000L))
+			.isEqualTo("%d\n%d\n%d\n%d".formatted(65536 * 97, 655360 * 98, 655360 * 98, 655360 * 197 + 10));
 	}
 
 	// An out-of-range index signals CHAR's type-error naming the capacity, and the
@@ -20233,6 +20254,50 @@ class WasmLispCompilerIntegrationTest {
 				(vector-push #\\z *s*)
 				(print (list (elt *s* 1) (coerce *s* 'list)))
 				""")).isEqualTo("(#\\y (#\\x #\\y #\\z))");
+		// Every representation of a vector as a list, and its element 1 by aref: a
+		// character of one to four bytes in a literal, a string in string form, one
+		// written since and a view; a general vector, short of its end by a fill
+		// pointer, adjustable and a view; and the packed ones.
+		assertThat(compileAndRun("""
+				(defun shown (x) (if (characterp x) (char-code x) x))
+				(defun each (v)
+				  (format t "~S ~S ~S~%" (mapcar #'shown (coerce v 'list)) (shown (aref v 1)) (count (aref v 1) v)))
+				(let* ((text (concatenate 'string "aé" "あ😀b")) (written (copy-seq text)))
+				  (setf (char written 0) #\\😀)
+				  (each "aé")
+				  (each "xあ😀é")
+				  (each text)
+				  (each written)
+				  (each (make-array 3 :element-type 'character :displaced-to text :displaced-index-offset 2)))
+				(each (vector 1 nil 3))
+				(each (make-array 3 :fill-pointer 2 :initial-contents '(1 2 3)))
+				(each (make-array 2 :adjustable t :initial-contents '(1 2)))
+				(each (make-array 2 :displaced-to (vector 1 2 3) :displaced-index-offset 1))
+				(each (make-array 2 :element-type '(unsigned-byte 8) :initial-contents '(1 255)))
+				(each (make-array 2 :element-type '(unsigned-byte 16) :initial-contents '(1 65535)))
+				(each (make-array 2 :element-type '(unsigned-byte 32) :initial-contents '(1 4294967295)))
+				(each (make-array 2 :element-type 'double-float :initial-contents '(1.5d0 2.5d0)))
+				(each (make-array 2 :element-type 'single-float :initial-contents '(1.5f0 2.5f0)))
+				(each (make-array 3 :element-type 'bit :initial-contents '(1 0 1)))
+				(each (make-array 2 :displaced-index-offset 1 :element-type '(unsigned-byte 32) :displaced-to
+				                    (make-array 3 :element-type '(unsigned-byte 32) :initial-element 4294967295)))
+				""")).isEqualTo("""
+				(97 233) 233 1
+				(120 12354 128512 233) 12354 1
+				(97 233 12354 128512 98) 233 1
+				(128512 233 12354 128512 98) 233 1
+				(12354 128512 98) 128512 1
+				(1 NIL 3) NIL 1
+				(1 2) 2 1
+				(1 2) 2 1
+				(2 3) 3 1
+				(1 255) 255 1
+				(1 65535) 65535 1
+				(1 4294967295) 4294967295 1
+				(1.5 2.5) 2.5 1
+				(1.5 2.5) 2.5 1
+				(1 0 1) 0 1
+				(4294967295 4294967295) 4294967295 2""");
 	}
 
 	@Test
@@ -21334,6 +21399,31 @@ class WasmLispCompilerIntegrationTest {
 		String printed = "((NIL POINT \"X\" \"Y\") (NIL EMPTY) (T BOX \"W\") NIL NIL)";
 		assertThat(compileAndRun(frames)).isEqualTo(printed);
 		assertThat(compileAndRunPackedReactor(frames)).isEqualTo(printed);
+		// A structure of a program that prints its objects itself: its layout a word, and
+		// a record like the others' where a slot's name may be computed.
+		String bare = """
+				(defstruct point x y)
+				(defstruct (quiet (:%bare)) s |t u|)
+				(defstruct (loud (:include quiet)) v)
+				(defun bump (q) (setf (quiet-s q) (1+ (quiet-s q))) q)
+				(let ((q (bump (make-quiet :s 1 :|t u| "A"))) (h (make-hash-table :test 'equalp)))
+				  (setf (gethash q h) :found)
+				  (print (list q (%obj-tag q) (type-of q) (%obj-slots q) (%obj-print-frame q)
+				               (make-point :x q) (typep (make-loud :s 5) 'quiet) (make-loud :s 5)))
+				  (print (list (equal q (copy-structure q)) (equalp q (make-quiet :s 2 :|t u| "a")) (equalp q (make-point :x 2))
+				               (gethash (make-quiet :s 2 :|t u| "a") h)
+				               (handler-case (read-from-string "#S(QUIET :S 1)") (error () :no-literal)))))
+				""";
+		printed = """
+				(#<QUIET> |%struct-QUIET| QUIET (2 "A") NIL #S(POINT :X #<QUIET> :Y NIL) T #S(LOUD :S 5 :|t u| NIL :V NIL))
+				(NIL T NIL :FOUND :NO-LITERAL)""";
+		assertThat(compileAndRun(bare)).isEqualTo(printed);
+		assertThat(compileAndRunPackedReactor(bare)).isEqualTo(printed);
+		String named = bare + """
+				(print (slot-value (make-quiet :s 7) (intern "S")))
+				""";
+		assertThat(compileAndRun(named)).isEqualTo(printed + "\n7");
+		assertThat(compileAndRunPackedReactor(named)).isEqualTo(printed + "\n7");
 		// Slot names that need bars, of both kinds of keys: told apart by where the
 		// layouts' records lie (the wide ones: scheme-spec.yaml).
 		assertThat(compileAndRunPackedReactor("""

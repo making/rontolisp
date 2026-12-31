@@ -151,8 +151,8 @@ final class WasmBulkRuntimeBuilder {
 
 	/**
 	 * {@code _sym_is (x, id) -> i32}: whether X is a string struct of that id -- the size
-	 * levels' {@link WasmSymbolApiCompiler#emitStringIdTest}, a constant and a call a
-	 * site where the test in line is some seventeen bytes.
+	 * levels' {@link WasmSymbolApiCompiler#emitIdTest}, a constant and a call a site
+	 * where the test in line is some seventeen bytes.
 	 */
 	static final int SYMBOL_IS = GROW + 1;
 
@@ -195,7 +195,33 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int ARRAY_ZERO = VEC_PUSH + 1;
 
-	static final int FUNC_COUNT = ARRAY_ZERO + 1;
+	/**
+	 * {@code _chr_is (x, code) -> i32}: whether X is the character of that code -- the
+	 * size levels' {@code eql} with a literal one
+	 * ({@link WasmEmitHelper#tryEmitDirectComparison}).
+	 */
+	static final int CHARACTER_IS = ARRAY_ZERO + 1;
+
+	/**
+	 * {@code _chr_in (x, start, mask) -> i32}: whether X is a character of one of the 32
+	 * codes from START whose bit is in the mask ({@link WasmCharacterSet}).
+	 */
+	static final int CHARACTER_IN = CHARACTER_IS + 1;
+
+	/**
+	 * {@code _vec_ref (array, subscript, given) -> element}: a rank-1 {@code aref} of no
+	 * known representation at the speed levels, behind its site's inline arm
+	 * ({@link WasmArrayRuntimeBuilder#buildVectorRefBody}).
+	 */
+	static final int VECTOR_REF = CHARACTER_IN + 1;
+
+	/**
+	 * {@code _vec_to_list (vector) -> list}: the elements of a vector up to its fill
+	 * pointer, or of a string, as a list.
+	 */
+	static final int VECTOR_TO_LIST = VECTOR_REF + 1;
+
+	static final int FUNC_COUNT = VECTOR_TO_LIST + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -260,11 +286,13 @@ final class WasmBulkRuntimeBuilder {
 	 * {@code character}, a bit an {@link ArrayElementTypes} code
 	 * @param extensionAsked whether a {@code vector-push-extend} passes an extension no
 	 * site proves an integer in range
+	 * @param boundsOperator the operator register where an element access reports its
+	 * bound ({@link WasmArrayCompiler#reportsBounds}), else -1
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, int operatorGlobal, int pushRow, int pushExtendRow,
-			int sentinelGlobal, int typedArrayCodes, boolean extensionAsked) {
+			int sentinelGlobal, int typedArrayCodes, boolean extensionAsked, int boundsOperator) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -283,17 +311,17 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static int typeIndexOf(int i) {
 		return switch (i) {
-			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
+			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH, VECTOR_REF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
 			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET, CHARVEC_OF,
-					LIST_TO_VECTOR, ARRAY_ZERO ->
+					LIST_TO_VECTOR, ARRAY_ZERO, VECTOR_TO_LIST ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
 			case JOIN, SLOT_INDEX -> WasmLispCompiler.TYPE_CALLABLE_BASE + 1;
 			case SORT, CAT, COUNT -> WasmLispCompiler.TYPE_CALLABLE_BASE + 3;
 			case ARRAY_OF -> WasmLispCompiler.TYPE_CALLABLE_BASE + 4;
 			case ARRAY_KIND, SIMPLE_ARRAY_KIND -> WasmLispCompiler.TYPE_RAT_GET;
 			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
-			case SYMBOL_IS, OBJ_IS -> WasmLispCompiler.TYPE_STR_TO_MEM;
-			case OBJ_IN -> WasmLispCompiler.TYPE_RUN_TEST;
+			case SYMBOL_IS, OBJ_IS, CHARACTER_IS -> WasmLispCompiler.TYPE_STR_TO_MEM;
+			case OBJ_IN, CHARACTER_IN -> WasmLispCompiler.TYPE_RUN_TEST;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
@@ -362,18 +390,24 @@ final class WasmBulkRuntimeBuilder {
 			case SLOT_INDEX -> buildSlotIndex(flags.instanceType(), flags.layoutFormat());
 			case VEC_PUSH -> buildVectorPush(flags);
 			case ARRAY_ZERO -> buildArrayZero(flags);
+			case CHARACTER_IS -> buildIdTest(CHAR, false);
+			case CHARACTER_IN -> buildCharacterIn();
+			case VECTOR_REF -> WasmArrayRuntimeBuilder.buildVectorRefBody(flags.boundsOperator(), flags.simd());
+			case VECTOR_TO_LIST -> buildVectorToList(flags);
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}
 
 	/**
-	 * The functions that test an id: {@code _sym_is}, {@code _obj_is}, {@code _obj_in}.
+	 * The functions that test an id: {@code _sym_is}, {@code _obj_is}, {@code _obj_in},
+	 * {@code _chr_is}, {@code _chr_in}.
 	 * @param importShift what the functions' indices are moved by
 	 * @return their indices
 	 */
 	static int[] idTests(int importShift) {
 		int first = WasmLispCompiler.FUNC_BULK_BASE + importShift;
-		return new int[] { first + SYMBOL_IS, first + OBJ_IS, first + OBJ_IN };
+		return new int[] { first + SYMBOL_IS, first + OBJ_IS, first + OBJ_IN, first + CHARACTER_IS,
+				first + CHARACTER_IN };
 	}
 
 	/**
@@ -387,14 +421,15 @@ final class WasmBulkRuntimeBuilder {
 		int[] either = { 0, 1 };
 		WasmRefTypeFolder.Classifier instance = new WasmRefTypeFolder.Classifier(
 				instanceType < 0 ? Map.of() : Map.of(instanceType, either), 0);
+		WasmRefTypeFolder.Classifier character = new WasmRefTypeFolder.Classifier(Map.of(CHAR, either), 0);
 		int[] tests = idTests(importShift);
 		return Map.of(tests[0], new WasmRefTypeFolder.Classifier(Map.of(STRING, either), 0), tests[1], instance,
-				tests[2], instance);
+				tests[2], instance, tests[3], character, tests[4], character);
 	}
 
-	// _sym_is, _obj_is (x, id), _obj_in (x, start, span): x is a struct of the type,
-	// whose
-	// first field is the id, or in the run. No site calls the one of a type the module
+	// _sym_is, _obj_is, _chr_is (x, id), _obj_in (x, start, span): x is a struct of the
+	// type, whose first field is the id, or in the run. No site calls the one of a type
+	// the module
 	// does not have. One br_on_cast_fail is a byte less here, but three more where a
 	// module's only site takes the body in line.
 	private static byte[] buildIdTest(int type, boolean run) {
@@ -410,6 +445,17 @@ final class WasmBulkRuntimeBuilder {
 		else {
 			a.op(Instruction.I32_EQ);
 		}
+		return a.elseArm().i32(0).end().finish();
+	}
+
+	// _chr_in (x, start, mask): the code less the start is a place in the mask, whose bit
+	// is
+	// set; a shift counts modulo 32, so a place outside is told apart.
+	private static byte[] buildCharacterIn() {
+		Asm a = new Asm(3);
+		a.get(0).refTest(CHAR).ifI32();
+		a.get(2).get(0).refCast(CHAR).structGet(CHAR, 0).get(1).op(Instruction.I32_SUB).tee(1);
+		a.op(Instruction.I32_SHR_U).get(1).i32(Integer.SIZE).op(Instruction.I32_LT_U).op(Instruction.I32_AND);
 		return a.elseArm().i32(0).end().finish();
 	}
 
@@ -739,6 +785,73 @@ final class WasmBulkRuntimeBuilder {
 		a.end().end();
 		a.get(data).call(WasmLispCompiler.FUNC_BULK_BASE + VEC_OF);
 		return a.finish();
+	}
+
+	// _vec_to_list (vector): from the last element down, so the conses come out in order.
+	// A string's bytes are decoded where they stand, a character from its last byte: what
+	// a continuation byte is, only its first two bits say.
+	private static byte[] buildVectorToList(Flags flags) {
+		Asm a = new Asm(1);
+		int list = a.local(Kind.EQ);
+		int scratch = a.local(Kind.EQ);
+		int at = a.local(Kind.I32);
+		int storage = a.local(Kind.ARR);
+		a.block("text");
+		vectorStorage(a, 0, storage, at, scratch, "text");
+		a.loop("down").get(at).ifVoid();
+		a.get(storage).get(at).i32(1).op(Instruction.I32_SUB).tee(at).arrayGet(ARR);
+		pushOnto(a, list, flags).br("down").end().end();
+		a.get(list).ret();
+		a.end();
+		// a string, or the one a string in string form holds in its data slot
+		int bytes = a.local(Kind.BYTES);
+		int code = a.local(Kind.I32);
+		int more = a.local(Kind.I32);
+		int octet = a.local(Kind.I32);
+		a.blockEq("refused").blockEq("held");
+		a.get(0).brOnCastFail("held", CELL).structGet(CELL, 0).brOnCastFail("refused", CONS);
+		a.structGet(CONS, 1).brOnCastFail("refused", CONS).structGet(CONS, 1);
+		a.end();
+		a.brOnCastFail("refused", STRING);
+		WasmEmitHelper.emitStrBytesArray(a.w);
+		a.tee(bytes).arrayLen().i32(1).op(Instruction.I32_SUB).set(at);
+		a.loop("down").get(at).i32(1).op(Instruction.I32_GT_S).ifVoid();
+		a.get(bytes).get(at).i32(1).op(Instruction.I32_SUB).tee(at).arrayGetU(BYTES).tee(code);
+		a.i32(0x80).op(Instruction.I32_GE_U).ifVoid();
+		// code = the bits behind, more = how many
+		a.i32(0).tee(more).set(code);
+		a.loop("lead").get(bytes).get(at).arrayGetU(BYTES).tee(octet).i32(0xC0).op(Instruction.I32_LT_U).ifVoid();
+		a.get(octet).i32(0x3F).op(Instruction.I32_AND).get(more).op(Instruction.I32_SHL).get(code);
+		a.op(Instruction.I32_OR).set(code);
+		a.get(more).i32(6).op(Instruction.I32_ADD).set(more);
+		a.get(at).i32(1).op(Instruction.I32_SUB).set(at).br("lead").end().end();
+		// the lead of n bytes: 6 - n of its bits are the character's
+		a.get(octet).i32(0x7F).get(more).i32(6).op(Instruction.I32_DIV_U).i32(1).op(Instruction.I32_ADD);
+		a.op(Instruction.I32_SHR_U).op(Instruction.I32_AND).get(more).op(Instruction.I32_SHL).get(code);
+		a.op(Instruction.I32_OR).set(code);
+		a.end();
+		a.get(code).structNew(CHAR);
+		pushOnto(a, list, flags).br("down").end().end();
+		a.get(list).ret();
+		a.end().op(Instruction.DROP);
+		// a packed vector, or a view: element by element
+		a.get(0).call(WasmLispCompiler.FUNC_SEQ_LEN).unI31().set(at);
+		a.loop("down").get(at).ifVoid();
+		a.get(at).i32(1).op(Instruction.I32_SUB).set(at);
+		a.get(0).refTest(CELL).ifEq();
+		a.get(0).refCast(CELL).structGet(CELL, 0).get(at).call(WasmLispCompiler.FUNC_ARR_GET);
+		a.elseArm();
+		WasmArrayRuntimeBuilder.emitPackedTargetRead(a.w, 0, at, flags.simd());
+		a.end();
+		pushOnto(a, list, flags).br("down").end().end();
+		return a.get(list).finish();
+	}
+
+	// list = (cons <the value on the stack> list).
+	private static Asm pushOnto(Asm a, int list, Flags flags) {
+		a.get(list);
+		WasmEmitHelper.emitNewCons(a.w, flags.identityHash());
+		return a.set(list);
 	}
 
 	// _vec_put (data, start, run): array.copy of the whole run to data[start ..], then

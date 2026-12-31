@@ -477,6 +477,13 @@ $ mvn test
   テストのコンパイルに使う各依存の sources jar（JUnit Jupiter のものを含む）の順です。
   sources jar のない依存は警告になります。
 - `.wasm` は `/tmp` をプリオープンして実行します。`@TempDir` はそこに作られます。
+- テストに Spring の TestContext フレームワーク（`spring-test`。`spring-boot-starter-test` に
+  含まれます）を使うプロジェクトでは、最初に Spring の AOT エンジンが、テストクラスの求める
+  アプリケーションコンテキストを生成します。ネイティブイメージのテストのための処理と同じもので、
+  テストのクラスパスを持つ別の JVM で動きます。生成物は `target/rontolisp/test/spring-aot` に
+  置かれ、ソースパスではプロジェクトのソースより前に入ります。このための execution は要りません。
+  ビルドに `spring-boot-maven-plugin` の `process-test-aot` の execution があれば、代わりにその
+  ゴールの生成物を読みます（[Spring Boot のテスト](../java/testing.md#spring-boot-tests)）。
 
 ## パラメータ
 
@@ -524,7 +531,8 @@ $ mvn test
 | `javaSourcePath` | | | `--java-source-path`: 依存の sources jar より先に探すディレクトリと sources jar |
 | `systemPath` | | | `--system-path`: Lisp のテストのシステムを探す追加のディレクトリ |
 | `dists` | | | `--dist`: `ql:quickload` がダウンロードしてよい dist |
-| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: Java のテストの AssertJ を、サブセットの一部ではなくプロジェクトの依存の sources jar から読む（[Java のプログラムをテストする](../java/testing.md)） |
+| `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: Java のテストの AssertJ を、サブセットの一部で試さずに最初からプロジェクトの依存の sources jar から読む（[Java のプログラムをテストする](../java/testing.md)） |
+| `optimize` | `rontolisp.testOptimize` | `off` | コンパイルするバックエンドの成果物の [`--optimize`](wasm.md#optimize-tree-shaking)。成果物は 1 回しか実行しないので、既定はコンパイルが最も速い `off`。プログラムと同じ条件でコンパイルするなら `default` か `size` |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/test/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効 |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |
 | `skipTests` | `skipTests` | `false` | surefire と同じくゴールを飛ばす |

@@ -18,6 +18,8 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
 import java.net.CookieHandler;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
@@ -41,6 +43,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 
 public final class Http {
 
@@ -229,6 +233,15 @@ public final class Http {
             return Optional.empty();
         }
 
+        Optional<ProxySelector> proxy() {
+            return Optional.empty();
+        }
+
+        /** The jar of a client given a cookie handler. */
+        Jar with(CookieHandler handler) {
+            return new HandledJar(handler);
+        }
+
         /** The request's fields as name, value, name, value. */
         ArrayList<String> fields(HttpRequest request) {
             ArrayList<String> flat = new ArrayList<>();
@@ -314,6 +327,49 @@ public final class Http {
             catch (IOException | RuntimeException failed) {
                 throw new Refusal(failed);
             }
+        }
+    }
+
+    /**
+     * The jar of a client given a proxy selector, which asks it with the URI of each
+     * request the client makes before anything else is asked of the request. The first
+     * proxy it answers is the one a JDK 25's client was seen to take, one of SOCKS as none:
+     * a request through a proxy is refused, for a connection is the transport's to make.
+     */
+    private static final class RoutedJar extends Jar {
+
+        private final Jar jar;
+
+        private final ProxySelector selector;
+
+        RoutedJar(Jar jar, ProxySelector selector) {
+            this.jar = jar;
+            this.selector = selector;
+        }
+
+        Optional<CookieHandler> handler() {
+            return jar.handler();
+        }
+
+        Optional<ProxySelector> proxy() {
+            return Optional.of(selector);
+        }
+
+        Jar with(CookieHandler handler) {
+            return new RoutedJar(jar.with(handler), selector);
+        }
+
+        ArrayList<String> fields(HttpRequest request) {
+            List<Proxy> proxies = selector.select(request.uri());
+            if (!proxies.isEmpty() && proxies.get(0).type() == Proxy.Type.HTTP) {
+                throw new UnsupportedOperationException("a request through a proxy (" + proxies.get(0)
+                        + ") is not supported by the experimental Java subset: the host makes the connections");
+            }
+            return jar.fields(request);
+        }
+
+        void keep(URI uri, HttpHeaders headers) {
+            jar.keep(uri, headers);
         }
     }
 
@@ -926,8 +982,32 @@ public final class Http {
             if (cookieHandler == null) {
                 throw new NullPointerException();
             }
-            this.jar = new HandledJar(cookieHandler);
+            this.jar = jar.with(cookieHandler);
             return this;
+        }
+
+        public ClientBuilder proxy(ProxySelector proxySelector) {
+            if (proxySelector == null) {
+                throw new NullPointerException();
+            }
+            this.jar = new RoutedJar(jar, proxySelector);
+            return this;
+        }
+
+        // no program has a context to give (SSLContext)
+        public ClientBuilder sslContext(SSLContext sslContext) {
+            if (sslContext == null) {
+                throw new NullPointerException();
+            }
+            return this;
+        }
+
+        public ClientBuilder sslParameters(SSLParameters sslParameters) {
+            if (sslParameters == null) {
+                throw new NullPointerException();
+            }
+            throw new UnsupportedOperationException("the SSLParameters of an HttpClient are not supported by the"
+                    + " experimental Java subset yet: the TLS of a connection is the host's");
         }
 
         public HttpClient build() {
@@ -959,6 +1039,10 @@ public final class Http {
 
         public Optional<CookieHandler> cookieHandler() {
             return jar.handler();
+        }
+
+        public Optional<ProxySelector> proxy() {
+            return jar.proxy();
         }
 
         public Optional<Duration> connectTimeout() {

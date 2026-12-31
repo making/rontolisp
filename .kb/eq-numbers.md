@@ -11,7 +11,8 @@ identity (interned offset on wasm); a number or a character by type and value. `
 value and test position, so `case` and `ecase` too). A keyword or quoted symbol is a `ref.test` of the
 other operand and its id against the name's offset, `%symbol-is`'s test, with the name still
 recorded as spelled so the gates read the same program. So is `t`: `ref.eq` with the global that holds
-it would be wrong, `(intern "T")` is another reference of the same id. An integer in the i31 range is `ref.eq`
+it would be wrong, `(intern "T")` is another reference of the same id. A character is the test of its
+type and of its code ("A set of characters", below). An integer in the i31 range is `ref.eq`
 alone, since `_int_new` never boxes one; a quoted fixnum (`case` quotes its keys) is the bare one,
 and a `(length x)` answers one, so `eq` of two lengths is three instructions. So is `=` at the
 speed levels, of a `length` and another or a literal of the i31 range (`tryEmitLengthEquality`,
@@ -34,6 +35,40 @@ A `%obj-which` name dispatch split of two leaves of opposite truth is the `i64.l
 alone (`WasmInstanceCompiler.emitRunNode`). `--no-gc` has no `case` and refuses `(quote 3)`. Both are smaller than the general comparison, and the first
 was a `_str_build` per evaluation. Pinned by ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice`
 and `a-test-over-literal-symbols-and-through-a-let`.
+
+### A set of characters (wasm-GC, 2026-12-31)
+
+A character is an object (`TYPE_CHAR`), so `(eql c #\a)` was the literal's global and a call of
+`_eql_tail` a miss, and `(find c "ab")` a walk over the string, each of its characters made to be
+compared. Where only the truth is asked, all is the code read once:
+
+- `eq`/`eql` with a literal: `ref.test $char` and the code's compare; at the size levels
+  `_chr_is(x, code)`.
+- `(member x '(#\a ..))`, `(find x "..")` and an `or` of `eql`s of one variable with literals, or the
+  `let` it expands to (`WasmConditionCompiler`; an `or` over symbols is `emitStringIdAmongTest`'s):
+  `WasmCharacterSet`. In line, `i64.eq` a code, or a bit of one 64-bit mask for more than three codes of an
+  aligned window of 64; at the size levels `_chr_is`, or `_chr_in(x, start, mask)` for those within 32 of
+  the least. A `find` of more than eight tests, or at size of more bytes than its string and its call, stays a walk.
+- A dispatch over characters is a table where that is fewer bytes ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md),
+  "A chain over integer keys, a table").
+
+**Trap: a code is no address.** An `i32.const` below the data's end pins the string-blob range it lands
+in, so a code is written one byte longer than it needs (`WasmEmitHelper.number`), which the shaker reads
+as a number.
+
+Measured against `3c90ddebe7` with `WasmValuesOnce`'s calls that do not come back in it ("A value
+computed again" there), raw / `gzip -9`: a jzon parse and stringify 244,899 / 93,720 -> 243,073 / 93,508, at
+size 135,018 / 72,491 -> 134,745 / 73,101 (the code section's gzip 56,239 -> 56,229; the rest is where
+gzip cuts its blocks); hello-clack's Worker 144,535 / 80,155 -> 144,129 / 80,080, hello-ningle's
+490,532 / 246,401 -> 490,127 / 246,485, httpbin's 70,500 / 36,101 -> 70,355 / 36,042. jzon's parse, the
+least / the median of 7: 254 / 280 -> 191 / 212 ms, stringify 35 / 35 -> 27 / 28.
+
+Pins: `WasmLispCompilerTest#aNameDispatchArmIsAnOffsetCompare` (no global and no list or string left),
+ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` and
+`a-test-over-literal-symbols-and-through-a-let`.
+
+Left: a character local is a box; `char=` chains and `case` over a mix of kinds are tests one by one; a
+`find` whose answer is used walks.
 
 ## Host objects (interpreter and JVM; wasm has none)
 

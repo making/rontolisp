@@ -293,16 +293,24 @@ validator. Gates: ci-spec `read-all-decodes-an-octet-chunk-stream`,
 ## Decompression
 
 **`rontolisp:fetch` never decodes a content coding; the decoder is a separate internal primitive the
-Clojure client reads through** (`.kb/clojure-frontend.md`, "HTTP client"):
-`(rontolisp::%inflate-new kind)` (0 raw DEFLATE, 1 zlib, 2 gzip), `%inflate-update` (decodable
-octets up to a limit, or a sticky message string), `%inflate-finish` (nil, 1 gzip header/trailer
-cut, 2 data cut). Semantics are `java.util.zip`'s, the oracle: zlib's messages, `GZIPInputStream`'s
-header/trailer messages, concatenated members, a zlib preset dictionary read as the end.
-- **What `GZIPInputStream` reads after a trailer may hang on its buffer**: over a stream whose
-  `available()` answers 0, GraalVM 25.0.5.1 ends after the first of two members with a 4- or 16-octet
-  buffer and reads both with 512 octets (probe, 2026-12-30). The decoders stay with always-try: the only rule that is a
-  function of the octets (keeps the chunk invariant below) and reports a cut reply instead of
-  dropping it. `InflateCases.oracle` answers `available()` 1 so every JDK reads that way.
+Clojure client (`.kb/clojure-frontend.md`, "HTTP client") and the Java library's `java.util.zip`
+(`.kb/java-frontend.md`) read through**: `(rontolisp::%inflate-new kind)` (0 raw DEFLATE, 1 zlib,
+2 gzip), then two ways of reading. The client's: `%inflate-update` (decodable octets up to a limit,
+or a sticky message string), `%inflate-finish` (nil, 1 gzip header/trailer cut, 2 data cut). An
+`Inflater`'s, into the caller's vector: `%inflate-input` (replaces what is unread),
+`%inflate-into` (how many octets, -1 less them for a malformed stream), `%inflate-message`,
+`-remaining`, `-phase` (its numbers: `rontolisp.internal.Inflate`), `-check-value`, `-dictionary`.
+Semantics are `java.util.zip`'s, the oracle: zlib's messages, `GZIPInputStream`'s header/trailer
+messages, concatenated members, a zlib preset dictionary read as the end by the client.
+- **A further gzip member is always looked for.** A JDK 25.0.5.1 whose stream answers
+  `available()` 0 reads one only with more than 18 octets at hand past the trailer (18 ends, 19
+  reads on), at any buffer or member size (2026-12-30,
+  `.todo/artefacts/q97-java-util-zip/`). Always-try is the only rule that is a function of the
+  octets (keeps the chunk invariant below), and it reports a cut reply instead of dropping it.
+  `InflateCases.oracle` answers `available()` 1 so every JDK reads that way.
+- **A full vector is answered with the next symbol taken and held** (a literal, or a match's
+  length and distance), as an `Inflater` counts: the data's end is known with its last octet, and
+  a fault in that symbol is told at once, but not a distance that is too far back.
 - **Two implementations, unit for unit**: `runtime/RontoInflate` (pure Java, not `Inflater`: native
   zlib is not in the playground's Web Image) for the interpreter (`Environment.defineInflate`) and the
   JVM (classes TRAVEL, `JvmLispCompiler.INFLATE_RUNTIME_CLASS_FILES`); `eval/inflate.lisp`, spliced
@@ -314,9 +322,10 @@ header/trailer messages, concatenated members, a zlib preset dictionary read as 
   input octets remain; 9-bit table + canonical bit walk). Every value stays a fixnum on 31-bit wasm
   (bit buffer <= 23 bits, CRC-32 in two 16-bit halves).
 - **Pins**: `RontoInflateTest` (every `testsupport/InflateCases` case in chunks of 1, 3, 64 and all,
-  and one octet at a time under a limit, read as `GZIPInputStream`/`InflaterInputStream` read it);
-  `InflateLibraryTest` (Lisp decoder equal to `RontoInflate`; splice gating);
-  `clojure-http-spec.yaml` on the four legs.
+  and one octet at a time under a limit, read as `GZIPInputStream`/`InflaterInputStream` read it;
+  into vectors of six sizes, call by call as an `Inflater`); `InflateLibraryTest` (Lisp decoder equal
+  to `RontoInflate`, both ways of reading; splice gating); `clojure-http-spec.yaml` and java-spec
+  `java-util-zip-decompresses-what-a-jdk-writes` on the four legs.
 - **A host that decodes says so**: a JavaScript `fetch` decodes gzip/deflate/br and keeps
   `content-encoding` and `content-length`; the generated `defaultHost()` (`HostGlueEmitter`) and the
   playground (`brokerFetch`, `BrowserHttp`) drop both when every coding is `gzip`, `x-gzip`,

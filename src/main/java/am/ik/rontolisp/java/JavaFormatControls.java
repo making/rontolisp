@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * or {@code T} and its letter, and the first refusal of the control in a JDK's class and
  * words. The lowering asks it of every constant control: a program whose controls are all
  * constant and none is refused formats with no check where it runs, any other with the
- * run time's ({@code %java-format-check} in {@code java.lisp}), which refuses what this
+ * run time's ({@code %java-format-walk} in {@code java.lisp}), which refuses what this
  * does.
  *
  * <p>
@@ -107,6 +107,13 @@ final class JavaFormatControls {
 			parts.add(control.substring(from));
 		}
 		return parts;
+	}
+
+	/** The refusal of a specifier whose argument is missing, made where it is reached. */
+	static Refusal missing(Specifier specifier) {
+		return new Refusal("java.util.MissingFormatArgumentException",
+				"Format specifier '" + spelled(specifier.flags(), specifier.index(), specifier.width(),
+						specifier.precision(), specifier.conversion(), specifier.suffix()) + "'");
 	}
 
 	/** The specifier at a {@code %}, or its refusal. */

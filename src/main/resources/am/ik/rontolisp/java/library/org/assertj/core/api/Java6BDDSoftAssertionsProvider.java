@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import rontolisp.internal.Soft;
@@ -97,6 +98,10 @@ public interface Java6BDDSoftAssertionsProvider extends SoftAssertionsProvider {
         return Soft.soft(new ListAssert<>(actual), this);
     }
 
+    default <T> ListAssert<T> then(Stream<? extends T> actual) {
+        return Soft.soft(new ListAssert<>(actual == null ? null : actual.toList()), this);
+    }
+
     default LongAssert then(long actual) {
         return Soft.soft(new LongAssert(actual), this);
     }
@@ -123,6 +128,10 @@ public interface Java6BDDSoftAssertionsProvider extends SoftAssertionsProvider {
 
     default StringAssert then(String actual) {
         return Soft.soft(new StringAssert(actual), this);
+    }
+
+    default CharSequenceAssert then(CharSequence actual) {
+        return Soft.soft(new CharSequenceAssert(actual), this);
     }
 
     default <T extends Throwable> ThrowableAssert<T> then(T actual) {
