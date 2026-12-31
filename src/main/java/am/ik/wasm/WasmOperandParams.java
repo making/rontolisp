@@ -97,6 +97,14 @@ public final class WasmOperandParams {
 
 	private static final int MAX_STUB_CALLS = 32;
 
+	/**
+	 * The most bytes taken for naming a function by reference that calls alone named, a
+	 * byte a call: the passes behind the merge no longer take instructions from around
+	 * its calls ({@link WasmCallSites}, {@link WasmI31Arguments}), which gives it another
+	 * type.
+	 */
+	private static final int MAX_NAMING = 6;
+
 	/** The fewest labels of a dispatch a table takes ({@link WasmTabledArms}). */
 	private static final int MIN_LABELS = 8;
 
@@ -324,6 +332,12 @@ public final class WasmOperandParams {
 
 		/** What the outliner's runs would save of each function; null where none run. */
 		private int @Nullable [] outlined;
+
+		/**
+		 * What the last move of the functions called once would save by each; null where
+		 * it is behind.
+		 */
+		private int @Nullable [] moved;
 
 		/** The functions the module imports or names by anything but a call. */
 		private final BitSet referenced;
@@ -664,6 +678,7 @@ public final class WasmOperandParams {
 				}
 			}
 			this.outlined = WasmOutliner.savingByFunction(module.module(), candidates::get, threads);
+			this.moved = WasmInliner.savingByFunction(module.module(), dispatchers, module.whole()::get, threads);
 			for (Object code : this.decoded) {
 				armsKeep(instructions(code));
 			}
@@ -926,9 +941,14 @@ public final class WasmOperandParams {
 					members = paying;
 					continue;
 				}
-				if (this.outlined != null) {
+				if (this.outlined != null && this.moved != null) {
+					// what is called once moves into its caller behind this: a member no
+					// more, nor a function a member pushes
 					for (Candidate c : members) {
-						saved -= this.outlined[c.function()];
+						saved -= this.outlined[c.function()] + this.moved[c.function()];
+					}
+					for (int f : pushed(members, columns).stream().toArray()) {
+						saved -= this.moved[f] + (this.referenced.get(f) ? 0 : Math.min(MAX_NAMING, this.calls[f]));
 					}
 				}
 				if (saved < MIN_SAVING) {
@@ -942,6 +962,19 @@ public final class WasmOperandParams {
 						entry, shared, saved);
 			}
 			return null;
+		}
+
+		// The functions the members push.
+		private static BitSet pushed(List<Candidate> members, Columns columns) {
+			BitSet pushed = new BitSet();
+			for (Candidate c : members) {
+				for (int i : columns.params) {
+					if (c.operands()[i].kind() == Kind.FUNCTION) {
+						pushed.set((int) c.operands()[i].value());
+					}
+				}
+			}
+			return pushed;
 		}
 
 		// The function's own parameters its body names, in order.

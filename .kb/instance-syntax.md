@@ -37,7 +37,9 @@ render it with one fixed loop.
   - **On wasm-GC its layout is a NUMBER** (`WasmInstanceLayouts`): -2 for the last registered, one less for each before
     it, so its sign tells it from an address and successive numbers are one run of a search. Only the structures some
     `%obj-new` form of the settled program makes have one (`SettledProgram.tagsMade`; one the prediction misses ends the
-    attempt, `InstanceGateRefusal`). No slot count: `%obj-slots` and `equalp` take the slots array's length, no bare
+    attempt, `InstanceGateRefusal`), so a Java class whose allocator no form of the program calls has no constructor
+    (`JavaLowering.structure`; not in a session): 126 of spring-di's 1,409 had a number and no place, a break in every
+    run over it, 4,082 B at the size level (2026-12-31). No slot count: `%obj-slots` and `equalp` take the slots array's length, no bare
     structure reserving a cell past its slots.
   - **Its only text is its name**, quote-framed, in a data segment of its own behind every table (`Names`: a word a
     number, `offset | length << 24`, then the texts), read by one function (`_bare_name`): the printer's and
