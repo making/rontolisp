@@ -3,6 +3,8 @@ package am.ik.rontolisp.compiler;
 import java.util.List;
 import java.util.Map;
 
+import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
@@ -83,7 +85,7 @@ class AstOutlinerTest {
 	}
 
 	@Test
-	void aFlatCondOrListIsCutIntoAChainOfRuns() {
+	void aFlatCondOrListOrAChainOfIfsIsCutIntoAChainOfRuns() {
 		// Clauses or arguments each too small to move: the clause or argument list is
 		// cut instead, and every piece but the last ends in what calls the next -- a
 		// (t ...) clause, a list* tail.
@@ -109,6 +111,28 @@ class AstOutlinerTest {
 			.contains("(LIST (+ X")
 			.contains("(LIST 99 0)")
 			.doesNotContain("(LET ((|__outlined_0| (LAMBDA () (+ X");
+		// a chain of ifs, each in the else arm of the one before, into runs of half a
+		// method and more, not into a closure an arm
+		StringBuilder chain = new StringBuilder();
+		for (int k = 0; k < 100; k++) {
+			chain.append("(if (eql x ").append(k).append(") ").append(statement(k)).append(' ');
+		}
+		LispVal runs = AstOutliner
+			.outline(program(chain.append("nil").append(")".repeat(100)).toString()),
+					Map.of("F", new AstOutliner.Budget(12000, FIRST_TARGET)))
+			.program()
+			.get(0);
+		assertThat(lambdas(runs)).isEqualTo(2);
+	}
+
+	private static int lambdas(LispVal form) {
+		int count = 0;
+		LispVal rest = form;
+		for (; rest instanceof LispCons cons; rest = cons.cdr()) {
+			count += (cons.car() instanceof LispSymbol head && head.name().equals("LAMBDA") ? 1 : 0)
+					+ lambdas(cons.car());
+		}
+		return count;
 	}
 
 	@Test
