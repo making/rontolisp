@@ -182,23 +182,17 @@ final class Types {
     // those the texts name: the class's type parameters, its superclass and its interfaces,
     // then "|", a member's key -- a field's name, a method's place, -1 less a constructor's
     // --, a space and its signature, for each member answering any; what the program cannot
-    // ask, or what answers none, is not written or is '_'. Any other class is refused. The
-    // text starts with the count of digits of an offset, then where each place's line ends
-    // among the lines, in digits of a base of 64 from '0'
+    // ask, or what answers none, is not written or is '_'. Any other class is refused
     static Object jdk(Class<?> holder, Object member, int what, Object declaration, String text, Class<?>[] types) {
         int place = 0;
         while (place < types.length && types[place] != holder) {
             place++;
         }
-        int width = text.charAt(0) - '0';
-        int lines = 1 + types.length * width;
-        int start = place > 0 && place < types.length ? ended(text, place - 1, width) : 0;
-        int end = place < types.length ? ended(text, place, width) : 0;
-        if (start == end) {
+        String line = place < types.length ? line(text, place, types.length) : "";
+        if (line.isEmpty()) {
             // a class the text does not describe names no generic type of its own
             return member == null ? null : unknown(holder, what);
         }
-        String line = text.substring(lines + start, lines + end);
         Signature read = new Signature(line, types, holder, member, declaration);
         boolean constructor = false;
         if (member != null) {
@@ -267,11 +261,24 @@ final class Types {
         return read.list(')');
     }
 
-    // where a place's line ends among the lines of the text of the JDK's generic signatures
-    // (jdk)
-    static int ended(String text, int place, int width) {
+    // the line of a place, from 0, of a text of lines (JavaLowering.linesText)
+    static String line(String text, int place, int places) {
+        int width = text.charAt(0) - '0';
+        int group = number(text, 0, width);
+        int at = 1 + (places + group - 1) / group * width;
+        if (place >= group) {
+            at += number(text, place / group, width);
+        }
+        for (int before = place % group; before > 0; before--) {
+            at = text.indexOf('\n', at) + 1;
+        }
+        return text.substring(at, text.indexOf('\n', at));
+    }
+
+    // a number of a text of numbers, each written with WIDTH digits
+    static int number(String text, int index, int width) {
         int value = 0;
-        for (int at = 1 + place * width; at <= (place + 1) * width; at++) {
+        for (int at = 1 + index * width; at <= (index + 1) * width; at++) {
             value = value * 64 + (text.charAt(at) - '0');
         }
         return value;

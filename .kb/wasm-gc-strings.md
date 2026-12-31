@@ -137,8 +137,8 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   with a body over 256 KB (`.kb/wasm-function-body-size.md`), and the corpus was at 45% of it in
   one body. Not for the engine's sake: `wasmtime compile` of a start function over 100,000
   literals is 2.1 s and 449 MB, linear from 0.22 s and 68 MB over 12,000.
-- **A literal is read from a table** (`am.ik.wasm.WasmLiteralTable`, the last pass of `shakeCore`:
-  after the shake, which takes a dead literal whole and cannot read a table). The start function's
+- **A literal is read from a table** (`am.ik.wasm.WasmLiteralTable`, in `shakeCore` in front of the
+  data pack: after the shake, which takes a dead literal whole and cannot read a table). The start function's
   leading run of `i32.const off; i32.const len; call _str_lit|_str_build; global.set g`, and the run
   of each part it hands over to by a call nothing else names, becomes `call N; global.set g`; `N`
   decodes the next pair from a passive data segment the start function first makes an `(array i8)`
@@ -146,8 +146,8 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   the globals distinct, so the pairs go by offset: `len << 1 | (gap != 0)`, then the gap, ULEB128.
   A literal overlapping the one before (`StringTable.addTailOf`'s shared tail) keeps its four
   instructions. Answered only where the module is smaller: a few dozen literals and up.
-  `WasmSections.scanInstr` still refuses `array.new_data` / `data.drop` (the shake would not
-  renumber the segment index), so nothing decodes a body after this pass.
+  A pass behind it reads a body that names a segment (`array.new_data`, `data.drop`) through
+  `WasmSections`' reader of a finished module alone; the shake would not renumber the index.
 - **Its numbers** (2026-12-02): spring-di's start function was 101,138 bytes of literals, 8,860 at
   11.4 (offset 4.2, length 2.3, call 2, `global.set` 3); now 6 a literal and 1.5 of table (13,079).
   Preview 1 module 6,624,543 -> 6,589,810. `wasmtime run -C cache=n -C parallel-compilation=n`:
@@ -155,19 +155,29 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
   zlib `--optimize` 147,826 -> 147,041; `targets.star` 215,752 -> 215,102; `gateway.lisp`
   `--no-wasi --optimize=size` 71,728 -> 71,529. The bench-report programs, `hello_world`,
   `pi_approx` and `dom_reactor` byte-identical.
-- **Where the bytes are, and why one array does not pay (2026-12-17)**: spring-di `--optimize=size`
-  holds 5,501 literal globals -- start `call N; global.set g` 27,402 B (call 2 + `global.set` 2-3),
-  table 6,343 B, global declarations 27,505 B (5 B each: eqref, mut, `ref.null eq`, `end`), reads
-  29,367 B over 10,609 sites (4,107 literals read once, 16 never read); the hello-mvcfn-spring
-  Worker (`--no-wasi`, 2,458,121 / 887,260) 4,652 (6,001 eqref globals, 3,481 read once, 35 never):
-  23,173 B start, 5,208 table, 23,260 declarations, 23,797 reads over 8,616 sites. Moving them into
-  one `$buckets` array element per literal removes the declarations and the stores (27,505 + 16,392
-  B / 23,260 + 13,869 B) but a read becomes `global.get` 2 + `i32.const` 2-3 + `array.get` 3-4
-  (7-9 B; the appended array type's index is two bytes) against 2-3 B: counted +20,478 B on
-  spring-di and +14,878 B on the Worker (worse, not built; a 128-field struct per bucket keeps the
-  type index in a byte but adds 2 B of field type each: still a loss). A loop filling the array is
-  worse still; `array.new_fixed` over thousands of values is an operand stack no host promises.
-- Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate);
+- **At the size levels the literals are elements of one array** (`am.ik.wasm.WasmLiteralArray`,
+  `WasmLiteralTable.rewrite(module, builders, smallest)`, 2026-12-30): a read is `i32.const i; call R`,
+  `R` the array's one reader, and the start function fills the array in a loop over the passive
+  segment, which holds a literal's length and gap alone. A global of its own costs a literal 9 B of
+  declaration and store (27,505 + 27,402 B in spring-di) before its first read, and most are read
+  once: an array read inline (7 to 9 B a place) had counted 20 KB worse there, behind a call it
+  is 4. A read is a call: Macro on wasmtime 51, 3.71 -> 3.75 s of CPU, which is why the speed
+  levels keep the globals.
+  - **A literal `WasmColdLiterals` moved to its site is an element too**: `i32.const i` is shorter
+    than its offset and length. It is built at start then, at these levels alone (spring-di's whole
+    run 0.110 s of CPU before and after).
+  - **One byte names 128 elements**, -64 to 63: element 0 is the place in the array the most reads
+    are within reach of (`base`).
+  - **It runs in front of the data pack, the index order and the outliner**, so that they see one
+    shape for every literal, and `WasmLiteralArray.settle`, behind `WasmFrameParams`, gives a global
+    back to each literal the finished module still names in so many places that its reads pay for the
+    declaration and the store: which ones is known only once the runs that hold a read are functions.
+  - A literal whose global something else writes keeps the global, stored from the array; one that
+    overlaps the literal in front of it is built as before.
+  - spring-di 1,017,582 / 614,311 -> 987,815 / 606,178, hello-ningle's Worker 490,063 / 246,407 ->
+    469,193 / 240,462, hello-clack's 144,116 / 80,065 -> 139,560 / 78,185.
+- Pin: `WasmLiteralTableTest` (a run across two functions, an overlapping literal, the gate; the array,
+  a held literal, one built at its site, `settle`);
   `WasmTreeShakerCorpusTest` (the corpus module carries it and validates).
 - Pin: `WasmLispCompilerIntegrationTest.aLiteralIsOneObjectAndAPieceOfAStringIsNoByteLoop` (fuel over
   10,000 rounds); ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` (a literal in a function

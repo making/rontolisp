@@ -3275,6 +3275,7 @@ final class JavaIntrinsics {
 						? call("setf", list(JavaLowering.THROWN_MARK, call.argument(0)), call.argument(1))
 						: call("progn", call.argument(0), call.argument(1), JavaForms.NIL));
 		natives.put(where + "checks()", (lowering, call) -> lowering.testChecks());
+		natives.put(where + "calling()", (lowering, call) -> lowering.mockMark());
 		natives.put("java.lang.StackWalker.launched0()", (lowering, call) -> lowering.launchedMain());
 		natives.put("java.lang.Throwable.frames0(Throwable)",
 				(lowering, call) -> lowering.testRun()
@@ -3517,6 +3518,12 @@ final class JavaIntrinsics {
 		natives.put("java.lang.reflect.Proxy.proxied0(Class)", (lowering, call) -> lowering.classReflection(call, 54));
 		natives.put("java.lang.reflect.Proxy.sealed0(Class)", (lowering, call) -> lowering.classReflection(call, 55));
 		natives.put("java.lang.reflect.Proxy.handler0(Object)", (lowering, call) -> lowering.classReflection(call, 56));
+		// an instance of the class written for the mocks of a type, that class, and what
+		// makes a mock a copy of an object
+		String mocking = "rontolisp.internal.Mocking.";
+		natives.put(mocking + "mock0(Class)", (lowering, call) -> lowering.classReflection(call, 59));
+		natives.put(mocking + "type0(Class)", (lowering, call) -> lowering.classReflection(call, 60));
+		natives.put(mocking + "fields0(Class,Object,Object)", (lowering, call) -> lowering.classReflection(call, 61));
 		arrays(natives);
 		nativesB(natives);
 		nativesC(natives);

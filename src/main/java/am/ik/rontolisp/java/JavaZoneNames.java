@@ -111,18 +111,21 @@ final class JavaZoneNames {
 	/** What ends the groups of a program's table of the names written. */
 	static final char GROUPS = '\u0003';
 
+	/** What a name written begins with where a region's begins with its city. */
+	static final char CITY = '\u0004';
+
 	/**
 	 * The names a program writes for the regions it holds: the groups of six names a kind
 	 * of locale writes for a region, each once, its names separated by {@link #FIELD},
 	 * ended by {@link #ENTRY}, the last by {@link #GROUPS}; then for each region, in the
 	 * order of the table of rules ({@link JavaZones#order}), the number of its group of
-	 * each kind (the root, English, British, Canadian) and its spans, separated by
-	 * {@link #FIELD}, ended by {@link #ENTRY}. A name of the root's that is English's is
-	 * empty, and so are its names of standard and daylight time in full that are its
-	 * city's with {@code (+0)} or {@code (+1)} and a city that is the last part of the
-	 * region's id, as a British or a Canadian name that is English's is. A metazone's
-	 * names are its zones', so of 562 regions' 2,248 groups 570 differ: 90,405 characters
-	 * written out, 37,827 so.
+	 * each kind (the root, English, British, Canadian), its city and its spans, separated
+	 * by {@link #FIELD}, ended by {@link #ENTRY}. A name of the root's that is English's
+	 * is empty, as a British or a Canadian one is, and a city that is the last part of
+	 * the region's id; the city is {@link #CITY} in the names that begin with it. A
+	 * metazone's names are its zones', and those of the zones of none differ by their
+	 * city alone, so of 562 regions' 2,248 groups 257 differ: 90,405 characters written
+	 * out, 23,899 so.
 	 * @param held the regions the program holds, or {@code null} for all of them
 	 */
 	String written(@Nullable Collection<String> held) {
@@ -133,26 +136,27 @@ final class JavaZoneNames {
 			if (names == null) {
 				throw new IllegalStateException(RESOURCE + " has no names of " + id);
 			}
+			String city = names[5];
 			for (int kind = 0; kind < 4; kind++) {
 				StringBuilder group = new StringBuilder();
 				for (int i = kind * 6; i < kind * 6 + 6; i++) {
 					String name = names[i];
-					if (i < 6) {
-						String city = names[5];
-						boolean derived = (i == 1 && name.equals(city + " (+0)"))
-								|| (i == 3 && name.equals(city + " (+1)"));
-						boolean english = i != 5 && i % 2 == 0 && name.equals(names[6 + i]);
-						// (Los_Angeles is not Los Angeles: undoing it costs the reader
-						// more)
-						boolean named = i == 5 && name.equals(id.substring(id.lastIndexOf('/') + 1));
-						name = derived || english || named ? "" : name;
+					if (i < 6 && i % 2 == 0 && name.equals(names[6 + i])) {
+						name = "";
+					}
+					else if (name.equals(city) || name.startsWith(city + " ")) {
+						name = CITY + name.substring(city.length());
 					}
 					group.append(i == kind * 6 ? "" : FIELD).append(name);
 				}
 				Integer number = groups.putIfAbsent(group.toString(), groups.size());
 				entries.append(number == null ? groups.size() - 1 : number).append(FIELD);
 			}
-			entries.append(names[NAMES]).append(ENTRY);
+			// (Los_Angeles is not Los Angeles: undoing it costs the reader more)
+			entries.append(city.equals(id.substring(id.lastIndexOf('/') + 1)) ? "" : city)
+				.append(FIELD)
+				.append(names[NAMES])
+				.append(ENTRY);
 		}
 		StringBuilder table = new StringBuilder();
 		groups.keySet().forEach(group -> table.append(group).append(ENTRY));

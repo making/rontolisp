@@ -1044,7 +1044,9 @@ What it leaves is a function nothing names, which `WasmOperandParams.merge` drop
 - **None into the runtime's functions** (`keptWhole`), which every path runs through: one hot start-up
   function of 376 -> 824 B was 5,160 -> 23,836 B of optimized code, `_initialize` 5 ms longer and the
   process 20-29. The rule costs 0.6-0.85 KB a module. An id test is the exception ("A test is compiled
-  as a test" above).
+  as a test" above). A run of instructions made a function takes a body as well (`WasmOutliner.Outlined.made`,
+  2026-12-30), though no index of the emitted module is its: what it alone calls it calls wherever it
+  stood. Else a `cdr` in front of a `car`, five times, was 8 B larger than with no run made.
 - **An argument pushed right in front of the call is written again although one in front of it is
   computed**, in this move only: hello-clack 254 B smaller, `http/Server.java` 149; with the first move
   doing it as well they are 529 and 80 B larger than that (more bodies move than the merges get back).
@@ -1991,7 +1993,7 @@ again between its rounds, four at most; `outlineAside`, the speed levels' last s
 runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
 locals whose value it reads; it leaves one value at most, what a `try_table` of it catches lands
 inside it, and it branches to no label outside itself and holds no `return` or tail call but where
-it leaves its function (below); 8 parameters and 48 instructions at most, 6 body bytes a place at
+it leaves its function (below); 8 parameters and 48 instructions at most, 4 body bytes a place at
 least. A run is taken where its places pay for the calls, the body, a type and
 the indices (`Selection.saving`, by use tier as `WasmIndexOrder` gives them), the most saving
 first; a module with a table comes back as it is.
@@ -2001,7 +2003,7 @@ first; a module with a table comes back as it is.
   `return` from there to the function's end (`Fn.exits`). Its place is a `return_call`, a `br` or
   `return` right behind it gone, and it may leave from inside its blocks by a return, a tail call or
   a branch to such an end that carries what the function returns (`Fn.leaving`), each the made
-  function's own. No frame is added: 4 body bytes a place are enough and any call in it may come
+  function's own. No frame is added: any call in it may come
   back. **Never under a `try_table` of the function** (`Fn.guarded`): what is thrown behind a tail
   call passes the catch by. A last call that answers all a run leaves is the made function's tail
   call wherever the run stands, so a last `call X` and a last `return_call X` are one run; a host's
@@ -2014,7 +2016,7 @@ first; a module with a table comes back as it is.
   `WasmLocalFlow.MAX_BITS`.
 - **Cold code** (`WasmColdCode`, the literals' too: [wasm-gc-strings.md](wasm-gc-strings.md), "A
   literal read in one place that runs once"): its runs are held to neither of the next two
-  rules, and 4 bytes a place are enough, the frame being paid once or with a throw. **What only a
+  rules, the frame being paid once or with a throw. **What only a
   loop or a recursion separates from the exit is not cold**: a rule that called everything every
   path from which ends in a throw or in `System.exit` cold took a server's loop and all behind a
   `main` that ends in an exit.
@@ -2065,10 +2067,29 @@ first; a module with a table comes back as it is.
 - **Rejected, each measured on rest-controller** (saving 651,253 B with the decoder outlined):
   no run calling a whole function 381,432; none calling a `WasmBracketedCalls` function 558,680
   (the first request's made calls 6.0 M -> 3.3 M); none calling a function an earlier round
-  made 575,110, the two together 497,787. The least body bytes a place: 4 saves 687,883 (decoder whole) for 4.65 M made calls
-  in the first request and 95 K a warm one, 6 saves 639,596 for 2.88 M and 47 K, 8 saves
-  565,147 for 2.05 M and 35 K. The window, the parameters, the rounds and the least saving of
+  made 575,110, the two together 497,787. The window, the parameters, the rounds and the least saving of
   a run move the result by under 300 B.
+- **The least body bytes a place are 4**, a call and an index being 3 (2026-12-30). On rest-controller 4 saved
+  687,883 (decoder whole) for 4.65 M made calls in the first request and 95 K a warm one, 6 saved 639,596
+  for 2.88 M and 47 K, 8 saved 565,147 for 2.05 M and 35 K. With what the passes in front leave now,
+  6 -> 4 is spring-di 987,815 -> 977,901 B, hello-clack's Worker 139,560 -> 139,002, for a Macro
+  bench of 3.75 -> 3.79 s of CPU. 3 make six modules of eight larger (+527 B in all), ten rounds in
+  place of four spring-di 185 B smaller and others up to 56 larger.
+- **A boxed constant alone is no run** (`isBox`): a place reads one from a global in the bytes of a call, and
+  an argument may lose its box. Made runs, they left five ci-spec cases of 278 up to 21 B larger.
+- **Counted on spring-di at the size level and not built (2026-12-30), at most**: a run that differs by a
+  constant in its middle, the constant a parameter, 1,711 B in 79 functions; whole bodies that differ
+  by constants alone 127 B, by constants and callees 1,075; a function answering a boolean as `i32`
+  1,094 B (168 of 499 such functions pay).
+- **The size levels' levers of 2026-12-30 together** -- the literals in one array
+  ([wasm-gc-strings.md](wasm-gc-strings.md)), the runs of four bytes, the bare structures
+  ([instance-syntax.md](instance-syntax.md)), a failed dispatch unnamed, the texts of lines and the zones'
+  cities ([java-frontend.md](java-frontend.md)) --, raw / gzip -9: spring-di 1,016,337 / 613,962 -> 933,594 /
+  564,588, the Workers hello-mvcfn-spring 450,911 / 308,789 -> 430,813 / 297,690, rest-controller 1,241,134 /
+  775,187 -> 1,170,399 / 729,884, hello-servlet 129,925 / 71,519 -> 121,739 / 67,183, hello-clack 144,116 /
+  80,065 -> 138,637 / 78,617, hello-ningle 490,063 / 246,407 -> 464,427 / 238,847, httpbin 70,342 / 36,037 ->
+  68,964 / 35,722, spring-boot-webmvc 2,752,121 / 1,769,577 -> 2,616,906 / 1,671,191 (its start-up run where
+  it is compiled; the 2,986,363 / 1,797,428 of the tree before was of one that refused to).
 
 Measured 2026-12-11 (raw / gzip -9), `--optimize=closed` Workers: rest-controller 4,222,981 /
 1,387,351 -> 3,583,359 / 1,306,099 (15,299 -> 17,239 functions, the code section 2,542,572 ->
@@ -4252,8 +4273,7 @@ message path, and its removal changes an answer.
   `%java-substring` etc.). `conditionNarrowing` bailed to `none()` on `(error FAILURE)` (computed
   datum, java.lisp `%java-http-failed` and the delayed responder; it no longer does,
   [error-handling.md](error-handling.md), "The condition floor"), so the renderer was not
-  declined; literal-datum signals with format args (`%java-no-receiver`'s
-  `(error "~A has no implementation for its receiver" signature)`, `(error "~A" failure)`) call
+  declined; literal-datum signals with format args (`(error "~A" failure)`) call
   the renderer at the signal site whatever `declineRenderer` says.
 - `%JAVA-FLOAT-STRING`: direct calls from `HashMap.<init>(int,float)` (called 27x; the
   "Illegal load factor: " branch), `WeakHashMap.<init>(int,float)` (reflection),

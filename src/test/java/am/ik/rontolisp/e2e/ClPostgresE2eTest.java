@@ -3,6 +3,7 @@ package am.ik.rontolisp.e2e;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -442,7 +443,21 @@ class ClPostgresE2eTest {
 	// What the JDK running the test prints with the driver's module, once for the legs.
 	private static @Nullable UnderTheJdk underTheJdk;
 
-	private record UnderTheJdk(String ladder, String notes, List<String> shiori) {
+	private record UnderTheJdk(String ladder, String notes, Path dir, List<String> command,
+			Map<LocalDate, List<String>> days) {
+
+		/** What the web application answers, asked once a day. */
+		List<String> shiori(LocalDate day) throws Exception {
+			synchronized (this.days) {
+				List<String> answers = this.days.get(day);
+				if (answers == null) {
+					answers = serve(this.dir, "jdk", this.command);
+					this.days.put(day, answers);
+				}
+				return answers;
+			}
+		}
+
 	}
 
 	/**
@@ -581,8 +596,18 @@ class ClPostgresE2eTest {
 		assertThat(runJava(backend, workDir, "Ladder.java", "Ladder", Map.of())).isEqualTo(expected.ladder());
 		assertThat(runJava(backend, workDir, NOTES.toString(), "Notes", databaseUrl(address)))
 			.isEqualTo(expected.notes());
-		assertThat(statuses(expected.shiori())).isEqualTo(SHIORI_STATUSES);
-		assertThat(served(backend, workDir)).isEqualTo(expected.shiori());
+		// the pages name the day they are asked on: both are asked on one
+		LocalDate day;
+		List<String> served;
+		List<String> shiori;
+		do {
+			day = LocalDate.now();
+			served = served(backend, workDir);
+			shiori = expected.shiori(day);
+		}
+		while (!day.equals(LocalDate.now()));
+		assertThat(statuses(shiori)).isEqualTo(SHIORI_STATUSES);
+		assertThat(served).isEqualTo(shiori);
 	}
 
 	/**
@@ -707,9 +732,10 @@ class ClPostgresE2eTest {
 			SHIORI_PROJECT.sourcePath().forEach(root -> shioriClassPath.add(root.toString()));
 			shioriClassPath.addAll(jars);
 			printed = new UnderTheJdk(runSuccessfully(dir, JAVA, "-cp", classPath, "Ladder"),
-					runSuccessfully(dir, databaseUrl(hostAddress()), JAVA, "-cp", classPath, "jdbc.Notes"),
-					serve(dir, "jdk", List.of(JAVA, "-cp", String.join(java.io.File.pathSeparator, shioriClassPath),
-							"com.example.shiori.Shiori")));
+					runSuccessfully(dir, databaseUrl(hostAddress()), JAVA, "-cp", classPath, "jdbc.Notes"), dir,
+					List.of(JAVA, "-cp", String.join(java.io.File.pathSeparator, shioriClassPath),
+							"com.example.shiori.Shiori"),
+					new java.util.HashMap<>());
 			underTheJdk = printed;
 		}
 		return printed;
@@ -760,6 +786,7 @@ class ClPostgresE2eTest {
 	private static List<String> serve(Path dir, String leg, List<String> command) throws Exception {
 		String database = "shiori_" + leg;
 		ExecResult made = POSTGRES.execInContainer("psql", "-U", "postgres", "-c",
+				"drop database if exists " + database + " with (force)", "-c",
 				"create database " + database + " owner trustuser");
 		assertThat(made.getExitCode()).as("%s", made.getStderr()).isZero();
 		Path out = dir.resolve("shiori.out");

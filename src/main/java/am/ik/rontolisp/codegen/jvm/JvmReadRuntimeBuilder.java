@@ -524,10 +524,11 @@ final class JvmReadRuntimeBuilder {
 		// The PATHNAME layout is not a #S-readable type (its literal syntax is #P,
 		// which resolves through the fixed layout, never through this directory) --
 		// and its %PATHNAME tag carries neither name prefix, so it must not be
-		// shoehorned into the pkg/member split below.
+		// shoehorned into the pkg/member split below. Nor is a bare one
+		// (LispLayout.bare).
 		List<LispLayout> layouts = new ArrayList<>();
 		for (LispLayout layout : registry.layouts().values()) {
-			if (layout.kind() != LispLayout.Kind.PATHNAME) {
+			if (layout.kind() != LispLayout.Kind.PATHNAME && !layout.bare()) {
 				layouts.add(layout);
 			}
 		}

@@ -53,6 +53,19 @@ public final class Where {
                 frame.substring(dot + 1, open), frame.substring(open + 1), mark & 0xFFFF) };
     }
 
+    // The frame a walk of the stack finds running in a run: the code that calls a mock,
+    // where that is not of the run's own files (JavaLowering.MOCK_MARK), else theirs.
+    public static StackTraceElement[] running() {
+        Throwable here = new Throwable();
+        int mark = calling();
+        if (mark != 0) {
+            mark(here, mark);
+        }
+        return frames(here);
+    }
+
+    private static native int calling();
+
     // The line AssertJ ends a failure's message with, "at Class.method(Class.java:12)" --
     // the class by its binary name in its package and the file named after it, as
     // measured --, or null where none is written: a failure with no message, with no

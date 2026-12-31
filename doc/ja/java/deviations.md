@@ -60,9 +60,8 @@ JDK は `false false true` を表示します。
 場合か、コンパイラが unchecked と警告するキャストを通した場合だけです。その値は、言語仕様では
 `ClassCastException` になる箇所でも、そのまま使われます。`Integer` に対する `length()` や、
 ラムダとしての呼び出しのように、その値では行えない操作は `ClassCastException` を投げます。ただし、
-クラスも実装しているインターフェースを通した呼び出しと、引数の数が異なるラムダの呼び出しは
-`RuntimeException`、`boolean` として読んだ値は `NullPointerException` になり、`.wasm` モジュールは
-トラップで止まることがあります。
+引数の数が異なるラムダの呼び出しは `RuntimeException`、`boolean` として読んだ値は
+`NullPointerException` になり、`.wasm` モジュールはトラップで止まることがあります。
 [起動処理をコンパイル時に実行したモジュール](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)では、
 そのような値を渡されたメソッドが、代わりにエラーで止まることがあります。型変数へのキャストはその境界を、
 型引数付きの型へのキャストはそのクラスを検査します。呼び出しが名指すメソッドより狭い型を取る
@@ -226,8 +225,9 @@ JDK のスタックトレースがクラスのソースファイルを示すの�
 `main` が呼ばれたあとに限ります。返すのは、`main` を宣言するクラスの名前、メソッドの名前、
 `RETAIN_CLASS_REFERENCE` を指定して作ったウォーカーにはそのクラスです。ファイル名、行番号、
 バイトコードの位置は返しません。ほかのスレッド、テストの実行、`main` で起動しないプログラムでは
-フレームを 1 つもたどりません。ライブラリはこの方法でプログラムの開始クラスを見つけます
-（Spring Boot の `SpringApplication`）。
+フレームを 1 つもたどりません。[モック](testing.md#mockito)のあるテストの実行では、ウォーカーを
+呼び出したコードのフレームと、テスト自身のフレームをたどります。ライブラリはこの方法でプログラムの
+開始クラスを見つけます（Spring Boot の `SpringApplication`）。
 
 ```java
 public class Uncaught {

@@ -90,15 +90,17 @@ final class JavaClasses {
 	 * does not have is refused by name, and no file of the program is looked for. Beside
 	 * {@code java} and {@code javax}, the Java SE modules export {@code org.w3c.dom},
 	 * {@code org.xml.sax} ({@code java.xml}) and {@code org.ietf.jgss}
-	 * ({@code java.security.jgss}) and their subpackages. Mockito's are refused so too,
-	 * wherever they are, and Byte Buddy's where the program's own AssertJ names them for
-	 * its soft assertions ({@link #instead}).
+	 * ({@code java.security.jgss}) and their subpackages. Byte Buddy's are refused so too
+	 * where the program's own AssertJ names them for its soft assertions, or its Mockito
+	 * for the mocks it would make ({@link #instead}), and Mockito's where the program has
+	 * no mocks ({@link JavaMocks#idle}).
 	 */
 	boolean isPlatform(String name) {
 		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith(SERVER_PACKAGE + ".")
 				|| name.startsWith("org.w3c.dom.") || name.startsWith("org.xml.sax.")
-				|| name.startsWith("org.ietf.jgss.") || name.startsWith(MOCKITO)
-				|| (this.ownAssertj ? name.startsWith(BYTE_BUDDY) : testLibrary(name));
+				|| name.startsWith("org.ietf.jgss.") || (!this.ownAssertj && testLibrary(name))
+				|| (name.startsWith(BYTE_BUDDY) && (this.ownAssertj || this.mocks.any()))
+				|| (name.startsWith(JavaMocks.MOCKITO) && this.mocks.idle());
 	}
 
 	/**
@@ -107,7 +109,8 @@ final class JavaClasses {
 	 * refused by name and looked for on no source path -- unless the program's AssertJ is
 	 * its own ({@link #ownAssertj}), when both are read from the source path, opentest4j
 	 * as the class path of a run on a JDK has it. JUnit Jupiter is not one of them: it is
-	 * the program's own dependency, read from its source path ({@link #junitMissing}).
+	 * the program's own dependency, read from its source path
+	 * ({@link #dependencyMissing}), and so is Mockito.
 	 */
 	private static boolean testLibrary(String name) {
 		return name.startsWith(ASSERTJ) || name.startsWith(OPENTEST4J);
@@ -116,8 +119,6 @@ final class JavaClasses {
 	private static final String ASSERTJ = "org.assertj.core.";
 
 	private static final String OPENTEST4J = "org.opentest4j.";
-
-	private static final String MOCKITO = "org.mockito.";
 
 	private static final String BYTE_BUDDY = "net.bytebuddy.";
 
@@ -163,57 +164,27 @@ final class JavaClasses {
 
 	/**
 	 * What is said behind the refusal of a class of a test library, or of a member of
-	 * one: what reads the whole of AssertJ, and why no run has Mockito -- its mocks are
-	 * of classes it makes while the tests run, so its sources would compile and every
-	 * mock fail.
+	 * one: what reads the whole of AssertJ, why no run has Byte Buddy, and which has
+	 * Mockito.
 	 */
 	private static String instead(@Nullable String className) {
 		if (className != null && className.startsWith(ASSERTJ)) {
 			return OWN_ASSERTJ_ANSWERS;
 		}
-		if (className != null && className.startsWith(MOCKITO)) {
-			return NO_MOCKS;
-		}
 		if (className != null && className.startsWith(BYTE_BUDDY)) {
 			return ": Byte Buddy makes a class while the tests run, which a compiled program cannot";
+		}
+		if (className != null && className.startsWith(JavaMocks.MOCKITO)) {
+			return ": a run of tests has Mockito where a file of theirs names it";
 		}
 		return "";
 	}
 
-	private static final String NO_MOCKS = ": Mockito makes the class of a mock while the tests run, which a compiled "
-			+ "program cannot";
-
-	/**
-	 * Whether an annotation type of a library asks for a mock: its file, or the one of
-	 * the type of an element of it, imports a class of Mockito's. What makes the mock is
-	 * the library's code, whose statements naming Mockito throw where they run.
-	 */
-	boolean mocks(JavaClass annotation) {
-		if (importsMockito(annotation)) {
-			return true;
-		}
-		for (JavaClass.Method element : annotation.methods) {
-			JavaType type = element.returnType;
-			while (type instanceof ArrayType array) {
-				type = array.element();
-			}
-			if (type instanceof ClassType named && importsMockito(named.declaration())) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	private boolean importsMockito(JavaClass declaration) {
+	/** Whether the file of a class of a library imports a class of some packages. */
+	boolean imports(JavaClass declaration, String packages) {
 		JavaClass top = declaration.topLevel();
 		return top.source != null && top.source.dependency()
-				&& unit(top).tree().imports().stream().anyMatch(each -> each.name().startsWith(MOCKITO));
-	}
-
-	/** The refusal of an annotation that asks for a mock ({@link #mocks}). */
-	LispReadException mocking(Unit unit, int pos, JavaClass annotation) {
-		return error(unit.source(), pos, "the annotation " + annotation.name
-				+ " is not supported by the experimental Java subset yet" + NO_MOCKS);
+				&& unit(top).tree().imports().stream().anyMatch(each -> each.name().startsWith(packages));
 	}
 
 	/**
@@ -229,15 +200,25 @@ final class JavaClasses {
 	private static final String JUNIT_JUPITER = "org.junit.jupiter.";
 
 	/**
-	 * What is said of a class of JUnit Jupiter where its artifact is on no root of the
-	 * source path: its API is the program's own dependency, which the program is compiled
-	 * with from its sources ({@code .kb/java-frontend.md}, "Tests of a program"), and the
-	 * coordinate that brings what the file imports of it -- the parameterized tests',
-	 * which bring the API, where it imports any of theirs. {@code null} for a class of no
-	 * package of JUnit Jupiter's, and for one the artifact on the source path lacks,
-	 * which is a class of another version.
+	 * What is said of a class of JUnit Jupiter or of Mockito where its artifact is on no
+	 * root of the source path: its API is the program's own dependency, which the program
+	 * is compiled with from its sources ({@code .kb/java-frontend.md}, "Tests of a
+	 * program"), and the coordinate that brings what the file imports of it -- the
+	 * parameterized tests', which bring the API, where it imports any of theirs.
+	 * {@code null} for a class of no package of theirs, and for one the artifact on the
+	 * source path lacks, which is a class of another version.
 	 */
-	private @Nullable String junitMissing(String qualified, Unit unit) {
+	@Nullable String dependencyMissing(String qualified, Unit unit) {
+		if (qualified.startsWith(JavaMocks.MOCKITO)) {
+			boolean extension = qualified.startsWith(JavaMocks.MOCKITO + "junit.jupiter.");
+			return onSourcePath(
+					extension ? JavaMocks.MOCKITO + "junit.jupiter.MockitoExtension" : JavaMocks.FACTORY) != null
+							? null
+							: "the class " + qualified
+									+ " is not on the source path: Mockito is a dependency of the program, "
+									+ "compiled from its sources (--java-source-dep org.mockito:"
+									+ (extension ? "mockito-junit-jupiter" : "mockito-core") + ":VERSION)";
+		}
 		if (!qualified.startsWith(JUNIT_JUPITER)) {
 			return null;
 		}
@@ -257,8 +238,8 @@ final class JavaClasses {
 	 * The qualified name a simple name no class has is read as: what a file's single-type
 	 * import names, else the name in a package of AssertJ's the file imports on demand
 	 * whose class of it the program's own has and the library's part lacks, else in one
-	 * of JUnit Jupiter's (so that {@link #junitMissing} can say where it is), else the
-	 * name.
+	 * of Mockito's or JUnit Jupiter's (so that {@link #dependencyMissing} can say where
+	 * it is), else the name.
 	 */
 	private String missingName(String name, Unit unit) {
 		Import imported = unit.imports().get(name);
@@ -272,7 +253,9 @@ final class JavaClasses {
 			}
 		}
 		for (String onDemand : unit.onDemand()) {
-			if (onDemand.startsWith(JUNIT_JUPITER) && name.indexOf('.') < 0) {
+			if ((onDemand.startsWith(JUNIT_JUPITER)
+					|| ((onDemand + ".").startsWith(JavaMocks.MOCKITO) && !this.mocks.any()))
+					&& name.indexOf('.') < 0) {
 				return onDemand + "." + name;
 			}
 		}
@@ -381,6 +364,9 @@ final class JavaClasses {
 
 	/** The program's proxy classes ({@code java.lang.reflect.Proxy}). */
 	final JavaProxies proxies = new JavaProxies(this);
+
+	/** The classes of the program's mocks. */
+	final JavaMocks mocks = new JavaMocks(this);
 
 	private final Map<String, JavaClass> lispNames = new HashMap<>();
 
@@ -1131,7 +1117,7 @@ final class JavaClasses {
 	boolean session;
 
 	/** Where the files of the program's source tree are read. */
-	private final JavaFiles files;
+	final JavaFiles files;
 
 	/**
 	 * Whether the program's AssertJ is read from the source path as its own, where else
@@ -1621,8 +1607,9 @@ final class JavaClasses {
 				// an annotation type of the packages the library has a part of
 				throw unsupported(unit.source(), written.pos(), "the class " + qualified);
 			}
-			String junit = junitMissing(qualified, unit);
-			throw error(unit.source(), written.pos(), junit != null ? junit : "cannot find symbol: class " + name);
+			String dependency = dependencyMissing(qualified, unit);
+			throw error(unit.source(), written.pos(),
+					dependency != null ? dependency : "cannot find symbol: class " + name);
 		}
 		if (!type.isAnnotation) {
 			throw error(unit.source(), written.pos(),
@@ -1813,8 +1800,8 @@ final class JavaClasses {
 			if (isPlatform(typeName)) {
 				throw missing(unit.source(), at, "the class " + typeName, typeName);
 			}
-			String junit = junitMissing(typeName, unit);
-			throw error(unit.source(), at, junit != null ? junit
+			String dependency = dependencyMissing(typeName, unit);
+			throw error(unit.source(), at, dependency != null ? dependency
 					: "cannot find symbol: class " + typeName.substring(typeName.lastIndexOf('.') + 1));
 		}
 		accessible(type, unit, at);
@@ -1897,7 +1884,7 @@ final class JavaClasses {
 	 * another package, as a compiler does.
 	 */
 	void accessible(JavaClass type, Unit from, int pos) {
-		if (this.proxies.wrote(from.source().file())) {
+		if (this.proxies.wrote(from.source().file()) || this.mocks.wrote(from.source().file())) {
 			// a proxy class names its interfaces' types as a JVM links them, by no access
 			return;
 		}
@@ -2274,7 +2261,7 @@ final class JavaClasses {
 				above.add(made.superclass);
 			}
 			for (JavaClass parent : above) {
-				if (parent.isFinal && !(parent.isEnum && made.isLocal)) {
+				if (parent.isFinal && !(parent.isEnum && made.isLocal) && !this.mocks.wrote(source.file())) {
 					throw error(source, declaration(made).pos(), "cannot inherit from final " + parent.simpleName());
 				}
 				if (!parent.isSealed || parent.isEnum) {
@@ -3345,8 +3332,8 @@ final class JavaClasses {
 		if (platform != null) {
 			throw platform;
 		}
-		String junit = junitMissing(qualified, unit);
-		throw new NotFound(junit != null ? junit : "cannot find symbol: class " + name,
+		String dependency = dependencyMissing(qualified, unit);
+		throw new NotFound(dependency != null ? dependency : "cannot find symbol: class " + name,
 				SourceLocation.at(unit.source().file(), pos, unit.source().text()));
 	}
 
@@ -3390,18 +3377,23 @@ final class JavaClasses {
 		if (platform != null) {
 			return platform;
 		}
-		String junit = imported == null ? null : junitMissing(imported.name(), unit);
-		if (junit == null && imported != null && unit.source().dependency()) {
+		String dependency = imported == null ? null : dependencyMissing(imported.name(), unit);
+		if (dependency == null && imported != null && unit.source().dependency()) {
 			// a class a library imports that no root has
 			return new Missing("cannot find symbol: class " + imported.name(),
 					SourceLocation.at(unit.source().file(), pos, unit.source().text()), NO_CLASS, imported.name());
 		}
-		return error(unit.source(), pos, junit != null ? junit : "cannot find symbol: variable " + name);
+		return error(unit.source(), pos, dependency != null ? dependency : "cannot find symbol: variable " + name);
 	}
 
 	/** The table's class of a qualified name, or {@code null}: no file is read for it. */
 	@Nullable JavaClass inTable(String name) {
 		return this.classes.get(name);
+	}
+
+	/** The file a root of the source path has of a class, or {@code null}. */
+	JavaFiles.@Nullable Source onSourcePath(String name) {
+		return this.files.library(name.replace('.', '/') + ".java");
 	}
 
 	/** The class of a qualified name: one declared already, or one of the library. */
@@ -3444,7 +3436,8 @@ final class JavaClasses {
 		this.methodParameters = List.of();
 		this.declaringLibrary++;
 		try {
-			declare(this.trees.parse(text, path, simpleName), new Source(path, text, JavaClass.Origin.LIBRARY));
+			declare(this.trees.parse(text, path, simpleName), new Source(path, text,
+					name.equals(JavaMocks.MOCKS) ? JavaClass.Origin.DEPENDENCY : JavaClass.Origin.LIBRARY));
 		}
 		finally {
 			this.declaringLibrary--;
@@ -3711,6 +3704,10 @@ final class JavaClasses {
 
 	private List<Located> locate(String name, boolean tree, boolean first) {
 		List<Located> found = new ArrayList<>();
+		byte[] plugin = this.mocks.plugin(name);
+		if (plugin != null) {
+			found.add(new Located(name, false, plugin));
+		}
 		byte[] own = tree ? treeResource(name) : null;
 		if (own != null) {
 			// the tree's directory is named with its slash
@@ -3733,6 +3730,37 @@ final class JavaClasses {
 			}
 		}
 		return List.copyOf(first && found.size() > 1 ? found.subList(0, 1) : found);
+	}
+
+	/**
+	 * The lines of the files right below a directory of the roots of the source path and
+	 * of the source tree, a {@code #} starting a comment.
+	 */
+	List<String> lines(String directory) {
+		List<byte @Nullable []> files = new ArrayList<>();
+		for (int root = 0; root < this.files.libraryRoots(); root++) {
+			for (String entry : java.util.Objects.requireNonNullElse(this.files.libraryListing(root, directory),
+					List.<String>of())) {
+				files.add(entry.endsWith("/") ? null : this.files.libraryResource(root, directory + entry));
+			}
+		}
+		List<String> tree = this.entry == null ? this.files.treeListing(directory)
+				: this.files.findListing(this.entry, this.root + directory);
+		for (String entry : java.util.Objects.requireNonNullElse(tree, List.<String>of())) {
+			files.add(entry.endsWith("/") ? null : treeResource(directory + entry));
+		}
+		List<String> lines = new ArrayList<>();
+		for (byte[] octets : files) {
+			if (octets != null) {
+				for (String line : new String(octets, StandardCharsets.UTF_8).split("\\R")) {
+					String named = line.replaceFirst("#.*", "").strip();
+					if (!named.isEmpty()) {
+						lines.add(named);
+					}
+				}
+			}
+		}
+		return lines;
 	}
 
 	/**
@@ -3891,6 +3919,11 @@ final class JavaClasses {
 	private void select(boolean tree, JavaResourceTable.Selection written, JavaResourceTable.Selection resolved,
 			boolean directories, String selection) throws JavaResourceTable.Bounded {
 		if (!this.selections.contains("R " + selection)) {
+			if (this.mocks.any()) {
+				// what Mockito finds its plugins by, before any place of the program's
+				this.carried.select(JavaResourceTable.PLUGINS, 'J', JavaMocks::plugins, this.mocks::plugin, written,
+						null, "Mockito");
+			}
 			for (int i = 0; i < this.files.libraryRoots(); i++) {
 				int root = i;
 				boolean archive = this.files.libraryArchive(root);
@@ -4239,7 +4272,7 @@ final class JavaClasses {
 	/**
 	 * The {@code .java} files of the program's source tree, by their paths below its top.
 	 */
-	private Map<String, JavaFiles.Source> treeSources() {
+	Map<String, JavaFiles.Source> treeSources() {
 		Map<String, JavaFiles.Source> known = this.treeSources;
 		if (known != null) {
 			return known;
@@ -4862,6 +4895,7 @@ final class JavaClasses {
 		for (JavaFiles.Source document : repositoryMetadata()) {
 			resources.addAll(JavaReachabilityMetadata.resources(document.path(), document.text()));
 		}
+		resources.addAll(this.mocks.resources());
 		this.resourcesDeclared = declared[0];
 		this.metadataResources = List.copyOf(resources);
 		List<JavaReachabilityMetadata.Glob> counted = new ArrayList<>();

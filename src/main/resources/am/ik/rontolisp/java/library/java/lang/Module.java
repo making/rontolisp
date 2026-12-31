@@ -31,6 +31,17 @@ public final class Module {
         return loader;
     }
 
+    // an unnamed module reads every module; a program's class is never of java.base
+    public Module addReads(Module other) {
+        if (other == null) {
+            throw new NullPointerException();
+        }
+        if (isNamed()) {
+            throw new IllegalCallerException(ClassLoader.getSystemClassLoader().getUnnamedModule() + " != " + this);
+        }
+        return this;
+    }
+
     public String toString() {
         return name != null ? "module " + name : "unnamed module @" + Integer.toHexString(hashCode());
     }

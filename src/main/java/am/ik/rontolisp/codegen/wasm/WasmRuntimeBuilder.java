@@ -808,7 +808,8 @@ final class WasmRuntimeBuilder {
 	 * Pushes whether {@code equal} compares the instance in {@code local} by identity:
 	 * its layout record's kind is a structure's or a CLOS class's
 	 * ({@link WasmInstanceLayouts#KIND_STRUCT}, {@link WasmInstanceLayouts#KIND_CLASS}),
-	 * and it is not of the address-keyed layout, whose first slot is its identity.
+	 * or it is a bare structure's, and it is not of the address-keyed layout, whose first
+	 * slot is its identity.
 	 */
 	static void emitComparesByIdentity(WasmWriter w, int local, int instanceTypeIndex, int[] keyedLayout,
 			WasmInstanceLayouts.Format layoutFormat) {
@@ -816,7 +817,16 @@ final class WasmRuntimeBuilder {
 		layoutFormat.kind(w);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmInstanceLayouts.KIND_PATHNAME);
-		w.write(Instruction.I32_LT_U);
+		if (layoutFormat.bare()) {
+			// neither of the two kinds between a class's and a bare structure's
+			w.write(Instruction.I32_SUB);
+			w.write(Instruction.I32_CONST);
+			w.writeSignedLeb128(WasmInstanceLayouts.KIND_OPAQUE - WasmInstanceLayouts.KIND_PATHNAME);
+			w.write(Instruction.I32_GT_U);
+		}
+		else {
+			w.write(Instruction.I32_LT_U);
+		}
 		if (keyedLayout.length > 0) {
 			emitLayoutIs(w, local, instanceTypeIndex, keyedLayout);
 			w.write(Instruction.I32_EQZ);
@@ -872,7 +882,9 @@ final class WasmRuntimeBuilder {
 	 * Pushes the slot count the LAYOUT record of the instance in {@code local} declares,
 	 * not its slots array's length: the cells a layout reserves past its slots
 	 * (change-class room, a Gray input stream's parked {@code unread-char}) are no part
-	 * of the value {@code _equal} compares and {@code _hash} folds.
+	 * of the value {@code _equal} compares and {@code _hash} folds. An instance
+	 * {@link #emitComparesByIdentity} does not tell has a count, a word being a
+	 * structure's.
 	 */
 	static void pushLayoutSlotCount(WasmWriter w, int local, int instanceTypeIndex,
 			WasmInstanceLayouts.Format layoutFormat) {
@@ -881,7 +893,7 @@ final class WasmRuntimeBuilder {
 	}
 
 	/** Pushes the slot array of the instance in {@code local}, cast to $buckets. */
-	private static void instanceSlots(WasmWriter w, int local, int instanceTypeIndex) {
+	static void instanceSlots(WasmWriter w, int local, int instanceTypeIndex) {
 		instanceField(w, local, instanceTypeIndex, 1);
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
@@ -1959,7 +1971,8 @@ final class WasmRuntimeBuilder {
 		w.writeUnsignedLeb128(elementFunc);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);
-		// kind == OPAQUE (the %STREAM value): "#<NAME>" with NO slots in either escape
+		// kind == OPAQUE (the %STREAM value), or a bare structure's: "#<NAME>" with NO
+		// slots in either escape
 		// mode. The HANDLE slot is backend-local (a WASI fd, a table index, a wasm
 		// linear-memory address) and must never reach the output
 		// (.kb/emitted-output-determinism.md); same text as the async #<STREAM> tag and
@@ -1968,15 +1981,13 @@ final class WasmRuntimeBuilder {
 		emitLayoutKind(w, addrSlot, layoutFormat);
 		w.write(Instruction.I32_CONST);
 		w.writeSignedLeb128(WasmInstanceLayouts.KIND_OPAQUE);
-		w.write(Instruction.I32_EQ);
+		w.write(layoutFormat.bare() ? Instruction.I32_GE_U : Instruction.I32_EQ);
 		w.write(Instruction.IF, 0x40);
 		emitWriteString(w, openClass);
-		getLocal(w, addrSlot);
-		layoutFormat.nameOffset(w);
-		getLocal(w, addrSlot);
-		layoutFormat.nameLength(w);
-		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+		layoutFormat.name(w, record -> getLocal(record, addrSlot), type -> type.write(0x40), text -> {
+			text.write(Instruction.CALL);
+			text.writeUnsignedLeb128(WasmLispCompiler.FUNC_WRITE_STR);
+		});
 		emitWriteString(w, closeClass);
 		w.write(Instruction.RETURN);
 		w.write(Instruction.END);

@@ -409,10 +409,12 @@ Caused by: " (%substring line 27 (length line)))
          (if (or (char= c quote) (char= c #\\)) (write-char #\\ out))
          (write-char c out))))
 
-(defun rontolisp::%java-no-receiver (object signature)
-  (if (null object)
-      (rontolisp::%java-npe)
-      (error "~A has no implementation for its receiver" signature)))
+;; A call of a method no class of its receiver has: the receiver is null, or a value an
+;; unchecked type argument let through.
+(defun rontolisp::%java-no-receiver (object)
+  (if object
+      (rontolisp::%java-raise "java.lang.ClassCastException" nil)
+      (rontolisp::%java-npe)))
 
 ;; new T[n]: a negative length is the language's exception.
 (defun rontolisp::%java-array-length (n)
@@ -839,8 +841,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; A table answering data of each class object the tables over them test is a text read
 ;; where the program runs (JavaLowering.placed): its first character the count of digits
 ;; a number is written with, from #\0; then numbers, each in that many digits of a base of
-;; 64 from #\0. A text of lines has, for the places from 1 to its count, where each
-;; place's line ends among the lines, then the lines one after another.
+;; 64 from #\0. A text of lines, one of each place from 1 to its count, has the count of
+;; the places of a group, then where the lines of each group behind the first begin among
+;; the lines, then each line and a #\Newline.
 
 ;; The number at INDEX, from 0, of a text's numbers.
 (defun rontolisp::%java-text-number (text index)
@@ -979,12 +982,22 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-text-line (text place count)
   (declare (type (signed-byte 32) place count))
   (if (and (> place 0) (<= place count))
-      (let ((lines (+ 1 (* count (- (char-code (char text 0)) 48))))
-            (start
-             (if (> place 1) (rontolisp::%java-text-number text (- place 2)) 0))
-            (end (rontolisp::%java-text-number text (- place 1))))
-        (declare (type (signed-byte 32) lines start end))
-        (if (< start end) (subseq text (+ lines start) (+ lines end)) nil))
+      (let* ((group (rontolisp::%java-text-number text 0))
+             (before (- place 1))
+             (groups (truncate before group))
+             (skipped (- before (* groups group)))
+             (at
+              (+ 1
+               (* (truncate (+ count group -1) group)
+                  (- (char-code (char text 0)) 48))
+               (if (> groups 0) (rontolisp::%java-text-number text groups) 0))))
+        (declare (type (signed-byte 32) group before groups skipped at))
+        (while (> skipped 0)
+          (setq at (+ 1 (rontolisp::%java-index-of-char text 10 at)))
+          (setq skipped (- skipped 1)))
+        (let ((end (rontolisp::%java-index-of-char text 10 at)))
+          (declare (type (signed-byte 32) end))
+          (if (< at end) (subseq text at end) nil)))
       nil))
 
 ;; The annotations of a class of the JDK or of a member, read off the class's LINE

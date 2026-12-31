@@ -4074,7 +4074,7 @@ public final class ClosRegistry {
 	 */
 	public void registerStruct(String structName, @Nullable String parentName, List<String> slotBaseNames,
 			List<LispVal> initforms) {
-		registerStruct(structName, parentName, slotBaseNames, initforms, false);
+		registerStruct(structName, parentName, slotBaseNames, initforms, false, false);
 	}
 
 	/**
@@ -4086,9 +4086,11 @@ public final class ClosRegistry {
 	 * @param slotBaseNames the package-stripped slot names (parent slots first)
 	 * @param initforms the slot initforms, in the same order
 	 * @param namedKeys whether the header asks for named keys
+	 * @param bare whether it asks for instances printing as the type's name alone
+	 * ({@link LispNames#DEFSTRUCT_BARE})
 	 */
 	public void registerStruct(String structName, @Nullable String parentName, List<String> slotBaseNames,
-			List<LispVal> initforms, boolean namedKeys) {
+			List<LispVal> initforms, boolean namedKeys, boolean bare) {
 		this.hierarchyVersion++;
 		String key = normalize(structName);
 		noteTypeDefined(key);
@@ -4133,6 +4135,9 @@ public final class ClosRegistry {
 				: this.layoutsByTag.get(this.structTags.get(normalize(parentName)));
 		if (namedKeys || (parent != null && parent.namedKeys())) {
 			layout = layout.withNamedKeys();
+		}
+		if (bare) {
+			layout = layout.asBare();
 		}
 		this.layoutsByTag.put(layout.tag(), layout);
 		placesMoved();

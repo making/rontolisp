@@ -1814,6 +1814,11 @@ k 1 - -
 k 1 java.lang.String -
 k 1 java.lang.String,java.lang.Throwable -
 k 1 java.lang.Throwable -
+C java.lang.IllegalCallerException 1 java.base java.lang.RuntimeException -
+k 1 - -
+k 1 java.lang.String -
+k 1 java.lang.String,java.lang.Throwable -
+k 1 java.lang.Throwable -
 C java.lang.IllegalMonitorStateException 1 java.base java.lang.RuntimeException -
 k 1 - -
 k 1 java.lang.String -

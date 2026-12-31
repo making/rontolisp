@@ -47,6 +47,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `:include`; a field named as one above it is the slot `name%n`
   (`JavaClass.Field.slot`), the static type it is read through picking the accessor (`super.x` is
   `this` typed as the class above). A constructor doing nothing is never called.
+- **A program that is Java alone has bare structures** (`(:%bare)`, `JavaLowering.isJavaAlone`: no session, no
+  file Common Lisp loads, no `native` method of a class of the program; 2026-12-30): `toString` prints its
+  objects, so the names of the fields are no data ([instance-syntax.md](instance-syntax.md), "A bare
+  structure"). Where Common Lisp meets an object it prints with its slots, and `json-stringify` reads them.
 - **A structure's header ends `(:%unnamed-miss)`** ([defstruct.md](defstruct.md), "Accessors
   check their object"; 2026-12-10): a field read or written through null is the table's
   `NullPointerException` whatever the field, so no accessor's failure names it or its class. What
@@ -93,7 +97,9 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   class it uses is refused.
 - **The program is closed, so a call is direct when it can be**: one body under the receiver's
   static type is a plain call, several a `cond` over the structure predicates, deepest owner
-  first, ending in `%java-no-receiver`; a receiver that can be a lambda is tested by `functionp`
+  first, ending in `%java-no-receiver` -- null is a `NullPointerException`, a value an unchecked type
+  argument let through a `ClassCastException` with no message, as where a field is read, so no method's
+  signature is data (2026-12-30: spring-di at the size level 948,606 / 578,389 -> 940,441 / 570,792 raw / gzip -9); a receiver that can be a lambda is tested by `functionp`
   first ("Lambdas" below). `super.m()` and a `private` method are direct.
 - **Overloads** go by the arguments fitting with no boxing, else with it, else as variable arity
   elements, then the one whose parameters convert to every other's, else
@@ -2900,6 +2906,12 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   are 5.0 KB of wasm (`%java-array-read` 2.7 KB): a table of fewer arms is smaller as arms.
   java-spec with every such table a text (the threshold 1): the JDK's lines on the four
   backends.
+  **A text of lines has where each group of places begins, not where each line does** (2026-12-30,
+  `linesText`; `%java-text-line`, `Types.line`): 3 digits a place were what no compressor takes. A line is found
+  behind the newlines of its group in front of it, by the backend's own search (`%java-index-of-char`): 16
+  places a group at the size levels, where spring-di is 940,441 / 570,792 -> 937,038 / 567,263, and one
+  elsewhere: 4 would be 15,316 B less of spring-di there, and took a loop over generic signatures from
+  0.140 to 0.170 s of CPU.
   **Rejected (2026-12-08): a text's words written each as one character** (U+0100 up, the
   word at its code less 255 of a text of the words; `%java-text-line`'s three tables over 1
   KB saved): the lines repeat names (`toString` 646 times among Spring's declared methods),
@@ -5388,12 +5400,7 @@ its packages). On the command line the user puts them there.
 - **A proxy the test asks for**: `ApplicationEvents` is a JDK proxy made where the test runs, which
   the engine's hints do not name, so `SpringTestAot` registers a proxy of every interface a test
   class asks a bean of (an `@Autowired` field, a parameter of a constructor or a method).
-- **Mockito is refused by name** wherever it is (`JavaClasses.isPlatform`, `instead`): its sources
-  compile, and every mock would fail where it makes its class. A name looked for by reflection is
-  not found, so Spring's listener resetting mocks does nothing, as on a class path without it. An
-  annotation of a library's that asks for a mock (`@MockitoBean`; `JavaClasses.mocks`: its file, or
-  the file of an element's type, imports Mockito) is refused where it is written: what makes the
-  mock is the library's code, which failed only where the context was made, after the whole compile.
+- **`@MockitoBean` and `@MockitoSpyBean`** are "Mocks" below.
 - **What the test's libraries needed of the JDK's library**: `Properties.load` storing through
   `put` (Spring's subclass overrides it), `ProxySelector`, `SourceVersion`, the types of
   `javax.xml.transform` a field or a signature names, a class literal of an absent class kept as
@@ -5405,6 +5412,73 @@ its packages). On the command line the user puts them there.
 - **json-smart's writers override `<E extends T> void write(E, ..)` of `Writer<T>`**: such a
   parameter's erasure is the one of the type the class gives `T` (`JavaLowering.erased`), in the
   method implemented as in the call.
+
+## Mocks (2026-12-31)
+
+**Invariant: a test written against Mockito passes, or fails with Mockito's words, as under a JDK,
+its Mockito compiled from the program's own source path; what no class written before the program
+runs can do is refused where it runs, by name.** Nothing of the program's says how. Pinned on five
+legs by the `tests:` case `mockito-s-mocks-do-in-a-compiled-run-what-they-do-under-a-jdk`, whose
+text is Mockito 5.24.0's run of the files on JDK 25, and by
+`JavaSpecE2eTest#whatARunOfTestsDoesNotRunIsRefusedByName` (no Mockito on the source path).
+
+- **Where it plugs in**: Mockito's public `org.mockito.plugins.MockMaker` and `MemberAccessor`,
+  implemented by the library's `rontolisp.internal.Mocks`, which Mockito finds as it finds any: the
+  resource `mockito-extensions/<interface>`, answered ahead of every other place's
+  (`JavaMocks.plugin`). So stubbing, verification, matchers, strictness and messages are Mockito's
+  own code. Byte Buddy is never read (`JavaClasses.isPlatform` where `mocks.any()`). The versions of
+  Mockito differ in the type arguments of those interfaces, so `Mocks` has their erased signatures
+  (run with 5.17.0, 5.23.0 and 5.24.0).
+- **One class a mocked type** (`JavaMocks`), Java source written where the program is compiled,
+  `<binary name>$MockitoMock$0` in the type's package: every method a call can find on the mock
+  hands the handler the most specific `Method` of its signature, `$real` runs the type's own. The
+  dispatch is closed-world and what is `final` is a check of the source alone, which a mock's file
+  passes (`JavaMocks.wrote`), so a final class or method is mocked. `equals` and `hashCode` are the object's
+  (measured: told to no handler), the instance is made with no constructor run
+  (`JavaMocks.allocates`, `%class-mock`), a constant field is then read from the object
+  (`JavaMocks.unset`).
+- **What is mocked is found where the program is compiled**: the annotations of the program's
+  classes that ask for a mock (`JavaMocks.asks`: `@Mock`, `@Spy`, and one of a library whose file,
+  or the file of an element's type, imports Mockito -- Spring's, by no name), what their elements
+  name, the calls of `Mockito.mock` and `spy` by their argument's `Class<T>`, by the element type of
+  the array `mock()` finds its type by (`JavaLowering.reified`), through a method's own `Class`
+  parameter (`JavaMocks.passed`), and the classes an object given to `spy` can be of. Under
+  `RETURNS_DEEP_STUBS`, `RETURNS_MOCKS` or `RETURNS_SMART_NULLS` (their name in a file of the
+  program) also what a call on a mocked type answers. Any other is an
+  `UnsupportedOperationException` naming the type.
+- **What reflection must answer** is declared as metadata would (`JavaMocks.metadata`): the plugins
+  Mockito makes by name (`MockitoPlugins.getDefaultPlugin`, measured), `Class.getModule` and
+  `Module.addReads`, which it calls by reflection on each plugin, the members of what is injected
+  into, `matches` of each argument matcher.
+- **`-> at` lines** are Mockito's reading of `StackWalker`. A run knows the test's own line
+  (`TEST_MARK`); a mock called by the code under test is told by `MOCK_MARK` (`%java-mock-at`): the
+  caller's frame, set around a call of a mocked type's method in code that is not the tests' and
+  0 after it. Mockito's strict stubs compare those files
+  (`PotentialStubbingProblem` only where the other call stands in another file than the stubbing,
+  measured).
+- **Kept different**: `getClass()` of a mock of a concrete class is the mock's own class; the
+  `Wanted` line of a class's mock is the `verify`'s, where a JDK names the first line of the mocked
+  method, whose code Mockito's inline maker changed.
+- **Refused where it runs**: static methods and constructions (`MockMaker.createStaticMock`,
+  `createConstructionMock`: such a call is bound where the program is compiled), extra interfaces,
+  enums, local and anonymous classes, sealed interfaces and abstract classes (Mockito's inline maker
+  refuses these too), a type no call names. `String`, `Class` and the boxes are refused in
+  Mockito's words, by its own `isTypeMockable`.
+- **Mockito is compiled only where the tests name it** (`JavaMocks.any`: a file of their tree, one
+  of a library such a file imports, one of the source path in its package). `spring-boot-starter-test`
+  puts its sources on every test's path and Spring's listener resetting mocks names it, which brought
+  its core into a run with no mock (a component of 19,532,000 B +93,863 raw, +27,978 gzip); there
+  (`idle`) it is refused as a class nobody has, and the listener finds none by name, as on a class
+  path without it. Pinned: `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
+- **A program without mocks is byte-identical**; the rules of reflection Mockito needs are the mocks'
+  alone, as each costs a Spring application that never asks: a called intrinsic of `Class` answers by
+  reflection (`inProgram`, spring-di +285 B raw), a class of reflection's own named by another's
+  list has its members (`jdkRow`, +157 B; without it `Module.class.getMethods()` throws a
+  `NullPointerException`), `Module`'s class object, the two frames of `StackWalker`.
+- **Measured** (this machine, load 15-30): 47 tests of Mockito alone, a component of 1,407,354 /
+  602,000 B, compiled in 44 s; four `@WebMvcTest` / `@SpringBootTest` classes with `@MockitoBean`
+  and `@MockitoSpyBean` a component of 21,469,161 / 5,547,997 B, compiled in 5:59 wall, 1,645 s
+  CPU, 12.8 GB, run in 26.5 s.
 
 ## Declarations and statements past the first slice (2026-11-17)
 
@@ -6332,7 +6406,9 @@ measured programs.
   entry form sets `%launched` (the thread and the class) only in a program naming the class
   (`walksStack`, `launchedMain`), so no other program changes; a suite, another thread and a
   static initializer of the main class walk none. Spring Boot's
-  `deduceMainApplicationClass` asks exactly that frame. A walker without
+  `deduceMainApplicationClass` asks exactly that frame. A run of tests with mocks walks two: the
+  code calling `walk`, told where it is compiled (`JavaLowering.WALKS`), and the test's own line, or
+  that of the code calling a mock ("Mocks" above). A walker without
   `RETAIN_CLASS_REFERENCE` refuses `getDeclaringClass` with a JDK's words; a stream kept past
   its walk throws a JDK's `IllegalStateException` (probe `Walk4`). Pinned: java-spec
   `the-class-named-as-the-file-starts-when-the-first-has-no-main`.
@@ -8320,7 +8396,10 @@ Four leads, each measured first (wasm):
   every region 90,405 -> 53,865 characters, one region 517 B more for the lookup. The regions
   are told by their places in the table of rules (`ZoneChanges.place`, `JavaZones.order`), not by
   their ids again, and the root's city that is the last part of the id (356 of 562) is in no
-  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. Not
+  group, so regions of one offset share one (2026-12-25, p77): 53,865 -> 37,827 characters. The city
+  is the region's own column, a mark in the names that begin with it (`JavaZoneNames.CITY`), so zones
+  of no metazone share their groups (2026-12-30): 570 groups -> 257, 37,827 -> 23,899; spring-di at the size level 937,038 / 567,263 -> 935,053 /
+  565,313 raw / gzip -9. Not
   taken: `Los_Angeles` for `Los Angeles` too (393 B less in rest-controller's packed data, but
   `String.replace` is 900 B of code in a program of one region).
 - **The names read are two tables, short and in full** (`ZoneNames.shorts0`, `fulls0`, 2026-12-25,
@@ -11374,7 +11453,7 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   stream (8.5 KB).
   - **No print site of the run time's keeps them alone** (2026-12-04; `Throws` 47,843 B, its IR
     compiled back 48,145): every print operator of such a program calls `%print-object-str`
-    (`expandPrintObjectHook`), here from `%java-raise`'s and `%java-no-receiver`'s
+    (`expandPrintObjectHook`), here from `%java-raise`'s
     `(error "~A" ..)`, the loop's `%decimal-piece`, `%struct-type-error` (the checked accessor
     in `getMessage()`), and the `:report` arms of `type-error`, `unbound-slot` and
     `no-applicable-method-error`: the readers of `%java-throwable` are generic functions over

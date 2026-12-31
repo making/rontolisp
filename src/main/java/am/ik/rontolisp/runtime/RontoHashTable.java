@@ -1032,10 +1032,11 @@ public final class RontoHashTable {
 			return exactValue(number.doubleValue());
 		}
 		// A structure or CLOS instance (its interned String[] layout {tag, printName,
-		// kind, slot...} in slot 0, kind S or C), which _equal compares by identity,
-		// folds to the list (marker tag slot-fold...), LispEquality.equalpKey's shape.
+		// kind, slot...} in slot 0, a kind of S or C first), which _equal compares by
+		// identity, folds to the list (marker tag slot-fold...), LispEquality.equalpKey's
+		// shape.
 		if (key instanceof Object[] instance && instance.length > 0 && instance[0] instanceof String[] layout
-				&& layout.length >= 3 && ("S".equals(layout[2]) || "C".equals(layout[2]))) {
+				&& layout.length >= 3 && (layout[2].startsWith("S") || layout[2].startsWith("C"))) {
 			Object slots = null;
 			for (int i = layout.length - 3; i >= 1; i--) {
 				slots = new Object[] { equalpKey(instance[i], depth - 1, gas), slots };

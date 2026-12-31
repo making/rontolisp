@@ -262,6 +262,88 @@ JUnit との違いは次のとおりです。ほかのエクステンション�
 1 行です。実行全体にわたって保持するもの (ルートのコンテキストのストアに入れたもの) を閉じられ
 なかったときは、その例外で実行が終わります。
 
+## Mockito
+
+Mockito も JUnit Jupiter と同じくプログラムの依存で、ソースからコンパイルします。
+`--java-source-dep org.mockito:mockito-junit-jupiter:VERSION` を付けると (`MockitoExtension` を
+使わないファイルなら `mockito-core` で足ります)、スタブ、検証、引数マッチャ、キャプター、厳密な
+スタブ、メッセージのどれもそのバージョンの Mockito のものになります。
+
+```console
+$ cat src/test/java/shop/CheckoutTest.java
+package shop;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class CheckoutTest {
+
+    @Mock
+    Prices prices;
+
+    @InjectMocks
+    Checkout checkout;
+
+    @Test
+    void theTotalIsMadeOfThePrices() {
+        given(this.prices.of("tea")).willReturn(450);
+        assertThat(this.checkout.total("tea", 2)).isEqualTo(900);
+        verify(this.prices).of("cup");
+    }
+
+}
+$ rontolisp test --java-source-path src/main/java \
+    --java-source-dep org.junit.jupiter:junit-jupiter-params:6.0.3 \
+    --java-source-dep org.mockito:mockito-junit-jupiter:5.24.0 src/test/java/shop/CheckoutTest.java
+Running shop.CheckoutTest
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CheckoutTest
+shop.CheckoutTest.theTotalIsMadeOfThePrices <<< FAILURE!
+
+Wanted but not invoked:
+prices.of("cup");
+-> at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+However, there was exactly 1 interaction with this mock:
+prices.of("tea");
+-> at shop.Checkout.total(Checkout.java:12)
+
+
+	at shop.CheckoutTest.theTotalIsMadeOfThePrices(CheckoutTest.java:26)
+
+Results:
+
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+```
+
+JDK では、Mockito がテストの実行中にモックのクラスを作ります。コンパイルしたプログラムには
+それができないので、テストをコンパイルするときに、モックを求めている箇所を探して、その型ごとに
+モックのクラスを作っておきます。探すのは、`@Mock`、`@Spy`、`@MockitoBean`、`@MockitoSpyBean` を
+付けたフィールドとパラメータの型、これらのアノテーションが示す型 (`types = Repo.class`)、
+`mock(Repo.class)` や `spy(Repo.class)` に渡す型 (自分の `Class<T>` パラメータをそのまま渡す
+メソッドがあれば、その呼び出しに渡す型も)、`mock()` を代入する変数の型、`spy` に渡す
+オブジェクトのクラスです。テストやビルドに書き足すものはありません。
+
+| | |
+| --- | --- |
+| モックにできるもの | インタフェース、抽象クラス、具象クラス (いずれも JDK のものを含む)、`final` のクラスとメソッド、レコード |
+| 実行した時点で、名前を挙げた `UnsupportedOperationException` になるもの | クラスの static メソッド (`mockStatic`)、オブジェクトの生成 (`mockConstruction`)、`extraInterfaces` を付けたモック、enum、ローカルクラスと匿名クラス、実行するまで決まらない型。シールされたインタフェースと抽象クラスは、JDK でも Mockito が拒否します |
+
+JDK との違いは次のとおりです。
+
+- `mock.getClass()` は、モックのために作ったクラス (`Repo$MockitoMock$0`) を返します。JDK では、
+  具象クラスのモックなら、Mockito の既定の設定では元のクラスを返します。
+- クラスのモックに対する `verify` が失敗したとき、`Wanted but not invoked:` や
+  `Never wanted here:` の下の `-> at` は、インタフェースのモックと同じく `verify` の行を示します。
+  JDK では、元のクラスのそのメソッドの最初の行を示します。
+
 ## Spring Boot のテスト
 
 Spring Boot アプリケーションのテストは、書かれたまま実行できます。Spring の TestContext
@@ -276,7 +358,7 @@ Spring Boot アプリケーションのテストは、書かれたまま実行�
 | `@JsonTest`、`@RestClientTest` | `JacksonTester` と、クライアントがリクエストを送るサーバーの代わりの `MockRestServiceServer` を使えます |
 | `@SpringJUnitConfig` | Spring だけのコンテキストです |
 | `@TestBean` | コンテキストの Bean を、テストが作るものに置き換えます |
-| `@MockitoBean`、`@Mock`、Mockito | 名前を挙げて拒否します。Mockito はテストの実行中にモックのクラスを作りますが、コンパイルしたプログラムではクラスを作れません。代わりに、テストで宣言したクラスを `@TestBean` でコンテキストに入れます |
+| `@MockitoBean`、`@MockitoSpyBean` | コンテキストの Bean を、モックまたはその Bean のスパイに置き換えます ([Mockito](#mockito)) |
 
 `@Nested` クラス、コンストラクタの `@Autowired`、`@LocalServerPort`、`@TestConfiguration`、
 `@Import`、`@ActiveProfiles`、`@TestPropertySource`、`@DynamicPropertySource`、
@@ -449,7 +531,7 @@ AssertJ との違いは次のとおりです。
 ## ないもの
 
 JUnit のアノテーションのうちテストの実行が扱わないもの、扱うアノテーションの要素のうち読まない
-もの、AssertJ のクラスや検査のうちサブセットにもソースパスにもないもの、Mockito は、ファイルを
+もの、AssertJ のクラスや検査のうちサブセットにもソースパスにもないものは、ファイルを
 コンパイルするときに名前を挙げて拒否します。黙って飛ばすことはありません。
 
 ```console

@@ -171,6 +171,12 @@ signatures have to be theirs ([java-frontend.md](java-frontend.md), "Tests of a 
   census's method names; what else is needed is asked of JUnit running under a JDK. The runner
   (`JavaTests`, `TestRun`, `TestSources`) calls JUnit's API and carries none of it; nothing of
   the JUnit Platform or of the Jupiter engine is carried.
+- **Mockito (MIT) and Byte Buddy (Apache-2.0): not in the jar, not read**, as JUnit: a run with
+  mocks compiles Mockito from the program's own source path, and the library implements its public
+  plugin interfaces (`rontolisp.internal.Mocks`). What they have to do is from Mockito's API
+  documentation, `javap` and probes of Mockito 5.24.0 on JDK 25
+  ([java-frontend.md](java-frontend.md), "Mocks"); the two messages the library says itself (an
+  abstract method run as a real one, a type no mock is of) are what those probes printed.
 - **The Clojure front end's `clojure.core` (EPL-1.0's names): not the same treatment** (judged
   by the session that did l93, not decided by the user). JUnit could leave the jar because a
   program brings the real one and the front end compiles it. `clojure.core` is the language a

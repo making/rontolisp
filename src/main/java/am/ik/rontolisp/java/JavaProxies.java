@@ -438,7 +438,7 @@ final class JavaProxies {
 	}
 
 	/** The bindings of the type parameters of an interface above a listed one. */
-	private static Map<TypeParameter, JavaType> bindings(JavaClass listed, JavaClass type, JavaTypes types) {
+	static Map<TypeParameter, JavaType> bindings(JavaClass listed, JavaClass type, JavaTypes types) {
 		ClassType view = types.asSuper(listed.self(), type);
 		return view == null ? Map.of() : types.bindings(view);
 	}
@@ -447,7 +447,7 @@ final class JavaProxies {
 	 * A method's signature, its name and what it takes erased under some bindings;
 	 * {@code into}, if any, gets the erased types.
 	 */
-	private static String key(JavaClass.Method method, Map<TypeParameter, JavaType> bindings, JavaTypes types,
+	static String key(JavaClass.Method method, Map<TypeParameter, JavaType> bindings, JavaTypes types,
 			@Nullable List<JavaType> into) {
 		StringBuilder signature = new StringBuilder(method.name).append('(');
 		boolean first = true;
@@ -476,7 +476,7 @@ final class JavaProxies {
 	 * or, where there is none, what a JDK's refusal names (measured): the first primitive
 	 * type or {@code void} "and others", else the classes none of which is above another.
 	 */
-	private static Object returned(List<JavaType> returns, JavaTypes types) {
+	static Object returned(List<JavaType> returns, JavaTypes types) {
 		Set<JavaType> distinct = new LinkedHashSet<>(returns);
 		if (distinct.size() == 1) {
 			return returns.get(0);
@@ -731,7 +731,7 @@ final class JavaProxies {
 	 * The lookup of a method by constants, which keeps the method in the program as a
 	 * lookup the program writes does.
 	 */
-	private static void lookup(StringBuilder found, JavaClass owner, String method, List<JavaType> parameters,
+	static void lookup(StringBuilder found, JavaClass owner, String method, List<JavaType> parameters,
 			Set<String> unpackaged) {
 		found.append(found.isEmpty() ? "                " : ",\n                ")
 			.append(name(new ClassType(owner, List.of()), unpackaged))
@@ -744,7 +744,7 @@ final class JavaProxies {
 		found.append(')');
 	}
 
-	private static String boxed(Primitive primitive) {
+	static String boxed(Primitive primitive) {
 		return switch (primitive) {
 			case BOOLEAN -> "java.lang.Boolean";
 			case BYTE -> "java.lang.Byte";
@@ -765,7 +765,7 @@ final class JavaProxies {
 	}
 
 	/** Whether Java source can name a type: a local class's has no name. */
-	private static boolean nameable(JavaType type) {
+	static boolean nameable(JavaType type) {
 		return switch (type) {
 			case ArrayType array -> nameable(array.element());
 			case ClassType named -> nameable(named.declaration());
@@ -773,7 +773,7 @@ final class JavaProxies {
 		};
 	}
 
-	private static boolean nameable(JavaClass declaration) {
+	static boolean nameable(JavaClass declaration) {
 		for (JavaClass around = declaration; around != null; around = around.outer) {
 			if (around.isLocal || around.absent != null) {
 				return false;
@@ -786,7 +786,7 @@ final class JavaProxies {
 	 * An erased type as Java source names it from any file, the top-level classes of no
 	 * package it names noted.
 	 */
-	private static String name(JavaType type, Set<String> unpackaged) {
+	static String name(JavaType type, Set<String> unpackaged) {
 		return switch (type) {
 			case ArrayType array -> name(array.element(), unpackaged) + "[]";
 			case ClassType named -> {

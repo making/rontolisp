@@ -58,22 +58,19 @@ class JavaLoweringTest {
 
 	/**
 	 * A class's line of the text of the JDK's generic signatures, as the form setting it
-	 * prints: the count of digits an offset is written with, where each place's line
-	 * ends, in digits of a base of 64 from {@code 0}, then the lines.
+	 * prints: the count of digits a number is written with, the places of a group and
+	 * where the lines of each group behind the first begin, in digits of a base of 64
+	 * from {@code 0}, then each line and a newline.
 	 */
 	private static String jdkGenericLine(String form, List<String> placed, String type) {
 		String text = form.substring(form.indexOf('"') + 1, form.lastIndexOf('"')).replace("\\\\", "\\");
 		int width = text.charAt(0) - '0';
-		java.util.function.IntUnaryOperator ended = place -> {
-			int end = 0;
-			for (int at = 1 + place * width; at <= (place + 1) * width; at++) {
-				end = end * 64 + text.charAt(at) - '0';
-			}
-			return end;
-		};
-		int place = placed.indexOf(type);
-		int lines = 1 + placed.size() * width;
-		return text.substring(lines + (place == 0 ? 0 : ended.applyAsInt(place - 1)), lines + ended.applyAsInt(place));
+		int group = 0;
+		for (int at = 1; at <= width; at++) {
+			group = group * 64 + text.charAt(at) - '0';
+		}
+		int numbers = 1 + (placed.size() - 1) / group;
+		return text.substring(1 + numbers * width).split("\n", -1)[placed.indexOf(type)];
 	}
 
 	@Test
@@ -277,7 +274,8 @@ class JavaLoweringTest {
 						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| (ASH |%kind| -8))))")
-					&& form.contains("0|||40|||4") && !form.contains("|Main") && !form.contains("(EQL |%kind| "))
+					&& form.contains("0|||4\n0|||4\n0|||4\n") && !form.contains("|Main")
+					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
 					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
@@ -533,11 +531,11 @@ class JavaLoweringTest {
 						"L1.java"))
 			.contains(
 					"(DEFSTRUCT (|Base| (:CONC-NAME |Base.|) (:CONSTRUCTOR |%make-Base| NIL) (:PREDICATE |Base?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|label| NIL))",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|label| NIL))",
 					"(DEFSTRUCT (|Circle| (:INCLUDE |Base|) (:CONC-NAME |Circle.|) (:CONSTRUCTOR |%make-Circle| "
-							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|r| 0.0))",
+							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|r| 0.0))",
 					"(DEFSTRUCT (|j%L1| (:CONC-NAME L1.) (:CONSTRUCTOR |%make-L1| NIL) (:PREDICATE |j%L1?|) (:COPIER "
-							+ "NIL) (:%UNNAMED-MISS)))",
+							+ "NIL) (:%UNNAMED-MISS) (:%BARE)))",
 					"(DEFVAR |Base.count| 0)",
 					"(DEFUN |Base.<init>(String)| (|this| |label|) (PROGN (SETF (|Base.label| |this|) \"b\") (SETF "
 							+ "(|Base.label| |this|) |label|) (SETQ |Base.count| (%MASK-SIGNED-FIELD 32 (+ (THE "
@@ -611,9 +609,9 @@ class JavaLoweringTest {
 							+ "(|Throwable.getLocalizedMessage()| |this|))) (IF (NULL |text|) |name| (%STRING-CONCAT (%STRING-CONCAT "
 							+ "|name| \": \") (OR |text| \"null\"))))))",
 					"(DEFUN |Base.area()%v| (|%o|) (COND ((|Circle?| |%o|) (|Circle.area()| |%o|)) ((|Rect?| "
-							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"area()\"))))",
+							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |Shape.area()%v| (|%o|) (COND ((|Circle?| |%o|) (|Circle.area()| |%o|)) ((|Rect?| "
-							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"area()\"))))",
+							+ "|%o|) (|Rect.area()| |%o|)) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |%string| (|%o|) (COND ((|Base?| |%o|) (|Base.toString()| |%o|)) ((|Throwable?| |%o|) "
 							+ "(|Throwable.toString()| |%o|)) (T (RONTOLISP::%JAVA-TO-STRING |%o|))))",
 					"(DEFUN |%lisp-error| (|%c|) (LET ((|%e| (RONTOLISP::%JAVA-EXCEPTION-OF |%c|))) (COND ((EQUAL "
@@ -788,11 +786,11 @@ class JavaLoweringTest {
 						"L2.java"))
 			.contains(
 					"(DEFSTRUCT (|Circle| (:INCLUDE |java.lang.Record|) (:CONC-NAME |Circle.|) (:CONSTRUCTOR |%make-Circle| "
-							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|r| 0.0))",
+							+ "NIL) (:PREDICATE |Circle?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|r| 0.0))",
 					"(DEFSTRUCT (|L2$Inner| (:CONC-NAME |L2.Inner.|) (:CONSTRUCTOR |%make-L2.Inner| NIL) (:PREDICATE "
-							+ "|L2.Inner?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|this$0| NIL))",
+							+ "|L2.Inner?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|this$0| NIL))",
 					"(DEFSTRUCT (|j%L2$1| (:CONC-NAME L2$1.) (:CONSTRUCTOR |%make-L2$1| NIL) (:PREDICATE |j%L2$1?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) (|val$step$0| NIL))",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|val$step$0| NIL))",
 					"(DEFUN |Circle.toString()| (|this|) (%STRING-CONCAT (%STRING-CONCAT "
 							+ "\"Circle[r=\" (%DOUBLE-TEXT (|Circle.r| (THE " + "|Circle| |this|)))) \"]\"))",
 					"(DEFUN |Circle.equals(Object)| (|this| |$o|) (LET ((|$that| NIL)) (AND (AND "
@@ -893,7 +891,7 @@ class JavaLoweringTest {
 						"L3.java"))
 			.contains(
 					"(DEFSTRUCT (|Named$$Lambda| (:CONSTRUCTOR |%make-Named$$Lambda| (|%f|)) (:PREDICATE |Named$$Lambda?|) "
-							+ "(:COPIER NIL) (:%UNNAMED-MISS)) |%f|)",
+							+ "(:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) |%f|)",
 					"(DEFUN |Box.above(Comparable)| (|this| |other|) (> (THE (SIGNED-BYTE 32) "
 							+ "(|Comparable.compareTo(Object)%v| (|Box.held| (THE |Box| |this|)) " + "|other|)) 0))",
 					"(DEFUN |Box.with(java.util.function.Function)| (|this| |f|) (FUNCALL (OR |f| "
@@ -916,7 +914,7 @@ class JavaLoweringTest {
 							+ "|big| |len|))) (LET ((|%t1| (|L3.pick(Object,Object)| 1 2))) (IF |%t1| (%DECIMAL-PIECE |%t1|) "
 							+ "\"null\"))))) (FUNCALL (OR |task| (RONTOLISP::%JAVA-NPE)))))))))))",
 					"(DEFUN |Named.name()%v| (|%o|) (COND ((|Named$$Lambda?| |%o|) (FUNCALL (|Named$$Lambda-%f| "
-							+ "|%o|))) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o| \"name()\"))))",
+							+ "|%o|))) (T (RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |Comparable.compareTo(Object)%v| (|%o| |%a0|) (COND ((|Version?| |%o|) (IF (OR (NULL |%a0|) "
 							+ "(|Version?| |%a0|)) (|Version.compareTo(Version)| |%o| |%a0|) (|%cast-refused| |%a0| \"Version\"))) "
 							+ "((SIMPLE-STRING-P |%o|) (IF (OR (NULL |%a0|) (SIMPLE-STRING-P |%a0|)) (RONTOLISP::%JAVA-STRING-COMPARE "
@@ -924,7 +922,7 @@ class JavaLoweringTest {
 							+ "(NULL |%a0|) (RONTOLISP::%JAVA-LONG-P |%a0|)) (RONTOLISP::%JAVA-COMPARE (CAR |%o|) (CAR |%a0|)) "
 							+ "(|%cast-refused| |%a0| \"java.lang.Long\"))) ((INTEGERP |%o|) (IF (OR (NULL |%a0|) (INTEGERP |%a0|)) "
 							+ "(RONTOLISP::%JAVA-COMPARE |%o| |%a0|) (|%cast-refused| |%a0| \"java.lang.Integer\"))) (T "
-							+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"compareTo(Object)\"))))",
+							+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 					"(DEFUN |%cast-refused| (|%v| |%t|) (RONTOLISP::%JAVA-THROW (|ClassCastException.new(String)| (IF (OR "
 							+ "(FUNCTIONP |%v|) (|Named$$Lambda?| |%v|)) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| "
 							+ "|%v|)) (%STRING-CONCAT \" cannot be cast to class \" |%t|)))) #'|Throwable.toString()|))",
@@ -960,7 +958,7 @@ class JavaLoweringTest {
 		assertThat(forms).contains(
 				"(DEFSTRUCT (|java.util.ArrayList| (:INCLUDE |java.util.AbstractList|) (:CONC-NAME |java.util.ArrayList.|) "
 						+ "(:CONSTRUCTOR |%make-java.util.ArrayList| NIL) (:PREDICATE |java.util.ArrayList?|) (:COPIER "
-						+ "NIL) (:%UNNAMED-MISS)) (|items| NIL) (|count| 0))",
+						+ "NIL) (:%UNNAMED-MISS) (:%BARE)) (|items| NIL) (|count| 0))",
 				"(DEFUN |Bag.iterator()| (|this|) (|java.util.ArrayList.iterator()| (OR "
 						+ "(|Bag.items| (THE |Bag| |this|)) (RONTOLISP::%JAVA-NPE))))",
 				"(DEFUN |L4.main(String[])| (|args|) (DECLARE (TYPE (OR NULL (SIMPLE-ARRAY T (*))) |args|)) "
@@ -2238,12 +2236,13 @@ class JavaLoweringTest {
 		// does (an access across packages, a checked exception nothing declares): the
 		// compiler of the JDK running the test compiles every file of it, as a patch of
 		// its own java.base, with no error. A native member is Java too. The runner of
-		// tests names JUnit Jupiter's classes, which a run of tests reads from the
-		// program's source path: here they are JUnit's jars of this test's class path,
-		// which the patch reads and nothing else.
+		// tests names JUnit Jupiter's classes, and what makes mocks Mockito's, which a
+		// run of tests reads from the program's source path: here they are the jars of
+		// this test's class path, which the patch reads and nothing else.
 		List<String> jars = List.of("junit-jupiter-api-", "junit-jupiter-params-", "junit-platform-commons-",
-				"apiguardian-api-");
-		String junit = java.util.Arrays.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))
+				"apiguardian-api-", "mockito-core-");
+		String libraries = java.util.Arrays
+			.stream(System.getProperty("java.class.path").split(java.io.File.pathSeparator))
 			.filter(entry -> jars.stream().anyMatch(Path.of(entry).getFileName().toString()::startsWith))
 			.collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
 		Path library = Path.of("src/main/resources/am/ik/rontolisp/java/library");
@@ -2265,7 +2264,7 @@ class JavaLoweringTest {
 					// the modules limited to java.base each is one of the patch, as every
 					// other
 					List.of("--limit-modules", "java.base", "--patch-module", "java.base=" + library, "--add-reads",
-							"java.base=ALL-UNNAMED", "-classpath", junit, "-d", classes.toString(), "-proc:none",
+							"java.base=ALL-UNNAMED", "-classpath", libraries, "-d", classes.toString(), "-proc:none",
 							"-Xlint:none", "-Xmaxerrs", "1000"),
 					null, files.getJavaFileObjectsFromPaths(sources))
 				.call();
@@ -2440,7 +2439,7 @@ class JavaLoweringTest {
 				}
 				""", "demo/app/Main.java")).contains(
 				"(DEFSTRUCT (|demo.app.T| (:CONC-NAME |demo.app.T.|) (:CONSTRUCTOR |%make-demo.app.T| NIL) "
-						+ "(:PREDICATE |demo.app.T?|) (:COPIER NIL) (:%UNNAMED-MISS)) (|j%CAR| 0))",
+						+ "(:PREDICATE |demo.app.T?|) (:COPIER NIL) (:%UNNAMED-MISS) (:%BARE)) (|j%CAR| 0))",
 				"(DEFUN |demo.app.T.CDR(int)| (|this| |j%LIST|) (DECLARE (TYPE (SIGNED-BYTE 32) "
 						+ "|j%LIST|)) (%MASK-SIGNED-FIELD 32 (+ (%MASK-SIGNED-FIELD 32 (+ |j%LIST| "
 						+ "(THE (SIGNED-BYTE 32) (|demo.app.T.j%CAR| (THE |demo.app.T| |this|))))) " + "16)))",
@@ -3177,7 +3176,7 @@ class JavaLoweringTest {
 						+ "\"java.lang.IllegalStateException\") ((|ExceptionInInitializerError?| |%o|) "
 						+ "\"java.lang.ExceptionInInitializerError\") ((|Lazy?| |%o|) \"Lazy\") ((|Late?| |%o|) "
 						+ "\"Late\") ((|Cells?| |%o|) \"Cells\") ((|j%T2?| |%o|) \"T2\") (T "
-						+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o| \"getClass()\"))))",
+						+ "(RONTOLISP::%JAVA-NO-RECEIVER |%o|))))",
 				"(DEFUN |%uncaught| (|%c| |%text|) (RONTOLISP::%JAVA-INIT-LINE (RONTOLISP::%JAVA-UNCAUGHT-THROWN-LINE "
 						+ "|%c| (LET ((|%o| (RONTOLISP::%JAVA-THROWN |%c|))) (IF |%o| (|Throwable.trace(Throwable)| |%o|) "
 						+ "|%text|)))))",
@@ -3654,6 +3653,10 @@ class JavaLoweringTest {
 						    }
 						}
 						""");
+		Map<String, String> mockito = Map.of("lib/Listener.java",
+				"package lib; public class Listener { public static void after() { org.mockito.Mockito.reset(); } }",
+				"org/mockito/Mockito.java",
+				"package org.mockito; public class Mockito { public static void reset() { IO.println(\"reset\"); } }");
 		JavaFiles files = new JavaFiles() {
 			@Override
 			public JavaFiles.@Nullable Source find(String from, String path) {
@@ -3662,7 +3665,7 @@ class JavaLoweringTest {
 
 			@Override
 			public JavaFiles.@Nullable Source library(String path) {
-				String text = library.get(path);
+				String text = library.getOrDefault(path, mockito.get(path));
 				return text == null ? null : new JavaFiles.Source("lib.jar!/" + path, text);
 			}
 
@@ -3753,6 +3756,21 @@ class JavaLoweringTest {
 					+ " not supported by the experimental Java subset yet; where it runs, it throws"
 					+ " java.lang.NoClassDefFoundError\n  reached through lib.Lists.today()\n  reached through"
 					+ " lib.Lists.deep()\n");
+		// Mockito on the source path, where a starter puts it for every program, is
+		// compiled where the program names it, or imports what does
+		for (String[] names : new String[][] { { "", "lib.Listener.after();", null },
+				{ "import lib.Listener;", "Listener.after();", "held" },
+				{ "", "lib.Listener.after(); // Mockito", "held" } }) {
+			assertThat(Java
+				.read("package app; " + names[0] + " public class Main { public static void main(String[] a) {\n"
+						+ names[1] + "\n} }", "app/Main.java", files)
+				.stream()
+				.map(LispVal::print)
+				.filter(form -> form.contains("org.mockito.Mockito"))
+				.toList()).as(names[0] + names[1])
+				.allMatch(form -> form.contains("NoClassDefFoundError") == (names[2] == null))
+				.anyMatch(form -> form.startsWith("(DEFUN |org.mockito.Mockito.reset()|") == (names[2] != null));
+		}
 		// a class a JVM refuses to link is taken out where it is first linked: a call of
 		// it, the program's own too, throws where it runs, and says where its code loads
 		// the class nobody has

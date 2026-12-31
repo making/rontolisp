@@ -28,6 +28,18 @@ render it with one fixed loop.
   keeps CL's "two streams are the same only when they are the same stream"), and a handle number —
   a table index on one backend, a WASI descriptor on another — must never reach the output
   (`.kb/emitted-output-determinism.md`). A user `defstruct`/`defclass` can never join the kind.
+- **A bare structure** (`LispLayout.bare`, off the header option `(:%bare)`, [defstruct.md](defstruct.md)) prints
+  as an `OPAQUE` value does and answers `%obj-print-frame` nil, on every backend; `equal`, `equalp`, `typep`,
+  `copy-structure`, the slot accessors and a slot asked by a name the program computes are a structure's. Printed
+  to be read back (`RenderCycleGuard.readingBack`, `--dump-ir`) it has its slots. The JVM's kind is `"SO"`: what asks
+  for a structure or an opaque value tests the first or the last letter. Not for a structure Common Lisp
+  meets: `json-stringify` reads the frame.
+  - **On wasm-GC its layout is a WORD** (`WasmInstanceLayouts.emitWords`): `5 + name length | tag offset << 8`, all
+    in one block at the lowest addresses, the name the tag's text behind `%struct-`. No slot count: `%obj-slots`
+    and `equalp` take the slots array's length, no bare structure reserving a cell past its slots.
+  - **A record of the kind 4 instead where the program names `%obj-slot-index` or `slot-exists-p`**
+    (`slotsByName`): what they ask is by name.
+  - spring-di at the size level had 1,305 records of 5,235 slot names: 974,981 / 605,066 -> 948,606 / 578,389 raw / gzip -9.
 - The `#S`/`#<` frame and each slot key's `:` are LITERAL syntax, emitted under `princ` too (CLHS
   22.1.3.12, matching SBCL); only slot VALUES follow the ambient escape mode, and `prin1`/`princ`/
   `format ~s`/`~a`/`print`/`*-to-string` all agree. ONE exception: a CONDITION under `princ`/`~A`

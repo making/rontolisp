@@ -81,7 +81,18 @@ public final class StructLiteralFolder {
 	 * @return the folded form, or {@code form} itself when it holds no struct literal
 	 */
 	public static LispVal fold(LispVal form, ClosRegistry registry) {
-		return new Folding(registry).foldGraph(form);
+		return new Folding(registry, false).foldGraph(form);
+	}
+
+	/**
+	 * {@link #fold} of a datum the running program read, where a bare structure
+	 * ({@link LispLayout#bare()}) is none {@code #S} names.
+	 * @param datum the datum to fold
+	 * @param registry the layout registry
+	 * @return the folded datum, or {@code datum} itself when it holds no struct literal
+	 */
+	public static LispVal foldRead(LispVal datum, ClosRegistry registry) {
+		return new Folding(registry, true).foldGraph(datum);
 	}
 
 	/** One fold's memo: what each node of the graph became. */
@@ -89,12 +100,15 @@ public final class StructLiteralFolder {
 
 		private final ClosRegistry registry;
 
+		private final boolean runTime;
+
 		private final Set<LispVal> leadingToLiteral = Collections.newSetFromMap(new IdentityHashMap<>());
 
 		private final Map<LispVal, LispVal> folded = new IdentityHashMap<>();
 
-		Folding(ClosRegistry registry) {
+		Folding(ClosRegistry registry, boolean runTime) {
 			this.registry = registry;
+			this.runTime = runTime;
 		}
 
 		/** Folds a graph of its own: the form, or the constant initform of a slot. */
@@ -166,7 +180,7 @@ public final class StructLiteralFolder {
 		 */
 		private LispInstance foldLiteral(LispStructLiteral literal) {
 			LispLayout layout = this.registry.findStructLayout(literal.typeName());
-			if (layout == null) {
+			if (layout == null || (this.runTime && layout.bare())) {
 				String hint = this.registry.findClassLayout(literal.typeName()) != null
 						? " (it names a class; #S reads defstruct types only)" : "";
 				throw new IllegalArgumentException("#S(" + literal.typeName() + " ...): " + literal.typeName()

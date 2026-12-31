@@ -49,6 +49,9 @@ final class JavaResourceTable {
 	 */
 	static final int VISITS = 100_000;
 
+	/** The index of the place of what Mockito finds its plugins by, before any other. */
+	static final int PLUGINS = -2;
+
 	/** The places, by index: the tree's -1, a root's its index in the source path. */
 	private final Map<Integer, Place> places = new TreeMap<>();
 

@@ -2738,7 +2738,7 @@ public final class LispEvaluator {
 		this.globalEnv.defineFunction(LispNames.OBJ_PRINT_FRAME, new LispFunction(LispNames.OBJ_PRINT_FRAME, args -> {
 			requireSingleArg(LispNames.OBJ_PRINT_FRAME, args);
 			if (!(args.get(0) instanceof LispInstance inst) || inst.layout().kind() == LispLayout.Kind.PATHNAME
-					|| inst.layout().kind() == LispLayout.Kind.OPAQUE) {
+					|| inst.layout().kind() == LispLayout.Kind.OPAQUE || inst.layout().bare()) {
 				return LispNil.INSTANCE;
 			}
 			upToDate(inst);
@@ -6272,7 +6272,7 @@ public final class LispEvaluator {
 				end++;
 			}
 			table.moveTo(designator, reader, end);
-			return StructLiteralFolder.fold(markers ? resolveReadTimeEval(datum) : datum, this.closRegistry);
+			return StructLiteralFolder.foldRead(markers ? resolveReadTimeEval(datum) : datum, this.closRegistry);
 		}
 		catch (LispReadException e) {
 			table.moveTo(designator, reader, forms.position());
@@ -7031,7 +7031,7 @@ public final class LispEvaluator {
 				throw e;
 			}
 			try {
-				return StructLiteralFolder.fold(value, this.closRegistry);
+				return StructLiteralFolder.foldRead(value, this.closRegistry);
 			}
 			catch (IllegalArgumentException e) {
 				// A #S(...) the fold refuses (unknown type, bad slot) is a

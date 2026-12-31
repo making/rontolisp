@@ -1636,7 +1636,7 @@ class StartupImageTest {
 			.replaceAll(form -> !form.print().startsWith("(DEFUN |Clock.rareAgain()|") ? form
 					: LispReader
 						.readAllFromString("(defun |Clock.rareAgain()| nil"
-								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"14rare\" 1 1)))")
+								+ " (rontolisp::%java-intern (rontolisp::%java-text-line \"11rare\n\" 1 1)))")
 						.get(0));
 		// a start-up that keeps the clock's reading in a unit it gives -- seconds in an
 		// int, milliseconds and a deadline in a long field, nanoseconds boxed,

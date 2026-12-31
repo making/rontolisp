@@ -5959,9 +5959,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// which are consumed by runtime helper bodies built after their append -- these
 		// addresses must exist before any body is compiled. (Like them, the append must
 		// also land before the data segment is snapshotted.)
-		WasmInstanceLayouts.Baked baked = this.usesInstances
-				? WasmInstanceLayouts.emit(closRegistry, stringTable, bakedLayoutTags, packsWrittenShapes())
-				: WasmInstanceLayouts.Baked.NONE;
+		// slot-exists-p of a name computed at run time expands to %obj-slot-index inside
+		// Pass 2.
+		boolean slotsByName = bakedLayoutTags == null || programUsesSymbol(program, LispNames.OBJ_SLOT_INDEX)
+				|| programUsesSymbol(program, LispNames.SLOT_EXISTS_P);
+		WasmInstanceLayouts.Baked baked = this.usesInstances ? WasmInstanceLayouts.emit(closRegistry, stringTable,
+				bakedLayoutTags, packsWrittenShapes(), slotsByName) : WasmInstanceLayouts.Baked.NONE;
 		Map<String, Integer> layoutAddresses = baked.addresses();
 		this.layoutFormat = baked.format();
 		this.layoutBarredKeys = baked.barredKeys();
@@ -12640,7 +12643,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
-		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted));
+		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted),
+				prefersSize);
 		measured("simplified", shaken);
 		if (packData) {
 			CompileProgress.stage("packing the data");
@@ -12686,17 +12690,22 @@ public final class WasmLispCompiler implements LispCompiler {
 			// functions, as a run; what the pass appends takes the indices its calls
 			// earn.
 			java.util.function.IntPredicate whole = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			java.util.BitSet runs = outlined.made();
 			byte[] unboxed = am.ik.wasm.WasmI31Arguments.unbox(shaken, f -> !whole.test(f));
 			if (unboxed != shaken) {
 				am.ik.wasm.WasmIndexOrder.Reordered again = am.ik.wasm.WasmIndexOrder.reorder(unboxed);
 				shaken = again.module();
 				finalRemap = composed(finalRemap, again.funcRemap());
+				runs = finished(runs, again.funcRemap());
 			}
 			// Then the single-call-site move again, whatever the size of the body, no
 			// pass behind it making one of two (.kb/optimize-dead-code-elimination.md,
 			// "The single-call-site move"): not into the runtime's functions, which every
 			// path of a program runs through, but for an id test, a few instructions
-			// that stood in line there, and not where the tables below read.
+			// that stood in line there, and not where the tables below read. Into a run
+			// too: what a run alone calls it calls wherever it stood.
+			java.util.function.IntPredicate stays = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			java.util.BitSet taking = runs;
 			java.util.BitSet idTests = new java.util.BitSet();
 			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), finalRemap)) {
 				idTests.set(f);
@@ -12705,8 +12714,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					finished(java.util.stream.IntStream
 						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
 						.toArray(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld), idTests::get,
-					among(finished(siteBodies, finalRemap)));
+					f -> stays.test(f) && !taking.get(f), idTests::get, among(finished(siteBodies, finalRemap)));
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's
@@ -12802,6 +12810,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		// Behind the passes that read an instruction next to the load it takes.
 		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
+		if (prefersSize) {
+			// Then the literals the finished bodies read in many places, a global each
+			// again (.kb/wasm-gc-strings.md, "A literal is one object").
+			shaken = am.ik.wasm.WasmLiteralArray.settle(shaken);
+		}
 		// Then the constants again: the bodies' passes took places of the boxed ones that
 		// have a global away and left the arguments written out, and none reads the
 		// numbers behind this. Not the integers at the speed levels: an engine has one in

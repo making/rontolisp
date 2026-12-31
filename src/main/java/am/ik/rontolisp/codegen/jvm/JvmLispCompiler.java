@@ -4635,7 +4635,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			FieldRefEntry pathnameLayoutField = null;
 			if (readerInstances) {
 				for (am.ik.rontolisp.LispLayout layout : closRegistry.layouts().values()) {
-					if (layout.kind() == am.ik.rontolisp.LispLayout.Kind.STRUCT) {
+					if (layout.kind() == am.ik.rontolisp.LispLayout.Kind.STRUCT && !layout.bare()) {
 						mainCtx.layoutPool.intern(cp, className, layout);
 					}
 				}
@@ -4981,16 +4981,18 @@ public final class JvmLispCompiler implements LispCompiler {
 				stringIndexOf, ratioArrayClass, stringConcat, slashStr, charBoxClass, characterToString,
 				arrayListClassForPrint, arrayToDisplayStringMethod, strvMethod, javaPrint, ffiPrint, futurePrint,
 				packedPrint, packedIntPrint, instPrint, hashPrint, princComplex, MarkerColonNames.mayHold(program));
+		MethodRefEntry opaqueTest = mainCtx.layoutPool.anyBare()
+				? cp.methodRef(stringClass, "endsWith", "(Ljava/lang/String;)Z") : objectEquals;
 		@Nullable MethodCode instCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("), cp.stringEntry("#<"),
 				closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr, cp.stringEntry("P"),
-				cp.stringEntry("#P"), cp.stringEntry("O"), slotKeyMethod, null, renderGuard) : null;
+				cp.stringEntry("#P"), opaqueTest, cp.stringEntry("O"), slotKeyMethod, null, renderGuard) : null;
 		@Nullable MethodCode instDisplayCode = usesInstances ? JvmRuntimeBuilder.buildInstToStringBody(objectArrayClass,
 				mainCtx.layoutPool.stringArrayClass(cp), stringBuilderClass, sbInitStr, sbAppendStr, sbToString,
 				objectEquals, lispToDisplayStringMethod, cp.stringEntry("S"), cp.stringEntry("#S("),
 				cp.stringEntry("#<"), closeParenStr, cp.stringEntry(">"), cp.stringEntry(" :"), spaceStr,
-				cp.stringEntry("P"), null, cp.stringEntry("O"),
+				cp.stringEntry("P"), null, opaqueTest, cp.stringEntry("O"),
 				layoutKeys == LispLayout.Keys.NAME ? null : slotKeyMethod,
 				layoutKeys == LispLayout.Keys.BOTH ? JvmObjCompiler.namedKeysMethod(cp, thisClass) : null, renderGuard)
 				: null;
@@ -8724,6 +8726,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	static final class LayoutPool {
 
 		/**
+		 * The kind of a bare structure ({@link LispLayout#bare()}): equal to itself alone
+		 * as every kind is that starts with an {@code S}, printed with no slot as every
+		 * one is that ends with an {@code O}.
+		 */
+		private static final String BARE_KIND = "SO";
+
+		/**
 		 * One interned layout: the field name constant, the fieldref to load it, and the
 		 * layout whose strings {@code <clinit>} materializes.
 		 *
@@ -8770,6 +8779,14 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		LispLayout.Keys slotKeys() {
 			return LispLayout.Keys.of(this.byTag.values().stream().map(LayoutField::layout).toList());
+		}
+
+		/**
+		 * Whether an interned layout is a bare one.
+		 * @return whether there is one
+		 */
+		boolean anyBare() {
+			return this.byTag.values().stream().anyMatch(field -> field.layout().bare());
 		}
 
 		/**
@@ -8846,7 +8863,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				parts.add(lf.layout().tag());
 				parts.add(lf.layout().printName());
 				parts.add(switch (lf.layout().kind()) {
-					case STRUCT -> "S";
+					case STRUCT -> lf.layout().bare() ? BARE_KIND : "S";
 					case CLASS -> "C";
 					case PATHNAME -> "P";
 					case OPAQUE -> "O";

@@ -153,6 +153,7 @@ class WasmOutlinerTest {
 		validate(outlined.module());
 		assertThat(outlined.module().length).isLessThan(module.length);
 		assertThat(outlined.funcRemap()).isNull();
+		assertThat(outlined.made().stream()).containsExactly(5);
 		List<byte[]> entries = entries(outlined.module());
 		assertThat(entries).hasSize(6);
 		// A place: what it had under the run, the locals in the order the run first
@@ -276,14 +277,17 @@ class WasmOutlinerTest {
 			assertThat(outlined(stays)).isSameAs(stays);
 		}
 
-		// Four bytes are a run there, its call leaving no frame, and none elsewhere.
+		// Four bytes are a run, there and where the call leaves a frame; three are none.
 		int[] scale = bytes(0x41, 0xE8, 0x07, 0x6C);
 		assertThat(entries(outlined(
 				module(all(1, 16), IntStream.range(0, 16).mapToObj(k -> body(bytes(0x41, k), scale)).toList()))))
 			.hasSize(17);
 		assertThat(entries(outlined(module(all(1, 16),
 				IntStream.range(0, 16).mapToObj(k -> place(joined(bytes(GET, 0), scale), k, bytes(0x6A))).toList()))))
-			.hasSize(16);
+			.hasSize(17);
+		byte[] three = module(all(1, 60),
+				IntStream.range(0, 60).mapToObj(k -> body(bytes(0x41, k), bytes(0x41, 3, 0x6C))).toList());
+		assertThat(outlined(three)).isSameAs(three);
 	}
 
 	// A constant and what leaves with it.

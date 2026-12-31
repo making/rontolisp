@@ -20,11 +20,15 @@ class WasmLiteralTableTest {
 
 	private static final HostWasmtime wasmtime = HostWasmtime.INSTANCE;
 
+	/** The places of {@code sum} that read global 7 beyond its first. */
+	private static final int AGAIN = 12;
+
 	/**
 	 * A module whose start function builds {@code literals[k]} ({@code offset, length})
 	 * into global {@code k} with {@code build(off, len) = off * 1000 + len}, the first
 	 * half itself and the rest in the function it calls last; {@code sum} answers
-	 * {@code Σ global_k * (k + 1)}.
+	 * {@code Σ global_k * (k + 1)}, global 7 added {@link #AGAIN} times more, and what it
+	 * builds of the memory's first four bytes. A function nothing calls assigns global 3.
 	 */
 	private static byte[] module(List<int[]> literals) {
 		int half = literals.size() / 2;
@@ -34,7 +38,8 @@ class WasmLiteralTableTest {
 			.writeTypeSection(types -> types.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
 				.addFunc(new Type[0], new Type[0])
 				.addFunc(new Type[0], new Type[] { Type.I32 }))
-			.writeFunction(functions -> functions.addFunction(0).addFunction(1).addFunction(1).addFunction(2))
+			.writeFunction(
+					functions -> functions.addFunction(0).addFunction(1).addFunction(1).addFunction(2).addFunction(1))
 			.writeMemory(memories -> memories.addMemory(1))
 			.writeGlobal(globals -> {
 				for (int k = 0; k < literals.size(); k++) {
@@ -63,9 +68,16 @@ class WasmLiteralTableTest {
 						w.writeSignedLeb128(k + 1);
 						w.write(Instruction.I32_MUL, Instruction.I32_ADD);
 					}
+					for (int k = 0; k < AGAIN; k++) {
+						w.write(Instruction.GET_GLOBAL, Math.min(7, literals.size() - 1), Instruction.I32_ADD);
+					}
+					w.write(Instruction.I32_CONST, 0, Instruction.I32_CONST, 4, Instruction.CALL, 0,
+							Instruction.I32_ADD);
 				}));
+				code.addFunction(body(
+						w -> w.write(Instruction.I32_CONST, 1, Instruction.SET_GLOBAL, literals.size() > 3 ? 3 : 0)));
 			})
-			.writeDataSection(data -> data.addActiveData(0, 0, new byte[] { 1 }));
+			.writeDataSection(data -> data.addActiveData(0, 0, new byte[] { 1, 1, 1, 1 }));
 		return out.toByteArray();
 	}
 
@@ -112,19 +124,40 @@ class WasmLiteralTableTest {
 		}
 		literals.add(new int[] { literals.get(3)[0], literals.get(3)[1] + 4 });
 		Collections.shuffle(literals, new Random(1));
-		int expected = 0;
+		int expected = AGAIN * (literals.get(7)[0] * 1000 + literals.get(7)[1]) + 4;
 		for (int k = 0; k < literals.size(); k++) {
 			expected += (literals.get(k)[0] * 1000 + literals.get(k)[1]) * (k + 1);
 		}
 		byte[] module = module(literals);
 
-		byte[] rewritten = WasmLiteralTable.rewrite(module, f -> f == 0);
+		byte[] tabled = WasmLiteralTable.rewrite(module, f -> f == 0);
 
-		assertThat(rewritten.length).isLessThan(module.length);
-		assertThat(sum(rewritten, "rewritten")).isEqualTo(sum(module, "spelled")).isEqualTo(String.valueOf(expected));
+		assertThat(tabled.length).isLessThan(module.length);
+		assertThat(sum(tabled, "tabled")).isEqualTo(sum(module, "spelled")).isEqualTo(String.valueOf(expected));
 		// A table costs more than two literals save.
 		byte[] few = module(literals.subList(0, 2));
 		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0)).isSameAs(few);
+
+		// At the size levels the literals are elements of one array, the one built where
+		// it is read with them; global 3 stays, assigned elsewhere too, and so does the
+		// one that overlaps. The one read in many places gets a global again.
+		byte[] held = WasmIndexOrder.reorder(WasmLiteralTable.rewrite(module, f -> f == 0, true)).module();
+		byte[] settled = WasmIndexOrder.reorder(WasmLiteralArray.settle(held)).module();
+
+		assertThat(held.length).isLessThan(WasmIndexOrder.reorder(tabled).module().length);
+		assertThat(settled.length).isLessThan(held.length);
+		assertThat(sum(held, "held")).isEqualTo(sum(settled, "settled")).isEqualTo(String.valueOf(expected));
+		assertThat(globals(module)).isEqualTo(101);
+		assertThat(globals(held)).isEqualTo(3);
+		assertThat(globals(settled)).isEqualTo(4);
+		assertThat(WasmLiteralArray.settle(tabled)).isSameAs(tabled);
+		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0, true)).isSameAs(few);
+	}
+
+	private static int globals(byte[] module) {
+		return WasmSections.scanGlobalEntries(
+				java.util.Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(module), 6)).payload())
+			.size();
 	}
 
 }

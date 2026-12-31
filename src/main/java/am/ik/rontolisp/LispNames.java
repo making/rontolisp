@@ -2933,6 +2933,15 @@ public final class LispNames {
 	public static final String DEFSTRUCT_NAMED_KEYS = ":%NAMED-KEYS";
 
 	/**
+	 * The {@code defstruct} header option {@code (:%bare)} of a front end whose language
+	 * prints its objects itself (Java's {@code toString}), for a program whose objects no
+	 * Common Lisp meets: an instance prints as its type's name alone, {@code #<NAME>}
+	 * ({@link LispLayout#bare()}), so a compiled program need not hold the names of its
+	 * slots. Not passed on to a structure including the struct.
+	 */
+	public static final String DEFSTRUCT_BARE = ":%BARE";
+
+	/**
 	 * The {@code defclass} special form (static CLOS subset). Expanded into the defuns it
 	 * generates (keyword constructor, reader/accessor functions) by
 	 * {@code LispMacroExpander.expandDefclass}: the interpreter expands at evaluation

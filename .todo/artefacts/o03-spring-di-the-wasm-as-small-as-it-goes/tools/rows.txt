@@ -1,0 +1,50 @@
+hello-default|size-report/programs/hello_world/hello_world.lisp --optimize
+hello-size|size-report/programs/hello_world/hello_world.lisp --optimize=size
+hello-off|size-report/programs/hello_world/hello_world.lisp --optimize=off
+hello-comp|size-report/programs/hello_world/hello_world.lisp --component --optimize=size
+hello-nogc|size-report/programs/hello_world/hello_world-nogc.lisp --no-gc --optimize=size
+jhello-default|size-report/programs/hello_world/HelloWorld.java --optimize
+jhello-size|size-report/programs/hello_world/HelloWorld.java --optimize=size
+jhello-comp|size-report/programs/hello_world/HelloWorld.java --component --optimize=size
+jhello-nogc|size-report/programs/hello_world/HelloWorldNogc.java --no-gc --optimize=size
+pi-default|size-report/programs/pi_approx/pi_approx.lisp --optimize
+pi-size|size-report/programs/pi_approx/pi_approx.lisp --optimize=size
+pi-comp|size-report/programs/pi_approx/pi_approx.lisp --component --optimize=size
+pi-nogc|size-report/programs/pi_approx/pi_approx-nogc.lisp --no-gc --optimize=size
+jpi-default|size-report/programs/pi_approx/PiApprox.java --optimize
+jpi-size|size-report/programs/pi_approx/PiApprox.java --optimize=size
+jpi-comp|size-report/programs/pi_approx/PiApprox.java --component --optimize=size
+jpi-nogc|size-report/programs/pi_approx/PiApproxNogc.java --no-gc --optimize=size
+zlib-default|size-report/programs/zlib/zlib.lisp --optimize
+zlib-size|size-report/programs/zlib/zlib.lisp --optimize=size
+zlib-comp|size-report/programs/zlib/zlib.lisp --component --optimize=size
+jzlib-default|size-report/programs/zlib/Zlib.java --optimize
+jzlib-size|size-report/programs/zlib/Zlib.java --optimize=size
+jzlib-comp|size-report/programs/zlib/Zlib.java --component --optimize=size
+dom-default|size-report/programs/dom_reactor/dom_reactor.lisp --no-wasi --optimize
+dom-size|size-report/programs/dom_reactor/dom_reactor.lisp --no-wasi --optimize=size
+dom-nogc|size-report/programs/dom_reactor/dom_reactor.lisp --no-gc --no-wasi --optimize=size
+jdom-default|size-report/programs/dom_reactor/DomReactor.java --no-wasi --optimize --java-source-path rontolisp-java-wit/src/main/java
+jdom-size|size-report/programs/dom_reactor/DomReactor.java --no-wasi --optimize=size --java-source-path rontolisp-java-wit/src/main/java
+jdom-nogc|size-report/programs/dom_reactor/DomReactor.java --no-gc --no-wasi --optimize=size --java-source-path rontolisp-java-wit/src/main/java
+w-hello-java|examples/cloudflare-workers/hello-java/Worker.java --no-wasi --optimize=size
+w-java-server|examples/java/http/Server.java --no-wasi --optimize=size
+w-hello-servlet|examples/java/hello-servlet/src/main/java/HelloServlet.java --no-wasi --optimize=size --java-source-path servlet-httpserver/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0
+w-hello-mvcfn|examples/java/hello-mvcfn/src/main/java/HelloMvcfn.java --no-wasi --optimize=size --java-source-path servlet-httpserver/src/main/java:webmvc-fn-lite/src/main/java --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0
+w-hello-clack|examples/cloudflare-workers/hello-clack/worker.lisp --no-wasi --optimize=size
+w-hello-tiny|examples/cloudflare-workers/hello-tiny-routes/worker.lisp --no-wasi --optimize=size
+w-hello-ningle|examples/cloudflare-workers/hello-ningle/worker.lisp --no-wasi --optimize=size
+w-httpbin|examples/cloudflare-workers/httpbin/worker.lisp --no-wasi --host-boundary=streaming --optimize=size
+w-httpbin-clack|examples/cloudflare-workers/httpbin-clack/worker.lisp --no-wasi --host-boundary=streaming --optimize=size
+w-httpbin-clack-one|examples/net/httpbin-clack.lisp --no-wasi --host-boundary=streaming --optimize=size
+w-httpbin-tiny|examples/cloudflare-workers/httpbin-tiny-routes/worker.lisp --no-wasi --host-boundary=streaming --optimize=size
+x-httpbin-ningle|examples/cloudflare-workers/httpbin-ningle/worker.lisp --no-wasi --host-boundary=streaming --optimize=size
+x-dog-fetcher|examples/cloudflare-workers/dog-fetcher/worker.lisp --no-wasi --host-fetch --host-boundary=streaming --optimize=size
+x-dog-relay|examples/cloudflare-workers/dog-relay/worker.lisp --no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size
+x-btc|examples/cloudflare-workers/btc-ticker/worker.lisp --no-wasi --host-fetch --optimize=size
+x-btc-stream|examples/cloudflare-workers/btc-ticker/worker.lisp --no-wasi --host-fetch --host-boundary=streaming --optimize=size
+x-httpbin-comp|examples/cloudflare-workers/httpbin/worker.lisp --component --no-wasi --optimize=size
+j-hello-java|examples/java/hello-java/src/main/java/Hello.java --optimize=size
+j-booking|--java-source-dep am.ik.yavi:yavi:0.18.1 examples/java/yavi/src/main/java/yavi/Booking.java --optimize=size
+j-shop|examples/java/shop/Main.java --optimize=size
+j-mustache|examples/java/mustache/src/main/java/Shelf.java --java-source-path examples/java/mustache/src/main/resources --java-source-dep com.samskivert:jmustache:1.16 --optimize=size
