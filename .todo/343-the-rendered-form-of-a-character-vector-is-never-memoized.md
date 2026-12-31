@@ -5,34 +5,29 @@ Difficulty: High
 Rewritten 2026-12-31 around what is left. On both wasm-GC backends a producer's result and a
 simple vector behind its first whole reading are strings in STRING FORM, so a whole-string
 consumer renders nothing; at the speed levels a character is stored and read where it stands, by
-`char` and by `aref`, and a sequence operator lists a vector by one function of the runtime; at
-every level a comparison with literal characters makes no object. The mechanisms, their traps,
-numbers and pinning tests: `.kb/string-write-runtime.md` ("String form (wasm-GC)", "A simple
+`char` and by `aref`, a sequence operator lists a vector by one function of the runtime, and a
+`position` or `find` of a character in a string compares the string's bytes; at every level a
+comparison with literal characters makes no object. The mechanisms, their traps, numbers and
+pinning tests: `.kb/string-write-runtime.md` ("String form (wasm-GC)", "A simple
 vector is rendered once", "In place"), `.kb/string-index-cost.md` ("In place"),
 `.kb/seq-conversion-runtime.md` ("The list of a vector on wasm, at the speed levels"),
+`.kb/position-runtime.md` ("A character in a string, at the wasm speed levels"),
 `.kb/eq-numbers.md` ("A set of characters").
 
 What is left, in the order it pays; the wasm items first, JVM speed has the lower priority.
 Timings without a date are of 2026-12-31: 3,000 calls over 1,000 elements at the default level,
 wasmtime, the least of five.
 
-## 1. `position` / `find` of a character in a string makes and compares an object an element (wasm)
-
-`(position #\0 s)` of a string in string form that holds none takes 95 ms, 32 ns a character, and
-of a list 22: an element is a `_vec_ref` that allocates a `TYPE_CHAR` and an `_eql_tail` against the
-item. It is the scan of every tokenizer and splitter. The item is a parameter of the shared scan
-(`.kb/position-runtime.md`), so the rule for a literal does not reach it. To try at the speed
-levels: a scan of the bytes as a runtime function, as `_str_split` and `_str_count` have one
-(`.kb/bulk-primitives.md`), taken where the item is a character, the sequence a string and no key or
-test is spelled. No program may grow at the size levels.
-
-## 2. `count`, `every`, `some`, `reduce` with a keyword and `remove` still make the list
+## 1. `count`, `every`, `some`, `reduce` with a keyword and `remove` still make the list
 
 One `TYPE_CONS`, and over a string one `TYPE_CHAR`, an element before the first test: `some` true of
 the first character is 49 ms where the test itself is nothing, `count` over a string 74 against a
 list's 13. An index walk as `position` has costs a dual scan at each site (0.9 KB there, one function a
 program since), and changes what a function that writes the sequence during the walk sees: today a
-snapshot on all four backends, where SBCL walks in place.
+snapshot on all four backends, where SBCL walks in place. `count` of a character over a string is the
+walk `_str_position` makes, 14 ms for these 3,000,000 elements, with a count kept in place of an index: a
+mode of that function to try first, asked as `positionScan` asks it. No program may grow at the size
+levels.
 
 At the size levels the list is still made by a loop over `aref`. A runtime function of the shared
 calls instead (`_seq_len`, `_arr_get`, `_str_char_at`) takes 120 to 630 B off a program that has no
@@ -40,15 +35,18 @@ other element access (`(every #'characterp s)` 4,821 -> 4,213, `(reverse s)` 6,6
 61 to httpbin's Worker, 83 to a jzon parse and stringify. What is missing is a gate that tells the two
 apart: the lowerings spell `aref` too (`position`, `map`, `elt`), so the source does not say.
 
-## 3. Comparisons that still make or call for an object (wasm)
+## 2. Comparisons that still make or call for an object (wasm)
 
-- `position` aside, `eql` of two characters neither of which is a literal: `_eql_tail`.
+- `eql` of two characters neither of which is a literal, outside the walk of a string's bytes: `_eql_tail`.
+- `position` / `find` with `:test #'char=` or `#'eql` spelled, or a `:key`, read a string by element: 35 ns a
+  character where the scan with no test has 5. So does one with no test over what `_str_position` does not
+  decide: 19 ns for a written `make-string` or a buffer with a fill pointer, a list's 17, and 80 for a view.
 - `(member c '(nil #\Linefeed))`, a list of characters and others, and a `find` in a literal string asked
   for its value walk as before.
 - A chain or an `or` of `char=` reads the code once a comparison.
 - `(if (eql c #\a) t nil)` beside other pure tests is a branch where an `i32.or` would do.
 
-## 4. An access through a view (wasm)
+## 3. An access through a view (wasm)
 
 It goes by `_arr_get`, and pays the tests of the reads in place that fail: `(aref v i)` over a view of a
 string 43 ns and of a vector 56 (35 and 40 before `_vec_ref`), over a string in string form 24;
@@ -56,7 +54,7 @@ string 43 ns and of a vector 56 (35 and 40 before `_vec_ref`), over a string in 
 in place (2026-12-26). At `--optimize=size` none of the arms is emitted: a store is 80-100 ns, a read
 47-52 (2026-12-26).
 
-## 5. A fill-pointer or adjustable buffer, and a view, still render per consumer (wasm)
+## 4. A fill-pointer or adjustable buffer, and a view, still render per consumer (wasm)
 
 They cannot take the string form: the slots past a fill pointer are readable, the flag slot of
 a string in string form marks a view's target, and a view has no data slot of its own. No
@@ -64,13 +62,13 @@ program measured so far renders one of these often: `_charvec_to_str` is 4.9 % o
 its callees included (2026-12-25). Count the renders of a program that does before choosing between a
 lane in `string=` / `_equal` / `_hash` that reads the elements where they are and leaving them.
 
-## 6. An index into a long multi-byte string in string form costs its distance from the cursor (wasm)
+## 5. An index into a long multi-byte string in string form costs its distance from the cursor (wasm)
 
 As into any immutable string; as a character vector it was one element read, and a
 `make-string` buffer is in that form between a whole reading and the next store. The stride
 index `.kb/string-index-cost.md` names is the fix if a program shows it.
 
-## 7. The JVM converts every producer's result, renders it per consumer and lists it by a loop
+## 6. The JVM converts every producer's result, renders it per consumer and lists it by a loop
 
 `_toMutStr` / `_subseqCv` build a character vector per call and `_strv` renders it per consumer.
 Measured 2026-12-24 (JDK 25): `(string= a b)` over two 8,192-character buffers 113 us against
