@@ -3177,14 +3177,13 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/**
 	 * Classes in the order their structures are written where the program searches its
-	 * classes: each before the classes under it, the classes under one, and those under
-	 * none, in the table's order.
+	 * classes ({@link JavaStructureOrder}).
 	 * @param classes the classes, the classes above each among them
 	 * @param under where the classes directly under each are put
 	 */
 	private List<JavaClass> structureOrder(Set<JavaClass> classes, Map<JavaClass, List<JavaClass>> under) {
 		List<JavaClass> roots = new ArrayList<>();
-		for (JavaClass declaration : this.classes.all()) {
+		for (JavaClass declaration : ordered(this.classes.all())) {
 			if (!classes.contains(declaration)) {
 				continue;
 			}
@@ -3201,6 +3200,114 @@ final class JavaLowering implements JavaEmitter.Context {
 			preorder(root, under, order);
 		}
 		return order;
+	}
+
+	/**
+	 * Each class's place in the order of the structures ({@link #structuresPlaced}),
+	 * empty where the program searches none.
+	 */
+	private Map<JavaClass, Integer> structurePlaces = Map.of();
+
+	/** Classes in the order of the structures, those of no structure last. */
+	private List<JavaClass> ordered(Collection<JavaClass> classes) {
+		List<JavaClass> ordered = new ArrayList<>(classes);
+		if (!this.structurePlaces.isEmpty()) {
+			ordered.sort(Comparator.comparingInt(each -> this.structurePlaces.getOrDefault(each, Integer.MAX_VALUE)));
+		}
+		return ordered;
+	}
+
+	/**
+	 * Places the structures where the program searches its classes: by what the tests of
+	 * the interfaces, {@code Object}'s methods and the searched dispatchers answer of
+	 * each, the dispatchers' own arms then in that order too.
+	 */
+	private void structuresPlaced() {
+		this.structurePlaces = Map.of();
+		if (discarded() || !searchesClasses()) {
+			return;
+		}
+		List<JavaClass> structures = this.classes.all()
+			.stream()
+			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface)
+			.toList();
+		JavaStructureOrder order = new JavaStructureOrder();
+		List<JavaClass> tests = new ArrayList<>(this.interfaceTests);
+		tests.sort(Comparator.comparing(each -> each.binaryName));
+		for (JavaClass tested : tests) {
+			Map<JavaClass, Boolean> under = new HashMap<>();
+			order.search(List.of(structures.stream().filter(each -> each.isSubclassOf(tested, under)).toList()));
+		}
+		List<JavaClass> deepestFirst = deepestFirst();
+		for (String signature : List.of("toString()", "equals(Object)", "hashCode()")) {
+			order.search(clauses(deepestFirst.stream().filter(each -> declared(each, signature) != null).toList()));
+		}
+		for (Searched searched : this.searched.values()) {
+			order.search(clauses(searched.armed()));
+		}
+		this.structurePlaces = order.of(structures);
+		this.searched.forEach((name, searched) -> this.dispatchers.put(name, searched.ordered(this)));
+	}
+
+	/** An instance method a class declares with a body, or {@code null}. */
+	private static @Nullable Method declared(JavaClass declaration, String signature) {
+		for (Method method : declaration.methods) {
+			if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
+				return method;
+			}
+		}
+		return null;
+	}
+
+	/** The classes that can have instances, those under others first. */
+	private List<JavaClass> deepestFirst() {
+		return ordered(this.classes.all()).stream()
+			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface && isLive(declaration))
+			.sorted(Comparator.comparingInt(JavaClass::depth).reversed())
+			.toList();
+	}
+
+	/**
+	 * A dispatcher that searches the receiver's class ({@link #structureDispatch}).
+	 *
+	 * @param name its name
+	 * @param parameters its parameters
+	 * @param armed the class each arm tests, deepest first
+	 * @param calls the arms
+	 * @param otherwise what it answers for a value of no class of them
+	 */
+	private record Searched(LispSymbol name, List<LispVal> parameters, List<JavaClass> armed, List<LispVal> calls,
+			LispVal otherwise) {
+
+		LispVal form(JavaLowering lowering) {
+			return list(cl("defun"), this.name, list(this.parameters),
+					structureDispatch(lowering.clauses(this.armed), this.calls, this.otherwise));
+		}
+
+		/** The form with the arms of one depth in the order of the structures. */
+		LispVal ordered(JavaLowering lowering) {
+			Map<JavaClass, LispVal> calls = new LinkedHashMap<>();
+			for (int i = 0; i < this.armed.size(); i++) {
+				calls.putIfAbsent(this.armed.get(i), this.calls.get(i));
+			}
+			List<JavaClass> armed = lowering.ordered(calls.keySet());
+			armed.sort(Comparator.comparingInt(JavaClass::depth).reversed());
+			return new Searched(this.name, this.parameters, armed,
+					armed.stream().map(each -> Objects.requireNonNull(calls.get(each))).toList(), this.otherwise)
+				.form(lowering);
+		}
+
+	}
+
+	/** The dispatchers that search the receiver's class, by their names. */
+	private final Map<String, Searched> searched = new LinkedHashMap<>();
+
+	/** Makes a dispatcher that searches the receiver's class. */
+	private LispVal searching(LispSymbol name, List<LispVal> parameters, List<JavaClass> armed, List<LispVal> calls,
+			LispVal otherwise) {
+		Searched made = new Searched(name, List.copyOf(parameters), List.copyOf(armed), List.copyOf(calls), otherwise);
+		this.searched.put(name.name(), made);
+		return made.form(this);
 	}
 
 	/** A class, then the classes under it, each before the classes under it. */
@@ -5047,11 +5154,8 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private List<LispVal> generatedFunctions() {
 		List<LispVal> forms = new ArrayList<>();
-		List<JavaClass> deepestFirst = this.classes.all()
-			.stream()
-			.filter(declaration -> !declaration.intrinsic && !declaration.isInterface && isLive(declaration))
-			.sorted(Comparator.comparingInt(JavaClass::depth).reversed())
-			.toList();
+		structuresPlaced();
+		List<JavaClass> deepestFirst = deepestFirst();
 		// ahead of the tests it may ask for: a reference field's type
 		for (LispSymbol name : List.of(FIELD_GET, FIELD_SET, FIELD_SWAP)) {
 			if (this.generated.contains(name)) {
@@ -5223,15 +5327,14 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> calls = new ArrayList<>();
 		List<Method> methods = new ArrayList<>();
 		for (JavaClass declaration : deepestFirst) {
-			for (Method method : declaration.methods) {
-				if (!method.isStatic && !method.isAbstract && method.signature().equals(signature)) {
-					reach(method);
-					LispVal call = form(JavaNames.function(method), all);
-					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
-					declaring.add(declaration);
-					calls.add(call);
-					methods.add(method);
-				}
+			Method method = declared(declaration, signature);
+			if (method != null) {
+				reach(method);
+				LispVal call = form(JavaNames.function(method), all);
+				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), call));
+				declaring.add(declaration);
+				calls.add(call);
+				methods.add(method);
 			}
 		}
 		if (!discarded() && searchesClasses() && declaring.size() >= DISPATCH_SEARCH) {
@@ -7599,8 +7702,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms.remove(arms.size() - 1);
 		}
 		arms.add(list(T, otherwise));
-		return list(cl("defun"), name, list(RECEIVER), searchesClasses() && calls.size() >= DISPATCH_SEARCH
-				? structureDispatch(clauses(armed), calls, otherwise) : list(arms));
+		return searchesClasses() && calls.size() >= DISPATCH_SEARCH
+				? searching(name, List.of(RECEIVER), armed, calls, otherwise)
+				: list(cl("defun"), name, list(RECEIVER), list(arms));
 	}
 
 	/**
@@ -17048,8 +17152,14 @@ final class JavaLowering implements JavaEmitter.Context {
 				throw new IllegalStateException("two classes an object can be of have one class object");
 			}
 		}
-		for (LispVal object : made.values()) {
-			String name = ((LispSymbol) object).name();
+		// the others by their names where the structures are placed, else as they were
+		// made
+		List<String> others = new ArrayList<>(
+				made.values().stream().map(object -> ((LispSymbol) object).name()).toList());
+		if (!this.structurePlaces.isEmpty()) {
+			Collections.sort(others);
+		}
+		for (String name : others) {
 			if (lazy || tested.contains(name)) {
 				places.putIfAbsent(name, (long) places.size() + 1);
 			}
@@ -28219,11 +28329,8 @@ final class JavaLowering implements JavaEmitter.Context {
 											List.copyOf(arguments), false, 0)))));
 			}
 			arms.add(list(T, runtimeCall("no-receiver", RECEIVER)));
-			LispVal dispatch = list(arms);
-			if (searched) {
-				dispatch = structureDispatch(clauses(armed), calls, dispatch);
-			}
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
+			this.dispatchers.put(name.name(), searched ? searching(name, parameters, armed, calls, list(arms))
+					: list(cl("defun"), name, list(parameters), list(arms)));
 		}
 		return name;
 	}
@@ -28330,9 +28437,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			LispVal own = emitter.emit(this, new Invocation(new Typed(RECEIVER, through.self()), arguments, false, 0));
 			arms.add(list(T, own));
-			LispVal dispatch = searchesClasses() && bodies.size() >= DISPATCH_SEARCH
-					? structureDispatch(clauses(armed), calls, own) : list(arms);
-			this.dispatchers.put(name.name(), list(cl("defun"), name, list(parameters), dispatch));
+			this.dispatchers.put(name.name(),
+					searchesClasses() && bodies.size() >= DISPATCH_SEARCH
+							? searching(name, parameters, armed, calls, own)
+							: list(cl("defun"), name, list(parameters), list(arms)));
 		}
 		List<LispVal> forms = new ArrayList<>();
 		forms.add(call.self());

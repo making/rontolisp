@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
@@ -57,6 +58,13 @@ class JavaLoweringTest {
 
 	private static List<String> lower(String source, String file) {
 		return Java.read(source, file, JavaFiles.NONE).stream().map(LispVal::print).toList();
+	}
+
+	/** In how many runs the names of a kind stand among the others. */
+	private static long runs(List<? extends String> names, Predicate<String> kind) {
+		return IntStream.range(0, names.size())
+			.filter(i -> kind.test(names.get(i)) && (i == 0 || !kind.test(names.get(i - 1))))
+			.count();
 	}
 
 	/**
@@ -167,25 +175,50 @@ class JavaLoweringTest {
 		source.append("}; }");
 		List<String> forms = lower(source.toString(), "Main.java");
 		assertThat(forms)
-			.anyMatch(
-					form -> form
-						.startsWith("(DEFUN |Main.C0?| (|%o|) (IF (%OBJ-WHICH |%o| "
-								+ "'(|%struct-Main$C0| |%struct-Main$C1| |%struct-Main$C2| ")
-							&& form.endsWith(") T NIL))"))
-			.anyMatch(form -> form
-				.startsWith("(DEFUN |Main.C0.m()%v| (|%o|) (LET ((|%w| (%OBJ-WHICH |%o| "
-						+ "'(|%struct-Main$C1|) '(|%struct-Main$C2|) ")
+			.anyMatch(form -> form.startsWith("(DEFUN |Main.C0?| (|%o|) (IF (%OBJ-WHICH |%o| '(|%struct-Main$C0| ")
+					&& form.endsWith(") T NIL))") && form.split("\\|%struct-Main\\$C", -1).length == 601)
+			.anyMatch(form -> form.startsWith("(DEFUN |Main.C0.m()%v| (|%o|) (LET ((|%w| (%OBJ-WHICH |%o| '(|")
+					&& form.contains("'(|%struct-Main$C1|) '(|%struct-Main$C2|) ")
 					&& form.contains(
 							"(IF |%w| (LET ((|%i| |%w|)) (DECLARE (TYPE (INTEGER 0 599) |%i|)) " + "(IF (EQL |%i| 0) ")
 					&& form.contains("(IF (EQL |%i| 1) ") && !form.contains("(IF (< |%i| "))
 			// methods with the same lowered body are one arm: the 600 classes' toString()
 			// share one clause and one call, so there is no search over them
 			.anyMatch(form -> form.startsWith("(DEFUN |%string| (|%o|) ")
-					&& form.contains("'(|%struct-Main$C1| |%struct-Main$C2| ")
-					&& form.contains("(|Main.C1.toString()| |%o|)") && !form.contains("(|Main.C2.toString()|)"))
+					&& form.contains(" |%struct-Main$C1| |%struct-Main$C2| ")
+					&& form.split("\\(\\|Main\\.C\\d+\\.toString\\(\\)\\| ", -1).length == 2)
 			.contains("(DEFUN |Main.I%is| (|%o|) (OR (IF (%OBJ-WHICH |%o| '(|%struct-Main$C1| |%struct-Main$C2| "
 					+ "|%struct-Main$C3| |%struct-Main$C4| |%struct-Main$C5|)) T NIL)))")
 			.anyMatch(form -> form.startsWith("(DEFSTRUCT (|Main$C0| ") && form.contains("(:PREDICATE NIL)"));
+		// The structures stand in an order of the program's own, whatever order its
+		// classes are written and met in: those a search answers alike together (the
+		// classes implementing K, each third by its name), the others by their names,
+		// each class ahead of those under it
+		List<List<String>> orders = new ArrayList<>();
+		for (boolean reversed : new boolean[] { false, true }) {
+			List<String> classes = new ArrayList<>();
+			for (int i = 10; i < 80; i++) {
+				classes.add("static class D%d extends %s%s { }".formatted(i, i < 50 ? "Object" : "A",
+						i % 3 == 0 ? " implements K" : ""));
+			}
+			List<String> made = IntStream.range(10, 80).mapToObj("new D%d()"::formatted).toList();
+			orders.add(lower("interface K {}\nstatic abstract class A {}\n"
+					+ String.join("\n", reversed ? classes.reversed() : classes)
+					+ "\nvoid main() { int n = 0; for (Object o : new Object[] {"
+					+ String.join(", ", reversed ? made.reversed() : made)
+					+ "}) { if (o instanceof K) { n++; } } IO.println(n); }", "Main.java")
+				.stream()
+				.filter(form -> form.startsWith("(DEFSTRUCT (|Main$"))
+				.map(form -> form.substring(18, form.indexOf('|', 18)))
+				.toList());
+		}
+		assertThat(orders.get(1)).isEqualTo(orders.get(0)).hasSize(71).satisfies(order -> {
+			assertThat(order.indexOf("A")).isLessThan(order.indexOf("D50"));
+			assertThat(runs(order, name -> !name.equals("A") && Integer.parseInt(name.substring(1)) % 3 == 0))
+				.isLessThanOrEqualTo(2);
+			assertThat(runs(order, name -> !name.equals("A") && Integer.parseInt(name.substring(1)) < 50))
+				.isLessThanOrEqualTo(2);
+		});
 		assertThat(forms)
 			.contains("(DEFUN |%class-constructor| (|%o|) (|%class-constructor%placed| |%o| (|Class.kind| |%o|)))");
 		// the makers test the place, so that a segment's arms are a range a backend
@@ -281,8 +314,8 @@ class JavaLoweringTest {
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| (ASH |%kind| -8))))")
 					&& form.contains("0|||4\n0|||4\n0|||4\n") && !form.contains("|Main")
 					&& !form.contains("(EQL |%kind| "))
-			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ")
-					&& form.endsWith("\"Main$C0\" \"C0\" \"Main.C0\" 1792 |Object%class| (VECTOR) NIL NIL NIL))"))
+			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") && form.matches(
+					".* \"Main\\$C0\" \"C0\" \"Main\\.C0\" \\d+ \\|Object%class\\| \\(VECTOR\\) NIL NIL NIL\\)\\)"))
 			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
 					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
 			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
@@ -352,21 +385,22 @@ class JavaLoweringTest {
 			.toList();
 		assertThat(asked)
 			.noneMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") || form.startsWith("(DEFVAR |Main.C0%class| "))
-			.anyMatch(form -> form.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) "
-					+ "(VECTOR (|%class-object| 2) (|%class-object| 3) "))
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |Main.<init>()| (|this|) (SETF (|Main.all| |this|) " + "(VECTOR (|%class-object| ")
+					&& form.split("\\(\\|%class-object\\| \\d+\\)", -1).length == 601)
 			.anyMatch(form -> form.startsWith("(DEFUN |%class-object| (|%p|) (OR (SVREF |%class-objects| |%p|) "
 					+ "(|Class.made(int,Class[],String,String[],Object[][],Object[])| |%p| |%class-objects| \""))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (MAKE-ARRAY "))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-names| (RONTOLISP::%JAVA-CLASS-NAMES \"1")
-					&& form.contains(" java.lang. java.lang.reflect. ") && form.contains(". 0000000")
-					&& form.contains(" Main Main$C0 Main$C1 Main$C2 ") && form.contains(" Integer Comparable "))
+					&& form.contains(" java.lang.reflect. ") && form.contains(". 0") && form.contains("0000000")
+					&& form.contains(" Main$C1 Main$C2 Main$C3 ") && form.contains(" Comparable "))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%structure-class| |%o|))",
 					"(DEFUN |%structure-class| (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
 							+ "(IF |%p| (|%class-object| |%p|) NIL)))",
 					"(DEFUN RONTOLISP::%JAVA-STRUCTURE-NAME (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
 							+ "(SVREF |%class-names| |%p|)))")
-			.anyMatch(form -> form.startsWith("(DEFUN |%structure-place| (|%o|) (%OBJ-WHICH |%o| 'NIL "
-					+ "'(|%struct-Main|) '(|%struct-Main$C0|) '(|%struct-Main$C1|) "))
+			.anyMatch(form -> form.startsWith("(DEFUN |%structure-place| (|%o|) (%OBJ-WHICH |%o| 'NIL '(|%struct-")
+					&& form.contains(" '(|%struct-Main$C1|) '(|%struct-Main$C2|) '(|%struct-Main$C3|) "))
 			.noneMatch(form -> form.contains("(%OBJ-TAG "))
 			.noneMatch(form -> form.contains("(LAMBDA (|%o|) (|Main.C0?| |%o|))")
 					|| form.contains("(LAMBDA (|%o|) (|Main.I%is| |%o|))"))
