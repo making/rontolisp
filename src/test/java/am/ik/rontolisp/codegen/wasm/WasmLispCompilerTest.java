@@ -8,10 +8,13 @@ import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.WasmSourceCompiler;
+import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.reader.Features;
+import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.ModuleCalls;
@@ -2474,6 +2477,40 @@ class WasmLispCompilerTest {
 			throw exception;
 		}
 		return java.util.Objects.requireNonNull(module.get());
+	}
+
+	@Test
+	void aReleasableHolderIsEmptiedAndItsPositionsDropped() {
+		SourceProvenance.startRecording();
+		try {
+			List<LispVal> forms = LispReader.readAllFromString("(print 1)\n", Features.JVM, "prog.lisp");
+			LispVal top = forms.get(0);
+			assertThat(SourceProvenance.locate(top)).isNotNull();
+			WasmLispCompiler.ProgramForms holder = WasmLispCompiler.ProgramForms.releasable(forms, forms::clear);
+			assertThat(new WasmLispCompiler().compile(holder)).isNotEmpty();
+			assertThat(forms).isEmpty();
+			assertThat(SourceProvenance.locate(top)).isNull();
+			assertThatThrownBy(holder::forms).isInstanceOf(IllegalStateException.class);
+		}
+		finally {
+			SourceProvenance.stopRecording();
+		}
+	}
+
+	@Test
+	void aReleasableHolderSurvivesARetryAndADirectCompileKeepsItsCallersList() {
+		// A read of a name nothing defines makes the attempt loop compile a second
+		// time: the holder still holds the forms until that round's end.
+		List<LispVal> forms = LispReader.readAllFromString("(print no-such-variable-xyz)", Features.JVM, "prog.lisp");
+		WasmLispCompiler.ProgramForms holder = WasmLispCompiler.ProgramForms.releasable(forms, forms::clear);
+		try (CompileWarnings.Held ignored = CompileWarnings.hold()) {
+			assertThat(new WasmLispCompiler().compile(holder)).isNotEmpty();
+		}
+		assertThat(forms).isEmpty();
+		// A caller that keeps the list keeps it: compile(List) never empties it.
+		List<LispVal> kept = LispReader.readAllFromString("(print 1)", Features.JVM, "prog.lisp");
+		assertThat(new WasmLispCompiler().compile(kept)).isNotEmpty();
+		assertThat(kept).hasSize(1);
 	}
 
 }

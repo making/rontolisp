@@ -95,6 +95,12 @@ public final class SourceProvenance {
 		@Nullable LispVal topLevelForm;
 
 		/**
+		 * Where the released top-level form stood, kept when {@link #releaseForms} drops
+		 * the forms so a failure after the release is reported at the same place.
+		 */
+		@Nullable SourceLocation releasedTopLevel;
+
+		/**
 		 * The units the source-language seam read: the program's own source, as opposed
 		 * to the library source a splice reads straight through the reader. By identity,
 		 * like {@link #lineStarts}.
@@ -123,6 +129,7 @@ public final class SourceProvenance {
 			this.lineStarts = new IdentityHashMap<>(from.lineStarts);
 			this.programUnits.addAll(from.programUnits);
 			this.topLevelForm = from.topLevelForm;
+			this.releasedTopLevel = from.releasedTopLevel;
 			this.enclosing = from.enclosing;
 		}
 
@@ -186,6 +193,31 @@ public final class SourceProvenance {
 	/** Stops recording on the current thread and drops the recorded table. */
 	public static void stopRecording() {
 		STATE.remove();
+	}
+
+	/**
+	 * Drops the recorded origins and the forms they hold alive, keeping only the location
+	 * of the top-level form the pipeline was on ({@link #failureLocation} falls back to
+	 * it). A backend calls this once it is done reading the forms: the table keys every
+	 * cons ever recorded or rewritten, so it would otherwise keep a whole compile's
+	 * lowered forms alive through the optimizer. A no-op outside a recording scope.
+	 */
+	public static void releaseForms() {
+		State state = STATE.get();
+		if (state == null) {
+			return;
+		}
+		SourceLocation top = state.locate(state.topLevelForm);
+		if (top != null) {
+			state.releasedTopLevel = top;
+		}
+		state.positions.clear();
+		state.lineStarts.clear();
+		state.programUnits.clear();
+		state.topLevelForm = null;
+		state.enclosing = null;
+		state.failing = null;
+		state.failureLocation = null;
 	}
 
 	/**
@@ -583,7 +615,11 @@ public final class SourceProvenance {
 			return null;
 		}
 		SourceLocation noted = state.failing == exception ? state.failureLocation : null;
-		return noted != null ? noted : locate(state.topLevelForm);
+		if (noted != null) {
+			return noted;
+		}
+		SourceLocation top = locate(state.topLevelForm);
+		return top != null ? top : state.releasedTopLevel;
 	}
 
 	/**
