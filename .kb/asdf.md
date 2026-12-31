@@ -36,7 +36,8 @@ an absent name stops the whole file at READ, even on a line never reached (prove
 - **`find-system` searches on the interpreter** (`locateSystem`): runs the `.asd`, downloads nothing,
   loads no system but the `:defsystem-depends-on` a class it names needs. A compile path answers its
   baked table; a top-level literal one is read while splicing ("When the registry holds a system").
-- **Conditions**: `missing-component` / `missing-dependency` (`requiringSystem`); interpreter wraps a
+- **Conditions**: `missing-component` / `missing-dependency` (`requiringSystem`), whose text a compile
+  path fails with (`AsdfSystems.notFound`; its download half: `.kb/dists.md`); interpreter wraps a
   `.asd` error as `load-system-definition-error` (`%asdf-call-loading-definition`); compile path:
   `path: message`.
 - **Other load spellings at top level** (`loadSystemsNames`): `oos`/`operate` with quoted `load-op` /

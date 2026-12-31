@@ -107,6 +107,8 @@ public final class RontoLispCli {
 
 	private @Nullable ClojureDepsRepositories clojureRepositories;
 
+	private Function<List<String>, DistClient> distClients = DistClient::createDefault;
+
 	/** What compiles an image a program of this run dumps ({@link #imageBuilder}). */
 	private @Nullable ImageBuilder imageBuilder;
 
@@ -157,6 +159,16 @@ public final class RontoLispCli {
 	 */
 	void clojureRepositories(ClojureDepsRepositories repositories) {
 		this.clojureRepositories = repositories;
+	}
+
+	/**
+	 * What builds the client of the dists {@code --dist} and {@code RONTOLISP_DISTS} name
+	 * -- a test's in-memory dists; by default the network through the user's cache
+	 * ({@link DistClient#createDefault(List)}).
+	 * @param distClients the client factory
+	 */
+	void distClients(Function<List<String>, DistClient> distClients) {
+		this.distClients = distClients;
 	}
 
 	/**
@@ -245,8 +257,11 @@ public final class RontoLispCli {
 		// --dist / RONTOLISP_DISTS name (a dist name or a distinfo URL, comma-separated).
 		// A program can install one itself with (ql-dist:install-dist ...); these two are
 		// for the invocations that have nowhere to put a form -- `rontolisp test SYSTEM`,
-		// or a build that must not edit the sources it compiles.
-		DistClient dists = DistClient.createDefault(distSpecs(options.get("--dist"), System.getenv("RONTOLISP_DISTS")));
+		// or a build that must not edit the sources it compiles. --fetch-systems has
+		// every other load of a system download from them too.
+		DistClient dists = this.distClients.apply(distSpecs(options.get("--dist"), System.getenv("RONTOLISP_DISTS")));
+		dists.setMissingSystems(
+				missingSystems(options.get("--fetch-systems"), System.getenv("RONTOLISP_FETCH_SYSTEMS")));
 
 		// --feature NAME: read-time features the USER adds to whatever set the target
 		// already has, for a portable library whose #+ chain predates rontolisp and so
@@ -672,6 +687,23 @@ public final class RontoLispCli {
 			}
 		}
 		return specs;
+	}
+
+	/**
+	 * What a load does about a system the search does not find: fetches it under
+	 * {@code --fetch-systems} or {@code RONTOLISP_FETCH_SYSTEMS=1}, and names the option
+	 * otherwise. No other value of the variable asks for the network.
+	 * @param option the option's value, empty for the bare flag, or {@code null} where it
+	 * is not given
+	 * @param env the {@code RONTOLISP_FETCH_SYSTEMS} value, or {@code null}
+	 * @return what it does
+	 */
+	static DistClient.MissingSystems missingSystems(@Nullable String option, @Nullable String env) {
+		if (option != null && !option.isEmpty()) {
+			throw new IllegalArgumentException("--fetch-systems takes no value ('" + option
+					+ "' given): it is on where it is written, and off where it is not");
+		}
+		return option != null || "1".equals(env) ? DistClient.MissingSystems.FETCH : DistClient.MissingSystems.SUGGEST;
 	}
 
 	/**

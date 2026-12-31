@@ -328,13 +328,13 @@ public final class LoadInliner {
 	 * the {@code register-system-packages} package-to-system map (what a package-inferred
 	 * system reads when it derives a dependency), the already-loaded systems, the
 	 * in-progress system stack (cycle guard) and the (mutable) {@code .asd} search path,
-	 * which {@code ql:quickload} extends with the downloaded cache directories, what the
-	 * program pushed on {@code asdf:*central-registry*}, searched first -- the reader
-	 * features for loaded files, the dist downloader and how many {@code ql:quickload}s
-	 * are splicing (while one is, a system no search directory holds is downloaded where
-	 * it is first needed), the entry source's directory (the base every path in the
-	 * spliced program is resolved against once this pass has flattened it), the build
-	 * image {@code .asd} files are loaded into, and where the program has registered its
+	 * which a download extends with the cache directories it brought in, what the program
+	 * pushed on {@code asdf:*central-registry*}, searched first -- the reader features
+	 * for loaded files, the dist downloader and how many {@code ql:quickload}s are
+	 * splicing (while one is, a system no search directory holds is downloaded where it
+	 * is first needed), the entry source's directory (the base every path in the spliced
+	 * program is resolved against once this pass has flattened it), the build image
+	 * {@code .asd} files are loaded into, and where the program has registered its
 	 * systems.
 	 */
 	private record Ctx(SourceLoader loader, Deque<String> loading, Set<String> provided,
@@ -678,7 +678,7 @@ public final class LoadInliner {
 			}
 			String systemName = AsdfSystems.loadSystemName(form);
 			if (systemName != null) {
-				spliceSystem(systemName, out, ctx, baseDir);
+				spliceSystem(systemName, null, out, ctx, baseDir);
 				out.add(quotedSymbol(systemName));
 				continue;
 			}
@@ -687,7 +687,7 @@ public final class LoadInliner {
 			List<String> systemNames = AsdfSystems.loadSystemsNames(form);
 			if (systemNames != null) {
 				for (String name : systemNames) {
-					spliceSystem(name, out, ctx, baseDir);
+					spliceSystem(name, null, out, ctx, baseDir);
 					out.add(quotedSymbol(name));
 				}
 				continue;
@@ -703,7 +703,7 @@ public final class LoadInliner {
 			if (madeSystem != null) {
 				// Spliced, and the call stays: at run time it answers what the system's
 				// :build-operation asks for.
-				spliceSystem(madeSystem, out, ctx, baseDir);
+				spliceSystem(madeSystem, null, out, ctx, baseDir);
 				out.add(form);
 				continue;
 			}
@@ -747,11 +747,11 @@ public final class LoadInliner {
 			if (quickloadNames != null) {
 				for (String name : quickloadNames) {
 					// Splice the system exactly like asdf:load-system, downloading what
-					// the search does not find (locateAsd) -- so the JVM/WASM compilers
+					// the search does not find (askDists) -- so the JVM/WASM compilers
 					// see the component files natively and the runtime never fetches.
 					ctx.quickloadDepth().incrementAndGet();
 					try {
-						spliceSystem(name, out, ctx, baseDir);
+						spliceSystem(name, null, out, ctx, baseDir);
 					}
 					finally {
 						ctx.quickloadDepth().decrementAndGet();
@@ -964,7 +964,7 @@ public final class LoadInliner {
 		if (!visited.add(name)) {
 			return;
 		}
-		spliceSystem(name, out, ctx, requestBaseDir);
+		spliceSystem(name, null, out, ctx, requestBaseDir);
 		AsdfSystems.LispSystem system = ctx.systems().get(name);
 		if (system == null) {
 			return;
@@ -980,8 +980,11 @@ public final class LoadInliner {
 	 * already-loaded system is a no-op; an unknown system is located as {@code NAME.asd}
 	 * in the directory of the loading file ({@code requestBaseDir}) and then on the
 	 * system search path.
+	 * @param requiredBy the system whose dependency it is, or {@code null} for one the
+	 * program asks for
 	 */
-	private static void spliceSystem(String name, List<LispVal> out, Ctx ctx, @Nullable String requestBaseDir) {
+	private static void spliceSystem(String name, @Nullable String requiredBy, List<LispVal> out, Ctx ctx,
+			@Nullable String requestBaseDir) {
 		if (ctx.loadedSystems().contains(name)) {
 			return;
 		}
@@ -1014,7 +1017,7 @@ public final class LoadInliner {
 			// trivial-gray-streams splices, and the splice ORDER is what makes the
 			// superclass resolvable on the eagerly compiling backends.
 			for (String dependency : BuiltinSystems.dependencies(name)) {
-				spliceSystem(dependency, out, ctx, requestBaseDir);
+				spliceSystem(dependency, name, out, ctx, requestBaseDir);
 			}
 			out.add(beginSystem(name));
 			out.addAll(BuiltinSystems.forms(name, ctx.features()));
@@ -1023,9 +1026,10 @@ public final class LoadInliner {
 			ctx.loadedSystems().add(name);
 			return;
 		}
-		AsdfSystems.LispSystem definition = readDefinition(name, ctx, requestBaseDir);
+		AsdfSystems.LispSystem definition = readDefinition(name, requiredBy, ctx, requestBaseDir);
 		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(definition, ctx.systems(),
-				weakName -> searchAsd(weakName, ctx.searchDirs(weakName, definition.baseDir()), ctx) != null);
+				weakName -> AsdfSystems.locate(weakName, ctx.searchDirs(weakName, definition.baseDir()),
+						ctx.loader()) != null);
 		ctx.loadingSystems().addLast(name);
 		// A system that declares :rontolisp-features has its OWN component files read
 		// with the target backend's features widened by that declaration (the static
@@ -1049,7 +1053,7 @@ public final class LoadInliner {
 			for (String dependency : system.dependsOn()) {
 				// A dependency's .asd most likely sits next to this system's (or on the
 				// search path), so its directory becomes the first search entry.
-				spliceSystem(dependency, out, ctx, system.baseDir());
+				spliceSystem(dependency, name, out, ctx, system.baseDir());
 			}
 			// Where the interpreter performs the system's own actions and each
 			// component's (the operation protocol, asdf.lisp): brackets the compilers
@@ -1115,7 +1119,7 @@ public final class LoadInliner {
 			// interned RUN resolves through the _lookup registry, so the shim's forms
 			// have to be part of the program -- splicing it with clack is what puts
 			// them there.
-			spliceSystem(LispNames.CLACK_HANDLER_RONTOLISP_SYSTEM, out, ctx, requestBaseDir);
+			spliceSystem(LispNames.CLACK_HANDLER_RONTOLISP_SYSTEM, null, out, ctx, requestBaseDir);
 		}
 	}
 
@@ -1123,11 +1127,12 @@ public final class LoadInliner {
 	 * The definition of a system: the registered one, or the one its {@code .asd} gives,
 	 * searched for from the directory of the file asking.
 	 */
-	private static AsdfSystems.LispSystem readDefinition(String name, Ctx ctx, @Nullable String requestBaseDir) {
+	private static AsdfSystems.LispSystem readDefinition(String name, @Nullable String requiredBy, Ctx ctx,
+			@Nullable String requestBaseDir) {
 		AsdfSystems.LispSystem located = ctx.systems().get(name);
 		if (located == null) {
 			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
-			AsdfSystems.LocatedAsd asd = locateAsd(name, searchDirs, ctx);
+			AsdfSystems.LocatedAsd asd = locateAsd(name, requiredBy, searchDirs, ctx);
 			loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
 			located = ctx.systems().get(name);
 			if (located == null) {
@@ -1156,7 +1161,7 @@ public final class LoadInliner {
 		}
 		if (!ctx.systems().containsKey(AsdfSystems.primarySystemName(name))) {
 			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
-			AsdfSystems.LocatedAsd asd = searchAsd(name, searchDirs, ctx);
+			AsdfSystems.LocatedAsd asd = AsdfSystems.locate(name, searchDirs, ctx.loader());
 			if (asd != null) {
 				loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
 			}
@@ -1200,7 +1205,7 @@ public final class LoadInliner {
 				behind |= registered.name().equals(definer);
 			}
 		}
-		spliceSystem(definer, out, ctx, system.baseDir());
+		spliceSystem(definer, system.name(), out, ctx, system.baseDir());
 		registrations.pending = pending;
 	}
 
@@ -1244,16 +1249,6 @@ public final class LoadInliner {
 			throw new IllegalStateException("asdf:initialize-source-registry: " + ex.getMessage(), ex);
 		}
 		config.parameter = parameter;
-	}
-
-	/** The {@code .asd} a search directory holds for a system; {@code null} for none. */
-	private static AsdfSystems.@Nullable LocatedAsd searchAsd(String name, List<String> searchDirs, Ctx ctx) {
-		try {
-			return AsdfSystems.locate(name, searchDirs, ctx.loader());
-		}
-		catch (AsdfSystems.SystemNotFoundException ex) {
-			return null;
-		}
 	}
 
 	/**
@@ -1389,43 +1384,48 @@ public final class LoadInliner {
 	}
 
 	/**
-	 * Downloads the named system (and its dependencies) through the context's
-	 * {@link DistClient} and adds the extracted {@code .asd} directories to the search
-	 * path, so the following {@link #spliceSystem} can locate and splice it.
+	 * Asks the context's dists for a system the search does not find, as the
+	 * interpreter's {@code LispEvaluator.askDists} does.
 	 */
-	private static List<String> downloadQuicklisp(String name, Ctx ctx) {
-		List<String> asdDirs;
-		try {
-			asdDirs = ctx.dists().ensureAvailable(name);
+	private static DistClient.Answer askDists(String name, Ctx ctx) {
+		DistClient.Answer answer;
+		if (ctx.quickloadDepth().get() > 0) {
+			try {
+				answer = new DistClient.Answer(ctx.dists().ensureAvailable(name));
+			}
+			catch (IOException ex) {
+				throw new IllegalStateException(LispNames.QL_QUICKLOAD + ": " + ex.getMessage(), ex);
+			}
 		}
-		catch (IOException ex) {
-			throw new IllegalStateException(LispNames.QL_QUICKLOAD + ": " + ex.getMessage(), ex);
+		else {
+			answer = ctx.dists().fetchMissing(name);
 		}
-		for (String dir : asdDirs) {
+		for (String dir : answer.asdDirs()) {
 			if (!ctx.distDirs().contains(dir)) {
 				ctx.distDirs().add(dir);
 			}
 		}
-		return asdDirs;
+		return answer;
 	}
 
 	/**
-	 * Locates a system's {@code .asd}; under {@code ql:quickload}, one no search
-	 * directory holds is downloaded first -- the interpreter's
-	 * {@code LispEvaluator.locateAsd}, whose comment says why the index misses it.
+	 * Locates a system's {@code .asd}, asking the dists for one no search directory holds
+	 * -- the interpreter's {@code LispEvaluator.locateAsd}, whose comment says why a
+	 * download misses some.
 	 * @param searchDirs the search directories, widened in place by a download
 	 */
-	private static AsdfSystems.LocatedAsd locateAsd(String name, List<String> searchDirs, Ctx ctx) {
-		try {
-			return AsdfSystems.locate(name, searchDirs, ctx.loader());
-		}
-		catch (AsdfSystems.SystemNotFoundException ex) {
-			if (ctx.quickloadDepth().get() == 0) {
-				throw ex;
+	private static AsdfSystems.LocatedAsd locateAsd(String name, @Nullable String requiredBy, List<String> searchDirs,
+			Ctx ctx) {
+		AsdfSystems.LocatedAsd asd = AsdfSystems.locate(name, searchDirs, ctx.loader());
+		if (asd == null) {
+			DistClient.Answer dists = askDists(name, ctx);
+			searchDirs.addAll(dists.asdDirs());
+			asd = AsdfSystems.locate(name, dists.asdDirs(), ctx.loader());
+			if (asd == null) {
+				throw AsdfSystems.notFound(name, requiredBy, searchDirs, dists);
 			}
-			searchDirs.addAll(downloadQuicklisp(name, ctx));
-			return AsdfSystems.locate(name, searchDirs, ctx.loader());
 		}
+		return asd;
 	}
 
 	/**

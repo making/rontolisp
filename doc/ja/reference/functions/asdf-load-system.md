@@ -2,7 +2,7 @@
 
 `(asdf:load-system name &rest options)`
 
-名前を指定してシステムをロードします: まず `:depends-on` のシステムを (再帰的に)、次にコンポーネントファイルを `:depends-on`/`:serial` の順序で、それぞれ [`load`](load.md) と同様に評価します。システム名をシンボルとして返します。同じシステムを 2 回ロードしても no-op です ([`require`](require.md) と同様)。システム定義は、先行する [`asdf:defsystem`](asdf-defsystem.md) から、または次の順で探索して見つかる `NAME.asd` から得られます: ロードしているファイルのディレクトリ、`--system-path` で指定したディレクトリ、環境変数 `RONTOLISP_SOURCE_REGISTRY` のディレクトリ (どちらも `PATH` のようにプラットフォームのパス区切り文字で複数ディレクトリを連結できます)。`"lib/tests"` のようなセカンダリシステム名の場合、探索されるファイルはプライマリシステムのもの (`lib.asd`) です。
+名前を指定してシステムをロードします: まず `:depends-on` のシステムを (再帰的に)、次にコンポーネントファイルを `:depends-on`/`:serial` の順序で、それぞれ [`load`](load.md) と同様に評価します。システム名をシンボルとして返します。同じシステムを 2 回ロードしても no-op です ([`require`](require.md) と同様)。システム定義は、先行する [`asdf:defsystem`](asdf-defsystem.md) から、または次の順で探索して見つかる `NAME.asd` から得られます: ロードしているファイルのディレクトリ、`--system-path` で指定したディレクトリ、環境変数 `RONTOLISP_SOURCE_REGISTRY` のディレクトリ (どちらも `PATH` のようにプラットフォームのパス区切り文字で複数ディレクトリを連結できます)。`"lib/tests"` のようなセカンダリシステム名の場合、探索されるファイルはプライマリシステムのもの (`lib.asd`) です。どこにも見つからないシステムは `asdf:missing-component` (依存システムの場合は `asdf:missing-dependency`) を通知します。CLI オプション [`--fetch-systems`](../../guides/asdf-systems.md#fetching-what-a-load-lacks) を付けた場合は、先に [`ql:quickload`](ql-quickload.md) と同じようにダウンロードします。
 
 キーワードオプション (`:verbose nil`、`:force t` など) はすべてのバックエンドで受理され、**無視されます**: 強制や報告の対象となる fasl キャッシュはなく、同じシステムの 2 回目のロードはもともと no-op だからです。ただし `:keyword value` のペアである必要があります。余分なシステム名を書いた場合はロードが黙って落とされるのではなくエラーになります。
 

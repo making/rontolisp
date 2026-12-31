@@ -116,6 +116,28 @@ loading still goes through the `asdf` subset, the same limitations apply — a
 downloaded library only loads if its sources stay inside the supported subset
 below.
 
+## Fetching what a load lacks
+
+[`asdf:load-system`](../reference/functions/asdf-load-system.md) and a
+`:depends-on` reach no network. A system the search does not find fails the load
+(`asdf:missing-component`, or `asdf:missing-dependency` for a dependency), and the
+message names the option that downloads it. The project above, with
+`:split-sequence` added to its `:depends-on`:
+
+```console
+$ rontolisp app/run.lisp --system-path registry/base
+Unhandled condition: Component "split-sequence" not found, required by my-app (tried: app/split-sequence.asd, registry/base/split-sequence.asd); add its directory to --system-path or RONTOLISP_SOURCE_REGISTRY, or try --fetch-systems (or RONTOLISP_FETCH_SYSTEMS=1), which downloads it if an installed dist (quicklisp) has it (not checked)
+  at run.lisp:1
+$ rontolisp app/run.lisp --system-path registry/base --fetch-systems
+42
+```
+
+Under `--fetch-systems`, or with `RONTOLISP_FETCH_SYSTEMS=1` in the environment,
+every load of a system downloads what the search lacks, as `ql:quickload` does: in
+a run, `-e`, the REPL, `rontolisp test`, `rontolisp build` and, while it compiles,
+`-o`. A system no installed dist has still fails the load the same way, and the
+message says that too.
+
 ## Adding a dist (Ultralisp)
 
 Quicklisp's dist format is spoken by more than one distribution, and

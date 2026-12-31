@@ -397,13 +397,7 @@ final class TestCommand {
 		List<String> dirs = new ArrayList<>();
 		dirs.add(baseDir == null ? "" : baseDir);
 		dirs.addAll(systemPath);
-		try {
-			AsdfSystems.locate(name, dirs, SourceLoader.fileSystem());
-			return true;
-		}
-		catch (RuntimeException _) {
-			return false;
-		}
+		return AsdfSystems.locate(name, dirs, SourceLoader.fileSystem()) != null;
 	}
 
 	/**
@@ -520,6 +514,7 @@ final class TestCommand {
 		out.println("  --system-path DIRS Directories searched for NAME.asd (like PATH)");
 		out.println("  --dist DISTS       Dists ql:quickload may download from, beside");
 		out.println("                     quicklisp: a name (ultralisp) or a distinfo URL");
+		out.println("  --fetch-systems    Download from them the systems the search path lacks");
 		out.println("  --feature NAMES    Read-time features to add, so that #+NAME reads");
 		out.println("                     as true -- for a library whose #+ chain names no");
 		out.println("                     rontolisp feature (e.g. --feature sbcl)");
