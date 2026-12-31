@@ -5,44 +5,44 @@ the prose below it is [`../notes/wasm-flags.md`](../notes/wasm-flags.md).
 How the report is built and run: [../README.md](../README.md).
 
 - measured: 2026-12-30
-- rontolisp: 0.1.0-SNAPSHOT (`2ad68d4`)
+- rontolisp: 0.1.0-SNAPSHOT (`2974565`)
 - validated on: wasmtime 51.0.0 (32656dc48 2026-11-20)
 
 | Program | Flags | Module | WASI | Size (bytes) |
 | --- | --- | --- | --- | ---: |
-| hello_world | `--optimize=off` | core (command) | Preview 1 | 234,610 |
+| hello_world | `--optimize=off` | core (command) | Preview 1 | 230,137 |
 | hello_world | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world | `--optimize=size` | core (command) | Preview 1 | 335 |
 | hello_world | `--component --optimize=size` | component (command) | Preview 3 | 1,125 |
 | hello_world (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 166 |
-| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 252,125 |
+| hello_world (Java) | `--optimize=off` | core (command) | Preview 1 | 247,616 |
 | hello_world (Java) | `--optimize` | core (command) | Preview 1 | 329 |
 | hello_world (Java) | `--optimize=size` | core (command) | Preview 1 | 335 |
 | hello_world (Java) | `--component --optimize=size` | component (command) | Preview 3 | 1,125 |
 | hello_world (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 169 |
-| pi_approx | `--optimize=off` | core (command) | Preview 1 | 234,971 |
+| pi_approx | `--optimize=off` | core (command) | Preview 1 | 230,498 |
 | pi_approx | `--optimize` | core (command) | Preview 1 | 2,774 |
 | pi_approx | `--optimize=size` | core (command) | Preview 1 | 1,606 |
 | pi_approx | `--component --optimize=size` | component (command) | Preview 3 | 2,366 |
 | pi_approx (nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,123 |
-| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 252,756 |
+| pi_approx (Java) | `--optimize=off` | core (command) | Preview 1 | 248,247 |
 | pi_approx (Java) | `--optimize` | core (command) | Preview 1 | 2,620 |
 | pi_approx (Java) | `--optimize=size` | core (command) | Preview 1 | 1,395 |
 | pi_approx (Java) | `--component --optimize=size` | component (command) | Preview 3 | 2,195 |
 | pi_approx (Java, nogc source) | `--no-gc --optimize=size` | core (reactor) | Preview 1 | 1,132 |
-| zlib | `--optimize=off` | core (command) | Preview 1 | 418,923 |
-| zlib | `--optimize` | core (command) | Preview 1 | 80,931 |
-| zlib | `--optimize=size` | core (command) | Preview 1 | 47,971 |
-| zlib | `--component --optimize=size` | component (command) | Preview 3 | 49,610 |
-| zlib (Java) | `--optimize=off` | core (command) | Preview 1 | 473,338 |
-| zlib (Java) | `--optimize` | core (command) | Preview 1 | 106,768 |
+| zlib | `--optimize=off` | core (command) | Preview 1 | 412,657 |
+| zlib | `--optimize` | core (command) | Preview 1 | 82,433 |
+| zlib | `--optimize=size` | core (command) | Preview 1 | 48,757 |
+| zlib | `--component --optimize=size` | component (command) | Preview 3 | 50,392 |
+| zlib (Java) | `--optimize=off` | core (command) | Preview 1 | 430,407 |
+| zlib (Java) | `--optimize` | core (command) | Preview 1 | 96,665 |
 | zlib (Java) | `--optimize=size` | core (command) | Preview 1 | 33,547 |
 | zlib (Java) | `--component --optimize=size` | component (command) | Preview 3 | 35,162 |
-| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 236,025 |
+| dom_reactor | `--no-wasi --optimize=off` | core (reactor) | none | 231,552 |
 | dom_reactor | `--no-wasi --optimize` | core (reactor) | none | 3,101 |
 | dom_reactor | `--no-wasi --optimize=size` | core (reactor) | none | 2,382 |
 | dom_reactor | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
-| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 240,423 |
+| dom_reactor (Java) | `--no-wasi --optimize=off` | core (reactor) | none | 235,950 |
 | dom_reactor (Java) | `--no-wasi --optimize` | core (reactor) | none | 2,904 |
 | dom_reactor (Java) | `--no-wasi --optimize=size` | core (reactor) | none | 2,058 |
 | dom_reactor (Java) | `--no-gc --no-wasi --optimize=size` | core (reactor) | none | 847 |
