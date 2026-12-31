@@ -208,6 +208,22 @@ public final class Formatter implements Closeable, Flushable {
         }
     }
 
+    // What a call whose control is known where it is compiled calls in place of the walk
+    // (JavaIntrinsics.streamed): opened, once the arguments have their values, then
+    // piece for each text.
+    static void opened(Formatter formatter) {
+        formatter.ensureOpen();
+    }
+
+    static void piece(Formatter formatter, String text) {
+        try {
+            formatter.a.append(text);
+        }
+        catch (IOException ex) {
+            formatter.lastException = ex;
+        }
+    }
+
     /** The Formatter a Formattable writes itself into, of the format being written. */
     Formatter written() {
         return new Formatter(a, current);

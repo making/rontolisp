@@ -53866,6 +53866,699 @@ standalone:
       m9 c and a2
     error: "java.lang.IllegalStateException: 9 arguments"
     at: "Told.java:35 in Told.check(boolean,String,Object[])"
+  # A constructor handing on its control and its arguments is told them by each
+  # new, super(..), this(..) and anonymous class that gives it them.
+  - name: a-constructor-handing-on-a-control-is-told-it-by-its-calls
+    file: ToldNew.java
+    source: |
+      import java.util.*;
+      import java.util.function.Supplier;
+
+      public class ToldNew {
+          static int next(int n) {
+              System.out.print("<" + n + ">");
+              return n;
+          }
+
+          static class Bad extends RuntimeException {
+              static int made;
+
+              static {
+                  System.out.print("(Bad)");
+              }
+
+              final int given;
+              String where = "no " + ++made;
+
+              {
+                  where += "!";
+              }
+
+              Bad(String control, Object... args) {
+                  this((Throwable) null, control, args);
+              }
+
+              Bad(Throwable cause, String control, Object... args) {
+                  super(String.format(control, args), cause);
+                  this.given = args.length;
+              }
+          }
+
+          static class Worse extends Bad {
+              final String control;
+
+              Worse(String control, Object... args) {
+                  super("worse: " + control, args);
+                  this.control = control;
+              }
+
+              Worse(int code) {
+                  super("code %04d", code);
+                  this.control = "none";
+              }
+          }
+
+          static Bad bad(String control, Object... args) {
+              return new Bad(control, args);
+          }
+
+          static abstract class Shape {
+              final String text;
+
+              Shape(String control, Object... args) {
+                  text = control.isEmpty() ? "empty" : control.formatted(args);
+              }
+
+              abstract int sides();
+          }
+
+          static Shape shape(int sides, String control, Object... args) {
+              return new Shape(control, args) {
+                  @Override
+                  int sides() {
+                      return sides;
+                  }
+              };
+          }
+
+          enum Level {
+              LOW("%d of %s", 1, "ten"), HIGH("%.1f", 2.5) {
+                  @Override
+                  String shown() {
+                      return "high " + super.shown();
+                  }
+              },
+              NONE("none");
+
+              private final String text;
+
+              Level(String control, Object... args) {
+                  text = String.format(control, args) + args.length;
+              }
+
+              String shown() {
+                  return this + "=" + text + ordinal();
+              }
+          }
+
+          record Message(String text, int size) {
+              Message(String control, Object... args) {
+                  this(String.format(control, args), args.length);
+              }
+          }
+
+          final String name;
+
+          ToldNew(String name) {
+              this.name = name;
+          }
+
+          class Inner {
+              final Supplier<String> text;
+
+              Inner(String control, Object... args) {
+                  text = () -> name + ":" + String.format(control, args) + control.length();
+              }
+          }
+
+          static class Each<T> {
+              final String text;
+
+              @SafeVarargs
+              Each(String control, T... args) {
+                  text = String.format(control, args) + args.length;
+              }
+          }
+
+          public static void main(String[] args) {
+              int n = args.length + 2;
+              String s = "a" + n;
+              for (int i = 0; i < 6; i++) {
+                  try {
+                      switch (i) {
+                          case 0 -> throw new Bad("%d is too many for %s", next(n), s);
+                          case 1 -> throw new Bad(new IllegalStateException("cause"), "%s and %5.2f", s, 1.5);
+                          case 2 -> throw new Worse("%d%%", next(3));
+                          case 3 -> throw new Worse(next(7));
+                          case 4 -> throw bad("%x of %b", next(255), n > 1);
+                          default -> throw new Bad("nothing");
+                      }
+                  }
+                  catch (Worse e) {
+                      System.out.println(e.getMessage() + " " + e.control + " " + e.where + e.given);
+                  }
+                  catch (Bad e) {
+                      System.out.println(e.getMessage() + " " + e.getCause() + " " + e.where + e.given);
+                  }
+              }
+              System.out.println(shape(next(n), "%s has %d", s, next(3)).text + shape(4, "").sides() + shape(0, "").text);
+              for (Level level : Level.values()) {
+                  System.out.println(level.shown());
+              }
+              System.out.println(new Message("%s=%d", s, n) + " " + new Message("plain", 5));
+              ToldNew outer = new ToldNew("outer");
+              System.out.println(outer.new Inner("%c%d", 'x', next(n)).text.get());
+              class Local {
+                  final String text;
+
+                  Local(String control, Object... args) {
+                      text = s + String.format(control, args) + n;
+                  }
+              }
+              System.out.println(new Local("[%s]", next(4)).text + new Local("(%s)", "t").text);
+              System.out.println(new Each<Integer>("%d", 1).text + new Each<>("%s", "t").text
+                      + new Each<Object>("%s%c", null, 'c').text);
+              try {
+                  new Bad("%d", s);
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+              throw new Worse("%d is the end", next(n));
+          }
+      }
+    stdout: |
+      (Bad)<2>2 is too many for a2 null no 1!2
+      a2 and  1.50 java.lang.IllegalStateException: cause no 2!2
+      <3>worse: 3% %d%% no 3!1
+      <7>code 0007 none no 4!1
+      <255>ff of true null no 5!2
+      nothing null no 6!0
+      <2><3>a2 has 34empty
+      LOW=1 of ten20
+      high HIGH=2.511
+      NONE=none02
+      Message[text=a2=2, size=2] Message[text=plain, size=5]
+      <2>outer:x24
+      <4>a2[4]2a2(t)2
+      11t1nullc2
+      d != java.lang.String
+      <2>
+    error: "ToldNew$Worse: worse: 2 is the end"
+    at: "ToldNew.java:164 in ToldNew.main(String[])"
+  # A control the whole program gives a few texts, by a call, a field, a return or
+  # an assignment, is written by the pieces of each, and may be null.
+  - name: a-control-the-program-gives-a-few-texts-is-written-by-the-pieces-of-each
+    file: Few.java
+    source: |
+      import java.util.*;
+      import java.util.function.Supplier;
+
+      public class Few {
+          static int calls;
+
+          static int next(int n) {
+              System.out.print("<" + n + ">");
+              return n;
+          }
+
+          static String control(int n) {
+              calls++;
+              if (n == 0) {
+                  return "%d";
+              }
+              return n == 1 ? null : "%05d|";
+          }
+
+          static String show(String control, Object... args) {
+              try {
+                  return String.format(control, args);
+              }
+              catch (NullPointerException | IllegalFormatException e) {
+                  return e instanceof NullPointerException ? "null" : e.getMessage();
+              }
+          }
+
+          static String pair(String control, int n) {
+              return String.format(control, next(n), next(n + 1));
+          }
+
+          static String nothing(String control) {
+              try {
+                  return String.format(control, next(1));
+              }
+              catch (NullPointerException e) {
+                  return "nothing";
+              }
+          }
+
+          interface Column {
+              String control();
+
+              default String cell(Object value) {
+                  return String.format(control(), value);
+              }
+          }
+
+          record Of(String control) implements Column {
+              Of {
+                  if (control.isEmpty()) {
+                      throw new IllegalArgumentException("empty");
+                  }
+              }
+          }
+
+          static class Money implements Column {
+              @Override
+              public String control() {
+                  return "$%s";
+              }
+          }
+
+          static class Pounds extends Money {
+              @Override
+              public String control() {
+                  return super.control() + "/2";
+              }
+          }
+
+          enum Unit implements Column {
+              METER("%s m"), KILO("%s km") {
+                  @Override
+                  String shown(double value) {
+                      return "about " + super.shown(value / 1000);
+                  }
+              };
+
+              private final String control;
+
+              Unit(String control) {
+                  this.control = control;
+              }
+
+              @Override
+              public String control() {
+                  return control;
+              }
+
+              String shown(double value) {
+                  return String.format(this == METER ? "%.1f " : "%.3f ", value) + String.format(control, value);
+              }
+          }
+
+          static abstract class Early {
+              Early() {
+                  System.out.println(shown());
+              }
+
+              String shown() {
+                  try {
+                      return String.format(control(), 1);
+                  }
+                  catch (NullPointerException e) {
+                      return "early";
+                  }
+              }
+
+              abstract String control();
+          }
+
+          static class Late extends Early {
+              private final String control;
+
+              Late(String control) {
+                  this.control = control;
+              }
+
+              @Override
+              String control() {
+                  return control;
+              }
+          }
+
+          static String separated = "%s|%s ";
+
+          static class Separating {
+              @Override
+              public String toString() {
+                  separated = "%s-%s-";
+                  return "o";
+              }
+          }
+
+          private String field = "%d";
+
+          void log(int n) {
+              System.out.println(show(field, n, n + 0.5));
+          }
+
+          public static void main(String[] args) {
+              int n = args.length;
+              for (int i = 0; i < 3; i++) {
+                  try {
+                      System.out.println(String.format(control(i), next(i)));
+                  }
+                  catch (NullPointerException e) {
+                      System.out.println("no control " + calls);
+                  }
+              }
+              System.out.println(pair("%d-%d", n) + pair(n > 5 ? "%x" : "%2$d-%1$d", n + 10) + nothing(null));
+              System.out.println(show(control(n), 7) + show("[" + control(2) + "]", 7) + show(control(1), next(2)));
+              System.out.println(show(n > 5 ? "%d" : "%d %d", 7) + " " + show(n > 5 ? "%d" : "%.1f", 7));
+              for (Column column : List.of(new Of("%d!"), new Money(), new Pounds(), Unit.METER, new Column() {
+                  @Override
+                  public String control() {
+                      return switch (n) {
+                          case 0 -> "zero %s";
+                          case 1 -> "one %s";
+                          default -> throw new IllegalStateException();
+                      };
+                  }
+              })) {
+                  System.out.print(column.cell(n + 2) + " ");
+              }
+              System.out.println();
+              for (Unit unit : Unit.values()) {
+                  System.out.println(unit.shown(1250));
+              }
+              System.out.println(new Late("%x.").shown() + new Late("%o.").shown());
+              Separating separating = new Separating();
+              System.out.println(String.format(separated, separating, 1) + String.format(separated, separating, 1));
+              Few few = new Few();
+              few.log(n);
+              few.field = n > 5 ? "%2$s" : "%2$s of %1$s";
+              few.log(n);
+              few.field = null;
+              few.log(n);
+              String local = control(n);
+              Supplier<String> later = () -> String.format(control(2) + "%n", next(6));
+              for (int i = 0; i < 2; i++) {
+                  System.out.printf(local + "%n", i);
+                  local = i > 5 ? null : "last %d";
+              }
+              System.out.print(later.get());
+              System.out.printf(control(calls > 9 ? 2 : 0), calls);
+              System.out.println(control(n).formatted(calls));
+          }
+      }
+    stdout: |
+      <0>0
+      <1>no control 2
+      <2>00002|
+      <0><1><10><11><1>0-111-10nothing
+      <2>7[00007|]null
+      Format specifier '%d' f != java.lang.Integer
+      2! $2 $2/2 2 m zero 2 
+      1250.0 1250.0 m
+      about 1.250 1.25 km
+      early
+      early
+      1.1.
+      o|1 o-1-
+      0
+      0.5 of 0
+      null
+      0
+      last 1
+      <6>00006|
+      910
+  # A format given an array the program holds, or its method an array, reads each
+  # argument where its conversion is written, and holds no walk.
+  - name: a-format-given-an-array-reads-each-argument-where-it-is-written
+    file: Rows.java
+    source: |
+      import java.io.PrintStream;
+      import java.util.*;
+      import java.util.function.*;
+
+      public class Rows {
+          static Object[] shared;
+
+          static class Swaps {
+              @Override
+              public String toString() {
+                  shared = new Object[] {"none", -1};
+                  return "swaps";
+              }
+          }
+
+          static class Writes {
+              final int at;
+              Object[] in;
+
+              Writes(int at) {
+                  this.at = at;
+              }
+
+              @Override
+              public String toString() {
+                  in[at] = 7;
+                  return "writes";
+              }
+          }
+
+          static void row(Object[] row) {
+              System.out.printf("%-6s|%4d|%n", row);
+          }
+
+          static void refused(Supplier<String> text) {
+              try {
+                  System.out.println(text.get());
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+          }
+
+          static String log(String control, Object... args) {
+              return "[" + String.format(control, args) + "]";
+          }
+
+          static String both(String control, Object... args) {
+              return log(control, args) + log("%2$s", args);
+          }
+
+          static String marked(Object... args) {
+              args[0] = "<" + args[0] + ">";
+              return String.format("%s of %s", args);
+          }
+
+          static String again(Object... args) {
+              return marked(args) + String.format(" again %s", args);
+          }
+
+          static void line(PrintStream out, String control, Object... args) {
+              out.printf(control + "%n", args);
+          }
+
+          static String ahead(String control, Object... args) {
+              Object[] all = new Object[args.length + 1];
+              all[0] = "ahead";
+              System.arraycopy(args, 0, all, 1, args.length);
+              return String.format("%s: " + control, all);
+          }
+
+          static class Bad extends RuntimeException {
+              Bad(String control, Object... args) {
+                  super(String.format(control, args));
+              }
+          }
+
+          interface Sink {
+              String take(String control, Object... args);
+          }
+
+          static class Plain implements Sink {
+              @Override
+              public String take(String control, Object... args) {
+                  return String.format(control, args);
+              }
+          }
+
+          static class Counted extends Plain {
+              @Override
+              public String take(String control, Object... args) {
+                  return args.length + super.take(control, args);
+              }
+          }
+
+          record Cells(Object... cells) {
+              String text() {
+                  return String.format("%s|%5.1f", cells);
+              }
+          }
+
+          @SafeVarargs
+          static <T> String pair(T... two) {
+              return String.format("%s/%s", two);
+          }
+
+          public static void main(String[] args) {
+              int n = args.length;
+              Object[] row = {n, "x" + n};
+              System.out.printf("%d of %s%n", row);
+              System.out.println(String.format("%2$s %1$x %<o %s", row));
+              Object[] none = n > 5 ? row : null;
+              System.out.println(String.format("%s %5d %2$x %c %b|%.1f %<s%n%%", none));
+              refused(() -> String.format("%d %s %s", row));
+              refused(() -> String.format("%2$s %3$-5d", row));
+              refused(() -> String.format("%s %d", row));
+              refused(() -> String.format("%s %+,(d", new Object[] {n}));
+              try {
+                  System.out.printf("a %d b %s c %s%n", row);
+              }
+              catch (MissingFormatArgumentException e) {
+                  System.out.println("! " + e.getMessage());
+              }
+              shared = new Object[] {new Swaps(), n};
+              System.out.println(String.format("%s %d", shared) + String.format(" %s %d", shared));
+              for (int at = 0; at < 2; at++) {
+                  Writes writes = new Writes(at);
+                  writes.in = new Object[] {writes, "old"};
+                  System.out.println(String.format("%s %1$s %s", writes.in));
+              }
+              for (Object[] each : List.of(new Object[] {"apple", 3}, new Object[] {2.5, 40L})) {
+                  row(each);
+              }
+              List.of(new Object[] {null, null}, new Object[] {'c', (byte) -1}).forEach(Rows::row);
+              Consumer<Object[]> swapped = each -> System.out.printf("%2$d=%1$S%n", each);
+              swapped.accept(new Object[] {true, n});
+              System.out.println(log("%s and %d", row[1], n) + log("%s%s", row) + log(n > 5 ? "%s" : "%2$S", row) + log("none"));
+              System.out.println(both("%d", row) + both("%d %s", 1, 2.5));
+              System.out.println(marked("a", n) + marked(1.5, null) + again(1, 2));
+              line(System.out, "%d|%s", n, "k");
+              line(new PrintStream(System.out, true), "%5s", row[1]);
+              System.out.println(ahead("%d", n) + ahead("%s %s", 'c', row[1]) + ahead(""));
+              System.out.println(new Bad("%d%s", row).getMessage() + new Bad("%d", n) { }.getMessage());
+              for (Sink sink : new Sink[] {new Plain(), new Counted()}) {
+                  System.out.println(sink.take("%d %s", row) + sink.take("%x", 255));
+              }
+              System.out.println(new Cells("a", 1.25).text() + new Cells(n, 2.0).text());
+              Integer[] numbers = {n, null, -1};
+              String[] words = {"a", null, "b"};
+              System.out.println(String.format("%d %d %x|", numbers) + String.format("%s %S %5s|", words) + pair(1, 2)
+                      + pair(words) + String.format("%x %d", new Byte[] {-1, 2}) + String.format("%c%s", new Character[] {65, 'b'}));
+              System.out.println(String.format("%s%s", new Object[][] {{1, 2}, {3, null}}[1]) + "%d%s".formatted(row));
+          }
+      }
+    stdout: |
+      0 of x0
+      x0 0 0 0
+      null  null null null false|n null
+      %
+      Format specifier '%s'
+      Format specifier '%-3$5d'
+      d != java.lang.String
+      Format specifier '%+,(d'
+      a 0 b x0 c ! Format specifier '%s'
+      swaps 0 none -1
+      writes 7 old
+      writes writes 7
+      apple |   3|
+      2.5   |  40|
+      null  |null|
+      c     |  -1|
+      0=TRUE
+      [x0 and 0][0x0][X0][none]
+      [0][x0][1 2.5][2.5]
+      <a> of 0<1.5> of null<1> of 2 again <1>
+      0|k
+         x0
+      ahead: 0ahead: c x0ahead: 
+      0x00
+      0 x0ff
+      20 x01ff
+      a|  1.30|  2.0
+      0 null ffffffff|a NULL     b|1/2a/nullff 2Ab
+      3null0x0
+  # A Formatter's format of a known control appends each text to what it is made on:
+  # what is refused leaves the ones ahead of it, once the arguments have their values.
+  - name: a-formatter-given-a-known-control-appends-its-pieces
+    file: Appended.java
+    source: |
+      import java.io.StringWriter;
+      import java.util.Formatter;
+      import java.util.FormatterClosedException;
+      import java.util.IllegalFormatException;
+      import java.util.Locale;
+
+      public class Appended {
+
+          static int seen(int n) {
+              System.out.print("<" + n + ">");
+              return n;
+          }
+
+          static void refused(String what, Runnable format) {
+              try {
+                  format.run();
+                  System.out.println(what + ": written");
+              }
+              catch (FormatterClosedException ex) {
+                  System.out.println(what + ": closed");
+              }
+              catch (IllegalFormatException ex) {
+                  System.out.println(what + ": " + ex.getMessage());
+              }
+              catch (NullPointerException ex) {
+                  System.out.println(what + ": null");
+              }
+          }
+
+          static String hex(byte[] bytes) {
+              try (Formatter formatter = new Formatter()) {
+                  for (byte each : bytes) {
+                      formatter.format("%02x", each);
+                  }
+                  return formatter.toString();
+              }
+          }
+
+          static void row(Formatter formatter, Object... cells) {
+              formatter.format("%-6s|%4d%n", cells);
+          }
+
+          public static void main(String[] args) {
+              int n = args.length;
+              Formatter formatter = new Formatter();
+              System.out.println(formatter.format("%d items, ", n).format("%s;", "a").format("") == formatter);
+              // what is refused leaves the text ahead of it
+              refused("missing", () -> formatter.format("a %d b %s c", 1));
+              refused("mismatch", () -> formatter.format("x %d y %d", 2, "s"));
+              refused("unknown", () -> formatter.format("q %d %q", 3, 4));
+              // the arguments have their values first
+              refused("no control", () -> formatter.format(null, seen(1)));
+              Formatter none = n > 5 ? formatter : null;
+              refused("no formatter", () -> none.format("%d", seen(2)));
+              System.out.println(formatter);
+              formatter.close();
+              refused("closed", () -> formatter.format("z %d", seen(3)));
+              refused("closed, no control", () -> formatter.format(null, seen(4)));
+              System.out.println(hex(new byte[] { (byte) n, 17, -3 }));
+
+              StringBuilder builder = new StringBuilder("in ");
+              Formatter on = new Formatter(builder, Locale.US);
+              Object inside = new Object() {
+                  public String toString() {
+                      on.format("<%d>", 1);
+                      return "o";
+                  }
+              };
+              on.format("a%sb%,d", inside, 12345).format(Locale.ROOT, " %.1f", 2.5);
+              System.out.println(builder + " " + (on.out() == builder));
+
+              StringWriter writer = new StringWriter();
+              Formatter rows = new Formatter(writer);
+              row(rows, "one", 1);
+              row(rows, null, 20L);
+              System.out.print(writer);
+          }
+
+      }
+    stdout: |
+      true
+      missing: Format specifier '%s'
+      mismatch: d != java.lang.String
+      unknown: Conversion = 'q'
+      <1>no control: null
+      <2>no formatter: null
+      0 items, a;a 1 b x 2 y 
+      <3>closed: closed
+      <4>closed, no control: closed
+      0011fd
+      in a<1>ob12,345 2.5 true
+      one   |   1
+      null  |  20
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.
