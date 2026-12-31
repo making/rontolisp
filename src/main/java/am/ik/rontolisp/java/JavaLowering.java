@@ -3263,10 +3263,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (placed == null || places == null) {
 			return;
 		}
-		// no structure is at place 0
+		// no structure is at place 0; a mock's is at its class's
+		Map<JavaClass, List<JavaClass>> answering = new HashMap<>();
+		for (JavaClass declaration : Objects.requireNonNull(this.taggedClasses)) {
+			answering.computeIfAbsent(this.classes.mocks.reported(declaration), of -> new ArrayList<>())
+				.add(declaration);
+		}
 		List<LispVal> which = new ArrayList<>(List.of(cl("%obj-which"), RECEIVER, quote(NIL)));
 		for (JavaClass declaration : placed) {
-			which.add(quote(structureTags(List.of(declaration))));
+			which.add(quote(structureTags(Objects.requireNonNull(answering.get(declaration)))));
 		}
 		List<JavaClass> lambdas = List.copyOf(this.classes.taggedLambdas);
 		for (JavaClass target : lambdas) {
@@ -5087,8 +5092,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			arms.add(cl("cond"));
 			for (JavaClass declaration : deepestFirst) {
 				if (!declaration.isAbstract && isMade(declaration)) {
+					JavaClass reported = this.classes.mocks.reported(declaration);
 					arms.add(list(list(JavaNames.predicate(declaration), RECEIVER),
-							string(name == CLASS_NAME ? declaration.binaryName : declaration.simpleName())));
+							string(name == CLASS_NAME ? reported.binaryName : reported.simpleName())));
 				}
 			}
 			arms.add(list(T, otherwise));
@@ -16560,9 +16566,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> named = new ArrayList<>(List.of(cl("vector")));
 			List<LispVal> renamed = new ArrayList<>(List.of(cl("list")));
 			for (JavaClass declaration : tagged) {
-				LispVal object = classValue(raw(declaration));
+				JavaClass reported = this.classes.mocks.reported(declaration);
+				LispVal object = classValue(raw(reported));
 				String structure = JavaNames.structure(declaration).name();
-				if (structure.equals(declaration.binaryName)) {
+				if (reported == declaration && structure.equals(declaration.binaryName)) {
 					named.add(object);
 				}
 				else {
@@ -16868,8 +16875,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			for (JavaClass declaration : structures) {
 				structured(declaration, above);
 			}
-			Set<JavaClass> tagged = new HashSet<>(structures);
-			this.placedStructures = structureOrder(above, new HashMap<>()).stream().filter(tagged::contains).toList();
+			Set<JavaClass> answered = new HashSet<>();
+			structures.forEach(declaration -> answered.add(this.classes.mocks.reported(declaration)));
+			this.placedStructures = structureOrder(above, new HashMap<>()).stream().filter(answered::contains).toList();
 			for (JavaClass declaration : this.placedStructures) {
 				places.put(classValue(raw(declaration)).name(), (long) places.size() + 1);
 			}
@@ -26600,7 +26608,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (JavaClass declaration : any || under == null ? deepestFirst : under.getOrDefault(of, List.of())) {
 			if (!declaration.isAbstract && isMade(declaration)
 					&& (any || under != null || declaration.isSubclassOf(of))) {
-				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER), classValue(raw(declaration))));
+				arms.add(list(list(JavaNames.predicate(declaration), RECEIVER),
+						classValue(raw(this.classes.mocks.reported(declaration)))));
 			}
 		}
 		List<LispVal> functions = new ArrayList<>();

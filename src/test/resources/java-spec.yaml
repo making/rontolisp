@@ -53374,6 +53374,31 @@ standalone:
           }
 
           @Test
+          void aClassOfAMock() {
+              Prices prices = mock(Prices.class);
+              System.out.println((prices.getClass() == Prices.class) + " " + prices.getClass().getName() + " "
+                      + prices.getClass().getSimpleName() + " " + prices.getClass().equals(Prices.class));
+              Prices real = mock(Prices.class, CALLS_REAL_METHODS);
+              Prices made = mock(Prices.class, withSettings().useConstructor(5).defaultAnswer(CALLS_REAL_METHODS));
+              Prices copy = spy(new Prices(3));
+              Prices under = spy((Prices) new Inherited());
+              Object asObject = prices;
+              System.out.println((real.getClass() == Prices.class) + " " + (made.getClass() == Prices.class) + " "
+                      + (copy.getClass() == Prices.class) + " " + (asObject.getClass() == Prices.class));
+              System.out.println((under.getClass() == Inherited.class) + " " + (under.getClass() == Prices.class) + " "
+                      + under.getClass().getSimpleName() + " " + under.getClass().getName());
+              Shape shape = mock(Shape.class);
+              Repo repo = mock(Repo.class);
+              System.out.println((shape.getClass() == Shape.class) + " " + (shape.getClass().getSuperclass() == Shape.class)
+                      + " " + (shape instanceof Shape) + " " + (repo.getClass() == Repo.class) + " "
+                      + (repo.getClass().getSuperclass() == Object.class));
+              try (MockedConstruction<Prices> built = mockConstruction(Prices.class)) {
+                  Prices fresh = new Prices();
+                  System.out.println(built.constructed().get(0).getClass() == Prices.class);
+              }
+          }
+
+          @Test
           void anInterface() {
               Repo repo = mock();
               System.out.println(repo.find("a") + " " + repo.all() + " " + repo.save(null) + " " + repo.count());
@@ -53601,6 +53626,11 @@ standalone:
       IllegalArgumentException: no
       0 0 yen true
       5 4 0 area 2.0
+      true p.Prices Prices true
+      true true true true
+      true false Inherited p.MockTest$Inherited
+      false true true false true
+      true
       Optional.empty [] null 0
       20 1
       points 3
@@ -53636,19 +53666,19 @@ standalone:
       15
       NoInteractionsWanted: 
       No interactions wanted here:
-      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:321)
+      -> at p.MockTest.lambda$staticMethods$3(MockTest.java:346)
       But found this interaction on mock 'Prices.class':
-      -> at p.MockTest.staticMethods(MockTest.java:312)
+      -> at p.MockTest.staticMethods(MockTest.java:337)
       ***
       For your reference, here is the list of all invocations ([?] - means unverified).
       1. -> at p.Shop.billed(Shop.java:25)
-      2. [?]-> at p.MockTest.staticMethods(MockTest.java:312)
+      2. [?]-> at p.MockTest.staticMethods(MockTest.java:337)
       3. -> at p.Shop.billed(Shop.java:25)
       4. [?]-> at p.Prices.taxed(Prices.java:32)
 
       15 MockitoException: It is not possible to mock static methods of java.lang.Thread to avoid interfering with class loading what leads to infinite loops
       2026-12-31T10:00Z null 3
-      Tests run: 11, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
+      Tests run: 12, Failures: 3, Errors: 1, Skipped: 0 <<< FAILURE! -- in p.MockTest
       p.MockTest.aClassNothingIsUnder <<< ERROR!
       org.mockito.exceptions.base.MockitoException: 
       Cannot call abstract real method on java object!
@@ -53660,18 +53690,18 @@ standalone:
 
       Argument(s) are different! Wanted:
       repo.find("b");
-      -> at p.MockTest.verifyFails(MockTest.java:338)
+      -> at p.MockTest.verifyFails(MockTest.java:363)
       Actual invocations have different arguments:
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
       repo.find("a");
       -> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFails(MockTest.java:338)
+      	at p.MockTest.verifyFails(MockTest.java:363)
       p.MockTest.verifyFailsForMore <<< FAILURE!
 
       No interactions wanted here:
-      -> at p.MockTest.verifyFailsForMore(MockTest.java:345)
+      -> at p.MockTest.verifyFailsForMore(MockTest.java:370)
       But found this interaction on mock 'repo':
       -> at p.Shop.has(Shop.java:29)
       ***
@@ -53679,15 +53709,15 @@ standalone:
       1. [?]-> at p.Shop.has(Shop.java:29)
       2. [?]-> at p.Shop.has(Shop.java:29)
 
-      	at p.MockTest.verifyFailsForMore(MockTest.java:345)
+      	at p.MockTest.verifyFailsForMore(MockTest.java:370)
       p.MockTest.verifyFailsForNone <<< FAILURE!
 
       Wanted but not invoked:
       repo.all();
-      -> at p.MockTest.verifyFailsForNone(MockTest.java:351)
+      -> at p.MockTest.verifyFailsForNone(MockTest.java:376)
       Actually, there were zero interactions with this mock.
 
-      	at p.MockTest.verifyFailsForNone(MockTest.java:351)
+      	at p.MockTest.verifyFailsForNone(MockTest.java:376)
       Running p.StrictTest
       30
       Item[id=a, price=30] repo
@@ -53703,7 +53733,7 @@ standalone:
           -> at p.Shop.raise(Shop.java:15)
        - has following stubbing(s) with different arguments:
           1. repo.find("a"); stubbed with: [Returns: Optional[Item[id=a, price=10]]]
-            -> at p.StrictTest.xAnotherArgument(MockTest.java:406)
+            -> at p.StrictTest.xAnotherArgument(MockTest.java:431)
       Typically, stubbing argument mismatch indicates user mistake when writing tests.
       Mockito fails early so that you can debug potential problem easily.
       However, there are legit scenarios when this exception generates false negative signal:
@@ -53712,18 +53742,18 @@ standalone:
         - stubbed method is intentionally invoked with different arguments by code under test
           Please use default or 'silent' JUnit Rule (equivalent of Strictness.LENIENT).
       For more information see javadoc for PotentialStubbingProblem class.
-      	at p.StrictTest.xAnotherArgument(MockTest.java:407)
+      	at p.StrictTest.xAnotherArgument(MockTest.java:432)
       p.StrictTest.yUnusedStub <<< ERROR!
       org.mockito.exceptions.misusing.UnnecessaryStubbingException: 
       Unnecessary stubbings detected.
       Clean & maintainable test code requires zero unnecessary code.
       Following stubbings are unnecessary (click to navigate to relevant line of code):
-        1. -> at p.StrictTest.yUnusedStub(MockTest.java:412)
+        1. -> at p.StrictTest.yUnusedStub(MockTest.java:437)
       Please remove unnecessary stubbings or use 'lenient' strictness. More info: javadoc for UnnecessaryStubbingException class.
 
       Results:
 
-      Tests run: 18, Failures: 3, Errors: 3, Skipped: 0
+      Tests run: 19, Failures: 3, Errors: 3, Skipped: 0
 refused:
   scaffold: |
     class Refused {

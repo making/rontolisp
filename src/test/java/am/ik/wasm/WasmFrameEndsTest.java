@@ -205,6 +205,12 @@ class WasmFrameEndsTest {
 				Arguments.of("one of two that stand in each other's way", ENDS,
 						stored + "i32.const 3, call 0, local.set 0, local.get 1, call 0, drop, local.get 0, end",
 						made + "i32.const 3, call 0, local.set 0, call 0, drop, local.get 0, end"),
+				Arguments.of("two over an operand of a local stored again on the way", ENDS,
+						stored + "local.get 0, i32.const 5, call 0, ref.i31, local.set 2, " + made
+								+ "local.set 0, local.get 1, local.get 2, ref.is_null, i32.add, i32.add, local.get 0, "
+								+ "i32.add, end",
+						"local.get 0, " + made + "i32.const 5, call 0, ref.i31, " + made
+								+ "local.set 0, ref.is_null, i32.add, i32.add, local.get 0, i32.add, end"),
 				Arguments.of("over fourteen values", ENDS,
 						made.repeat(14) + stored + run + "local.get 1, " + sum.repeat(14) + "end",
 						made.repeat(15) + run + sum.repeat(14) + "end"),

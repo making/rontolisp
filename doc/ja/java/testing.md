@@ -340,8 +340,10 @@ JDK では、Mockito がテストの実行中にモックのクラスを作り�
 
 JDK との違いは次のとおりです。
 
-- `mock.getClass()` は、モックのために作ったクラス (`Repo$MockitoMock$0`) を返します。JDK では、
-  具象クラスのモックなら、Mockito の既定の設定では元のクラスを返します。
+- 具象クラスのモック (`mock`、`spy`、コンストラクタで作ったもの、コピー、`mockConstruction` が
+  作ったもの) の `getClass()` は、JDK と同じくモックの対象のクラスを返します。`spy` の場合は
+  オブジェクトのクラスです。インタフェースや抽象クラスのモックの `getClass()` は、モックのために
+  作ったクラス (`Repo$MockitoMock$0`) を返します。JDK が作るクラスは、名前の末尾が毎回変わります。
 - クラスのモックや static メソッドのモックに対する `verify` が失敗したとき、
   `Wanted but not invoked:` や `Never wanted here:` の下の `-> at` は、インタフェースのモックと
   同じく `verify` の行を示します。JDK では、元のクラスのそのメソッドの最初の行を示します。
