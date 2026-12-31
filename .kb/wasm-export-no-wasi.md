@@ -315,33 +315,34 @@ the load path. Five approximations:
    `(read in nil eof)` reports a stdin trap the module does not contain.
 5. A call edge carries the SHAPES of the actual arguments (`compiler/ArgumentShapes`), bound to the
    callee's parameters; a `typecase`/`etypecase` clause (or `if`/`when`/`cond` test that is a
-   `typep`) whose type a known shape cannot have is not walked. `ArgumentShapes.Shape` = FUNCTION
-   (`#'f`, literal `lambda`), a literal's/quoted datum's type, `(make-instance 'class)` as INSTANCE
-   (disjoint from `pathname`), UNKNOWN (satisfies EVERY type, prunes nothing).
+   `typep`) whose type a known shape cannot have is not walked. `ArgumentShapes.Shape` is a set of
+   kinds of value, INSTANCE (`(make-instance 'class)`, disjoint from `pathname`) one of them, or
+   UNKNOWN (satisfies EVERY type, prunes nothing); what a form's is, `compiler/ProgramShapes` says
+   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "What a form says of its
+   value").
 
-**A wrong prune is a missed refusal**, so a shape is read only where the site states it
-syntactically: memoization keys on shapes as well as name and guard; a `flet`/`labels` body is walked
-at its CALL SITES with shapes bound, plus once with nothing known if taken as `#'name`; a name
-rebound outside the modelled scoping (`dolist` variable, `loop` `with`, `setq` target) drops to
-UNKNOWN for the whole body; a top-level variable's shape is retracted the moment anything assigns it,
-bare or through a place that stores back through it (`(values a b)`, `(getf a k)`:
-`AssignedVariables.collectPlace`), or binds the name anywhere.
+**A wrong prune is a missed refusal**: memoization keys on shapes as well as name and guard; a
+`flet`/`labels` body is walked at its CALL SITES with shapes bound, plus once with nothing known if
+taken as `#'name`; a name rebound outside the modelled scoping (`dolist` variable, `loop` `with`,
+`setq` target) drops to UNKNOWN for the whole body.
 
-- **Known routine false positive, filed not fixed**: `lack:builder` hands `clackup` the value of a
-  `reduce` (UNKNOWN), so the `WITH-OPEN-FILE` line via `CLACK:CLACKUP -> CLACK:EVAL-FILE ->
-  CLACK::%LOAD-FILE` returns for any program past one handler, while the same middleware as a plain
-  call stays quiet. The shipped clack examples therefore hand `clackup` the application value or
-  `(wrap-json #'app)`, and that example's README warns the line is a false alarm. Remaining false
-  positives are shapes the lattice has no point for; the answer is another lattice point with the
-  same "UNKNOWN prunes nothing" discipline.
+- **An application a `lack:builder` composes states its shape** (it is a `reduce` over functions), so
+  the `WITH-OPEN-FILE` line via `CLACK:CLACKUP -> CLACK:EVAL-FILE -> CLACK::%LOAD-FILE` is printed for
+  one built over a path or over a middleware nothing is known of, and for none built of `#'f`s, lambdas
+  or lack's own keywords. hello-clack with `:accesslog` or `:backtrace` prints nothing; with
+  `(:session)` the clock's obligation, with `(:static ...)` trivial-mimes's `BUILD-MIME-DB`, both
+  true. A shape `ProgramShapes` has no rule for is UNKNOWN and keeps the line: the answer to a false
+  one is another rule, never a name.
 - The same predicate takes the branch OUT of the module under `--optimize`
   (`compiler/DeadTypeBranchPruner`, `.kb/optimize-dead-code-elimination.md`). A position is missing
   when `PackageResolver` rebuilt every cons of the form (`.kb/source-positions.md`); it falls back to
   the innermost SURVIVING located ancestor.
 - Pinned by `NoWasiLoadPathRefusalsTest`, notably `aBranchTheArgumentRulesOutIsNotOnTheLoadPath`,
   `aTopLevelVariableStatesItsShapeTooAndARebindingRetractsIt`,
-  `aNameTheBodyRebindsCannotCarryTheCallersShape`. All eight `examples/cloudflare-workers/*` builds
-  print no load-path line.
+  `anApplicationMiddlewareWrapsStatesItsShapeToo`,
+  `aNameTheBodyRebindsCannotCarryTheCallersShape`. The `examples/cloudflare-workers/*` builds of a
+  `worker.lisp` print no load-path line, and `ExamplesE2eTest`'s `wasm-reactor` legs, one of a
+  `lack:builder`, hold every example to no `WITH-OPEN-FILE` one.
 
 ## Filesystem: `with-open-file` / `open` lower to call-time error stubs
 

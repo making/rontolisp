@@ -331,7 +331,7 @@ VALUE (`.kb/read-load-streams.md`).
   `StreamTypeLatticeFixture`.
 - **`ArgumentShapes.Shape.INSTANCE` must include `STREAM`**: the dead-branch pruner deletes a
   `typecase` clause no value of the key's shape can satisfy (it deleted cl+ssl's `(stream ...)`
-  arm).
+  arm). `FUNCTION` likewise, for an instance of a funcallable class.
 
 ## Handle-side pushback of `unread-char`
 Nothing a runtime holds can be un-read (WASI fd, socket, `BufferedReader`), so the character

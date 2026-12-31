@@ -919,6 +919,10 @@ class ExamplesE2eTest {
 										concat(List.of("-o", "prog.wasm", "--no-wasi", "--optimize"), flags))),
 						null, Map.of());
 				assertCompiled(compile, example, "wasm-reactor", runDir.resolve("prog.wasm"));
+				// clackup loads a file it is handed the path of, and is handed none here:
+				// the build says nothing of it, middleware or not.
+				assertThat(compile.stderr()).as("%s on wasm-reactor", example.path())
+					.doesNotContain("WITH-OPEN-FILE is reachable");
 			}
 			case NO_GC -> {
 				Result compile = exec(example, runDir,

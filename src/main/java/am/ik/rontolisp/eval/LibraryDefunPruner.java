@@ -27,6 +27,7 @@ import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FunctionDesignators;
+import am.ik.rontolisp.compiler.NameTemplates;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.macro.EvalMacroRows;

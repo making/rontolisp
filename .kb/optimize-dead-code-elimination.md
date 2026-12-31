@@ -89,13 +89,56 @@ Pinned by `DeadTypeBranchPrunerTest`.
 - A restart-mode `ctypecase` keeps every clause: its no-match `type-error`'s expected-type
   names them ([error-handling.md](error-handling.md), "The correctable operators in restart
   mode"); the compilers pass `usesRestartSystem(program)` to `prune`.
-- A parameter's shape is the JOIN over EVERY call site; a name taken as a VALUE (or occurring in
-  quoted data) states nothing; a name with two definitions, or also a
+- A parameter's shape is the JOIN over EVERY call site, one that passes no argument for it included
+  (UNKNOWN: the default's value); a name with two definitions, or also a
   `defmacro`/`defmethod`/`defgeneric`, is left alone; the pass declines entirely under
   `RuntimeNameProducers.anyNameResolvable`.
+- **Any mention of a function's name but a call's operator and its own top-level definition is a use
+  of it as a VALUE**, which states nothing: `#'f`, quoted data, a bare name in an option
+  (`:print-function`, `:report`), `(satisfies f)`, a nested `defun`, and where the program holds a
+  symbol builder or a `~/name/` directive any string that spells it, keyword or symbol of its name. A
+  keyword put into `*features*` is the one exception: clack conses `:clackup` onto it, and counting
+  that loses every clack Worker its prune. A `flet` local's `#'f` counts the same.
 - Over-COUNTING a call site is harmless (it widens the join toward UNKNOWN), so the call scan is
   deliberately dumb; missing one is the unsafe direction, covered by the escape rules.
 - A `labels` local's parameters stay unknown.
+
+## What a form says of its value
+`compiler/ProgramShapes` evaluates a form over `ArgumentShapes.Shape` -- a set of kinds, with the
+functions one of them may be and what a list holds -- for `DeadTypeBranchPruner`,
+`GenericDispatchNarrowing` and `NoWasiLoadPathRefusals`. It reads through the conditionals (a
+`typecase` narrows the variable it tests, a `functionp` the read it repeats), `let`, a call of a
+program's function (its last form over its parameters) or generic (its methods joined), a `funcall` of
+a known function or closure, `list`, `remove-if`, `reduce`, and the `symbol-value` of a name an
+`intern` assembles (`NameTemplates`: the join of every variable of such a name, how lack finds
+`:session`'s middleware). Anything else, a recursion and what takes more than 2,000 steps is UNKNOWN,
+which prunes nothing.
+
+- **What a `reduce` can answer**: its initial value, always (the sequence may be empty), and what the
+  function makes of the value so far and an element, until that adds no kind. UNKNOWN with a `:key`,
+  a function or an element not known, a `:from-end` neither known true nor known false, and no
+  initial value where the sequence may be empty or is bounded.
+- **A name says something only while nothing in the program can make it mean something else**, or the
+  JVM's and both wasm outputs answer wrongly in silence under `--optimize`, the interpreter and SBCL
+  being right. A function: one definition, at the top level, of a body no `return-from` leaves; no
+  local function, slot accessor or structure function of its name; no write through
+  `fdefinition`/`symbol-function` that can name it. A top-level variable: one definition at any
+  depth, no assignment, no binding, no `set`/`progv`/`makunbound`/`(setf symbol-value)` by a name
+  that can be its. A parameter or a `let` variable: no assignment in its scope (a lambda list's
+  defaults and, with restarts, `check-type`'s `store-value` assign too) and not special, a callee
+  assigning those. What a list holds: only in the expression that makes it, since whoever else has
+  the list can store into it.
+- Every one of those conditions has a program that answered wrongly without it:
+  `DeadTypeBranchPrunerTest.aClauseAValueNoCallSiteStatesCanSelectIsKept` is the table. Run, on both
+  backends: `JvmDeadMethodEliminationTest.valuesTheCallSitesDoNotStateAnswerAsUnoptimized` and
+  `WasmLispCompilerIntegrationTest.optimizedModulesPrintExactlyWhatTheUnoptimizedOnesDo`. A new rule
+  here needs its row there.
+- hello-clack with its application through `lack:builder`, `--no-wasi --optimize=size`, raw/gzip -9 B
+  (2027-01-01), a builder being UNKNOWN before: no middleware 139,600/78,913 -> 137,818/78,016, one
+  139,745/78,993 -> 138,024/78,114, two 139,828/79,072 -> 138,103/78,162, `:backtrace`
+  139,655/78,877 -> 137,948/78,054, `:accesslog` 160,274/91,037 -> 159,633/90,675. The application
+  handed over as it is: 137,982/78,072 -> 137,705/77,919, `clackup` composing one by a builder of its
+  own; the other clack Workers lose 225-386 B. `:session`'s program `eval`s: nothing is pruned.
 
 ## A dispatcher branch no call site can select
 The defgeneric twin (`.kb/clos.md`): `compiler/GenericDispatchNarrowing` joins `ArgumentShapes`
@@ -107,13 +150,13 @@ compile narrows (not the interpreter, `ShadowedBuiltins`, `--dynamic` or `NONE`)
   specializer needs INSTANCE/UNKNOWN; a TYPE name defers to `maySatisfy`, except that INSTANCE
   satisfies ANY type name.
 - **Escape rules** mirror the funcall-dispatch gate's probes: `#'g` outside the direct funcall/apply
-  target position, `g` in quoted data or a user macro call's arguments, and -- only while a symbol
-  BUILDER is present -- any string/keyword literal spelling `g`'s member name. `anyNameResolvable`
-  or any async operator declines the analysis; so does a program that appends registry-derived
-  runtimes after the slot fill (MOP family, `#'make-instance` as a value, symbol-function
-  forwarders). Excluded wholesale (call sites synthesized in Pass 2): `cl`-symbol names,
-  accessor/writer generics, `%`-internal names, gray-stream packages, short-form combinations, any
-  generic with a nested method defun.
+  target position, `g` in quoted data, a `satisfies` or a user macro call's arguments, and -- only
+  while a symbol BUILDER or a `~/name/` directive is present -- any string/keyword literal spelling
+  `g`'s member name. `anyNameResolvable` or any async operator declines the analysis; so does a
+  program that appends registry-derived runtimes after the slot fill (MOP family, `#'make-instance`
+  as a value, symbol-function forwarders). Excluded wholesale (call sites synthesized in Pass 2):
+  `cl`-symbol names, accessor/writer generics, `%`-internal names, gray-stream packages, short-form
+  combinations, any generic with a nested method defun.
 - **The liveness fixpoint**: only the method-body defuns of narrowable generics, and plain defuns
   whose every head-position reference sits inside such bodies, may be dead; everything else is live
   with UNKNOWN parameters. An `apply` with a literal target is a CALL SITE (leading arguments
@@ -4442,7 +4485,7 @@ The WASM twin: "A ladder arm lives while a kept function makes its value" above.
 Pins: `JvmClassSplitterTest#aCallThroughAValueKeepsItsTargetOnlyWhileAKeptBodyMakesTheValue`,
 `JvmDeadMethodEliminationTest#aClosureWhoseEveryCreatorIsShakenTakesItsDispatcherCaseAlong`,
 `#theRegistryKeepsTheCaseOfEveryNameItAnswers`, `#aClosureMadeOnlyBehindATrampolineBounceKeepsItsCase`,
-`#valuesThroughEveryDispatcherShapeAnswerAsUnoptimized`.
+`#valuesTheCallSitesDoNotStateAnswerAsUnoptimized`.
 
 ### A registry row is a name, not a value
 Both backends. Every row is a maker of its funcId's value, so rows covering every dispatchable
