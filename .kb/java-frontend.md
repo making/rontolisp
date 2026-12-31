@@ -5475,8 +5475,8 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   method, whose code Mockito's inline maker changed; a static method of the JDK's run for real calls
   what the library's source calls (a JDK's `ZonedDateTime.parse` answers by the mocked `from`).
 - **Native methods of an object**: a call of one is what the compiler emits, so it asks no
-  override; on a type a mock is asked of, the call site tests `Mocking.mockedOf` (`JavaLowering.
-  boundIntrinsic`): a mock's call goes to a static method of a class written beside the type
+  override; on a type a mock is asked of, the call site tests `Mocking.mockedOf`
+  (`JavaLowering.boundIntrinsic`): a mock's call goes to a static method of a class written beside the type
   (`JavaMocks.instance`, `$MockitoInstance$0`), which hands it to the handler with the real method
   `$native`, and any other object runs the emitter at the call site as before (with its caller,
   constants and null checks; a wrapper class would lose the caller `Constructor.newInstance` and
