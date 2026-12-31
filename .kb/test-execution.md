@@ -48,6 +48,15 @@ runs only the standalone cases whose names hold one of the texts: the corpus cas
 `rontolisp test` alone is 75 s of its five legs (2026-11-28), the 130 standalone cases far
 more.
 
+## YAML test resources
+
+Every test's `YAMLMapper` is made by `YamlResources.mapper()` / `mapperBuilder()`, whose
+snakeyaml-engine `codePointLimit` is 64 MiB: the default 3,145,728 code points sat some
+10,000 below `java-spec.yaml` (measured 2026-12-31). Its settings keep
+`allowDuplicateKeys(true)` because `YAMLFactoryBuilder.loadSettings` turns on
+`STRICT_DUPLICATE_DETECTION` for settings that disallow duplicates, which the default
+factory (no settings) never does; parsed documents are otherwise the default factory's.
+
 ## CI shards
 
 The CI test job is two jobs, `test-e2e` and `test-rest`, each on its own 16 GB runner with

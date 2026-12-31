@@ -1,0 +1,264 @@
+Running p.OwnTest
+0 org.opentest4j.AssertionFailedError
+1 org.opentest4j.AssertionFailedError
+2 java.lang.AssertionError
+3 org.opentest4j.AssertionFailedError
+4 org.opentest4j.AssertionFailedError
+5 java.lang.AssertionError
+6 java.lang.AssertionError
+7 java.lang.AssertionError
+8 java.lang.AssertionError
+9 java.lang.AssertionError
+10 java.lang.AssertionError
+11 org.opentest4j.AssertionFailedError
+12 org.assertj.core.error.AssertJMultipleFailuresError
+13 java.lang.AssertionError
+14 java.lang.AssertionError
+15 java.lang.AssertionError
+16 java.lang.AssertionError
+17 org.opentest4j.AssertionFailedError
+18 java.lang.AssertionError
+19 java.lang.AssertionError
+20 java.lang.AssertionError
+21 java.lang.AssertionError
+22 java.lang.AssertionError
+23 java.lang.AssertionError
+24 java.lang.AssertionError
+25 java.lang.AssertionError
+Tests run: 28, Failures: 26, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.OwnTest
+p.OwnTest.a1isEqualTo <<< FAILURE!
+
+expected: 2
+ but was: 1
+	at p.OwnTest.a1isEqualTo(OwnTest.java:37)
+p.OwnTest.a2isEqualToText <<< FAILURE!
+[the text] 
+expected: "b"
+ but was: "a"
+	at p.OwnTest.a2isEqualToText(OwnTest.java:42)
+p.OwnTest.a3contains <<< FAILURE!
+
+Expecting actual:
+  "abc"
+to contain:
+  "x" 
+	at p.OwnTest.a3contains(OwnTest.java:47)
+p.OwnTest.a4containsExactly <<< FAILURE!
+
+Expecting actual:
+  [1]
+to contain exactly (and in same order):
+  [2]
+but some elements were not found:
+  [2]
+and others were not expected:
+  [1]
+
+	at p.OwnTest.a4containsExactly(OwnTest.java:52)
+p.OwnTest.a5isNull <<< FAILURE!
+
+expected: null
+ but was: "a"
+	at p.OwnTest.a5isNull(OwnTest.java:57)
+p.OwnTest.a6hasSize <<< FAILURE!
+
+Expected size: 2 but was: 1 in:
+[1]
+	at p.OwnTest.a6hasSize(OwnTest.java:62)
+p.OwnTest.a7containsEntry <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain entries:
+  ["k"=2]
+but the following map entries had different values:
+  ["k"=1 (expected: 2)]
+	at p.OwnTest.a7containsEntry(OwnTest.java:67)
+p.OwnTest.a8isCloseTo <<< FAILURE!
+
+Expecting actual:
+  1.0
+to be close to:
+  2.0
+by less than 0.5 but difference was 1.0.
+(a difference of exactly 0.5 being considered valid)
+	at p.OwnTest.a8isCloseTo(OwnTest.java:72)
+p.OwnTest.a9isInstanceOf <<< FAILURE!
+
+Expecting actual:
+  "s"
+to be an instance of:
+  java.lang.Integer
+but was instance of:
+  java.lang.String
+	at p.OwnTest.a9isInstanceOf(OwnTest.java:77)
+p.OwnTest.b1thrownBy <<< FAILURE!
+
+Expecting code to raise a throwable.
+	at p.OwnTest.b1thrownBy(OwnTest.java:82)
+p.OwnTest.b4isEmpty <<< FAILURE!
+
+Expecting an empty Optional but was containing value: 1
+	at p.OwnTest.b4isEmpty(OwnTest.java:88)
+p.OwnTest.b5isTrue <<< FAILURE!
+
+Expecting value to be true but was false
+	at p.OwnTest.b5isTrue(OwnTest.java:93)
+p.OwnTest.b6satisfies <<< FAILURE!
+
+Multiple Failures (2 failures)
+-- failure 1 --
+Expected size: 1 but was: 3 in:
+"abc"
+at OwnTest.lambda$b6satisfies$0(OwnTest.java:98)
+-- failure 2 --
+Expecting actual:
+  "abc"
+to start with:
+  "x"
+at OwnTest.lambda$b6satisfies$1(OwnTest.java:98)
+	at p.OwnTest.b6satisfies(OwnTest.java:98)
+p.OwnTest.b7containsEntries <<< FAILURE!
+
+Expecting actual:
+  {"k"=1}
+to contain exactly (and in same order):
+  ["j"=1]
+but some elements were not found:
+  ["j"=1]
+and others were not expected:
+  ["k"=1]
+
+	at p.OwnTest.b7containsEntries(OwnTest.java:103)
+p.OwnTest.g01iterableContains <<< FAILURE!
+
+Expecting ArrayList:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+	at p.OwnTest.g01iterableContains(OwnTest.java:108)
+p.OwnTest.g02iterableContainsOnly <<< FAILURE!
+
+Expecting ArrayList:
+  [1, 2]
+to contain only:
+  [1, 3]
+element(s) not found:
+  [3]
+and element(s) not expected:
+  [2]
+
+	at p.OwnTest.g02iterableContainsOnly(OwnTest.java:113)
+p.OwnTest.g03iterableContainsAll <<< FAILURE!
+
+Expecting ArrayList:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+	at p.OwnTest.g03iterableContainsAll(OwnTest.java:118)
+p.OwnTest.g04iterableContainsExactly <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly (and in same order):
+  [1, 3]
+but some elements were not found:
+  [3]
+and others were not expected:
+  [2]
+
+	at p.OwnTest.g04iterableContainsExactly(OwnTest.java:123)
+p.OwnTest.g05iterableContainsExactlyInAnyOrder <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly in any order:
+  [1, 3]
+elements not found:
+  [3]
+and elements not expected:
+  [2]
+
+	at p.OwnTest.g05iterableContainsExactlyInAnyOrder(OwnTest.java:128)
+p.OwnTest.g06iterableAllMatch <<< FAILURE!
+
+Expecting all elements of:
+  [1, 2]
+to match given predicate but these elements did not:
+  [1, 2]
+	at p.OwnTest.g06iterableAllMatch(OwnTest.java:133)
+p.OwnTest.g07arrayContains <<< FAILURE!
+
+Expecting int[]:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following int(s):
+  [3]
+
+	at p.OwnTest.g07arrayContains(OwnTest.java:138)
+p.OwnTest.g08arrayContainsOnly <<< FAILURE!
+
+Expecting int[]:
+  [1, 2]
+to contain only:
+  [1, 3]
+int(s) not found:
+  [3]
+and int(s) not expected:
+  [2]
+
+	at p.OwnTest.g08arrayContainsOnly(OwnTest.java:143)
+p.OwnTest.g09objectArrayContains <<< FAILURE!
+
+Expecting String[]:
+  ["a", "b"]
+to contain:
+  ["c"]
+but could not find the following string(s):
+  ["c"]
+
+	at p.OwnTest.g09objectArrayContains(OwnTest.java:148)
+p.OwnTest.g10objectArrayContainsOnly <<< FAILURE!
+
+Expecting String[]:
+  ["a", "b"]
+to contain only:
+  ["a", "c"]
+string(s) not found:
+  ["c"]
+and string(s) not expected:
+  ["b"]
+
+	at p.OwnTest.g10objectArrayContainsOnly(OwnTest.java:153)
+p.OwnTest.g11mapContains <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain entries:
+  ["j"=1]
+but could not find the following map entries:
+  ["j"=1]
+	at p.OwnTest.g11mapContains(OwnTest.java:158)
+p.OwnTest.g12mapContainsOnly <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain only:
+  ["j"=1]
+map entries not found:
+  ["j"=1]
+and map entries not expected:
+  ["k"=1]
+
+	at p.OwnTest.g12mapContainsOnly(OwnTest.java:163)
+
+Results:
+
+Tests run: 28, Failures: 26, Errors: 0, Skipped: 0

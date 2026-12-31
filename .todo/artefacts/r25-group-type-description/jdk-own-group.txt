@@ -1,0 +1,134 @@
+Running p.GroupTest
+Tests run: 12, Failures: 12, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.GroupTest
+p.GroupTest.arrayContains <<< FAILURE!
+
+Expecting int[]:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following int(s):
+  [3]
+
+	at p.GroupTest.arrayContains(OwnGroupTest.java:45)
+p.GroupTest.arrayContainsOnly <<< FAILURE!
+
+Expecting int[]:
+  [1, 2]
+to contain only:
+  [1, 3]
+int(s) not found:
+  [3]
+and int(s) not expected:
+  [2]
+
+	at p.GroupTest.arrayContainsOnly(OwnGroupTest.java:50)
+p.GroupTest.iterableAllMatch <<< FAILURE!
+
+Expecting all elements of:
+  [1, 2]
+to match given predicate but these elements did not:
+  [1, 2]
+	at p.GroupTest.iterableAllMatch(OwnGroupTest.java:40)
+p.GroupTest.iterableContains <<< FAILURE!
+
+Expecting List12:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+	at p.GroupTest.iterableContains(OwnGroupTest.java:15)
+p.GroupTest.iterableContainsAll <<< FAILURE!
+
+Expecting List12:
+  [1, 2]
+to contain:
+  [3]
+but could not find the following element(s):
+  [3]
+
+	at p.GroupTest.iterableContainsAll(OwnGroupTest.java:25)
+p.GroupTest.iterableContainsExactly <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly (and in same order):
+  [1, 3]
+but some elements were not found:
+  [3]
+and others were not expected:
+  [2]
+
+	at p.GroupTest.iterableContainsExactly(OwnGroupTest.java:30)
+p.GroupTest.iterableContainsExactlyInAnyOrder <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly in any order:
+  [1, 3]
+elements not found:
+  [3]
+and elements not expected:
+  [2]
+
+	at p.GroupTest.iterableContainsExactlyInAnyOrder(OwnGroupTest.java:35)
+p.GroupTest.iterableContainsOnly <<< FAILURE!
+
+Expecting ArrayList:
+  [1, 2]
+to contain only:
+  [1, 3]
+element(s) not found:
+  [3]
+and element(s) not expected:
+  [2]
+
+	at p.GroupTest.iterableContainsOnly(OwnGroupTest.java:20)
+p.GroupTest.mapContains <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain entries:
+  ["j"=1]
+but could not find the following map entries:
+  ["j"=1]
+	at p.GroupTest.mapContains(OwnGroupTest.java:65)
+p.GroupTest.mapContainsOnly <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain only:
+  ["j"=1]
+map entries not found:
+  ["j"=1]
+and map entries not expected:
+  ["k"=1]
+
+	at p.GroupTest.mapContainsOnly(OwnGroupTest.java:70)
+p.GroupTest.objectArrayContains <<< FAILURE!
+
+Expecting String[]:
+  ["a", "b"]
+to contain:
+  ["c"]
+but could not find the following string(s):
+  ["c"]
+
+	at p.GroupTest.objectArrayContains(OwnGroupTest.java:55)
+p.GroupTest.objectArrayContainsOnly <<< FAILURE!
+
+Expecting String[]:
+  ["a", "b"]
+to contain only:
+  ["a", "c"]
+string(s) not found:
+  ["c"]
+and string(s) not expected:
+  ["b"]
+
+	at p.GroupTest.objectArrayContainsOnly(OwnGroupTest.java:60)
+
+Results:
+
+Tests run: 12, Failures: 12, Errors: 0, Skipped: 0

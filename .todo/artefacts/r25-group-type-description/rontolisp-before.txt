@@ -1,0 +1,71 @@
+warning: 2 statements of the libraries the program uses throw where they run
+Running p.GroupTest
+Tests run: 12, Failures: 4, Errors: 8, Skipped: 0 <<< FAILURE! -- in p.GroupTest
+p.GroupTest.iterableContains <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.iterableContains(GroupTest.java:15)
+p.GroupTest.iterableContainsOnly <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.iterableContainsOnly(GroupTest.java:20)
+p.GroupTest.iterableContainsAll <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.iterableContainsAll(GroupTest.java:25)
+p.GroupTest.iterableContainsExactly <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly (and in same order):
+  [1, 3]
+but some elements were not found:
+  [3]
+and others were not expected:
+  [2]
+
+	at p.GroupTest.iterableContainsExactly(GroupTest.java:30)
+p.GroupTest.iterableContainsExactlyInAnyOrder <<< FAILURE!
+
+Expecting actual:
+  [1, 2]
+to contain exactly in any order:
+  [1, 3]
+elements not found:
+  [3]
+and elements not expected:
+  [2]
+
+	at p.GroupTest.iterableContainsExactlyInAnyOrder(GroupTest.java:35)
+p.GroupTest.iterableAllMatch <<< FAILURE!
+
+Expecting all elements of:
+  [1, 2]
+to match given predicate but these elements did not:
+  [1, 2]
+	at p.GroupTest.iterableAllMatch(GroupTest.java:40)
+p.GroupTest.arrayContains <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.arrayContains(GroupTest.java:45)
+p.GroupTest.arrayContainsOnly <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.arrayContainsOnly(GroupTest.java:50)
+p.GroupTest.objectArrayContains <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.objectArrayContains(GroupTest.java:55)
+p.GroupTest.objectArrayContainsOnly <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.objectArrayContainsOnly(GroupTest.java:60)
+p.GroupTest.mapContains <<< FAILURE!
+
+Expecting map:
+  {"k"=1}
+to contain entries:
+  ["j"=1]
+but could not find the following map entries:
+  ["j"=1]
+	at p.GroupTest.mapContains(GroupTest.java:65)
+p.GroupTest.mapContainsOnly <<< ERROR!
+java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 0
+	at p.GroupTest.mapContainsOnly(GroupTest.java:70)
+
+Results:
+
+Tests run: 12, Failures: 4, Errors: 8, Skipped: 0

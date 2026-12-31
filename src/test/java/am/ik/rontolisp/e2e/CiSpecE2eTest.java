@@ -27,7 +27,6 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -783,7 +782,7 @@ class CiSpecE2eTest {
 			// boundary -- an unrelated ci-spec edit can arm it. See YamlResources.
 			// An unknown key is a case that silently asserts less: a standalone case's
 			// `expected` instead of `stdout` used to pin an empty output.
-			return YAMLMapper.builder()
+			return am.ik.rontolisp.testsupport.YamlResources.mapperBuilder()
 				.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
 				.build()
 				.readValue(am.ik.rontolisp.testsupport.YamlResources

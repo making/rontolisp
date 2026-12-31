@@ -5164,6 +5164,16 @@ public final class LispNames {
 	public static final String POSITION_SCAN = "%POSITION-SCAN";
 
 	/**
+	 * The {@code (%string-position character sequence start end from-end)} internal
+	 * operator, a function of the wasm-GC runtime {@code position} and {@code find} ask
+	 * at the speed levels before they walk: the index a string holds the character at,
+	 * the first or the last between two bounds, -1 where at none, or nil where it does
+	 * not decide -- a sequence that is no string, or a bound that is none of it. See
+	 * {@code .kb/position-runtime.md}.
+	 */
+	public static final String STRING_POSITION = "%STRING-POSITION";
+
+	/**
 	 * The {@code %parse-integer-runtime} internal helper: {@code parse-integer}'s scan as
 	 * one function a compile path's site calls, {@code (%parse-integer-runtime string
 	 * start end radix junk-allowed bounded)}, answering both values. Injected once per

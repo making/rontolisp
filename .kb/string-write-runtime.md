@@ -380,7 +380,8 @@ text (`.kb/size-measurement.md`).
 ### Cost shape
 Index sites read elements or the string's cursor (`.kb/string-index-cost.md`) and `subseq` of a
 character vector copies the slice, so nothing here is quadratic. `position`/`find` do not coerce
-the sequence to a list (`buildPositionScan`, `.kb/seq-coerce-runtime.md`); `count`, `reduce`, a
+the sequence to a list (`buildPositionScan`, `.kb/seq-coerce-runtime.md`; a character in a string by its bytes at
+the speed levels, `.kb/position-runtime.md`); `count`, `reduce`, a
 `:key` scan, `every`/`some` and `remove`/`substitute` still do, per call (`seqAsListForm`).
 
 ### In place (wasm-GC, the speed levels)

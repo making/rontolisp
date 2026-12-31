@@ -47,7 +47,6 @@ import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -2404,7 +2403,7 @@ class FetchSpecE2eTest {
 	private static <T> T load(String resource, Class<T> type) throws IOException {
 		try (InputStream in = FetchSpecE2eTest.class.getResourceAsStream(resource)) {
 			assertThat(in).as("test resource %s", resource).isNotNull();
-			return YAMLMapper.builder()
+			return YamlResources.mapperBuilder()
 				.build()
 				.readValue(YamlResources.safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)), type);
 		}

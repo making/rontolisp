@@ -529,12 +529,12 @@ interface JavaEmitter {
 		void namesFormat(@Nullable String control);
 
 		/**
-		 * Notes the arguments of a format the program writes where this is called: an
-		 * array its variable arity made, whose elements' types tell the kinds of them, or
-		 * an array given as it is, which can hold any.
-		 * @param computed whether the control is no constant
+		 * Notes a format the run time walks where this is called: what its control names,
+		 * and its arguments -- an array its variable arity made, whose elements' types
+		 * tell the kinds of them, an array the method around is given, which its calls
+		 * tell, or another, which can hold any.
 		 */
-		void formatsArguments(Typed arguments, boolean computed);
+		void walksFormat(Typed control, Typed arguments);
 
 		/**
 		 * Whether the library writes a conversion of the program's formats: a control can
