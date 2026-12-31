@@ -181,7 +181,7 @@ verification against the actual Quicklisp dist at probe time)
   - Do not load: `petalisp` (i86 in queues, then i90 and j01 in typo, which now stops on
     j03), `osicat` (cffi-grovel refused, i84).
   - Side results: `lparallel` loads now (its h37 stop is gone); `asdf:load-system` of a
-    `:defsystem-depends-on` that only Quicklisp holds is `.todo/418`.
+    `:defsystem-depends-on` that only Quicklisp holds needs `--fetch-systems`.
 
 ## Deliverable
 
