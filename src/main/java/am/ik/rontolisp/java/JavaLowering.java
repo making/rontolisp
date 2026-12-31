@@ -15134,6 +15134,31 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Resolved resolve(List<Method> candidates, @Nullable JavaType site, List<JavaType> explicit,
 			List<Expression> written, @Nullable JavaType expected, String what, JavaClass in, int pos,
 			List<TypeParameter> inferred, @Nullable JavaType made) {
+		boolean around = this.exceptional;
+		this.exceptional |= in.isUnder(THROWABLE) && candidates.stream().anyMatch(Method::isConstructor);
+		try {
+			return settled(candidates, site, explicit, written, expected, what, in, pos, inferred, made);
+		}
+		finally {
+			this.exceptional = around;
+		}
+	}
+
+	/** Whether what is lowered is an argument of an exception's constructor. */
+	private boolean exceptional;
+
+	@Override
+	public boolean isExceptional() {
+		return this.exceptional;
+	}
+
+	/**
+	 * {@link #resolve}, once more where the arguments lowered first settled on types the
+	 * call cannot take.
+	 */
+	private Resolved settled(List<Method> candidates, @Nullable JavaType site, List<JavaType> explicit,
+			List<Expression> written, @Nullable JavaType expected, String what, JavaClass in, int pos,
+			List<TypeParameter> inferred, @Nullable JavaType made) {
 		Standing standing = standing();
 		boolean flexible = this.flexible;
 		LispReadException failed;

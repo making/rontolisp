@@ -7181,7 +7181,10 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   of the control one the walk has there; a `%.2f` and a `%s` in five parts beside a computed
   control given an `int` brought the walk a double's half, 33,532 B at `size`, in pieces 22,995).
   spring-di at `size`, 1,023,971 B before `formatted` of a literal was known: 1,023,979 with four
-  parts in pieces, 1,023,835 with three, 1,023,897 with two.
+  parts in pieces, 1,023,835 with three, 1,023,897 with two. An argument of a constructor of a
+  `Throwable` goes there from three parts on (`isExceptional`; 2027-01-01, the Spring Boot Worker
+  2,499,741 / 1,578,590 -> 2,499,498 / 1,578,394): made where something failed, its speed does not count
+  (100,000 thrown and caught, start-up included: 0.13 -> 0.51 s in wasm, 0.89 -> 2.01 on a JVM).
 - Measured (raw / gzip -9): `printf("pi = %.15f%n", x)` in size-report's Java `pi_approx` 52,411 /
   24,159 -> 2,728 / 2,028, at `size` 37,105 / 21,690 -> 2,711 / 2,050; `String.format("%d items",
   n)` printed 61,429 / 27,099 -> 4,757 / 2,610; `%-8s|%5d|%.2f%n` 66,639 / 28,638 -> 10,146 /

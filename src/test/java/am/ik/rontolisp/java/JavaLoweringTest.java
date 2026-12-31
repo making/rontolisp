@@ -1104,6 +1104,16 @@ class JavaLoweringTest {
 			.noneMatch(form -> form.contains("%JAVA-FORMAT"));
 		assertThat(lower(printed.formatted("String f = \"%x\"; System.out.printf(f, 1); f = args[0];"), "L5.java"))
 			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED |f| "));
+		// an exception's text of three parts is the walk's where the program holds it
+		assertThat(lower(printed.formatted("""
+				class Own extends RuntimeException { Own(String text) { super(String.format("{%s}", text)); } }
+				System.out.printf(args[0], args[1]);
+				System.out.println(String.format("<%s>", args[1]));
+				if (args.length > 2) { throw new Own(args[1]); }
+				throw new IllegalStateException(String.format("[%s]", args[1]));"""), "L5.java"))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"[%s]\" "))
+			.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED \"{%s}\" "))
+			.noneMatch(form -> form.contains("\"<%s>\""));
 		assertThat(lower(printed.formatted("""
 				int n = count();
 				System.out.printf(n == 1 ? "%d item%n" : "%d items%n", n);

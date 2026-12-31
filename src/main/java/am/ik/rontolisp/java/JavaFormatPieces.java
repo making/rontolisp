@@ -80,7 +80,8 @@ final class JavaFormatPieces {
 
 	/**
 	 * The most parts a control is written by where the walk is there anyway: one call of
-	 * the walk is fewer bytes than more of them.
+	 * the walk is fewer bytes than more of them. Three are faster than it, not fewer
+	 * bytes, so an exception's text has one part less.
 	 */
 	private static final int FEW = 3;
 
@@ -250,7 +251,8 @@ final class JavaFormatPieces {
 			boolean asked = spread == null || all.stream()
 				.anyMatch(step -> step instanceof Taken taken
 						&& isTold(lowering, taken.specifier(), arguments.get(taken.argument()).type()));
-			if ((asked || all.stream().mapToInt(JavaFormatPieces::parts).sum() > FEW)
+			int few = lowering.isExceptional() ? FEW - 1 : FEW;
+			if ((asked || all.stream().mapToInt(JavaFormatPieces::parts).sum() > few)
 					&& all.stream().allMatch(step -> walked(lowering, step)) && (elements == null
 							? lowering.walksFormats(arguments) : lowering.walksFormats(elements.kinds()))) {
 				return null;

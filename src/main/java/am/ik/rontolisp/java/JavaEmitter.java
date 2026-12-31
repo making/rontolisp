@@ -149,6 +149,12 @@ interface JavaEmitter {
 		 */
 		@Nullable Elements elementsRead(Typed array);
 
+		/**
+		 * Whether what is lowered is given to an exception's constructor: a text there is
+		 * made where something failed already, so its bytes count and its speed does not.
+		 */
+		boolean isExceptional();
+
 		/** {@link #walksFormats(List)} of arguments of some kinds. */
 		boolean walksFormats(Set<Formatted> kinds);
 
