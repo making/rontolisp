@@ -140,12 +140,8 @@ final class WasmDispatchArms {
 		List<List<Site>> sites = new ArrayList<>(Collections.nCopies(entries.size(), List.of()));
 		WasmParallel.forEach(entries.size(), WasmParallel.threads(), d -> {
 			if (WasmTabledArms.mayDispatch(entries.get(d))) {
-				try {
-					sites.set(d, new WasmDispatchArms(entries.get(d), types, operands).sites());
-				}
-				catch (RuntimeException ex) {
-					// A body outside the code model's subset stays as it is.
-				}
+				sites.set(d, WasmBodyRefusal.attempt(List.of(),
+						() -> new WasmDispatchArms(entries.get(d), types, operands).sites()));
 			}
 		});
 		return sites;

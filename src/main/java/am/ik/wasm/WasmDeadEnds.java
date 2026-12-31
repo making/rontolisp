@@ -135,15 +135,11 @@ public final class WasmDeadEnds {
 	 * @return the tree, or null for a body the code model does not read
 	 */
 	static @Nullable WasmBodyTree read(byte[] entry, int function, WasmFrameEnds.Context context) {
-		try {
+		return WasmBodyRefusal.attempt(null, () -> {
 			WasmBodyTree tree = WasmBodyTree.of(entry, context.function(function), context.types(),
 					context.functionTypes());
 			return tree != null && tree.measure() ? tree : null;
-		}
-		catch (RuntimeException ex) {
-			// An opcode outside the model's subset: the body stays as it is.
-			return null;
-		}
+		});
 	}
 
 	/**

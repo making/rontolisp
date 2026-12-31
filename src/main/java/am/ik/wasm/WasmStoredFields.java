@@ -49,26 +49,12 @@ final class WasmStoredFields {
 		WasmParallel.forRanges(entries.size(), threads, (slot, from, to) -> {
 			for (int d = from; d < to; d++) {
 				byte[] entry = entries.get(d);
-				try {
-					int[] p = { 0 };
-					int groups = WasmSections.readU(entry, p);
-					for (int i = 0; i < groups; i++) {
-						WasmSections.readU(entry, p);
-						WasmSections.skipValType(entry, p);
-					}
-					for (int at : WasmSections.instructionStarts(entry, p[0], true)) {
-						p[0] = at + 1;
-						if (at < entry.length && (entry[at] & 0xFF) == Instruction.GC_PREFIX
-								&& WasmSections.readU(entry, p) == Instruction.STRUCT_SET) {
-							int type = WasmSections.readU(entry, p);
-							storedBy.get(slot).add(List.of(type, WasmSections.readU(entry, p)));
-						}
-					}
-				}
-				catch (RuntimeException ex) {
+				@Nullable Set<List<Integer>> stored = WasmBodyRefusal.attempt(null, () -> stored(entry));
+				if (stored == null) {
 					unread[slot] = true;
 					return;
 				}
+				storedBy.get(slot).addAll(stored);
 			}
 		});
 		Set<List<Integer>> stored = new HashSet<>();
@@ -79,6 +65,25 @@ final class WasmStoredFields {
 			stored.addAll(storedBy.get(r));
 		}
 		return new WasmStoredFields(types, stored);
+	}
+
+	private static Set<List<Integer>> stored(byte[] entry) {
+		Set<List<Integer>> stored = new HashSet<>();
+		int[] p = { 0 };
+		int groups = WasmSections.readU(entry, p);
+		for (int i = 0; i < groups; i++) {
+			WasmSections.readU(entry, p);
+			WasmSections.skipValType(entry, p);
+		}
+		for (int at : WasmSections.instructionStarts(entry, p[0], true)) {
+			p[0] = at + 1;
+			if (at < entry.length && (entry[at] & 0xFF) == Instruction.GC_PREFIX
+					&& WasmSections.readU(entry, p) == Instruction.STRUCT_SET) {
+				int type = WasmSections.readU(entry, p);
+				stored.add(List.of(type, WasmSections.readU(entry, p)));
+			}
+		}
+		return stored;
 	}
 
 	/**

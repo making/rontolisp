@@ -520,37 +520,31 @@ public final class WasmOutliner {
 	 */
 	private static @Nullable Fn analyze(byte[] entry, FuncType type, Context cx, Windows windows, BitSet cold,
 			BitSet misses) {
-		try {
-			WasmCodeModel.Body body = WasmCodeModel.decode(entry, cx.types());
-			List<Instr> code = body.code();
-			if (code.size() >= 1 << 24) {
-				return null;
-			}
-			ValType[] locals = new ValType[type.params().size() + body.locals().size()];
-			for (int i = 0; i < type.params().size(); i++) {
-				locals[i] = type.params().get(i);
-			}
-			for (int i = 0; i < body.locals().size(); i++) {
-				locals[type.params().size() + i] = body.locals().get(i);
-			}
-			Fn fn = new Fn(entry, code, locals, type.results(), cx, windows, cold, misses);
-			if (!new Walk(fn, type.results(), cx).run()) {
-				return null;
-			}
-			for (int i = 0; i < code.size(); i++) {
-				Instr in = code.get(i);
-				long h = 0xcbf29ce484222325L;
-				for (int p = in.start; p < in.end; p++) {
-					h = (h ^ (entry[p] & 0xff)) * 0x100000001b3L;
-				}
-				fn.hash[i] = h;
-			}
-			return fn;
-		}
-		catch (RuntimeException ex) {
-			// An instruction the model does not decode, or a stack the walk lost.
+		WasmCodeModel.Body body = WasmCodeModel.decode(entry, cx.types());
+		List<Instr> code = body.code();
+		if (code.size() >= 1 << 24) {
 			return null;
 		}
+		ValType[] locals = new ValType[type.params().size() + body.locals().size()];
+		for (int i = 0; i < type.params().size(); i++) {
+			locals[i] = type.params().get(i);
+		}
+		for (int i = 0; i < body.locals().size(); i++) {
+			locals[type.params().size() + i] = body.locals().get(i);
+		}
+		Fn fn = new Fn(entry, code, locals, type.results(), cx, windows, cold, misses);
+		if (!new Walk(fn, type.results(), cx).run()) {
+			return null;
+		}
+		for (int i = 0; i < code.size(); i++) {
+			Instr in = code.get(i);
+			long h = 0xcbf29ce484222325L;
+			for (int p = in.start; p < in.end; p++) {
+				h = (h ^ (entry[p] & 0xff)) * 0x100000001b3L;
+			}
+			fn.hash[i] = h;
+		}
+		return fn;
 	}
 
 	private static final class Walk {
@@ -1532,7 +1526,9 @@ public final class WasmOutliner {
 					case NONE -> false;
 				};
 				if (any) {
-					fns[d] = analyze(entry, cx.funcTypes()[imported + d], cx, windows, once, misses);
+					@Nullable Fn fn = WasmBodyRefusal.attempt(null,
+							() -> analyze(entry, cx.funcTypes()[imported + d], cx, windows, once, misses));
+					fns[d] = fn;
 				}
 			});
 			int[][] callees = new int[total][];

@@ -1162,8 +1162,10 @@ class ExamplesE2eTest {
 		}
 		String jarProp = System.getProperty("rontolisp.jar");
 		Path jar = jarProp != null ? Path.of(jarProp) : newestExecJar();
-		return (jar != null && Files.isRegularFile(jar)) ? List.of("java", "-jar", jar.toAbsolutePath().toString())
-				: null;
+		// With assertions, as the tests compile in process: what they say of a compile
+		// is a leg's failure.
+		return (jar != null && Files.isRegularFile(jar))
+				? List.of("java", "-ea", "-jar", jar.toAbsolutePath().toString()) : null;
 	}
 
 	/**

@@ -74,15 +74,7 @@ public final class WasmUntargetedBlocks {
 		Object[] done = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			byte[] out = entry;
-			try {
-				out = unwrap(entry, types.func(functionTypes[d]), types);
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-				out = entry;
-			}
-			done[d] = out;
+			done[d] = WasmBodyRefusal.attempt(entry, () -> unwrap(entry, types.func(functionTypes[d]), types));
 		});
 		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;

@@ -146,14 +146,8 @@ public final class WasmLocalSink {
 				done[d] = entry;
 				return;
 			}
-			byte[] out = entry;
-			try {
-				out = sinkBody(entry, types, types.func(defTypeIdx[d]).params().size(), !reachableOnly);
-			}
-			catch (RuntimeException ex) {
-				// An opcode outside the model's subset: leave the body alone rather than
-				// taking the whole module out of the pass.
-			}
+			byte[] out = WasmBodyRefusal.attempt(entry,
+					() -> sinkBody(entry, types, types.func(defTypeIdx[d]).params().size(), !reachableOnly));
 			changedHere[d] = out != entry;
 			done[d] = out;
 		});

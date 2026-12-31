@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -401,13 +402,8 @@ public final class WasmOperandParams {
 			this.decoded = new Object[bodies];
 			Object[] decoded = this.decoded;
 			WasmParallel.forEach(bodies, threads, d -> {
-				try {
-					decoded[d] = WasmCodeModel.decode(this.entries.get(d), this.types).code();
-				}
-				catch (RuntimeException ex) {
-					// An opcode outside the model's subset: the function stays as it is.
-					decoded[d] = List.of();
-				}
+				@Nullable Body body = WasmCodeModel.tryDecode(this.entries.get(d), this.types);
+				decoded[d] = body == null ? List.of() : body.code();
 			});
 			Globals globals = globals(importedGlobals);
 			// Named by anything but a call or an export: a function value calls it.

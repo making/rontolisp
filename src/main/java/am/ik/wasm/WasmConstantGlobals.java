@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmSections.GlobalEntry;
@@ -168,15 +169,12 @@ public final class WasmConstantGlobals {
 		if (!mayName(entry, startsNull, true)) {
 			return List.of();
 		}
-		List<Instr> code;
-		try {
-			code = WasmCodeModel.decode(entry, types).code();
-		}
-		catch (IllegalStateException ex) {
-			// An instruction outside the model's subset: what this body does with a
-			// global is no site, and the global stays.
+		@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+		if (body == null) {
+			// What this body does with a global is no site, and the global stays.
 			return List.of();
 		}
+		List<Instr> code = body.code();
 		List<Site> sites = new ArrayList<>();
 		for (int i = 0; i + 2 < code.size(); i++) {
 			Instr get = code.get(i);

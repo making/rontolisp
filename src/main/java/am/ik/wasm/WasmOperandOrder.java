@@ -79,20 +79,15 @@ public final class WasmOperandOrder {
 		byte[][] done = new byte[bodies][];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			done[d] = entry;
 			if (reachable != null && !reachable[d]) {
+				done[d] = entry;
 				return;
 			}
-			try {
+			done[d] = WasmBodyRefusal.attempt(entry, () -> {
 				FuncType type = types.func(functionTypes[imported + d]);
 				WasmBodyTree tree = WasmBodyTree.of(entry, type, types, functionTypes);
-				if (tree != null && tree.measure() && order(tree, globals, false)) {
-					done[d] = tree.write();
-				}
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
+				return tree != null && tree.measure() && order(tree, globals, false) ? tree.write() : entry;
+			});
 		});
 		boolean changed = false;
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();

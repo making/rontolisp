@@ -74,16 +74,9 @@ public final class WasmTableParts {
 		Object[] done = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			done[d] = entry;
-			if (WasmTabledArms.mayDispatch(entry)) {
-				try {
-					byte[] out = rewritten(entry, types, types.func(functionTypes[d]).params().size());
-					done[d] = out.length < entry.length ? out : entry;
-				}
-				catch (RuntimeException ex) {
-					// A body outside the code model's subset stays as it is.
-				}
-			}
+			byte[] out = !WasmTabledArms.mayDispatch(entry) ? entry : WasmBodyRefusal.attempt(entry,
+					() -> rewritten(entry, types, types.func(functionTypes[d]).params().size()));
+			done[d] = out.length < entry.length ? out : entry;
 		});
 		boolean changed = false;
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();

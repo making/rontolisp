@@ -52,38 +52,30 @@ class WasmCastMissesTest {
 		return out.toByteArray();
 	}
 
-	// An i31 read inline, anything else handed to function 0; `alsoBranches` adds a
-	// branch
-	// of its own to the inner block's end.
-	private static byte[] site(boolean alsoBranches) {
-		return body(w -> {
-			w.write(Instruction.BLOCK);
-			w.write(Type.EQ.code());
-			w.write(Instruction.BLOCK);
-			w.write(Type.EQ.code());
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
-			w.write(0x01);
-			w.writeUnsignedLeb128(0);
-			w.writeHeapType(Type.EQ);
-			w.writeHeapType(Type.I31);
-			if (alsoBranches) {
-				w.write(Instruction.I32_CONST);
-				w.writeSignedLeb128(0);
-				w.write(Instruction.BR_IF);
-				w.writeUnsignedLeb128(0);
-			}
-			w.write(Instruction.BR);
-			w.writeUnsignedLeb128(1);
-			w.write(Instruction.END);
-			w.write(Instruction.DROP);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.CALL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.END);
-		});
+	// An i31 read inline, anything else handed to function 0; `hit` is what the inner
+	// block does with the i31 before it leaves.
+	private static void site(WasmWriter w, Consumer<WasmWriter> hit) {
+		w.write(Instruction.BLOCK);
+		w.write(Type.EQ.code());
+		w.write(Instruction.BLOCK);
+		w.write(Type.EQ.code());
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.GC_PREFIX, Instruction.BR_ON_CAST_FAIL);
+		w.write(0x01);
+		w.writeUnsignedLeb128(0);
+		w.writeHeapType(Type.EQ);
+		w.writeHeapType(Type.I31);
+		hit.accept(w);
+		w.write(Instruction.BR);
+		w.writeUnsignedLeb128(1);
+		w.write(Instruction.END);
+		w.write(Instruction.DROP);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.END);
 	}
 
 	private static List<String> code(byte[] module) {
@@ -120,7 +112,8 @@ class WasmCastMissesTest {
 
 	@Test
 	void theValueAFailedCastLeavesWithIsNotReadAgainWhereNothingElseReachesTheEnd() {
-		byte[] module = module(site(false));
+		byte[] module = module(body(w -> site(w, hit -> {
+		})));
 
 		byte[] rewritten = WasmCastMisses.rewrite(module);
 
@@ -128,8 +121,23 @@ class WasmCastMissesTest {
 		// block block local.get br_on_cast_fail br end call end, then the body's end.
 		assertThat(code(rewritten)).containsExactly("02", "02", "20", "fb", "0c", "0b", "10", "0b", "0b");
 		assertThat(WasmCastMisses.rewrite(rewritten)).isEqualTo(rewritten);
+		// One read where the other's cast holds: its block opens behind the other's and
+		// ends in front of it.
+		byte[] nested = WasmCastMisses.rewrite(module(body(w -> site(w, hit -> {
+			hit.write(Instruction.DROP);
+			site(hit, inner -> {
+			});
+		}))));
+		validate(nested);
+		assertThat(code(nested)).containsExactly("02", "02", "20", "fb", "1a", "02", "02", "20", "fb", "0c", "0b", "10",
+				"0b", "0c", "0b", "10", "0b", "0b");
 		// Another branch to the inner block's end carries a value of its own.
-		byte[] branching = module(site(true));
+		byte[] branching = module(body(w -> site(w, hit -> {
+			hit.write(Instruction.I32_CONST);
+			hit.writeSignedLeb128(0);
+			hit.write(Instruction.BR_IF);
+			hit.writeUnsignedLeb128(0);
+		})));
 		assertThat(WasmCastMisses.rewrite(branching)).isEqualTo(branching);
 	}
 

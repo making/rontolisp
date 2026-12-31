@@ -2,6 +2,7 @@ package am.ik.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -19,7 +20,8 @@ import org.jspecify.annotations.Nullable;
  * levels read a structure's slot inline this way and call the reader on the miss
  * ({@code .kb/defstruct.md}, "A call of a predicate or a reader is the primitive"). In
  * place, renumbering nothing; behind {@link WasmUnusedParams}, which deletes the
- * environment the miss's call pushed between the two.
+ * environment the miss's call pushed between the two, and {@link WasmLocalCopies}: a
+ * re-read another local keeps is a copy, gone with that local.
  */
 public final class WasmCastMisses {
 
@@ -48,14 +50,8 @@ public final class WasmCastMisses {
 		Object[] done = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			byte[] entry = entries.get(d);
-			byte[] out = entry;
-			try {
-				out = rewriteEntry(entry, WasmCodeModel.decode(entry, types).code());
-			}
-			catch (RuntimeException ex) {
-				// A body outside the code model's subset stays as it is.
-			}
-			done[d] = out;
+			done[d] = WasmBodyRefusal.attempt(entry,
+					() -> rewriteEntry(entry, WasmCodeModel.decode(entry, types).code()));
 		});
 		List<byte[]> rewritten = new ArrayList<>(bodies);
 		boolean changed = false;
@@ -103,6 +99,8 @@ public final class WasmCastMisses {
 		if (gone.isEmpty()) {
 			return entry;
 		}
+		// A block inside another opens behind it and ends in front of it.
+		gone.sort(Comparator.comparingInt(span -> span[0]));
 		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
 		int copied = 0;
 		for (int[] span : gone) {
