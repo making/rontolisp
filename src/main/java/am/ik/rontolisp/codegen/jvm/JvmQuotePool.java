@@ -160,6 +160,24 @@ final class JvmQuotePool {
 	}
 
 	/**
+	 * How many slot numbers a body pushes: one for each call of a helper.
+	 * @param body the body
+	 * @return the pushes
+	 */
+	int slotsNamed(MethodCode body) {
+		Refs helpers = this.refs;
+		int[] named = { 0 };
+		if (helpers != null) {
+			body.forEachEntry(entry -> {
+				if (entry.equals(helpers.get()) || entry.equals(helpers.set())) {
+					named[0]++;
+				}
+			});
+		}
+		return named[0];
+	}
+
+	/**
 	 * The two helpers' references, created on first use.
 	 * @param cp the class's constant pool
 	 * @param className the internal name of the class being emitted

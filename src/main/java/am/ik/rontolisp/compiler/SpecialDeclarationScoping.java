@@ -74,7 +74,18 @@ public final class SpecialDeclarationScoping {
 	 * nothing needed renaming
 	 */
 	public static List<LispVal> scope(List<LispVal> program) {
-		Set<String> tracked = SpecialVarCollector.collectLocallyDeclaredOnly(program);
+		return scope(program, SpecialVarCollector.collectLocallyDeclaredOnly(program));
+	}
+
+	/**
+	 * {@link #scope(List)} of some of a program's forms.
+	 * @param program the top-level forms
+	 * @param tracked the names the whole program's local special declarations alone make
+	 * special ({@link SpecialVarCollector#collectLocallyDeclaredOnly})
+	 * @return the forms with the lexical bindings of those names renamed, or
+	 * {@code program} itself when nothing needed renaming
+	 */
+	public static List<LispVal> scope(List<LispVal> program, Set<String> tracked) {
 		if (tracked.isEmpty()) {
 			return program;
 		}

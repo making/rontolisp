@@ -2,6 +2,7 @@ package am.ik.rontolisp.java;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.Deque;
@@ -665,7 +666,7 @@ final class JavaResumable {
 		 * synchronization actions, a dispatcher's calls of its receiver --, by their
 		 * places: a change of that walks them again.
 		 */
-		@Nullable BitSet readers;
+		@Nullable Places readers;
 
 		/** The blocks around a lambda where it is written. */
 		@Nullable Blocks enclosing;
@@ -696,6 +697,9 @@ final class JavaResumable {
 	 */
 	private static final class Flow {
 
+		/** Never added to. */
+		private static final BitSet NO_PARAMS = new BitSet(0);
+
 		static final Flow ANY = new Flow();
 		static {
 			ANY.any = true;
@@ -706,35 +710,40 @@ final class JavaResumable {
 
 		boolean any;
 
-		final Set<Node> lambdas = Collections.newSetFromMap(new IdentityHashMap<>());
+		/**
+		 * The lambdas it may be. Of this set and the two below nearly every flow holds
+		 * one or none: each is made where it is first added to.
+		 */
+		Set<Node> lambdas = Set.of();
 
 		/** The structures, by name, of the instances it may be. */
-		final Set<String> classes = new HashSet<>();
+		Set<String> classes = Set.of();
 
 		/** The parameters a summary answers as they are handed, by index. */
-		final BitSet params = new BitSet();
+		BitSet params = NO_PARAMS;
 
 		/**
 		 * The functions whose walk read it, by their places, where it is what a variable,
 		 * a slot or a block may hold or what a function answers: a change of it walks
 		 * them again.
 		 */
-		@Nullable BitSet readers;
+		@Nullable Places readers;
 
 		static Flow of(Node lambda) {
 			Flow one = new Flow();
-			one.lambdas.add(lambda);
+			one.addLambdas(Set.of(lambda));
 			return one;
 		}
 
 		static Flow made(String structure) {
 			Flow one = new Flow();
-			one.classes.add(structure);
+			one.addClasses(Set.of(structure));
 			return one;
 		}
 
 		static Flow parameter(int index) {
 			Flow one = new Flow();
+			one.params = new BitSet();
 			one.params.set(index);
 			return one;
 		}
@@ -751,14 +760,42 @@ final class JavaResumable {
 				this.any = true;
 				return true;
 			}
-			boolean grew = this.lambdas.addAll(other.lambdas);
-			grew |= this.classes.addAll(other.classes);
-			if (!other.params.isEmpty()) {
-				int before = this.params.cardinality();
-				this.params.or(other.params);
-				grew |= this.params.cardinality() != before;
-			}
+			boolean grew = addLambdas(other.lambdas);
+			grew |= addClasses(other.classes);
+			grew |= addParams(other.params);
 			return grew;
+		}
+
+		boolean addLambdas(Set<Node> more) {
+			if (more.isEmpty()) {
+				return false;
+			}
+			if (this.lambdas.isEmpty()) {
+				this.lambdas = Collections.newSetFromMap(new IdentityHashMap<>());
+			}
+			return this.lambdas.addAll(more);
+		}
+
+		boolean addClasses(Set<String> more) {
+			if (more.isEmpty()) {
+				return false;
+			}
+			if (this.classes.isEmpty()) {
+				this.classes = new HashSet<>();
+			}
+			return this.classes.addAll(more);
+		}
+
+		boolean addParams(BitSet more) {
+			if (more.isEmpty()) {
+				return false;
+			}
+			if (this.params.isEmpty()) {
+				this.params = new BitSet();
+			}
+			int before = this.params.cardinality();
+			this.params.or(more);
+			return this.params.cardinality() != before;
 		}
 
 		/** What two values together may be. */
@@ -776,6 +813,63 @@ final class JavaResumable {
 			both.add(one);
 			both.add(other);
 			return both;
+		}
+
+	}
+
+	/**
+	 * A set of functions, by their places. The places themselves while they are few: a
+	 * bit set is as long as its last place, and most of what is read is read by one or
+	 * two functions of a hundred thousand.
+	 */
+	private static final class Places {
+
+		/** The first {@link #count} are the places, in order. */
+		private int[] few = new int[2];
+
+		private int count;
+
+		/** The places instead, once they take no more room as bits. */
+		private @Nullable BitSet many;
+
+		void add(int place) {
+			if (this.many != null) {
+				this.many.set(place);
+				return;
+			}
+			int at = this.count;
+			if (at > 0 && this.few[at - 1] >= place) {
+				at = Arrays.binarySearch(this.few, 0, this.count, place);
+				if (at >= 0) {
+					return;
+				}
+				at = -at - 1;
+			}
+			if (this.count == this.few.length) {
+				if (this.count >= Math.max(place, this.few[this.count - 1]) / Integer.SIZE) {
+					BitSet bits = new BitSet();
+					addTo(bits);
+					bits.set(place);
+					this.many = bits;
+					this.few = new int[0];
+					return;
+				}
+				this.few = Arrays.copyOf(this.few, 2 * this.count);
+			}
+			System.arraycopy(this.few, at, this.few, at + 1, this.count - at);
+			this.few[at] = place;
+			this.count++;
+		}
+
+		/** Adds these places to some. */
+		void addTo(BitSet places) {
+			if (this.many != null) {
+				places.or(this.many);
+				return;
+			}
+			for (int i = 0; i < this.count; i++) {
+				places.set(this.few[i]);
+			}
 		}
 
 	}
@@ -1063,7 +1157,7 @@ final class JavaResumable {
 	private final BitSet locking = new BitSet();
 
 	/** The functions reading what each slot may hold, by the slot. */
-	private final Map<String, BitSet> slotReaders = new HashMap<>();
+	private final Map<String, Places> slotReaders = new HashMap<>();
 
 	/**
 	 * Whether a walk of every function checks each fixed point, for the census: a reading
@@ -1643,7 +1737,7 @@ final class JavaResumable {
 			// what changed is how the calls of those dispatchers read them
 			whole.forEach(dispatcher -> {
 				if (dispatcher.readers != null) {
-					this.dirty.or(dispatcher.readers);
+					dispatcher.readers.addTo(this.dirty);
 				}
 			});
 			settle();
@@ -1860,12 +1954,12 @@ final class JavaResumable {
 			return Flow.ANY;
 		}
 		Flow said = new Flow();
-		said.classes.addAll(flow.classes);
-		said.params.or(flow.params);
+		said.addClasses(flow.classes);
+		said.addParams(flow.params);
 		for (Node lambda : flow.lambdas) {
 			Node ours = same.get(lambda);
 			if (ours != null) {
-				said.lambdas.add(ours);
+				said.addLambdas(Set.of(ours));
 			}
 		}
 		return said;
@@ -1894,9 +1988,9 @@ final class JavaResumable {
 	private Flow read(Flow cell) {
 		if (this.flowing && cell != Flow.ANY && cell != Flow.NONE && this.current.index >= 0) {
 			if (cell.readers == null) {
-				cell.readers = new BitSet();
+				cell.readers = new Places();
 			}
-			cell.readers.set(this.current.index);
+			cell.readers.add(this.current.index);
 		}
 		return cell;
 	}
@@ -1919,7 +2013,7 @@ final class JavaResumable {
 	/** What a slot may hold, read by the function walked. */
 	private Flow slot(String slot) {
 		if (this.flowing && this.current.index >= 0) {
-			this.slotReaders.computeIfAbsent(slot, key -> new BitSet()).set(this.current.index);
+			this.slotReaders.computeIfAbsent(slot, key -> new Places()).add(this.current.index);
 		}
 		return this.slots.getOrDefault(slot, Flow.NONE);
 	}
@@ -1928,9 +2022,9 @@ final class JavaResumable {
 	private void read(Node node) {
 		if (this.current.index >= 0) {
 			if (node.readers == null) {
-				node.readers = new BitSet();
+				node.readers = new Places();
 			}
-			node.readers.set(this.current.index);
+			node.readers.add(this.current.index);
 		}
 	}
 
@@ -1944,7 +2038,7 @@ final class JavaResumable {
 	private void grew(Flow cell) {
 		this.changed = true;
 		if (cell.readers != null) {
-			this.dirty.or(cell.readers);
+			cell.readers.addTo(this.dirty);
 		}
 	}
 
@@ -1952,7 +2046,7 @@ final class JavaResumable {
 	private void moved(Node node) {
 		this.changed = true;
 		if (node.readers != null) {
-			this.dirty.or(node.readers);
+			node.readers.addTo(this.dirty);
 		}
 	}
 
@@ -2419,8 +2513,8 @@ final class JavaResumable {
 			return returns;
 		}
 		Flow flow = new Flow();
-		flow.lambdas.addAll(returns.lambdas);
-		flow.classes.addAll(returns.classes);
+		flow.addLambdas(returns.lambdas);
+		flow.addClasses(returns.classes);
 		for (int i = returns.params.nextSetBit(0); i >= 0; i = returns.params.nextSetBit(i + 1)) {
 			flow.add(i < arguments.size() ? flowOf(arguments.get(i), summary) : Flow.ANY);
 		}
@@ -2472,9 +2566,9 @@ final class JavaResumable {
 		}
 		if (into != null && into.add(flowOf(value))) {
 			grew(into);
-			BitSet readers = slot == null ? null : this.slotReaders.get(slot);
+			Places readers = slot == null ? null : this.slotReaders.get(slot);
 			if (readers != null) {
-				this.dirty.or(readers);
+				readers.addTo(this.dirty);
 			}
 		}
 	}

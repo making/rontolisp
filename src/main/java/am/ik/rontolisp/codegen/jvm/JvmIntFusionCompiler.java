@@ -2228,7 +2228,7 @@ final class JvmIntFusionCompiler {
 	 */
 	private static int inlinedOwner(JvmLispCompiler.DefunDecl inlinable, JvmLispCompiler.Ctx ctx) {
 		JvmSourceSites table = ctx.sites;
-		return table == null || !JvmSourceSites.sourced(inlinable.bodyExprs()) ? 0
+		return table == null || !table.sourced(inlinable.bodyExprs()) ? 0
 				: table.owner(JvmSourceSites.reportedName(inlinable.name()));
 	}
 

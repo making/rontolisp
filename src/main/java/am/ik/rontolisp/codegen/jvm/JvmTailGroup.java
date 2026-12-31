@@ -755,6 +755,19 @@ final class JvmTailGroup {
 	}
 
 	/**
+	 * Ends a compiled member's own code as {@link #finish} ends that of one not rooted:
+	 * each jump calls the sibling.
+	 * @param member the member
+	 * @param className the class being generated
+	 * @return the bytecodes of the method: the most the member takes, as a rooted one
+	 * fits the limit
+	 */
+	int standalone(Member member, String className) {
+		this.emitEpilogues(member, className);
+		return java.util.Objects.requireNonNull(member.ctx).body.size();
+	}
+
+	/**
 	 * The methods of the group rooted at each of {@code roots}; none where a member was
 	 * never compiled or a rooted method would cross {@code limit} bytecodes.
 	 */

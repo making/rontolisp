@@ -46,6 +46,7 @@ import am.ik.rontolisp.FastPathEvaluationOrderFixture;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.JvmSourceCompiler;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.OptimizeLevel;
 import am.ik.rontolisp.macro.FoldDifferential;
 import am.ik.rontolisp.reader.LispReader;
@@ -4020,17 +4021,43 @@ class JvmLispCompilerTest {
 		// into a (t ...) clause whose body is the rest of the cond, as its own method.
 		// The program pins that every clause still answers -- first, middle, last, the
 		// default, and multiple values out of a clause that ends up pieces deep.
+		//
+		// The first clauses are more code a node than the rest, so a cut to a share of
+		// the
+		// nodes leaves the function over the limit three times. The attempt that measured
+		// it finds the fourth cut by compiling that one function again: the whole program
+		// is compiled once more, not once a cut.
 		int clauses = 600;
-		StringBuilder sb = new StringBuilder("(defun classify (x)\n  (cond");
+		StringBuilder sb = new StringBuilder("(defun six (a b c d e f) (list a b c d e f))\n");
+		sb.append("(defun classify (x)\n  (cond");
 		for (int k = 0; k < clauses; k++) {
-			sb.append("\n    ((eql x ").append(k).append(") (list ").append(k).append(" (* x 2) \"c").append(k);
-			sb.append("\"))");
+			sb.append("\n    ((eql x ").append(k).append(") ");
+			sb.append(k < 60 ? "(list " + k + " (* x 2) \"c" + k + "\")"
+					: "(six x x x x x (six x x x x x (six x x x x x x)))");
+			sb.append(")");
 		}
 		sb.append("\n    ((eql x -1) (values 'a 'b))\n    (t 'none)))\n");
 		sb.append("(print (classify 0))\n(print (classify 300))\n(print (classify 599))\n");
 		sb.append("(print (classify 1000))\n(print (multiple-value-list (classify -1)))\n");
 		String forms = sb.toString();
-		byte[] classBytes = compile(forms);
+		List<String> again = new java.util.ArrayList<>();
+		byte[] classBytes;
+		try (CompileProgress.Scope ignored = CompileProgress.listen(new CompileProgress.Listener() {
+			@Override
+			public void stage(String name) {
+			}
+
+			@Override
+			public void detail(java.util.function.Supplier<String> text) {
+				if (text.get().contains("again")) {
+					again.add(text.get());
+				}
+			}
+		})) {
+			classBytes = compile(forms);
+		}
+		assertThat(again).as("the program is compiled again once")
+			.containsExactly("code too large for a method: again, [CLASSIFY] and 0 top-level forms in parts");
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
 		for (java.lang.classfile.MethodModel method : java.lang.classfile.ClassFile.of().parse(classBytes).methods()) {
 			sizes.put(method.methodName().stringValue(),
@@ -4042,8 +4069,12 @@ class JvmLispCompilerTest {
 			.filter(e -> !e.getKey().equals("main") && !e.getKey().startsWith("_top$") && !e.getKey().equals("<clinit>")
 					&& e.getValue() > 8000)
 			.toList()).as("no piece of it crosses the limit either").isEmpty();
-		assertThat(compileAndRun(forms))
-			.isEqualTo("(0 0 \"c0\")\n(300 600 \"c300\")\n(599 1198 \"c599\")\nNONE\n(A B)");
+		assertThat(compileAndRun(forms)).isEqualTo("""
+				(0 0 "c0")
+				(300 300 300 300 300 (300 300 300 300 300 (300 300 300 300 300 300)))
+				(599 599 599 599 599 (599 599 599 599 599 (599 599 599 599 599 599)))
+				NONE
+				(A B)""");
 	}
 
 	@Test

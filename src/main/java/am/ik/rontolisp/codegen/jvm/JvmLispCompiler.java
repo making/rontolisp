@@ -19,6 +19,8 @@ import java.util.Objects;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -27,6 +29,7 @@ import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
 import am.ik.rontolisp.compiler.MarkerColonNames;
 import am.ik.rontolisp.compiler.ToplevelStatements;
+import am.ik.rontolisp.compiler.CompileProgress;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.LambdaLists;
@@ -688,6 +691,10 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	/**
+	 * A method this attempt measured over its limit, which the next one cuts to fit.
+	 * Never escapes {@link #compile(List)}.
+	 *
+	 * <p>
 	 * HotSpot refuses to JIT-compile a method over 8000 bytecodes and reports nothing
 	 * ({@code .kb/hot-path-method-size.md}), so a library function we compile into
 	 * something bigger runs interpreted for the life of the process. The tail-spine
@@ -695,39 +702,31 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * tree that is ONE form, which is what {@code proc-parse}'s {@code match-i-case}
 	 * generates -- has to be cut at the AST level, before this attempt began. So the
 	 * attempt reports the function and the size it came out at, and the next one cuts it
-	 * to fit ({@link AstOutliner}). Never escapes {@link #compile(List)}.
+	 * to fit ({@link AstOutliner}).
+	 *
+	 * <p>
+	 * A top-level chunk past the per-method cap holds one form too large to share a
+	 * method. The chunker only splits BETWEEN forms, so the form itself is cut into its
+	 * own methods next time and the chunk fits -- or, when nothing in it can be cut but
+	 * it fits a method alone, it starts a chunk of its own.
 	 */
 	private static final class MethodTooLarge extends RuntimeException {
 
 		/** The functions to cut next time, each with the budget to cut it under. */
 		private final Map<String, AstOutliner.Budget> budgets;
 
-		private MethodTooLarge(Map<String, AstOutliner.Budget> budgets) {
-			super(null, null, false, false);
-			this.budgets = budgets;
-		}
-
-	}
-
-	/**
-	 * A top-level chunk measured past the per-method cap because one form in it is too
-	 * large to share a method. The chunker only splits BETWEEN forms, so the form itself
-	 * is cut into its own methods next time and the chunk fits -- or, when nothing in it
-	 * can be cut but it fits a method alone, it starts a chunk of its own. Never escapes
-	 * {@link #compile(List)}.
-	 */
-	private static final class TopLevelTooLarge extends RuntimeException {
-
 		/** The top-level form indexes to cut next time, by emission order. */
-		private final Map<Integer, AstOutliner.Budget> budgets;
+		private final Map<Integer, AstOutliner.Budget> topBudgets;
 
 		/** The top-level form indexes that start a chunk next time. */
-		private final Set<Integer> breaks;
+		private final Set<Integer> topBreaks;
 
-		private TopLevelTooLarge(Map<Integer, AstOutliner.Budget> budgets, Set<Integer> breaks) {
+		private MethodTooLarge(Map<String, AstOutliner.Budget> budgets, Map<Integer, AstOutliner.Budget> topBudgets,
+				Set<Integer> topBreaks) {
 			super(null, null, false, false);
 			this.budgets = budgets;
-			this.breaks = breaks;
+			this.topBudgets = topBudgets;
+			this.topBreaks = topBreaks;
 		}
 
 	}
@@ -747,6 +746,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * pieces so small the closures cost more than the cliff.
 	 */
 	private static final int OUTLINE_TARGET_FLOOR_BYTES = 2000;
+
+	/**
+	 * How many numbers a push of two bytes or one holds. In a program of as many
+	 * functions every lambda's id takes three, and past as many quoted data every further
+	 * datum's slot.
+	 */
+	private static final int NARROW_NUMBERS = Byte.MAX_VALUE + 1;
 
 	/**
 	 * A top-level chunk past this is re-compiled with its largest form cut into its own
@@ -1401,6 +1407,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 	}
 
+	/** Whether each cut and each measurement behind it is reported. */
+	private static boolean debugsOutline() {
+		return System.getProperty("rontolisp.debug.outline") != null;
+	}
+
 	private byte[] compileAttempts(List<LispVal> program, Set<String> forced, Map<String, AstOutliner.Budget> outline,
 			Map<Integer, AstOutliner.Budget> topOutline, Set<Integer> topBreaks) {
 		while (true) {
@@ -1416,18 +1427,15 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 			catch (MethodTooLarge signal) {
 				CompileWarnings.discardAttempt();
-				if (System.getProperty("rontolisp.debug.outline") != null) {
+				if (debugsOutline()) {
 					System.err.println("[outline] retry " + signal.budgets);
+					System.err.println("[outline-top] retry " + signal.topBudgets + " breaks " + signal.topBreaks);
 				}
 				outline.putAll(signal.budgets);
-			}
-			catch (TopLevelTooLarge signal) {
-				CompileWarnings.discardAttempt();
-				if (System.getProperty("rontolisp.debug.outline") != null) {
-					System.err.println("[outline-top] retry " + signal.budgets + " breaks " + signal.breaks);
-				}
-				topOutline.putAll(signal.budgets);
-				topBreaks.addAll(signal.breaks);
+				topOutline.putAll(signal.topBudgets);
+				topBreaks.addAll(signal.topBreaks);
+				CompileProgress.detail(() -> "code too large for a method: again, " + outline.keySet() + " and "
+						+ topOutline.size() + " top-level forms in parts");
 			}
 			catch (GateUnderpredicted signal) {
 				CompileWarnings.discardAttempt();
@@ -1458,6 +1466,517 @@ public final class JvmLispCompiler implements LispCompiler {
 				throw ex;
 			}
 		}
+	}
+
+	/**
+	 * The registry entry of a defun.
+	 * @param bounces whether its method may answer a bounce ({@link JvmTailBounce})
+	 * @param celled whether a call of it by name goes through a cell
+	 * ({@link JvmFunctionCell})
+	 * @param linkedClass whether the class is linked to the others of its run
+	 */
+	private static FunctionInfo functionInfo(DefunDecl defun, int funcId, boolean bounces, boolean celled,
+			boolean linkedClass, ConstantPool cp, ClassEntry thisClass) {
+		String descriptor = "(" + "Ljava/lang/Object;".repeat(defun.paramNames.size()) + (bounces ? "I" : "")
+				+ ")Ljava/lang/Object;";
+		Utf8Entry nameUtf8 = cp.utf8Entry(mangleMethodName(defun.name));
+		Utf8Entry descUtf8 = cp.utf8Entry(descriptor);
+		MethodRefEntry methodref = cp.methodRef(thisClass, nameUtf8, descUtf8);
+		return new FunctionInfo(funcId, defun.paramNames.size(), defun.variadic, defun.optionals, false, methodref,
+				nameUtf8, descUtf8, bounces,
+				celled ? functionCell(cp, thisClass, defun.name, descUtf8, !linkedClass) : null);
+	}
+
+	/**
+	 * What an attempt that measured a function over its limit holds for {@link #settled}.
+	 *
+	 * @param outlined the cut the attempt compiled
+	 * @param symbolAccess the registry's answers for {@code find-symbol}
+	 * @param blockExits whether the attempt's code knows of non-local exits
+	 * @param spillsValues whether the program has the {@code %mv-spill} global
+	 * @param restartMode whether the program uses the restart system
+	 * @param defuns the defuns it compiled
+	 * @param pass what their bodies shared
+	 * @param entry makes a defun's registry entry, given whether it may bounce
+	 * @param quotedAhead how many quoted data had a slot ahead of each defun, and behind
+	 * the last
+	 * @param topOutlined the cut of the top level it compiled
+	 * @param topBudgets the budgets of that cut
+	 * @param topBreaks the top-level forms that started a chunk
+	 * @param topLevel compiles top-level forms
+	 */
+	private record Measured(AstOutliner.Result outlined, am.ik.rontolisp.macro.BakedSymbolAccess symbolAccess,
+			boolean blockExits, boolean spillsValues, boolean restartMode, List<DefunDecl> defuns, DefunPass pass,
+			BiFunction<DefunDecl, Boolean, FunctionInfo> entry, int[] quotedAhead, AstOutliner.Result topOutlined,
+			Map<Integer, AstOutliner.Budget> topBudgets, Set<Integer> topBreaks,
+			Function<List<LispVal>, TopChunks> topLevel) {
+
+		/**
+		 * How many quoted data are sure to have a slot ahead of a defun in the next
+		 * attempt too: what a function cut there quotes may get its slot with a piece,
+		 * behind the top level.
+		 */
+		int quotedAheadOf(int defun, Set<String> cut) {
+			int ahead = this.quotedAhead[defun];
+			for (int i = 0; i < defun; i++) {
+				if (cut.contains(this.defuns.get(i).name())) {
+					ahead -= this.quotedAhead[i + 1] - this.quotedAhead[i];
+				}
+			}
+			return ahead;
+		}
+	}
+
+	/**
+	 * What the attempts after this one would come to: the next attempt then cuts each
+	 * function, and each top-level form, as the last of them would, and is the last. An
+	 * attempt compiles the whole program to learn the sizes of the few functions it cuts,
+	 * so those are compiled here instead, in the contexts of the attempt that is over:
+	 * each is cut under the budget asked for it, lowered and compiled as the next attempt
+	 * would, and asks for a tighter one until it fits or none is left. The top level is
+	 * compiled again beside them.
+	 *
+	 * <p>
+	 * It only looks ahead: the next attempt measures every method as this one did, and
+	 * asks again for what does not fit. What must not happen is a cut tighter than the
+	 * attempts would make. A function's size here is its size there but where its code
+	 * pushes a number that takes fewer bytes there ({@link #NARROW_NUMBERS}), so a size
+	 * over the limit by no more than that ends the search, as a cut whose forms do not
+	 * compile does: the next attempt decides. A small program is compiled in a moment.
+	 * @param asked the budgets the next attempt would cut under
+	 * @param measured the attempt
+	 * @return the budgets it should cut under
+	 */
+	private MethodTooLarge settled(Map<String, AstOutliner.Budget> asked, Measured measured) {
+		Map<String, AstOutliner.Budget> budgets = new LinkedHashMap<>(asked);
+		int defuns = measured.defuns().size();
+		try {
+			if (defuns >= NARROW_NUMBERS && this.settleFunctions(budgets, measured)
+					&& measured.quotedAheadOf(defuns, asked.keySet()) >= NARROW_NUMBERS) {
+				MethodTooLarge top = topLevelTooLarge(measured.topLevel().apply(measured.topOutlined().program()),
+						measured.topOutlined(), measured.topBudgets(), measured.topBreaks());
+				if (top != null) {
+					return new MethodTooLarge(budgets, top.topBudgets, top.topBreaks);
+				}
+			}
+		}
+		catch (RuntimeException ex) {
+			// The next attempt compiles the same forms, and fails as it always did.
+			if (debugsOutline()) {
+				System.err.println("[outline] not settled: " + ex);
+			}
+		}
+		return new MethodTooLarge(budgets, Map.of(), Set.of());
+	}
+
+	/**
+	 * Tightens the budgets of the functions {@link #settled} compiles until each fits or
+	 * none is left to try.
+	 * @param budgets the budgets, updated round by round: what a next attempt cuts under
+	 * @return whether every function's outcome is known
+	 */
+	private boolean settleFunctions(Map<String, AstOutliner.Budget> budgets, Measured measured) {
+		List<LispVal> program = measured.outlined().input();
+		DefunPass pass = measured.pass();
+		List<DefunDecl> defuns = new ArrayList<>(measured.defuns());
+		Map<String, Integer> indexes = new HashMap<>();
+		for (int i = 0; i < defuns.size(); i++) {
+			indexes.put(defuns.get(i).name(), i);
+		}
+		List<LispVal> open = measured.outlined().uncut(budgets.keySet());
+		if (open.size() != budgets.size() || !indexes.keySet().containsAll(budgets.keySet())) {
+			// A name defined twice.
+			return false;
+		}
+		Set<String> asked = Set.copyOf(budgets.keySet());
+		Set<String> locallySpecial = SpecialVarCollector.collectLocallyDeclaredOnly(program);
+		Set<String> declaredSpecial = SpecialVarCollector.collectDeclared(program);
+		while (!open.isEmpty()) {
+			AstOutliner.Result cut = AstOutliner.outline(open, budgets);
+			CrossLambdaExitLowering.Result crossed = CrossLambdaExitLowering.lower(cut.program());
+			if (crossed.used() && !measured.blockExits()) {
+				return false;
+			}
+			List<LispVal> lowered = am.ik.rontolisp.compiler.SpecialDeclarationScoping.scope(crossed.program(),
+					locallySpecial);
+			lowered = LambdaLists.desugarProgram(lowered, LambdaLists.MAX_PHYSICAL_PARAMS, declaredSpecial,
+					(form, failure) -> CompiledAheadSite.markForm(failure, form));
+			lowered = am.ik.rontolisp.compiler.SymbolCellLookups.mark(lowered, measured.symbolAccess());
+			lowered = LispMacroExpander.lowerMultipleValues(lowered, measured.spillsValues(), measured.restartMode());
+			List<DefunDecl> tried = new ArrayList<>(lowered.size());
+			for (LispVal form : lowered) {
+				DefunDecl defun = extractSetqLambda(LispMacroExpander.expandDefun((LispCons) form), pass.specialVars());
+				tried.add(defun);
+				defuns.set(Objects.requireNonNull(indexes.get(defun.name())), defun);
+			}
+			// A piece called where a function's value is made is a tail through a value:
+			// the function may bounce, and what calls it by its tail with it.
+			List<JvmTailGroup> groups = JvmTailGroup.ofDefuns(defuns, pass.specialVars());
+			Set<String> bouncing = JvmTailBounce.bouncingDefuns(defuns, groups, pass.specialVars());
+			for (DefunDecl defun : defuns) {
+				FunctionInfo entry = Objects.requireNonNull(pass.functions().get(defun.name()));
+				if (entry.bounceVisible() != bouncing.contains(defun.name())) {
+					pass.functions().put(defun.name(), measured.entry().apply(defun, !entry.bounceVisible()));
+				}
+			}
+			DefunPass round = new DefunPass(pass.contexts(), pass.evalStoreRef(), pass.functions(),
+					DefunGroups.of(groups, pass.functions()), pass.closRegistry(), pass.specialVars());
+			Map<String, AstOutliner.Budget> tighter = new LinkedHashMap<>();
+			List<LispVal> over = new ArrayList<>();
+			for (int i = 0; i < tried.size(); i++) {
+				DefunDecl defun = tried.get(i);
+				int index = Objects.requireNonNull(indexes.get(defun.name()));
+				Ctx compiled = this.compileDefun(defun, round);
+				// A member of a tail group takes its group's code where that fits the
+				// limit, else its own and a call for each jump.
+				int least = compiled.body.size();
+				JvmTailGroup.Member member = compiled.tailMember;
+				int most = member == null ? least : member.group.standalone(member, this.className);
+				if (measured.quotedAheadOf(index, asked) < NARROW_NUMBERS) {
+					least -= compiled.quotePool.slotsNamed(compiled.body);
+				}
+				if (debugsOutline()) {
+					System.err.println("[outline] settling " + defun.name() + " size=" + least
+							+ (most == least ? "" : ".." + most));
+				}
+				if (most <= HUGE_METHOD_LIMIT) {
+					continue;
+				}
+				if (least <= HUGE_METHOD_LIMIT) {
+					return false;
+				}
+				AstOutliner.Budget next = cut.nextBudget(defun.name(), most, budgets.get(defun.name()),
+						OUTLINE_TARGET_BYTES, OUTLINE_TARGET_FLOOR_BYTES);
+				if (next != null) {
+					tighter.put(defun.name(), next);
+					over.add(open.get(i));
+				}
+			}
+			budgets.putAll(tighter);
+			open = over;
+		}
+		return true;
+	}
+
+	/**
+	 * What the defun bodies of one compile share (Pass 2a).
+	 *
+	 * @param contexts the template of their contexts
+	 * @param evalStoreRef the eval mirror's store, or {@code null} without one
+	 * @param functions the registry, each defun's entry in it
+	 * @param groups the defuns' tail groups
+	 * @param closRegistry the class registry the bodies expand with
+	 * @param specialVars the special variables
+	 */
+	private record DefunPass(Ctx.Builder contexts, @Nullable MethodRefEntry evalStoreRef,
+			Map<String, FunctionInfo> functions, DefunGroups groups, ClosRegistry closRegistry,
+			Set<String> specialVars) {
+	}
+
+	/**
+	 * The tail groups of the defuns ({@link JvmTailGroup}), their members bound to the
+	 * registry.
+	 *
+	 * @param all the groups
+	 * @param members each member by its defun's name
+	 * @param unchecked the members of a group whose entries do not all check for a
+	 * replaced function's bounce: a member's code can run in any member's method, so such
+	 * a bounce reaches a check from a member only where every member's entry makes one
+	 */
+	private record DefunGroups(List<JvmTailGroup> all, Map<String, JvmTailGroup.Member> members,
+			Set<String> unchecked) {
+
+		static DefunGroups of(List<JvmTailGroup> groups, Map<String, FunctionInfo> functions) {
+			Map<String, JvmTailGroup.Member> members = new HashMap<>();
+			Set<String> unchecked = new HashSet<>();
+			for (JvmTailGroup group : groups) {
+				boolean checked = true;
+				for (JvmTailGroup.Member member : group.members()) {
+					member.function = functions.get(member.name);
+					members.put(member.name, member);
+					checked &= member.function != null && member.function.cell() != null;
+				}
+				if (!checked) {
+					group.members().forEach(member -> unchecked.add(member.name));
+				}
+			}
+			return new DefunGroups(groups, members, unchecked);
+		}
+
+	}
+
+	/** Compiles one defun's body into a method of its own (Pass 2a). */
+	private Ctx compileDefun(DefunDecl defun, DefunPass pass) {
+		Ctx funcCtx = pass.contexts.build();
+		Map<String, FunctionInfo> functions = pass.functions;
+		ClosRegistry closRegistry = pass.closRegistry;
+		funcCtx.evalStoreRef = pass.evalStoreRef;
+		// A defun bounces, and hands a callee's bounce on, only where its callers
+		// unwrap: its registry entry says so (JvmTailBounce).
+		FunctionInfo defunInfo = Objects.requireNonNull(functions.get(defun.name));
+		boolean bounces = defunInfo.bounceVisible();
+		funcCtx.tailBounce = bounces;
+		funcCtx.passesBounces = bounces;
+		JvmFunctionCell defunCell = defunInfo.cell();
+		funcCtx.answersCellBounces = defunCell != null && defunCell.binding() && !bounces
+				&& !pass.groups.unchecked().contains(defun.name);
+		funcCtx.ownCell = defunCell;
+		funcCtx.openFunction(JvmSourceSites.reportedName(defun.name), null, defun.bodyExprs);
+		funcCtx.nextLocal = defun.paramNames.size();
+		for (int i = 0; i < defun.paramNames.size(); i++) {
+			funcCtx.locals.put(defun.paramNames.get(i), i);
+		}
+		if (bounces) {
+			// The value-tail depth, after the parameters (JvmTailBounce).
+			funcCtx.depthSlot = funcCtx.nextLocal++;
+		}
+		funcCtx.maxLocals = funcCtx.nextLocal;
+		// Determine which params are captured by nested lambdas
+		Set<String> capturedVars = FreeVarAnalyzer.findCapturedVars(defun.bodyExprs, new HashSet<>(defun.paramNames),
+				functions.keySet(), funcCtx.captureMemo);
+		funcCtx.boxedVars = capturedVars;
+		// The body-head float declarations (behind the sole %fn-block/block wrapper
+		// too) route the body's arithmetic onto the unboxed IEEE path
+		// (.kb/jvm-double-arithmetic.md); parameters stay boxed Object slots and
+		// read through the strict cast. Specials are never registered.
+		Set<String> funcDeclaredDoubles = new HashSet<>(am.ik.rontolisp.compiler.DeclaredScalarTypes
+			.functionBodyDeclaredDoubles(defun.bodyExprs, closRegistry));
+		funcDeclaredDoubles.removeAll(pass.specialVars);
+		funcCtx.declaredDoubles = funcDeclaredDoubles.isEmpty() ? Set.of() : funcDeclaredDoubles;
+		funcCtx.declaredIntegers = JvmIntFusionCompiler.functionBodyDeclaredIntegers(defun.bodyExprs, funcCtx);
+		funcCtx.declaredArrays = JvmIntFusionCompiler.functionBodyDeclaredArrays(defun.bodyExprs, funcCtx);
+		// The head a self tail call jumps back to, ahead of the boxing below so each
+		// round boxes its own cells; it costs nothing unless one does
+		// (JvmSelfTailCall).
+		funcCtx.selfLoop = JvmSelfTailCall.defun(funcCtx, Objects.requireNonNull(functions.get(defun.name)));
+		// After the head, so each round of a tail-recursive loop polls.
+		JvmInterruptPoll.emitAtEntry(defun.name, funcCtx, this.className);
+		// A member of a tail group: its tail calls to the other members jump
+		// (JvmTailGroup).
+		JvmTailGroup.Member tailMember = pass.groups.members().get(defun.name);
+		funcCtx.tailMember = tailMember;
+		// Box captured params
+		for (String paramName : defun.paramNames) {
+			if (capturedVars.contains(paramName)) {
+				Integer slot = funcCtx.locals.get(paramName);
+				if (slot != null) {
+					JvmEmitHelper.emitBoxLocal(funcCtx, slot);
+				}
+			}
+		}
+		// The storage of each general array a parameter is declared to hold, behind
+		// the head: each round of a tail-recursive loop resolves its own arguments'.
+		JvmIntFusionCompiler.bindArrayStorage(defun.paramNames, defun.bodyExprs, funcCtx);
+		try {
+			if (defun.bodyExprs.isEmpty()) {
+				// (defun f ()) -- an empty body answers nil, per CL (dissect's
+				// no-op interface stubs are this shape).
+				JvmExprCompiler.compileExpr(LispNil.INSTANCE, funcCtx, this.className);
+			}
+			// Emitted through the tail-spine driver, which splits the body into
+			// continuation methods if it would cross HotSpot's HugeMethodLimit
+			// (JvmBodyOutliner); a body that stays under it is emitted exactly as
+			// the plain loop this replaced did.
+			JvmBodyOutliner.compileFunctionBody(defun.bodyExprs, funcCtx, this.className);
+			// Inside the try so an underflow here (a valueless body) still reports
+			// WHICH defun it was.
+			funcCtx.body.areturn();
+		}
+		catch (UnsupportedOperationException ex) {
+			// Keep the type: callers (and tests) distinguish an unsupported form
+			// from an emitter invariant violation. A literal form compiled ahead is
+			// left to the compiled eval when its function fails (CompiledAheadSite).
+			throw SourceProvenance.rethrownAs(ex,
+					new UnsupportedOperationException("while compiling defun " + defun.name + ": " + ex.getMessage(),
+							CompiledAheadSite.mark(ex, defun.name)));
+		}
+		catch (RuntimeException ex) {
+			throw SourceProvenance.rethrownAs(ex,
+					new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(),
+							CompiledAheadSite.mark(ex, defun.name)));
+		}
+		if (tailMember != null) {
+			tailMember.ctx = funcCtx;
+		}
+		return funcCtx;
+	}
+
+	/**
+	 * The top level's chunks: the void methods it runs in order.
+	 *
+	 * @param contexts each chunk's compiled code
+	 * @param names each chunk's method name
+	 * @param refs each chunk's method
+	 * @param groups the top-level group each chunk belongs to
+	 * ({@code compiler/SplicedComponentGroups}), or -1 for one main calls
+	 * @param ranges each chunk's forms, from an index up to another
+	 * @param formSizes the emitted size of each top-level form
+	 */
+	private record TopChunks(List<Ctx> contexts, List<Utf8Entry> names, List<MethodRefEntry> refs, List<Integer> groups,
+			List<int[]> ranges, List<Integer> formSizes) {
+	}
+
+	/** Compiles the top-level forms into chunks (Pass 2b). */
+	private TopChunks compileTopLevel(List<LispVal> topLevelExprs, Set<Integer> topChunkBreaks, Ctx.Builder ctxBuilder,
+			ConstantPool cp, ClassEntry thisClass, @Nullable MethodRefEntry evalStoreRef) {
+		// defvar idempotence ("bind only if not already bound") is tracked at compile
+		// time in definedGlobals; share one set across chunks so a defvar split into a
+		// later chunk still sees an earlier binding.
+		Set<String> sharedDefinedGlobals = new HashSet<>();
+		Utf8Entry topChunkDesc = cp.utf8Entry("()V");
+		List<Ctx> topChunks = new ArrayList<>();
+		List<Utf8Entry> topChunkNames = new ArrayList<>();
+		List<MethodRefEntry> topChunkRefs = new ArrayList<>();
+		// Budget well under 65535 to leave room for the final form pushed past the check
+		// plus the trailing RETURN; a single form larger than the difference still
+		// cannot be split (a pre-existing per-form limit: chunking happens BETWEEN
+		// top-level forms, so one form whose bytecode passes the 64 KB per-method cap
+		// has no split point). 24000 leaves ~41 KB of per-form headroom. It has been
+		// lowered twice for the same reason -- a lowering got wider and the ci-spec
+		// corpus's biggest single form grew with it: first the reader's usesFloatArray
+		// forcing (48000 -> 40000, ~17 KB of headroom left), then the (setf (elt s i) v)
+		// string arm, which costs ~6 KB per site and took the corpus's largest form to
+		// ~39 KB. Measure before re-tuning: compiling with a budget of 1 puts every
+		// top-level form in its own chunk, so the debug hook above then ranks the forms
+		// themselves.
+		final int chunkCodeBudget = 24000;
+		Ctx chunkCtx = null;
+		// The emitted size of each top-level form, and each chunk's form range: the
+		// over-limit check below cuts the largest form of an over-limit chunk.
+		List<Integer> topFormSizes = new ArrayList<>(topLevelExprs.size());
+		List<int[]> topChunkRanges = new ArrayList<>();
+		// The top-level GROUPS (compiler/SplicedComponentGroups): a chunk opened inside
+		// one belongs to it and is reached through %run-top-group, never from main.
+		// No chunk spans a group boundary. -1 marks a chunk main calls.
+		List<Integer> topChunkGroups = new ArrayList<>();
+		java.util.Deque<Integer> openTopGroups = new java.util.ArrayDeque<>();
+		ctxBuilder.topGroupChunks.clear();
+		int chunkStart = 0;
+		for (int formIndex = 0; formIndex < topLevelExprs.size(); formIndex++) {
+			LispVal expr = topLevelExprs.get(formIndex);
+			Integer groupOpened = SplicedComponentGroups.groupOpened(expr);
+			Integer groupClosed = groupOpened == null ? SplicedComponentGroups.groupClosed(expr) : null;
+			if (groupOpened != null || groupClosed != null) {
+				if (chunkCtx != null) {
+					chunkCtx.body.return_();
+					topChunkRanges.add(new int[] { chunkStart, formIndex });
+					chunkCtx = null;
+				}
+				if (groupOpened != null) {
+					openTopGroups.addLast(groupOpened);
+					ctxBuilder.topGroupChunks.put(groupOpened, new ArrayList<>());
+				}
+				else {
+					openTopGroups.pollLast();
+				}
+				topFormSizes.add(0);
+				continue;
+			}
+			if (chunkCtx == null || chunkCtx.body.size() >= chunkCodeBudget
+					|| (topChunkBreaks.contains(formIndex) && chunkCtx.body.size() > 0)) {
+				if (chunkCtx != null) {
+					chunkCtx.body.return_();
+					topChunkRanges.add(new int[] { chunkStart, formIndex });
+				}
+				chunkCtx = ctxBuilder.build();
+				chunkCtx.topLevel = true;
+				chunkCtx.evalStoreRef = evalStoreRef;
+				chunkCtx.shareDefinedGlobals(sharedDefinedGlobals);
+				chunkStart = formIndex;
+				Utf8Entry nameUtf8 = cp.utf8Entry("_top$" + topChunks.size());
+				MethodRefEntry chunkRef = cp.methodRef(thisClass, nameUtf8, topChunkDesc);
+				topChunks.add(chunkCtx);
+				topChunkNames.add(nameUtf8);
+				topChunkRefs.add(chunkRef);
+				Integer group = openTopGroups.peekLast();
+				topChunkGroups.add(group == null ? -1 : group);
+				if (group != null) {
+					ctxBuilder.topGroupChunks.computeIfAbsent(group, g -> new ArrayList<>()).add(chunkRef);
+				}
+			}
+			// Statement position: the chunk pops whatever the form returns, so a definer
+			// that returns nothing but the name it just bound is offered the chance to
+			// emit no name at all rather than push the symbol only to pop it
+			// (compiler/ToplevelStatements; the constant-valued forms that pass leaves
+			// are gone from topLevelExprs before this loop sees them). The offer goes
+			// through the ordinary compileExpr so the form keeps everything that path
+			// gives it; whether it was TAKEN is read back from the context, so a spelling
+			// the dispatch does not route to the defvar compiler leaves its value on the
+			// stack and still gets its pop.
+			boolean offered = ToplevelStatements.isNameValuedDefiner(expr) || ToplevelStatements.isFreshLine(expr);
+			chunkCtx.valueDropped = offered ? expr : null;
+			int formSizeBefore = chunkCtx.body.size();
+			try {
+				JvmExprCompiler.compileExpr(expr, chunkCtx, this.className);
+			}
+			catch (IllegalStateException ex) {
+				// Name the form like the defun wrapper above does: a per-method limit hit
+				// inside a top-level form is otherwise unattributable in a large program.
+				String shown = expr.print();
+				if (shown.length() > 120) {
+					shown = shown.substring(0, 120) + "...";
+				}
+				throw SourceProvenance.rethrownAs(ex, new IllegalStateException(
+						"while compiling top-level form " + shown + ": " + ex.getMessage(), ex));
+			}
+			boolean taken = offered && chunkCtx.valueDropped == null;
+			chunkCtx.valueDropped = null;
+			if (!taken) {
+				chunkCtx.body.pop();
+			}
+			topFormSizes.add(chunkCtx.body.size() - formSizeBefore);
+		}
+		if (chunkCtx != null) {
+			chunkCtx.body.return_();
+			topChunkRanges.add(new int[] { chunkStart, topLevelExprs.size() });
+		}
+		return new TopChunks(topChunks, topChunkNames, topChunkRefs, topChunkGroups, topChunkRanges, topFormSizes);
+	}
+
+	/**
+	 * What the next attempt does with the top-level chunks past the per-method cap, or
+	 * {@code null} when every one fits or none can be helped.
+	 */
+	private static @Nullable MethodTooLarge topLevelTooLarge(TopChunks top, AstOutliner.Result topOutlined,
+			Map<Integer, AstOutliner.Budget> topOutlineBudgets, Set<Integer> topChunkBreaks) {
+		// The top-level chunks are measured against the HARD cap, not the cliff: they
+		// run once, so only the 64 KB Code limit matters. The chunker splits BETWEEN
+		// forms, so an over-limit chunk's largest form is cut into its own methods
+		// next time (AstOutliner.outlineTopLevel, above). One no target can cut -- a
+		// call of thousands of variable reads, each argument its push -- that fits a
+		// method alone starts a chunk next time: appended to a chunk below the budget
+		// it had taken the chunk past the cap. A form past the cap alone is left for the
+		// writer's loud report.
+		Map<Integer, AstOutliner.Budget> tooLargeTop = new LinkedHashMap<>();
+		Set<Integer> topBreaksNext = new HashSet<>();
+		for (int c = 0; c < top.contexts().size(); c++) {
+			if (top.contexts().get(c).emittedSize() <= TOP_CHUNK_LIMIT_BYTES) {
+				continue;
+			}
+			int largest = -1;
+			int largestSize = -1;
+			int[] range = top.ranges().get(c);
+			for (int i = range[0]; i < range[1]; i++) {
+				if (top.formSizes().get(i) > largestSize) {
+					largestSize = top.formSizes().get(i);
+					largest = i;
+				}
+			}
+			if (largest < 0) {
+				continue;
+			}
+			AstOutliner.Budget next = topOutlined.nextTopBudget(largest, largestSize, topOutlineBudgets.get(largest),
+					TOP_OUTLINE_TARGET_BYTES, TOP_OUTLINE_FLOOR_BYTES,
+					(largestSize >= TOP_CHUNK_LIMIT_BYTES) ? STORES_BYTES : 0);
+			if (next != null) {
+				tooLargeTop.put(largest, next);
+			}
+			else if (largest > range[0] && largestSize < TOP_CHUNK_LIMIT_BYTES && !topChunkBreaks.contains(largest)) {
+				topBreaksNext.add(largest);
+			}
+		}
+		return tooLargeTop.isEmpty() && topBreaksNext.isEmpty() ? null
+				: new MethodTooLarge(Map.of(), tooLargeTop, topBreaksNext);
 	}
 
 	private byte[] compile(List<LispVal> program, Set<String> forcedGroups,
@@ -1605,7 +2124,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// The program's own defuns it replaces or retires by a literal name, read before
 		// the expansion adds the definitions that are no defun of its own.
 		boolean linkedCompile = this.runTimeImage != null || this.fragment != null;
-		Set<String> redefinedDefuns = linkedCompile ? Set.of() : RedefinedDefuns.names(program);
+		Set<String> redefinedDefuns = linkedCompile ? Set.of() : RedefinedDefuns.names(SymbolCensus.of(program));
 		if (!linkedCompile) {
 			closRegistry.markGenericDefinitions();
 		}
@@ -2395,7 +2914,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// run
 		// time (compiler/DefvarGuards): its name starts as the UNBOUND marker, and a
 		// literal boundp of it reads that variable.
-		SequencedSet<String> guardedDefvars = DefvarGuards.collect(program);
+		SequencedSet<String> guardedDefvars = DefvarGuards.collect(SymbolCensus.of(program));
 		boolean boundpReadsMirror = programUsesSymbol(program, LispNames.BOUNDP) && LispMacroExpander
 			.boundpReachesMirror(program, GlobalVarCollector.collectProbedUnboundBeforeInjection(program,
 					closRegistry.conditionReports().values(), specialVars, usesThreads, guardedDefvars));
@@ -2758,7 +3277,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the setf ran.
 		Set<String> callOnlyRuntimes = new HashSet<>(fenvForwarders);
 		defuns.subList(firstRuntime, defuns.size()).forEach(helper -> callOnlyRuntimes.add(helper.name));
-		boolean usesSet = LispMacroExpander.programUsesSet(program) || LispMacroExpander.programUsesSet(injectedForms);
+		boolean usesSet = LispMacroExpander.programUsesSet(SymbolCensus.of(program))
+				|| LispMacroExpander.programUsesSet(injectedForms);
 		// A computed symbol-value reads through the shared accessor injected with the
 		// global set below (LispMacroExpander.dynamicFirstSymbolValue).
 		boolean computedSymbolValue = LispMacroExpander.programUsesComputedSymbolValue(program)
@@ -2992,17 +3512,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// every other call.
 		Set<String> notinline = linkedClass ? JvmFunctionCell.notinlineNames(program) : celledDefuns;
 		for (DefunDecl defun : defuns) {
-			int funcId = nextFuncId[0]++;
-			boolean bounces = bouncingDefuns.contains(defun.name);
-			String descriptor = "(" + "Ljava/lang/Object;".repeat(defun.paramNames.size()) + (bounces ? "I" : "")
-					+ ")Ljava/lang/Object;";
-			Utf8Entry nameUtf8 = cp.utf8Entry(mangleMethodName(defun.name));
-			Utf8Entry descUtf8 = cp.utf8Entry(descriptor);
-			MethodRefEntry methodref = cp.methodRef(thisClass, nameUtf8, descUtf8);
-			functions.put(defun.name,
-					new FunctionInfo(funcId, defun.paramNames.size(), defun.variadic, defun.optionals, false, methodref,
-							nameUtf8, descUtf8, bounces, notinline.contains(defun.name)
-									? functionCell(cp, thisClass, defun.name, descUtf8, !linkedClass) : null));
+			functions.put(defun.name, functionInfo(defun, nextFuncId[0]++, bouncingDefuns.contains(defun.name),
+					notinline.contains(defun.name), linkedClass, cp, thisClass));
 		}
 		Map<String, JvmLinkage.Function> externals = new LinkedHashMap<>(externalFunctions);
 		externals.putAll(externalWrappers);
@@ -3043,21 +3554,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				}
 			});
 		}
-		Map<String, JvmTailGroup.Member> defunMembers = new HashMap<>();
-		// A member's code can run in any member's method, so a replaced function's bounce
-		// reaches a check from a member only where every member's entry makes one.
-		Set<String> uncheckedGroupMembers = new HashSet<>();
-		for (JvmTailGroup group : defunGroups) {
-			boolean checked = true;
-			for (JvmTailGroup.Member member : group.members()) {
-				member.function = functions.get(member.name);
-				defunMembers.put(member.name, member);
-				checked &= member.function != null && member.function.cell() != null;
-			}
-			if (!checked) {
-				group.members().forEach(member -> uncheckedGroupMembers.add(member.name));
-			}
-		}
+		DefunGroups boundGroups = DefunGroups.of(defunGroups, functions);
 
 		final JvmHttpHandlerRuntimeBuilder.@Nullable HttpHandlerRuntime httpHandlerRuntime = usesHttpHandler
 				? JvmHttpHandlerRuntimeBuilder.build(cp, thisClass,
@@ -3666,98 +4163,13 @@ public final class JvmLispCompiler implements LispCompiler {
 
 		// Pass 2a: Compile each defun body
 		List<Ctx> funcCtxs = new ArrayList<>();
-		for (DefunDecl defun : defuns) {
-			Ctx funcCtx = ctxBuilder.build();
-			funcCtx.evalStoreRef = evalStoreRef;
-			// A defun bounces, and hands a callee's bounce on, only where its callers
-			// unwrap: its registry entry says so (JvmTailBounce).
-			FunctionInfo defunInfo = Objects.requireNonNull(functions.get(defun.name));
-			boolean bounces = defunInfo.bounceVisible();
-			funcCtx.tailBounce = bounces;
-			funcCtx.passesBounces = bounces;
-			JvmFunctionCell defunCell = defunInfo.cell();
-			funcCtx.answersCellBounces = defunCell != null && defunCell.binding() && !bounces
-					&& !uncheckedGroupMembers.contains(defun.name);
-			funcCtx.ownCell = defunCell;
-			funcCtx.openFunction(JvmSourceSites.reportedName(defun.name), null, defun.bodyExprs);
-			funcCtx.nextLocal = defun.paramNames.size();
-			for (int i = 0; i < defun.paramNames.size(); i++) {
-				funcCtx.locals.put(defun.paramNames.get(i), i);
-			}
-			if (bounces) {
-				// The value-tail depth, after the parameters (JvmTailBounce).
-				funcCtx.depthSlot = funcCtx.nextLocal++;
-			}
-			funcCtx.maxLocals = funcCtx.nextLocal;
-			// Determine which params are captured by nested lambdas
-			Set<String> capturedVars = FreeVarAnalyzer.findCapturedVars(defun.bodyExprs,
-					new HashSet<>(defun.paramNames), functions.keySet(), funcCtx.captureMemo);
-			funcCtx.boxedVars = capturedVars;
-			// The body-head float declarations (behind the sole %fn-block/block wrapper
-			// too) route the body's arithmetic onto the unboxed IEEE path
-			// (.kb/jvm-double-arithmetic.md); parameters stay boxed Object slots and
-			// read through the strict cast. Specials are never registered.
-			Set<String> funcDeclaredDoubles = new HashSet<>(am.ik.rontolisp.compiler.DeclaredScalarTypes
-				.functionBodyDeclaredDoubles(defun.bodyExprs, closRegistry));
-			funcDeclaredDoubles.removeAll(specialVars);
-			funcCtx.declaredDoubles = funcDeclaredDoubles.isEmpty() ? Set.of() : funcDeclaredDoubles;
-			funcCtx.declaredIntegers = JvmIntFusionCompiler.functionBodyDeclaredIntegers(defun.bodyExprs, funcCtx);
-			funcCtx.declaredArrays = JvmIntFusionCompiler.functionBodyDeclaredArrays(defun.bodyExprs, funcCtx);
-			// The head a self tail call jumps back to, ahead of the boxing below so each
-			// round boxes its own cells; it costs nothing unless one does
-			// (JvmSelfTailCall).
-			funcCtx.selfLoop = JvmSelfTailCall.defun(funcCtx, Objects.requireNonNull(functions.get(defun.name)));
-			// After the head, so each round of a tail-recursive loop polls.
-			JvmInterruptPoll.emitAtEntry(defun.name, funcCtx, this.className);
-			// A member of a tail group: its tail calls to the other members jump
-			// (JvmTailGroup).
-			JvmTailGroup.Member tailMember = defunMembers.get(defun.name);
-			funcCtx.tailMember = tailMember;
-			// Box captured params
-			for (String paramName : defun.paramNames) {
-				if (capturedVars.contains(paramName)) {
-					Integer slot = funcCtx.locals.get(paramName);
-					if (slot != null) {
-						JvmEmitHelper.emitBoxLocal(funcCtx, slot);
-					}
-				}
-			}
-			// The storage of each general array a parameter is declared to hold, behind
-			// the head: each round of a tail-recursive loop resolves its own arguments'.
-			JvmIntFusionCompiler.bindArrayStorage(defun.paramNames, defun.bodyExprs, funcCtx);
-			try {
-				if (defun.bodyExprs.isEmpty()) {
-					// (defun f ()) -- an empty body answers nil, per CL (dissect's
-					// no-op interface stubs are this shape).
-					JvmExprCompiler.compileExpr(LispNil.INSTANCE, funcCtx, this.className);
-				}
-				// Emitted through the tail-spine driver, which splits the body into
-				// continuation methods if it would cross HotSpot's HugeMethodLimit
-				// (JvmBodyOutliner); a body that stays under it is emitted exactly as
-				// the plain loop this replaced did.
-				JvmBodyOutliner.compileFunctionBody(defun.bodyExprs, funcCtx, this.className);
-				// Inside the try so an underflow here (a valueless body) still reports
-				// WHICH defun it was.
-				funcCtx.body.areturn();
-			}
-			catch (UnsupportedOperationException ex) {
-				// Keep the type: callers (and tests) distinguish an unsupported form
-				// from an emitter invariant violation. A literal form compiled ahead is
-				// left to the compiled eval when its function fails (CompiledAheadSite).
-				throw SourceProvenance.rethrownAs(ex,
-						new UnsupportedOperationException(
-								"while compiling defun " + defun.name + ": " + ex.getMessage(),
-								CompiledAheadSite.mark(ex, defun.name)));
-			}
-			catch (RuntimeException ex) {
-				throw SourceProvenance.rethrownAs(ex,
-						new IllegalStateException("while compiling defun " + defun.name + ": " + ex.getMessage(),
-								CompiledAheadSite.mark(ex, defun.name)));
-			}
-			funcCtxs.add(funcCtx);
-			if (tailMember != null) {
-				tailMember.ctx = funcCtx;
-			}
+		DefunPass defunPass = new DefunPass(ctxBuilder, evalStoreRef, functions, boundGroups, closRegistry,
+				specialVars);
+		// how many quoted data there were ahead of each defun, and behind the last
+		int[] quotedAhead = new int[defuns.size() + 1];
+		for (int i = 0; i < defuns.size(); i++) {
+			funcCtxs.add(this.compileDefun(defuns.get(i), defunPass));
+			quotedAhead[i + 1] = ctxBuilder.quotePool.size();
 		}
 
 		// Pass 2b: Compile top-level expressions into one or more void helper methods
@@ -3768,28 +4180,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// (globals) and methods (defuns/lambdas), and any cross-form variable is a global
 		// field (see the global-promotion step above), so the split preserves the
 		// single-shared-runtime, in-order semantics of one straight-line main().
-		// defvar idempotence ("bind only if not already bound") is tracked at compile
-		// time
-		// in definedGlobals; share one set across chunks so a defvar split into a later
-		// chunk still sees an earlier binding.
-		Set<String> sharedDefinedGlobals = new HashSet<>();
 		Utf8Entry topChunkDesc = cp.utf8Entry("()V");
-		List<Ctx> topChunks = new ArrayList<>();
-		List<Utf8Entry> topChunkNames = new ArrayList<>();
-		List<MethodRefEntry> topChunkRefs = new ArrayList<>();
-		// Budget well under 65535 to leave room for the final form pushed past the check
-		// plus the trailing RETURN; a single form larger than the difference still
-		// cannot be split (a pre-existing per-form limit: chunking happens BETWEEN
-		// top-level forms, so one form whose bytecode passes the 64 KB per-method cap
-		// has no split point). 24000 leaves ~41 KB of per-form headroom. It has been
-		// lowered twice for the same reason -- a lowering got wider and the ci-spec
-		// corpus's biggest single form grew with it: first the reader's usesFloatArray
-		// forcing (48000 -> 40000, ~17 KB of headroom left), then the (setf (elt s i) v)
-		// string arm, which costs ~6 KB per site and took the corpus's largest form to
-		// ~39 KB. Measure before re-tuning: compiling with a budget of 1 puts every
-		// top-level form in its own chunk, so the debug hook above then ranks the forms
-		// themselves.
-		final int chunkCodeBudget = 24000;
 		// A sequence proven not to be a string takes the byte arm directly
 		// (compiler/SequenceIoNarrowing). After every gate scan, like the WASM twin:
 		// the narrowed expansion keeps the operator spellings the scans key on out of
@@ -3809,96 +4200,11 @@ public final class JvmLispCompiler implements LispCompiler {
 		// first attempt, so a program with no oversized form never sees this pass.
 		AstOutliner.Result topOutlined = AstOutliner.outlineTopLevel(topLevelExprs, topOutlineBudgets);
 		topLevelExprs = topOutlined.program();
-		Ctx chunkCtx = null;
-		// The emitted size of each top-level form, and each chunk's form range: the
-		// over-limit check below cuts the largest form of an over-limit chunk.
-		List<Integer> topFormSizes = new ArrayList<>(topLevelExprs.size());
-		List<int[]> topChunkRanges = new ArrayList<>();
-		// The top-level GROUPS (compiler/SplicedComponentGroups): a chunk opened inside
-		// one belongs to it and is reached through %run-top-group, never from main.
-		// No chunk spans a group boundary. -1 marks a chunk main calls.
-		List<Integer> topChunkGroups = new ArrayList<>();
-		java.util.Deque<Integer> openTopGroups = new java.util.ArrayDeque<>();
-		ctxBuilder.topGroupChunks.clear();
-		int chunkStart = 0;
-		for (int formIndex = 0; formIndex < topLevelExprs.size(); formIndex++) {
-			LispVal expr = topLevelExprs.get(formIndex);
-			Integer groupOpened = SplicedComponentGroups.groupOpened(expr);
-			Integer groupClosed = groupOpened == null ? SplicedComponentGroups.groupClosed(expr) : null;
-			if (groupOpened != null || groupClosed != null) {
-				if (chunkCtx != null) {
-					chunkCtx.body.return_();
-					topChunkRanges.add(new int[] { chunkStart, formIndex });
-					chunkCtx = null;
-				}
-				if (groupOpened != null) {
-					openTopGroups.addLast(groupOpened);
-					ctxBuilder.topGroupChunks.put(groupOpened, new ArrayList<>());
-				}
-				else {
-					openTopGroups.pollLast();
-				}
-				topFormSizes.add(0);
-				continue;
-			}
-			if (chunkCtx == null || chunkCtx.body.size() >= chunkCodeBudget
-					|| (topChunkBreaks.contains(formIndex) && chunkCtx.body.size() > 0)) {
-				if (chunkCtx != null) {
-					chunkCtx.body.return_();
-					topChunkRanges.add(new int[] { chunkStart, formIndex });
-				}
-				chunkCtx = ctxBuilder.build();
-				chunkCtx.topLevel = true;
-				chunkCtx.evalStoreRef = evalStoreRef;
-				chunkCtx.shareDefinedGlobals(sharedDefinedGlobals);
-				chunkStart = formIndex;
-				Utf8Entry nameUtf8 = cp.utf8Entry("_top$" + topChunks.size());
-				MethodRefEntry chunkRef = cp.methodRef(thisClass, nameUtf8, topChunkDesc);
-				topChunks.add(chunkCtx);
-				topChunkNames.add(nameUtf8);
-				topChunkRefs.add(chunkRef);
-				Integer group = openTopGroups.peekLast();
-				topChunkGroups.add(group == null ? -1 : group);
-				if (group != null) {
-					ctxBuilder.topGroupChunks.computeIfAbsent(group, g -> new ArrayList<>()).add(chunkRef);
-				}
-			}
-			// Statement position: the chunk pops whatever the form returns, so a definer
-			// that returns nothing but the name it just bound is offered the chance to
-			// emit no name at all rather than push the symbol only to pop it
-			// (compiler/ToplevelStatements; the constant-valued forms that pass leaves
-			// are gone from topLevelExprs before this loop sees them). The offer goes
-			// through the ordinary compileExpr so the form keeps everything that path
-			// gives it; whether it was TAKEN is read back from the context, so a spelling
-			// the dispatch does not route to the defvar compiler leaves its value on the
-			// stack and still gets its pop.
-			boolean offered = ToplevelStatements.isNameValuedDefiner(expr) || ToplevelStatements.isFreshLine(expr);
-			chunkCtx.valueDropped = offered ? expr : null;
-			int formSizeBefore = chunkCtx.body.size();
-			try {
-				JvmExprCompiler.compileExpr(expr, chunkCtx, this.className);
-			}
-			catch (IllegalStateException ex) {
-				// Name the form like the defun wrapper above does: a per-method limit hit
-				// inside a top-level form is otherwise unattributable in a large program.
-				String shown = expr.print();
-				if (shown.length() > 120) {
-					shown = shown.substring(0, 120) + "...";
-				}
-				throw SourceProvenance.rethrownAs(ex, new IllegalStateException(
-						"while compiling top-level form " + shown + ": " + ex.getMessage(), ex));
-			}
-			boolean taken = offered && chunkCtx.valueDropped == null;
-			chunkCtx.valueDropped = null;
-			if (!taken) {
-				chunkCtx.body.pop();
-			}
-			topFormSizes.add(chunkCtx.body.size() - formSizeBefore);
-		}
-		if (chunkCtx != null) {
-			chunkCtx.body.return_();
-			topChunkRanges.add(new int[] { chunkStart, topLevelExprs.size() });
-		}
+		TopChunks top = this.compileTopLevel(topLevelExprs, topChunkBreaks, ctxBuilder, cp, thisClass, evalStoreRef);
+		List<Ctx> topChunks = top.contexts();
+		List<Utf8Entry> topChunkNames = top.names();
+		List<MethodRefEntry> topChunkRefs = top.refs();
+		List<Integer> topChunkGroups = top.groups();
 
 		// main() simply calls each top-level chunk in order, then returns. With any
 		// jvm-export, the top level moves to <clinit> instead (via the _top$run method
@@ -4206,10 +4512,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		Map<String, AstOutliner.Budget> tooLarge = new LinkedHashMap<>();
 		for (int i = 0; i < defuns.size(); i++) {
 			int size = funcCtxs.get(i).emittedSize();
+			String name = defuns.get(i).name;
+			if (debugsOutline() && (size > HUGE_METHOD_LIMIT || outlineBudgets.containsKey(name))) {
+				System.err.println("[outline] measured " + name + " size=" + size);
+			}
 			if (size <= HUGE_METHOD_LIMIT) {
 				continue;
 			}
-			String name = defuns.get(i).name;
 			// Ask again only when there is something new to ask: a budget whose cut
 			// differs from what this attempt compiled. A function the pass cannot cut,
 			// or cannot cut any differently, is left over the limit rather than costing
@@ -4221,46 +4530,16 @@ public final class JvmLispCompiler implements LispCompiler {
 			}
 		}
 		if (!tooLarge.isEmpty()) {
-			throw new MethodTooLarge(tooLarge);
+			throw this.settled(tooLarge, new Measured(astOutlined, symbolAccess, blockExitChannel, mvChannel != null,
+					restartMode, defuns, defunPass,
+					(defun, bounces) -> functionInfo(defun, Objects.requireNonNull(functions.get(defun.name)).funcId(),
+							bounces, notinline.contains(defun.name), linkedClass, cp, thisClass),
+					quotedAhead, topOutlined, topOutlineBudgets, topChunkBreaks,
+					forms -> this.compileTopLevel(forms, topChunkBreaks, ctxBuilder, cp, thisClass, evalStoreRef)));
 		}
-		// The top-level chunks are measured against the HARD cap, not the cliff: they
-		// run once, so only the 64 KB Code limit matters. The chunker splits BETWEEN
-		// forms, so an over-limit chunk's largest form is cut into its own methods
-		// next time (AstOutliner.outlineTopLevel, above). One no target can cut -- a
-		// call of thousands of variable reads, each argument its push -- that fits a
-		// method alone starts a chunk next time: appended to a chunk below the budget
-		// it had taken the chunk past the cap. A form past the cap alone is left for the
-		// writer's loud report.
-		Map<Integer, AstOutliner.Budget> tooLargeTop = new LinkedHashMap<>();
-		Set<Integer> topBreaksNext = new HashSet<>();
-		for (int c = 0; c < topChunks.size(); c++) {
-			if (topChunks.get(c).emittedSize() <= TOP_CHUNK_LIMIT_BYTES) {
-				continue;
-			}
-			int largest = -1;
-			int largestSize = -1;
-			int[] range = topChunkRanges.get(c);
-			for (int i = range[0]; i < range[1]; i++) {
-				if (topFormSizes.get(i) > largestSize) {
-					largestSize = topFormSizes.get(i);
-					largest = i;
-				}
-			}
-			if (largest < 0) {
-				continue;
-			}
-			AstOutliner.Budget next = topOutlined.nextTopBudget(largest, largestSize, topOutlineBudgets.get(largest),
-					TOP_OUTLINE_TARGET_BYTES, TOP_OUTLINE_FLOOR_BYTES,
-					(largestSize >= TOP_CHUNK_LIMIT_BYTES) ? STORES_BYTES : 0);
-			if (next != null) {
-				tooLargeTop.put(largest, next);
-			}
-			else if (largest > range[0] && largestSize < TOP_CHUNK_LIMIT_BYTES && !topChunkBreaks.contains(largest)) {
-				topBreaksNext.add(largest);
-			}
-		}
-		if (!tooLargeTop.isEmpty() || !topBreaksNext.isEmpty()) {
-			throw new TopLevelTooLarge(tooLargeTop, topBreaksNext);
+		MethodTooLarge topTooLarge = topLevelTooLarge(top, topOutlined, topOutlineBudgets, topChunkBreaks);
+		if (topTooLarge != null) {
+			throw topTooLarge;
 		}
 		// Debug hook (-Drontolisp.jvm.debug-method-sizes=true): rank the emitted
 		// method bodies by code size. The JVM caps a method at 65535 code bytes and
@@ -5034,12 +5313,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		// that names read-line, or runs forms whose call reaches the settled wrapper.
 		final boolean usesReadLinePairs = programUsesSymbol(program, LispNames.READ_LINE_PAIR_INTERNAL)
 				|| (LispMacroExpander.declaresMvSpill(program) && (programUsesSymbol(program, LispNames.READ_LINE)
-						|| LispMacroExpander.runsFormsAtRunTime(program)));
+						|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program))));
 		this.needsSocketRuntime = usesSockets;
 		// _peekChar's socket arm, where a peek can be compiled or run.
 		final boolean usesPeekChars = usesSockets && (programUsesSymbol(program, LispNames.PEEK_CHAR)
 				|| programUsesSymbol(program, LispNames.PEEK_CHAR_INTERNAL)
-				|| LispMacroExpander.runsFormsAtRunTime(program));
+				|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program)));
 		final JvmSocketRuntimeBuilder.@Nullable SocketRuntime socketRuntime = usesSockets
 				? JvmSocketRuntimeBuilder.build(cp, thisClass, stringClass, longClass, longValueOf, longValue,
 						stringLengthForIo, stringSubstring, stringConcat, usesArrays, usesReadLinePairs, usesPeekChars)
@@ -8070,7 +8349,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * @return {@code true} when a {@code (function op)} or {@code (quote op)} occurs
 	 */
 	private static boolean referencesFunctionDesignator(List<LispVal> program, ClosRegistry closRegistry, String op) {
-		return program.stream().anyMatch(expr -> BuiltinFunctionWrappers.referencesFunctionDesignator(expr, op))
+		return SymbolCensus.of(program)
+			.anyHolding(expr -> BuiltinFunctionWrappers.referencesFunctionDesignator(expr, op), op)
 				|| closRegistry.conditionReports()
 					.values()
 					.stream()
@@ -8078,7 +8358,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	private static boolean spellsSymbolConstant(List<LispVal> program, ClosRegistry closRegistry, Set<String> names) {
-		return program.stream().anyMatch(expr -> BuiltinFunctionWrappers.spellsSymbolConstant(expr, names))
+		return SymbolCensus.of(program)
+			.anyHolding(expr -> BuiltinFunctionWrappers.spellsSymbolConstant(expr, names), names.toArray(String[]::new))
 				|| closRegistry.conditionReports()
 					.values()
 					.stream()
@@ -10539,7 +10820,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			JvmSourceSites table = this.sites;
 			String owner = this.writtenIn;
 			// Only a body that holds a located form has a site to own.
-			if (table != null && owner != null && JvmSourceSites.sourced(body)) {
+			if (table != null && owner != null && table.sourced(body)) {
 				this.siteOwner = table.owner(owner);
 			}
 		}

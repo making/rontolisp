@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SymbolCensusTest {
 
@@ -44,6 +45,11 @@ class SymbolCensusTest {
 		// what a walk for an operator has to read, from a form on
 		assertThat(census.formsHolding(0, "OPEN", "ALONE")).containsExactly(this.program.get(0), this.program.get(1));
 		assertThat(census.formsHolding(1, "OPEN", "ALONE")).containsExactly(this.program.get(1));
+		// a walk of those alone, which no other form may pass
+		assertThat(census.anyHolding(form -> form instanceof LispSymbol, "OPEN", "ALONE")).isTrue();
+		assertThat(census.anyHolding(form -> false, "OPEN")).isFalse();
+		assertThatThrownBy(() -> census.anyHolding(form -> form instanceof LispSymbol, "OPEN"))
+			.isInstanceOf(AssertionError.class);
 		LispVal passed = new LispSymbol("PASSED");
 		assertThat(census.rewrite(this.program, form -> passed, "OPEN")).containsExactly(passed, this.program.get(1),
 				this.program.get(2));
