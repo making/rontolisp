@@ -3674,6 +3674,10 @@ A pass reads a body inside `WasmBodyRefusal.attempt`, the one catch of `am.ik.wa
   discards the whole pass's answer.)
 - `WasmBodyRefusalTest` pins a defect's `AssertionError` where assertions are on, and with assertions off
   the module given back byte for byte and executable.
+- 500 compiles (2026-12-31) -- the examples at size and default (221 each), the size report (55) and
+  the three Java Workers -- are byte-identical with the wrapper and without it; the three Java Workers
+  are 3,299,506 / 3,907,071 / 8,557,187 B at size. Interleaved zlib compiles at size and default take the
+  same CPU time (under the same machine load).
 
 ### What the passes cost on a large module
 The ci-spec corpus (17,573 functions) at the default level by the native binary, 4 processors,
