@@ -48,6 +48,15 @@ runs only the standalone cases whose names hold one of the texts: the corpus cas
 `rontolisp test` alone is 75 s of its five legs (2026-11-28), the 130 standalone cases far
 more.
 
+## YAML test resources
+
+Every test's `YAMLMapper` is made by `YamlResources.mapper()` / `mapperBuilder()`, whose
+snakeyaml-engine `codePointLimit` is 64 MiB: the default 3,145,728 code points sat some
+10,000 below `java-spec.yaml` (measured 2026-12-31). Its settings keep
+`allowDuplicateKeys(true)` because `YAMLFactoryBuilder.loadSettings` turns on
+`STRICT_DUPLICATE_DETECTION` for settings that disallow duplicates, which the default
+factory (no settings) never does; parsed documents are otherwise the default factory's.
+
 ## CI shards
 
 The CI test job is two jobs, `test-e2e` and `test-rest`, each on its own 16 GB runner with
@@ -581,8 +590,10 @@ failure is one failing test of its own. An example whose pom runs `spring-boot-m
 that goal gives it (`ExampleProject.springBoot`): `spring-boot-webmvc`, 85 tests (12
 requests x seven legs, native skipped without a binary) in 559 s, legs at once on 64 cores
 (2026-12-15); with `-Drontolisp.binary`, every leg compiled by the binary and its native
-executable served too, 96 in 584 s. Its JVM leg's compile is the longest, some 8 min, hence
-its `compileSeconds`.
+executable served too, 96 in 584 s. Its JVM leg's compile was the longest, some 8 min. A leg
+of any program with a `profile` has 1,200 s to compile and 600 to listen, the others 300 and
+120 (`Served.compileLimit`): under a load of 100-160 legs of all three that had 300 ran out
+of it (2026-12-31).
 `ExampleProject` reads a pom as Maven does -- its parent's `pluginManagement` (the compiler
 plugin's `parameters`), each dependency's exclusions down the tree -- and refuses
 `coordinates()` for a library declared with exclusions, which `--java-source-dep` cannot

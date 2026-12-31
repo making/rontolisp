@@ -9,52 +9,49 @@ recorded beside it: raw is the target also where gzip grows (`.kb/size-measureme
 smaller module is also a shorter Cranelift compile, which is spring-di's start-up without
 wasmtime's cache.
 
-By the compiler's classes, `-o x.wasm` (raw / gzip -9): the tree with the seventh round (2026-12-30) and
-the one with the eighth (2026-12-31, over an integration whose Java refuses a null receiver at more calls):
+By the compiler's classes, `-o x.wasm` (raw / gzip -9), the tree with the eighth round and with the ninth
+(both 2026-12-31):
 
-| flags | 2026-12-08 | the seventh round | the eighth round |
+| flags | 2026-12-08 | the eighth round | the ninth round |
 |---|---|---|---|
-| `--optimize=size` | 3,107,859 / 1,163,608 | 933,594 / 564,588 | 913,725 / 546,755 |
-| `--component --optimize=size` | 3,114,157 / 1,163,445 | 943,853 / 570,231 | 921,611 / 551,793 |
-| default | 4,340,602 / 1,457,509 | 1,988,924 / 812,495 | 1,957,757 / 787,139 |
-| `--component` | 4,347,537 / 1,458,234 | 2,001,668 / 817,140 | 1,966,277 / 791,951 |
+| `--optimize=size` | 3,107,859 / 1,163,608 | 913,725 / 546,755 | 902,033 / 537,774 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 921,611 / 551,793 | 914,561 / 544,556 before the tables of runs |
+| default | 4,340,602 / 1,457,509 | 1,957,757 / 787,139 | 1,953,494 / 785,364 |
+| `--component` | 4,347,537 / 1,458,234 | 1,966,277 / 791,951 | not measured |
+
+Not measured with the tables of runs (`.kb/java-frontend.md`, "In a test position no tree"), to be done first: the
+two components, 132 of the 278 cases of `ci-spec.yaml` at the size level (from
+`0722-builtin-function-values-take-their-keywords` on; none of the 146 before it is larger by them), the Workers of
+hello-mvcfn-spring, rest-controller and spring-boot-webmvc. spring-proxies as a component of one thread: 1,602,871 ->
+1,594,502 B.
 
 The levers, each with its bytes, are in `.kb/wasm-gc-strings.md` ("At the size levels the literals are
 elements of one array"), `.kb/optimize-dead-code-elimination.md` ("The least body bytes a place are 4",
-"Those of 2026-12-31"), `.kb/instance-syntax.md` ("A bare structure") and `.kb/java-frontend.md` ("That object
-is found", a failed dispatch, a text of lines, a zone's city).
+"Those of 2026-12-31", "And what the last move would"), `.kb/instance-syntax.md` ("A bare structure") and
+`.kb/java-frontend.md` ("That object is found", "In a test position no tree", a failed dispatch, a text of lines, a
+zone's city).
 
 ## Left at the size level
 
-The module is code 724,082 B (`call` 205,698 B, `local.get` 161,844, `i32.const` 52,236 on 2026-12-30), data
-156,622, functions 10,849, elements 10,278, globals 7,865, types 3,288. No lever known is 1 % of it; at most
-(2026-12-31, spring-di):
+The module is code 717,423 B (`call` 207,463 B, `local.get` 161,210, `i32.const` 52,336), data 153,392, functions
+10,593, elements 9,420, globals 7,871, types 2,593. No lever known is 1 % of it; at most (2026-12-31, spring-di):
 
-1. **A class nobody makes an instance of has no constructor**: 4,082 B less, first of all. 126 of the 1,409
-   structures (abstract classes, classes a test or a slot alone names) have an allocator nobody calls, so a
-   number of their own and no place: 1,395 runs of `%structure-place`, 3,967 B of the pack, where there
-   would be one. In `JavaLowering.structure` the option is `(:constructor nil)` where the forms of the
-   program (`named`) do not hold the allocator's name and no session follows. Tried by the compiler's
-   classes alone, no test run: spring-di 913,725 / 546,755 -> 909,643 / 542,696, JMustache's `Shelf` 88,903
-   / 50,888 -> 88,282 / 50,575, but the shop 50,697 / 27,540 -> 50,757 / 27,464: three bodies that differ by
-   five callees are one with five references as parameters there, which is more bytes than it saves. To be
-   found first: what that merge leaves out of its count (the declared references' segment is 21 B more, the
-   types 9).
+1. **The literals below 200 bytes in the order of their characters**: at most 2,184 B less of the pack, in one block
+   behind everything else; gzip grows by a kilobyte, for the numbers a body reads its literals by are then no longer one
+   after another. A pass behind the shake that moves the texts only literals cite into the room they leave
+   (`tools/WasmLiteralOrder.java`, tried in front of `WasmDataPack`, no test run): spring-di 906,478 / 539,961 -> 905,768
+   / 541,053, the shop 50,593 / 27,349 -> 50,563 / 27,318. Two thirds are lost to the 112 rooms, each break some
+   8 B and a hole left 14 B: between them lie 27 longer literals (472 KB, whose ranges the pass does not take yet), 52
+   holes the shake left (10 KB, free), 21 texts something else cites and 11 tables. With the long ones moved and the
+   holes filled some 32 breaks would be left. Both modules are to be built and the smaller kept, in front of every pass
+   that writes down what a literal is (`WasmKeyedConstants`'s tables); nothing moves where the intern table is alive,
+   which names the texts by where they lie (`.kb/wasm-gc-strings.md`, "In the order of their characters";
+   `tools/litorder.py`, `tools/litscan.py`, `tools/bound.py`). Neighbours that share a quote are 130 B less again.
 2. **What the memory image holds** (the artefacts' `tools/cost.py`: what the pack's codes cost a literal, by
    kind). The pack is settled (LZ and Huffman; no adaptive coder, the user's decision of 2026-12-22), so what
    is left is its content. Of 155,979 B: `%class-members` 30.8 KB (134,460 B of text), the 2,109 sentences 21.0
    (messages of exceptions), the zones' names 14.6, `%java-class-names` 10.5 (54,301), the `%class-object` records
-   7.6, the generics 6.0, `%jdk-named-methods` 5.8, 1,099 words 5.6, the zones' display names 4.4, 517 dotted names 4.0,
-   the runs of `%obj-which` 6.0 (4.0 of them item 1's).
-   - **The literals below 200 bytes in the order of their characters**: 2,126 B less of the packed memory in one block,
-     moved behind the shake where they are a droppable range and every `i32.const` that cites them builds a
-     literal, and kept where the pack is smaller. Interned in that order in front of the code three programs of eight are
-     larger (`.kb/wasm-gc-strings.md`, "In the order of their characters"; `tools/litorder.py`, `tools/litscan.py`).
-     Neighbours that share a quote are 130 B less again. What a data table names a literal by (`WasmKeyedConstants`)
-     has to be written behind the move.
-   - **The trees of 16 runs or more in a test position**: 3.4 KB of code in nine functions; as one search over tables of
-     where the runs begin some 1.5 to 2 KB less (`.kb/java-frontend.md`, "Counted, not built"). Slower at the
-     size level alone.
+   7.6, the generics 6.0, `%jdk-named-methods` 5.8, 1,099 words 5.6, the zones' display names 4.4, 517 dotted names 4.0.
    - **The lists `getMethods()` picks from, and its runs**: 955 and 1,567 B of `%class-members`. They say what
      a class overrides, which the lists themselves tell where the program runs. Its code is not sized.
    - **A member's use is a number, nearly always the one before and one more** (`u316`, `u317`: 2,023 of

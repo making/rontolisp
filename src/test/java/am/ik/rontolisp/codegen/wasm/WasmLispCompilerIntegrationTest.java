@@ -21396,6 +21396,27 @@ class WasmLispCompilerIntegrationTest {
 			assertThat(runModule(module, "which-bare.wasm")).as("%s, numbers", level).isEqualTo(answered);
 			assertThat(module.length).isLessThan(sizes[level == OptimizeLevel.SIZE ? 2 : 0] - 1000);
 		}
+		// A test of structures that lie among others, as an interface's classes do, names
+		// a table of their runs at the size level (WasmBulkRuntimeBuilder.OBJ_AMONG): 46
+		// runs are less than nine bytes each more than one. Behind them are more numbers
+		// than a byte counts, a structure with a record and no structures.
+		StringBuilder defined = new StringBuilder("(defstruct recorded)\n");
+		StringBuilder made = new StringBuilder();
+		StringBuilder apart = new StringBuilder();
+		StringBuilder told = new StringBuilder("(");
+		for (int i = 0; i < 500; i++) {
+			defined.append("(defstruct (so").append(i).append(" (:%bare)))\n");
+			made.append(" (make-so").append(i).append(")");
+			boolean in = i < 200 && i * i % 97 < 48;
+			told.append(in ? "1 " : "0 ");
+			apart.append(in ? " |%struct-SO" + i + "|" : "");
+		}
+		String test = "(defun so-p (o) (if (%%obj-which o '(%s)) t nil))\n(print (mapcar (lambda (o) (if (so-p o) 1 0)) (list"
+				+ made + " (make-recorded) 5 nil \"s\")))\n";
+		byte[] among = compile(defined + test.formatted(apart), OptimizeLevel.SIZE);
+		assertThat(runModule(among, "which-among.wasm")).isEqualTo(told + "0 0 0 0)");
+		assertThat(among.length - compile(defined + test.formatted("|%struct-SO0|"), OptimizeLevel.SIZE).length)
+			.isLessThan(46 * 9);
 	}
 
 	// The instance-descending equalp is pinned by the ci-spec case

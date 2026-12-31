@@ -222,9 +222,10 @@ so what a `toString()` called for them writes comes before them; a JDK writes ea
 soon as it is made. An exception keeps no frames:
 `getStackTrace()` answers an empty array, after `setStackTrace` too, and so does a
 thread's. In a run of tests ([Testing a Java program](testing.md)) it answers one frame,
-the test's own where the exception was made; in a run that reads AssertJ from its sources
-and makes soft assertions, a failure AssertJ decorates answers the frames `setStackTrace`
-kept, and a thread's `getStackTrace()` six frames of `Thread.getStackTrace`. A `StackWalker` walks one frame, the `main`
+the test's own where the exception was made; in a run that reads AssertJ from its sources,
+a thread's `getStackTrace()` answers six frames of `Thread.getStackTrace`, and where it
+makes soft assertions a failure AssertJ decorates answers the frames `setStackTrace`
+kept. A `StackWalker` walks one frame, the `main`
 the program was launched by, on the thread running it and once it is called: the name of
 the class declaring it, the method's name and, to a walker made with
 `RETAIN_CLASS_REFERENCE`, that class; it names no file, line or bytecode index. Any other

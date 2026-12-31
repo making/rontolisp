@@ -27620,15 +27620,17 @@ final class JavaLowering implements JavaEmitter.Context {
 									callingFrame(object, arguments.get(0), caret >= 0 ? caret : pos))
 							: virtual(in, method, call.target() != null ? object : null, object, arguments, pos,
 									resolved.arguments());
-			if (this.classes.softProxies && !isLibrary(this.currentClass)) {
+			if (!isLibrary(this.currentClass)) {
 				if (method.owner.name.equals("java.lang.Thread") && method.name.equals("getStackTrace")
-						&& method.parameters.isEmpty()) {
+						&& method.parameters.isEmpty() && (this.classes.softProxies || this.classes.ownAssertj)) {
 					// a program's own AssertJ reads a frame at a depth of the thread
-					// (GroupTypeDescription): frames a mark does not hold
+					// (GroupTypeDescription), soft assertions or not: frames a mark does
+					// not hold
 					form = call("progn", object, library("rontolisp.internal.Where", "stack", List.of()));
 				}
-				else if (method.owner.name.equals("java.lang.Throwable") && method.name.equals("setStackTrace")
-						&& method.parameters.size() == 1 && arguments.size() == 1) {
+				else if (this.classes.softProxies && method.owner.name.equals("java.lang.Throwable")
+						&& method.name.equals("setStackTrace") && method.parameters.size() == 1
+						&& arguments.size() == 1) {
 					// AssertJ's Throwables keeps a failure's trace when it makes its copy
 					form = library("rontolisp.internal.Where", "setStackTrace", List.of(object, arguments.get(0)));
 				}

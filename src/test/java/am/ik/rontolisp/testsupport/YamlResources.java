@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
-
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
@@ -33,7 +34,39 @@ public final class YamlResources {
 	public record Spec(List<Case> cases) {
 	}
 
+	/**
+	 * The document size, in code points, every test's YAML reader takes: well past
+	 * snakeyaml-engine's default 3,145,728, which {@code java-spec.yaml} sat some 10,000
+	 * code points below (measured 2026-12-31).
+	 */
+	private static final int CODE_POINT_LIMIT = 64 * 1024 * 1024;
+
 	private YamlResources() {
+	}
+
+	/**
+	 * The {@code YAMLMapper} every test reads its YAML resources with, so that the size
+	 * limit is raised at one place and the readers differ nowhere else.
+	 * @return a mapper accepting documents up to {@link #CODE_POINT_LIMIT} code points
+	 */
+	public static YAMLMapper mapper() {
+		return mapperBuilder().build();
+	}
+
+	/**
+	 * The builder behind {@link #mapper()}, for callers that enable their own features.
+	 * @return a builder for a mapper accepting documents up to {@link #CODE_POINT_LIMIT}
+	 * code points
+	 */
+	public static YAMLMapper.Builder mapperBuilder() {
+		// YAMLFactoryBuilder.loadSettings enables STRICT_DUPLICATE_DETECTION when the
+		// settings disallow duplicate keys, which a default factory never does (its null
+		// settings skip that call); allowDuplicateKeys(true) keeps the default behavior.
+		LoadSettings settings = LoadSettings.builder()
+			.setAllowDuplicateKeys(true)
+			.setCodePointLimit(CODE_POINT_LIMIT)
+			.build();
+		return YAMLMapper.builder(YAMLFactory.builder().loadSettings(settings).build());
 	}
 
 	/**
@@ -46,8 +79,7 @@ public final class YamlResources {
 			if (in == null) {
 				throw new IOException("missing test resource: /ci-spec.yaml");
 			}
-			return new YAMLMapper().readValue(safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)),
-					Spec.class);
+			return mapper().readValue(safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)), Spec.class);
 		}
 	}
 

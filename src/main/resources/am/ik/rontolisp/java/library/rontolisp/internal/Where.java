@@ -39,9 +39,9 @@ public final class Where {
         return mark == 0 ? "" : "\n\tat " + frame(mark >>> 16) + ':' + (mark & 0xFFFF) + ')';
     }
 
-    // The frames Thread.getStackTrace() answers in a program that makes soft assertions
-    // of its own AssertJ: a JDK's stack is longer than the one frame a mark names, and
-    // AssertJ's GroupTypeDescription reads the frame at depth 5 of it.
+    // The frames Thread.getStackTrace() answers in a program that reads its own AssertJ,
+    // soft assertions or not: a JDK's stack is longer than the one frame a mark names,
+    // and AssertJ's GroupTypeDescription reads the frame at depth 5 of it.
     public static StackTraceElement[] stack() {
         StackTraceElement[] frames = new StackTraceElement[6];
         StackTraceElement frame = new StackTraceElement("java.lang.Thread", "getStackTrace", "Thread.java", 0);

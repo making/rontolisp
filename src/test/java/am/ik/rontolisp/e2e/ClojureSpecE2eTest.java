@@ -38,7 +38,6 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
@@ -336,7 +335,7 @@ class ClojureSpecE2eTest {
 			if (in == null) {
 				throw new IOException("missing test resource: " + SPEC_RESOURCE);
 			}
-			return new YAMLMapper()
+			return YamlResources.mapper()
 				.readValue(YamlResources.safeReader(new String(in.readAllBytes(), StandardCharsets.UTF_8)), Spec.class);
 		}
 	}

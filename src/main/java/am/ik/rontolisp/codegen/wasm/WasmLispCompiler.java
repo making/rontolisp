@@ -6318,6 +6318,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			.pathMayTakeStream(pathMayTakeStream)
 			.typedArrayCodes(typedArrayCodes)
 			.layoutAddresses(layoutAddresses)
+			.runTables(this.optimize.prefersSizeOverSpeed() && this.layoutFormat.numbers()
+					&& WasmInstanceCompiler.tabulatesRuns(SymbolCensus.of(program), layoutAddresses) ? new HashMap<>()
+							: null)
 			.layoutFormat(this.layoutFormat)
 			.asyncFuncBase(this.asyncMode ? asyncFuncBase() : -1)
 			.asyncDefunNames(Set.copyOf(asyncDefunNames))
@@ -10026,7 +10029,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the bulk primitives (FUNC_BULK_BASE ..)
 				for (int i = 0; i < WasmBulkRuntimeBuilder.FUNC_COUNT; i++) {
 					fnDef.addFunction(WasmBulkRuntimeBuilder.litInitPart(i) >= 0 ? litInitType
-							: WasmBulkRuntimeBuilder.typeIndexOf(i));
+							: WasmBulkRuntimeBuilder.typeIndexOf(i, !this.optimize.prefersSizeOverSpeed()));
 				}
 				fnDef.addFunction(TYPE_CALLABLE_BASE + 0); // _nthcdr_step (list) -> value
 															// (FUNC_NTHCDR_STEP)
@@ -16418,6 +16421,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		int[] layoutRecords = {};
 
 		/**
+		 * The addresses of the tables of runs the tests name, by their bytes
+		 * ({@link WasmInstanceCompiler#tabulatesRuns}), or null where none does.
+		 */
+		@Nullable Map<java.nio.ByteBuffer, Integer> runTables;
+
+		/**
 		 * The shape of {@link #layoutAddresses}' records ({@code WasmInstanceLayouts}).
 		 */
 		WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
@@ -16806,6 +16815,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.caughtTypeIndex = builder.caughtTypeIndex;
 			this.layoutAddresses = builder.layoutAddresses;
 			this.layoutRecords = builder.layoutRecords;
+			this.runTables = builder.runTables;
 			this.layoutFormat = builder.layoutFormat;
 			this.asyncFuncBase = builder.asyncFuncBase;
 			this.asyncDefunNames = builder.asyncDefunNames;
@@ -17093,6 +17103,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private int[] layoutRecords = {};
 
+			private @Nullable Map<java.nio.ByteBuffer, Integer> runTables;
+
 			private WasmInstanceLayouts.Format layoutFormat = WasmInstanceLayouts.Format.WIDE;
 
 			private int asyncFuncBase = -1;
@@ -17245,6 +17257,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.caughtTypeIndex = proto.caughtTypeIndex;
 				this.layoutAddresses = proto.layoutAddresses;
 				this.layoutRecords = proto.layoutRecords;
+				this.runTables = proto.runTables;
 				this.layoutFormat = proto.layoutFormat;
 				this.asyncFuncBase = proto.asyncFuncBase;
 				this.asyncDefunNames = proto.asyncDefunNames;
@@ -17838,6 +17851,11 @@ public final class WasmLispCompiler implements LispCompiler {
 			Builder layoutAddresses(Map<String, Integer> layoutAddresses) {
 				this.layoutAddresses = layoutAddresses;
 				this.layoutRecords = layoutAddresses.values().stream().mapToInt(Integer::intValue).sorted().toArray();
+				return this;
+			}
+
+			Builder runTables(@Nullable Map<java.nio.ByteBuffer, Integer> runTables) {
+				this.runTables = runTables;
 				return this;
 			}
 

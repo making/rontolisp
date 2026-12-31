@@ -71,8 +71,7 @@
 # closed legs with their start-up run where it is compiled, as the example's pom compiles them
 # (-Drontolisp.startup-image=true, each by a process of its own; one the build says it left to
 # its module fails), `buildClock` at that clock
-# (seconds since the epoch: those compiles' SOURCE_DATE_EPOCH); `compileSeconds` and
-# `startSeconds` raise a leg's 300 s for its compile and 120 s to say where it listens.
+# (seconds since the epoch: those compiles' SOURCE_DATE_EPOCH).
 programs:
   - name: server
     file: Server.java
@@ -2465,8 +2464,6 @@ programs:
     example: java/spring-boot-webmvc/src/main/java/com/example/Application.java
     profile: spring
     startupImage: true
-    compileSeconds: 1200
-    startSeconds: 600
     endless: true
     listening: "servlet-httpserver started on port (\\d+) "
     masked: ['"timestamp":"([^"]+)"']
@@ -2553,8 +2550,6 @@ programs:
     profile: spring
     startupImage: true
     fetches: true
-    compileSeconds: 1200
-    startSeconds: 600
     endless: true
     listening: "servlet-httpserver started on port (\\d+) "
     requests:

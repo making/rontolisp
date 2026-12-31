@@ -3422,9 +3422,8 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   code, which an engine compiling a function at its first call compiles whole
   ([startup-image.md](startup-image.md), "The first request"). The table's address is the
   loop's one `i32.const`, what keeps its bytes through the data's shake; every other constant
-  is an `i64`, no address. The tree stays below 128 runs, in a test position (an interface's
-  test, a class's predicate: a few compares the processor predicts), at the default level, in
-  a resume body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
+  is an `i64`, no address. The tree stays below 128 runs, at the default level, in a resume
+  body (no `i64` local) and where an address passes 2^24 or a clause 65,534.
   Spring Boot's Worker (raw / gzip -9): 4,488,665 / 2,169,779 -> 4,417,104 / 2,147,333, six
   functions' searches: `%string` 46,823 -> 19,394 B, `%equals` 40,822 -> 18,105, `%hash`
   36,326 -> 14,020, `Retention.value()` and `Target.value()` 5,227 -> 1,256 and 5,094 ->
@@ -3439,9 +3438,18 @@ or more (`TEST_SEARCH`); a program of fewer classes is written as before, byte f
   - **Numbers one after another whose clauses follow each other are one run at every level** (2026-12-31,
     `Clauses.following`): its leaf subtracts a constant. A record's address has its bytes between it and the next, so
     this is a bare structure's alone.
-  - **Counted, not built** (2026-12-31, spring-di at the size level): the trees of 16 to 127 runs in a test position, 14
-    of 554 runs, are some 3.4 KB of code in nine functions; a search shared by all, over a table of where the runs begin
-    (two bytes each, a number's), would be some 60 B and 11 B a test.
+  - **In a test position no tree** (2026-12-31, the size levels; `WasmInstanceCompiler.emitInRuns`): a run is a call of
+    `_obj_in`, 10 B where it was 14 and 18 a tree, and several runs of numbers one call of `_obj_among(x, table)`, 9 B:
+    from the last number down how many are in no run and how many are in one, in turn, a byte each, none of the other
+    kind between two bytes of a longer one. The table reaches the first number and a record's address is above them all,
+    so the walk ends without a count. The reader is 75 B and a table hardly packs (a byte of it 0.8 to 1.3 of the pack),
+    so tables are taken where the forms' tests save 300 B by them (`tabulatesRuns`; a test may stand in a body the shake
+    drops): at 150 `examples/java/http`'s server was 27 B larger. The reader has the slot of `_vec_ref`, which these
+    levels never call, so `--optimize=off` holds no function more. raw / gzip -9: spring-di 906,478 / 539,862 ->
+    902,033 / 537,774 (31 tests of 2 to 61 runs, 209 of one), JMustache's `Shelf` 88,283 / 50,567 -> 88,130 / 50,442,
+    hello-mvcfn's Worker 147,087 / 80,573 -> 146,975 / 80,478; none of 50 programs larger. A test that walks 93 bytes is
+    150 ns where the tree was 20, one that ends at the first the same; spring-di's start the same CPU time. Pinned by
+    `compileAndRunInstancePrimitives` (46 runs, more numbers than a byte counts, a record).
 - **And the arms behind the search are one call through a table of functions** at the size
   levels (`am.ik.wasm.WasmTabledArms`,
   [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
@@ -4694,12 +4702,17 @@ JDK in the front end's semantics, the library and the host.
     only for the classes those two receivers can be (a hack keeping forName's and a
     `Throwable`'s): -36,017 B (2%), for a flow of a local holding `forName`'s result.
   - **Differences kept**: a trace a message prints (`hasMessage` of a thrown exception:
-    `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's; a test class
-    without soft assertions whose hard `contains` on a collection fails throws
-    `ArrayIndexOutOfBoundsException`: AssertJ's `GroupTypeDescription` reads
-    `Thread.getStackTrace()[5]`, which answers none there (measured 2026-12-31). A `Date`
+    `Throwable that failed the check:`) has no frame -- the JDK's has JUnit's. A `Date`
     is written and compared as on a JDK (AssertJ's `DateUtil` through `SimpleDateFormat`,
     2026-12-25). Soft assertions: "Soft assertions" below.
+  - **Group failures say what a JDK's say** (measured 2026-12-31; pinned by the case's
+    `g01`..`g12` checks and `z0classes`): `Thread.getStackTrace()` answers six
+    `Thread.getStackTrace` frames wherever the program's own AssertJ is read, soft
+    assertions or not, so `GroupTypeDescription`'s read of index 5 names the group as a
+    JDK's does (`contains`, `containsAll`, `containsOnly` on iterables, arrays, maps;
+    `containsExactly`, `containsExactlyInAnyOrder` and `allMatch` stay AssertJ's other
+    factories and pass as before). Before, a hard assertion of a test without soft
+    assertions threw `ArrayIndexOutOfBoundsException`.
 - **Where the API is.** JUnit Jupiter (l93; the user's decision on the licences:
   [java-frontend-provenance.md](java-frontend-provenance.md), "A test API under its own
   names") is read from the source path as any library ("A library from the source path"):
@@ -5186,9 +5199,9 @@ JDK in the front end's semantics, the library and the host.
     body } catch (AssertionError) { Soft.failed; answer } finally { Soft.ended }`. The
     collector is a slot (`soft%`) the lowering adds to `AbstractAssert`'s structure under
     the same flag, read and written by `Soft`'s two natives: the Java source has no field
-    for it, so **a program that makes no soft assertion is byte-identical** (`UrlCodecTest`
-    242,289 B wasm / 367,293 class / 244,499 component, `SqlTest` 294,379,
-    `examples/java/shop` 321,439). Against that, measured: the wrapper in every check of
+    for it, so **a program that makes no soft assertion and reads the library's AssertJ
+    is byte-identical** (`UrlCodecTest` 242,289 B wasm / 367,293 class / 244,499
+    component, `SqlTest` 294,379, `examples/java/shop` 321,439). Against that, measured: the wrapper in every check of
     every run (the flag forced on, what checks wrapped by hand would cost) `UrlCodecTest`
     244,119 B, `SqlTest` 298,550, the class 372,251; a Java field for the collector alone
     +219 / +560 B, and +4.5 KB on a test of `asInstanceOf` (a slot of every assertion
@@ -5301,14 +5314,16 @@ JDK in the front end's semantics, the library and the host.
     collected; the assertion or its type's default answered by the erased return type;
     nested checks rethrow). `SoftProxies.class0(Class)` lowers to `%soft-proxy-class` (a
     `cond` over the class objects); the proxy is `public` (the library reflects into a
-    program's nested assertion class). Two slots answer AssertJ's own reads of a real
-    stack, only where `softProxies` (a program without soft assertions compiles as
-    before): `Throwable.frames%` keeps `setStackTrace`'s frames (a decorated failure is a
-    copy, whose mark would name the `assertAll` line; without them every line is added
-    twice), and `Thread.getStackTrace()` answers six `Thread.getStackTrace` frames
-    (`GroupTypeDescription` reads index 5; a `SpliteratorAssert` message names a
-    `spliterator`, AssertJ's `spliterator characteristics`). A failure of a check of a
-    program's own assertion class: the call of `AbstractAssert.removeCustomAssertRelatedElementsFromStackTraceIfNeeded`
+    program's nested assertion class). `Throwable.frames%` answers AssertJ's reads of a
+    real stack only where `softProxies`: it keeps `setStackTrace`'s frames (a decorated
+    failure is a copy, whose mark would name the `assertAll` line; without them every
+    line is added twice). `Thread.getStackTrace()` answers six `Thread.getStackTrace`
+    frames wherever the program's own AssertJ is read (`softProxies || ownAssertj`, soft
+    assertions or not): `GroupTypeDescription` reads index 5 (a `SpliteratorAssert`
+    message names a `spliterator`, AssertJ's `spliterator characteristics`). A program
+    that is no test and a test reading the library's AssertJ compile as before. A failure
+    of a check of a program's own assertion class (soft assertions): the call of
+    `AbstractAssert.removeCustomAssertRelatedElementsFromStackTraceIfNeeded`
     also calls `Where.calledBy` with the receiver (AssertJ's frame filter, which a real
     stack answers). Measured: the library-part case's two files (`q/SoftTest`,
     `q/SoftExtensionTest`) against the oracle on the interpreter, all 1,375 lines equal,

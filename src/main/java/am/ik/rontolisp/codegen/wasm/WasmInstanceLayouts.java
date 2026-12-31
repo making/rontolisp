@@ -118,7 +118,7 @@ final class WasmInstanceLayouts {
 	static final int KIND_BARE = 4;
 
 	/** The number of the last bare structure. -1 is a constant of many a body. */
-	private static final int LAST_NUMBER = -2;
+	static final int LAST_NUMBER = -2;
 
 	/** The largest slot name offset a packed record holds, plus one. */
 	private static final int PACKED_OFFSETS = 1 << 24;

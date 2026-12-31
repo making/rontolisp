@@ -482,7 +482,8 @@ sites in hello-clack, some 100 in httpbin, ~65 B each, most of them arms a dispa
 with none 108).
 
 - **At the size levels an id test is a call**: `_sym_is(x, id)`; `_obj_is(x, record)` for one layout
-  record, `_obj_in(x, start, span)` for a run of them; `_chr_is(x, code)` and `_chr_in(x, start, mask)`
+  record, `_obj_in(x, start, span)` for a run of them, `_obj_among(x, table)` for many runs of numbers
+  ([java-frontend.md](java-frontend.md), "In a test position no tree"); `_chr_is(x, code)` and `_chr_in(x, start, mask)`
   for characters ([eq-numbers.md](eq-numbers.md), "A set of characters"). The type-test fold is told what each answers by
   its argument's type (`WasmBulkRuntimeBuilder.idTestAnswers`; "A classifier" in
   [wasm-ref-type-fold.md](wasm-ref-type-fold.md)) and the peepholes that it is pure, or a test of a value

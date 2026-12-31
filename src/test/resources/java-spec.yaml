@@ -50508,6 +50508,7 @@ standalone:
       import static org.assertj.core.api.Assertions.entry;
       import static org.assertj.core.api.Assertions.within;
 
+      import java.util.ArrayList;
       import java.util.List;
       import java.util.Map;
       import java.util.Optional;
@@ -50606,11 +50607,75 @@ standalone:
           }
 
           @Test
+          void g01iterableContains() {
+              assertThat(new ArrayList<>(List.of(1, 2))).contains(3);
+          }
+
+          @Test
+          void g02iterableContainsOnly() {
+              assertThat(new ArrayList<>(List.of(1, 2))).containsOnly(1, 3);
+          }
+
+          @Test
+          void g03iterableContainsAll() {
+              assertThat(new ArrayList<>(List.of(1, 2))).containsAll(List.of(3));
+          }
+
+          @Test
+          void g04iterableContainsExactly() {
+              assertThat(new ArrayList<>(List.of(1, 2))).containsExactly(1, 3);
+          }
+
+          @Test
+          void g05iterableContainsExactlyInAnyOrder() {
+              assertThat(new ArrayList<>(List.of(1, 2))).containsExactlyInAnyOrder(1, 3);
+          }
+
+          @Test
+          void g06iterableAllMatch() {
+              assertThat(new ArrayList<>(List.of(1, 2))).allMatch(x -> x > 5);
+          }
+
+          @Test
+          void g07arrayContains() {
+              assertThat(new int[] { 1, 2 }).contains(3);
+          }
+
+          @Test
+          void g08arrayContainsOnly() {
+              assertThat(new int[] { 1, 2 }).containsOnly(1, 3);
+          }
+
+          @Test
+          void g09objectArrayContains() {
+              assertThat(new String[] { "a", "b" }).contains("c");
+          }
+
+          @Test
+          void g10objectArrayContainsOnly() {
+              assertThat(new String[] { "a", "b" }).containsOnly("a", "c");
+          }
+
+          @Test
+          void g11mapContains() {
+              assertThat(Map.of("k", 1)).contains(entry("j", 1));
+          }
+
+          @Test
+          void g12mapContainsOnly() {
+              assertThat(Map.of("k", 1)).containsOnly(entry("j", 1));
+          }
+
+          @Test
           void z0classes() throws Throwable {
               OwnTest t = new OwnTest();
               Executable[] checks = { t::a1isEqualTo, t::a2isEqualToText, t::a3contains, t::a4containsExactly, t::a5isNull,
                       t::a6hasSize, t::a7containsEntry, t::a8isCloseTo, t::a9isInstanceOf, t::b1thrownBy, t::b4isEmpty,
-                      t::b5isTrue, t::b6satisfies, t::b7containsEntries };
+                      t::b5isTrue, t::b6satisfies, t::b7containsEntries, t::g01iterableContains,
+                      t::g02iterableContainsOnly, t::g03iterableContainsAll, t::g04iterableContainsExactly,
+                      t::g05iterableContainsExactlyInAnyOrder, t::g06iterableAllMatch, t::g07arrayContains,
+                      t::g08arrayContainsOnly, t::g09objectArrayContains, t::g10objectArrayContainsOnly, t::g11mapContains,
+                      t::g12mapContainsOnly };
               for (int i = 0; i < checks.length; i++) {
                   try {
                       checks[i].execute();
@@ -50639,24 +50704,36 @@ standalone:
       11 org.opentest4j.AssertionFailedError
       12 org.assertj.core.error.AssertJMultipleFailuresError
       13 java.lang.AssertionError
-      Tests run: 16, Failures: 14, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.OwnTest
+      14 java.lang.AssertionError
+      15 java.lang.AssertionError
+      16 java.lang.AssertionError
+      17 org.opentest4j.AssertionFailedError
+      18 java.lang.AssertionError
+      19 java.lang.AssertionError
+      20 java.lang.AssertionError
+      21 java.lang.AssertionError
+      22 java.lang.AssertionError
+      23 java.lang.AssertionError
+      24 java.lang.AssertionError
+      25 java.lang.AssertionError
+      Tests run: 28, Failures: 26, Errors: 0, Skipped: 0 <<< FAILURE! -- in p.OwnTest
       p.OwnTest.a1isEqualTo <<< FAILURE!
 
       expected: 2
        but was: 1
-      	at p.OwnTest.a1isEqualTo(OwnTest.java:36)
+      	at p.OwnTest.a1isEqualTo(OwnTest.java:37)
       p.OwnTest.a2isEqualToText <<< FAILURE!
       [the text] 
       expected: "b"
        but was: "a"
-      	at p.OwnTest.a2isEqualToText(OwnTest.java:41)
+      	at p.OwnTest.a2isEqualToText(OwnTest.java:42)
       p.OwnTest.a3contains <<< FAILURE!
 
       Expecting actual:
         "abc"
       to contain:
         "x" 
-      	at p.OwnTest.a3contains(OwnTest.java:46)
+      	at p.OwnTest.a3contains(OwnTest.java:47)
       p.OwnTest.a4containsExactly <<< FAILURE!
 
       Expecting actual:
@@ -50668,17 +50745,17 @@ standalone:
       and others were not expected:
         [1]
 
-      	at p.OwnTest.a4containsExactly(OwnTest.java:51)
+      	at p.OwnTest.a4containsExactly(OwnTest.java:52)
       p.OwnTest.a5isNull <<< FAILURE!
 
       expected: null
        but was: "a"
-      	at p.OwnTest.a5isNull(OwnTest.java:56)
+      	at p.OwnTest.a5isNull(OwnTest.java:57)
       p.OwnTest.a6hasSize <<< FAILURE!
 
       Expected size: 2 but was: 1 in:
       [1]
-      	at p.OwnTest.a6hasSize(OwnTest.java:61)
+      	at p.OwnTest.a6hasSize(OwnTest.java:62)
       p.OwnTest.a7containsEntry <<< FAILURE!
 
       Expecting map:
@@ -50687,7 +50764,7 @@ standalone:
         ["k"=2]
       but the following map entries had different values:
         ["k"=1 (expected: 2)]
-      	at p.OwnTest.a7containsEntry(OwnTest.java:66)
+      	at p.OwnTest.a7containsEntry(OwnTest.java:67)
       p.OwnTest.a8isCloseTo <<< FAILURE!
 
       Expecting actual:
@@ -50696,7 +50773,7 @@ standalone:
         2.0
       by less than 0.5 but difference was 1.0.
       (a difference of exactly 0.5 being considered valid)
-      	at p.OwnTest.a8isCloseTo(OwnTest.java:71)
+      	at p.OwnTest.a8isCloseTo(OwnTest.java:72)
       p.OwnTest.a9isInstanceOf <<< FAILURE!
 
       Expecting actual:
@@ -50705,33 +50782,33 @@ standalone:
         java.lang.Integer
       but was instance of:
         java.lang.String
-      	at p.OwnTest.a9isInstanceOf(OwnTest.java:76)
+      	at p.OwnTest.a9isInstanceOf(OwnTest.java:77)
       p.OwnTest.b1thrownBy <<< FAILURE!
 
       Expecting code to raise a throwable.
-      	at p.OwnTest.b1thrownBy(OwnTest.java:81)
+      	at p.OwnTest.b1thrownBy(OwnTest.java:82)
       p.OwnTest.b4isEmpty <<< FAILURE!
 
       Expecting an empty Optional but was containing value: 1
-      	at p.OwnTest.b4isEmpty(OwnTest.java:87)
+      	at p.OwnTest.b4isEmpty(OwnTest.java:88)
       p.OwnTest.b5isTrue <<< FAILURE!
 
       Expecting value to be true but was false
-      	at p.OwnTest.b5isTrue(OwnTest.java:92)
+      	at p.OwnTest.b5isTrue(OwnTest.java:93)
       p.OwnTest.b6satisfies <<< FAILURE!
 
       Multiple Failures (2 failures)
       -- failure 1 --
       Expected size: 1 but was: 3 in:
       "abc"
-      at OwnTest.lambda$b6satisfies$0(OwnTest.java:97)
+      at OwnTest.lambda$b6satisfies$0(OwnTest.java:98)
       -- failure 2 --
       Expecting actual:
         "abc"
       to start with:
         "x"
-      at OwnTest.lambda$b6satisfies$1(OwnTest.java:97)
-      	at p.OwnTest.b6satisfies(OwnTest.java:97)
+      at OwnTest.lambda$b6satisfies$1(OwnTest.java:98)
+      	at p.OwnTest.b6satisfies(OwnTest.java:98)
       p.OwnTest.b7containsEntries <<< FAILURE!
 
       Expecting actual:
@@ -50743,11 +50820,139 @@ standalone:
       and others were not expected:
         ["k"=1]
 
-      	at p.OwnTest.b7containsEntries(OwnTest.java:102)
+      	at p.OwnTest.b7containsEntries(OwnTest.java:103)
+      p.OwnTest.g01iterableContains <<< FAILURE!
+
+      Expecting ArrayList:
+        [1, 2]
+      to contain:
+        [3]
+      but could not find the following element(s):
+        [3]
+
+      	at p.OwnTest.g01iterableContains(OwnTest.java:108)
+      p.OwnTest.g02iterableContainsOnly <<< FAILURE!
+
+      Expecting ArrayList:
+        [1, 2]
+      to contain only:
+        [1, 3]
+      element(s) not found:
+        [3]
+      and element(s) not expected:
+        [2]
+
+      	at p.OwnTest.g02iterableContainsOnly(OwnTest.java:113)
+      p.OwnTest.g03iterableContainsAll <<< FAILURE!
+
+      Expecting ArrayList:
+        [1, 2]
+      to contain:
+        [3]
+      but could not find the following element(s):
+        [3]
+
+      	at p.OwnTest.g03iterableContainsAll(OwnTest.java:118)
+      p.OwnTest.g04iterableContainsExactly <<< FAILURE!
+
+      Expecting actual:
+        [1, 2]
+      to contain exactly (and in same order):
+        [1, 3]
+      but some elements were not found:
+        [3]
+      and others were not expected:
+        [2]
+
+      	at p.OwnTest.g04iterableContainsExactly(OwnTest.java:123)
+      p.OwnTest.g05iterableContainsExactlyInAnyOrder <<< FAILURE!
+
+      Expecting actual:
+        [1, 2]
+      to contain exactly in any order:
+        [1, 3]
+      elements not found:
+        [3]
+      and elements not expected:
+        [2]
+
+      	at p.OwnTest.g05iterableContainsExactlyInAnyOrder(OwnTest.java:128)
+      p.OwnTest.g06iterableAllMatch <<< FAILURE!
+
+      Expecting all elements of:
+        [1, 2]
+      to match given predicate but these elements did not:
+        [1, 2]
+      	at p.OwnTest.g06iterableAllMatch(OwnTest.java:133)
+      p.OwnTest.g07arrayContains <<< FAILURE!
+
+      Expecting int[]:
+        [1, 2]
+      to contain:
+        [3]
+      but could not find the following int(s):
+        [3]
+
+      	at p.OwnTest.g07arrayContains(OwnTest.java:138)
+      p.OwnTest.g08arrayContainsOnly <<< FAILURE!
+
+      Expecting int[]:
+        [1, 2]
+      to contain only:
+        [1, 3]
+      int(s) not found:
+        [3]
+      and int(s) not expected:
+        [2]
+
+      	at p.OwnTest.g08arrayContainsOnly(OwnTest.java:143)
+      p.OwnTest.g09objectArrayContains <<< FAILURE!
+
+      Expecting String[]:
+        ["a", "b"]
+      to contain:
+        ["c"]
+      but could not find the following string(s):
+        ["c"]
+
+      	at p.OwnTest.g09objectArrayContains(OwnTest.java:148)
+      p.OwnTest.g10objectArrayContainsOnly <<< FAILURE!
+
+      Expecting String[]:
+        ["a", "b"]
+      to contain only:
+        ["a", "c"]
+      string(s) not found:
+        ["c"]
+      and string(s) not expected:
+        ["b"]
+
+      	at p.OwnTest.g10objectArrayContainsOnly(OwnTest.java:153)
+      p.OwnTest.g11mapContains <<< FAILURE!
+
+      Expecting map:
+        {"k"=1}
+      to contain entries:
+        ["j"=1]
+      but could not find the following map entries:
+        ["j"=1]
+      	at p.OwnTest.g11mapContains(OwnTest.java:158)
+      p.OwnTest.g12mapContainsOnly <<< FAILURE!
+
+      Expecting map:
+        {"k"=1}
+      to contain only:
+        ["j"=1]
+      map entries not found:
+        ["j"=1]
+      and map entries not expected:
+        ["k"=1]
+
+      	at p.OwnTest.g12mapContainsOnly(OwnTest.java:163)
 
       Results:
 
-      Tests run: 16, Failures: 14, Errors: 0, Skipped: 0
+      Tests run: 28, Failures: 26, Errors: 0, Skipped: 0
   # The soft assertions doc/en/java/testing.md lists, run against the program's own AssertJ
   # read from its sources jar: the forms, what is collected and the line under each
   # failure, as a JDK reports them; its text and report are a JDK's. The check the

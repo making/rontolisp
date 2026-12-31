@@ -2606,8 +2606,11 @@ class JavaLoweringTest {
 		// quarter of a program's functions are resumable.
 		Map<String, Object> spec;
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/java-spec.yaml")) {
-			spec = new tools.jackson.dataformat.yaml.YAMLMapper().readValue(am.ik.rontolisp.testsupport.YamlResources
-				.safeReader(new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8)), Map.class);
+			spec = am.ik.rontolisp.testsupport.YamlResources.mapper()
+				.readValue(
+						am.ik.rontolisp.testsupport.YamlResources
+							.safeReader(new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8)),
+						Map.class);
 		}
 		Map<String, JavaResumable.Census> found = new java.util.TreeMap<>();
 		for (Map<String, Object> program : (List<Map<String, Object>>) Objects.requireNonNull(spec.get("standalone"))) {
