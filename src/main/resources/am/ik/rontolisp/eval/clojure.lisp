@@ -14694,25 +14694,40 @@ java.net.MalformedURLException java.io.IOException
 java.net.ProtocolException java.io.IOException
 java.net.URI java.lang.Object java.lang.Comparable java.io.Serializable
 java.net.URL java.lang.Object java.io.Serializable
+java.net.http.HttpConnectTimeoutException java.net.http.HttpTimeoutException
 java.net.http.HttpResponse$BodySubscriber - java.util.concurrent.Flow$Subscriber
+java.net.http.HttpTimeoutException java.io.IOException
 java.nio.charset.Charset java.lang.Object java.lang.Comparable
 java.nio.charset.IllegalCharsetNameException java.lang.IllegalArgumentException
 java.nio.charset.UnsupportedCharsetException java.lang.IllegalArgumentException
+java.nio.file.FileSystemException java.io.IOException
+java.nio.file.NoSuchFileException java.nio.file.FileSystemException
 java.sql.Timestamp java.util.Date
 java.util.Calendar java.lang.Object java.io.Serializable java.lang.Cloneable java.lang.Comparable
 java.util.Collection - java.lang.Iterable
 java.util.Comparator -
 java.util.Date java.lang.Object java.io.Serializable java.lang.Cloneable java.lang.Comparable
+java.util.DuplicateFormatFlagsException java.util.IllegalFormatException
+java.util.FormatFlagsConversionMismatchException java.util.IllegalFormatException
 java.util.GregorianCalendar java.util.Calendar
+java.util.IllegalFormatArgumentIndexException java.util.IllegalFormatException
+java.util.IllegalFormatConversionException java.util.IllegalFormatException
+java.util.IllegalFormatException java.lang.IllegalArgumentException
+java.util.IllegalFormatFlagsException java.util.IllegalFormatException
+java.util.IllegalFormatPrecisionException java.util.IllegalFormatException
+java.util.IllegalFormatWidthException java.util.IllegalFormatException
 java.util.Iterator -
 java.util.List - java.util.SequencedCollection
 java.util.Map -
 java.util.Map$Entry -
+java.util.MissingFormatArgumentException java.util.IllegalFormatException
+java.util.MissingFormatWidthException java.util.IllegalFormatException
 java.util.NoSuchElementException java.lang.RuntimeException
 java.util.RandomAccess -
 java.util.SequencedCollection - java.util.Collection
 java.util.Set - java.util.Collection
 java.util.UUID java.lang.Object java.io.Serializable java.lang.Comparable
+java.util.UnknownFormatConversionException java.util.IllegalFormatException
 java.util.concurrent.Callable -
 java.util.concurrent.CompletionException java.lang.RuntimeException
 java.util.concurrent.ExecutionException java.lang.Exception
@@ -14725,11 +14740,14 @@ java.util.function.Supplier -
 java.util.regex.MatchResult -
 java.util.regex.Matcher java.lang.Object java.util.regex.MatchResult
 java.util.regex.Pattern java.lang.Object java.io.Serializable
+java.util.regex.PatternSyntaxException java.lang.IllegalArgumentException
 java.util.zip.GZIPInputStream java.util.zip.InflaterInputStream
 java.util.zip.InflaterInputStream java.io.FilterInputStream
 java.util.zip.ZipException java.io.IOException
 jdk.internal.net.http.ResponseSubscribers$HttpResponseInputStream java.io.InputStream jdk.internal.net.http.ResponseSubscribers$TrustedSubscriber
 jdk.internal.net.http.ResponseSubscribers$TrustedSubscriber - java.net.http.HttpResponse$BodySubscriber
+org.xml.sax.SAXException java.lang.Exception
+org.xml.sax.SAXParseException org.xml.sax.SAXException
 sun.net.www.protocol.http.HttpURLConnection$HttpInputStream java.io.FilterInputStream
 sun.nio.cs.HistoricallyNamedCharset -
 sun.nio.cs.ISO_8859_1 java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset

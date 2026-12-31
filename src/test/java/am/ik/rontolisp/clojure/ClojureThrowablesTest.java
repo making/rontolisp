@@ -55,7 +55,7 @@ class ClojureThrowablesTest {
 		// it must say what reflection says, and hold every throwable a program names
 		// without an import
 		for (Map.Entry<String, String> row : ClojureThrowables.PARENTS.entrySet()) {
-			if (row.getKey().startsWith("java.")) {
+			if (row.getKey().startsWith("java.") || row.getKey().startsWith("org.xml.")) {
 				assertThat(Class.forName(row.getKey()).getSuperclass().getName()).as(row.getKey())
 					.isEqualTo(row.getValue());
 			}
