@@ -11637,6 +11637,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		WasmFunctionInfo getf = functions.get(LispNames.GETF_RUNTIME);
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches = getf == null ? Map.of() : Map
 			.of(getf.funcIndex() + hostImports.size(), new am.ik.wasm.WasmRefTypeFolder.Search(1, 2, TYPE_CONS, 0));
+		WasmFunctionInfo toList = functions.get(LispNames.SEQ_TO_LIST);
+		int lister = toList == null ? -1 : toList.funcIndex() + hostImports.size();
 		// The type tests that are calls: an array's, and an id's.
 		Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers = new HashMap<>(
 				WasmArrayKind.classifiers(arrayKindsAsked, hostImports.size()));
@@ -11650,7 +11652,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 						valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 								callsByNumber, symfuncrefFuncIndex()),
-						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+						classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR, lister,
 						siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 			}
 			else if (funcSizeNames != null) {
@@ -11748,7 +11750,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					globalIndices.getOrDefault(LispNames.MV_SPILL, -1), runtimeFunctions(functions),
 					valueDispatchers(tablesValues ? ladders : List.of(), hostImports.size(), valueNumbers,
 							callsByNumber, symfuncrefFuncIndex()),
-					classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR,
+					classifiers, searches, operandOpGlobalIndex >= 0 ? FUNC_NTHCDR_STEP : FUNC_CDR, lister,
 					siteBodies(functions, hostImports.size()), runOnce(functions, hostImports.size()));
 		}
 		if (funcSizeNames != null) {
@@ -12387,7 +12389,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			int importShift, java.util.function.IntPredicate literalGlobals, boolean packData, boolean prefersSize,
 			int keyedConstantsBase, int keyedConstantsEnd, int mvSpillGlobal, java.util.function.IntPredicate runtime,
 			ValueDispatchers dispatchers, Map<Integer, am.ik.wasm.WasmRefTypeFolder.Classifier> classifiers,
-			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int[] siteBodies,
+			Map<Integer, am.ik.wasm.WasmRefTypeFolder.Search> searches, int nthcdrStep, int lister, int[] siteBodies,
 			java.util.BitSet runOnce) {
 		CompileProgress.stage("optimizing WebAssembly");
 		measured("generated", coreModule);
@@ -12442,27 +12444,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		// global's initializer instead of what the first site stores
 		// (.kb/optimize-dead-code-elimination.md, "An object an initializer makes"): the
 		// fold reads more off such a global.
-		coreModule = am.ik.wasm.WasmConstantGlobals.initialize(coreModule, prefersSize);
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmConstantGlobals.initialize(m, prefersSize));
 		// At the size level the steps of an nthcdr by a literal count are a call of the
 		// walk in a module that has it anyway (.kb/cons-access-runtime.md): in front of
 		// the fold, which fits a body to what its callers hand it.
 		if (prefersSize) {
-			coreModule = am.ik.wasm.WasmRepeatedCalls.count(coreModule, nthcdrStep + importShift,
-					FUNC_NTHCDR + importShift);
+			coreModule = pass(coreModule,
+					m -> am.ik.wasm.WasmRepeatedCalls.count(m, nthcdrStep + importShift, FUNC_NTHCDR + importShift));
+			// The index a vector is listed by steps where it stands in a module that has
+			// the generic difference for nothing else (.kb/seq-conversion-runtime.md,
+			// "The list of a vector at the size level").
+			coreModule = pass(coreModule,
+					m -> am.ik.wasm.WasmIndexSteps.inPlace(m, FUNC_RAT_SUB + importShift, lister));
 		}
 		// A literal's global is assigned by the start function, _lit_init, before any
 		// body reads it: the fold takes the string it holds for what a read answers. And
 		// a type test that is a call the fold decides as the type tests it stands for.
-		coreModule = am.ik.wasm.WasmCallForwarding
-			.redirect(am.ik.wasm.WasmRefTypeFolder.fold(coreModule, literalGlobals, classifiers, searches));
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmRefTypeFolder.fold(m, literalGlobals, classifiers, searches));
+		coreModule = pass(coreModule, am.ik.wasm.WasmCallForwarding::redirect);
 		// A literal read in one place that runs once, or on the way to a throw, is built
 		// there (.kb/wasm-gc-strings.md, "A literal is one object"): behind the fold,
 		// which retires readers.
-		coreModule = am.ik.wasm.WasmColdLiterals.build(coreModule, literalGlobals, FUNC_STR_BUILD + importShift,
-				runOnce::get);
+		coreModule = pass(coreModule,
+				m -> am.ik.wasm.WasmColdLiterals.build(m, literalGlobals, FUNC_STR_BUILD + importShift, runOnce::get));
 		// The fold retires readers; what they read goes before the peepholes collect the
 		// values it stored.
-		coreModule = am.ik.wasm.WasmWriteOnlyGlobals.rewrite(coreModule);
+		coreModule = pass(coreModule, am.ik.wasm.WasmWriteOnlyGlobals::rewrite);
 		// Then the adjacent-instruction peepholes, over the bodies those two leave: the
 		// emitter's own store/load pairs and statement-position values, plus the
 		// `i32.const; drop` / `ref.null; drop` debris the fold makes of a folded
@@ -12470,13 +12477,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// lazily builds is what every other consumer calls for itself) that its
 		// consumer only tests for nil. Before the move below, so a body it shrinks can
 		// still fit the move's budget.
-		coreModule = am.ik.wasm.WasmPeephole.rewrite(coreModule, peepholePureNonNullCalls(importShift));
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmPeephole.rewrite(m, peepholePureNonNullCalls(importShift)));
 		// Then the stores to the multiple-value channel no read can see: a tail's clear
 		// where no consumer's producer reaches the function, a cleanup's save and restore
 		// where nothing reads what it restores (.kb/multiple-values.md, "A store no
 		// consumer reads"). In front of the move, whose budget a shorter body meets.
 		if (mvSpillGlobal >= 0) {
-			coreModule = am.ik.wasm.WasmDeadGlobalStores.drop(coreModule, mvSpillGlobal);
+			coreModule = pass(coreModule, m -> am.ik.wasm.WasmDeadGlobalStores.drop(m, mvSpillGlobal));
 		}
 		// At the size level, a local's null test whose null a call answers -- a Java
 		// dereference, (or x (%java-npe)) -- is a call of a function testing its
@@ -12484,17 +12491,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		// answers"): a frame more on every dereference, so not at the speed level. In
 		// front of the sink, which takes the tees nothing reads any more.
 		if (prefersSize) {
-			coreModule = am.ik.wasm.WasmNullTests.outline(coreModule);
+			coreModule = pass(coreModule, am.ik.wasm.WasmNullTests::outline);
 			// And a trusted integer read with its two traps, one function a reader
 			// and width (.kb/wasm-int-fusion.md, "The size level: the smaller
 			// emission of each site").
-			coreModule = am.ik.wasm.WasmCheckedReads.outline(coreModule);
+			coreModule = pass(coreModule, am.ik.wasm.WasmCheckedReads::outline);
 		}
 		// Then an operand computed into a local ahead of the ones in front of it,
 		// computed where it is taken (.kb/optimize-dead-code-elimination.md, "The order
 		// of the operands"): here for the budgets of the move, and again over what the
 		// move leaves.
-		coreModule = am.ik.wasm.WasmOperandOrder.order(coreModule, true);
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmOperandOrder.order(m, true));
 		// Then the single-call-site move, which needs all of those in front of it (the
 		// fold is what leaves a helper with one caller) and the shake behind it (it
 		// unreferences the callee rather than deleting it). The case-fold owners and the
@@ -12519,24 +12526,25 @@ public final class WasmLispCompiler implements LispCompiler {
 		// At the size level the functions the constants' merge below makes one of in
 		// fewer bytes stay (.kb/optimize-dead-code-elimination.md, "The single-call-site
 		// move").
-		coreModule = prefersSize ? am.ik.wasm.WasmInliner.inlineForSize(coreModule, pinned, dispatchers.callers())
-				: am.ik.wasm.WasmInliner.inline(coreModule, pinned, among(siteBodies));
+		coreModule = prefersSize
+				? pass(coreModule, m -> am.ik.wasm.WasmInliner.inlineForSize(m, pinned, dispatchers.callers()))
+				: pass(coreModule, m -> am.ik.wasm.WasmInliner.inline(m, pinned, among(siteBodies)));
 		// Then the single-use local sink, over the residue the move's argument hand-over
 		// and the emitter's own temporaries leave: a function's own locals only, so it
 		// is invisible to every index-addressed claim the shake reads.
-		coreModule = am.ik.wasm.WasmLocalSink.sink(coreModule, true);
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmLocalSink.sink(m, true));
 		// Then the peepholes again, over what the passes since the first left: a getter
 		// whose clear of the multiple-value channel no read saw is one pure value now,
 		// and a call of it whose value is dropped goes (a Java volatile field's lock).
-		coreModule = am.ik.wasm.WasmPeephole.rewrite(coreModule, peepholePureNonNullCalls(importShift));
+		coreModule = pass(coreModule, m -> am.ik.wasm.WasmPeephole.rewrite(m, peepholePureNonNullCalls(importShift)));
 		// Then the parameters no body reads, with the argument each call pushes for them:
 		// a defun's closure environment, which every direct call passes as ref.null. In
 		// front of the shake, which drops the types the trimmed functions stopped naming.
-		coreModule = am.ik.wasm.WasmUnusedParams.drop(coreModule);
+		coreModule = pass(coreModule, am.ik.wasm.WasmUnusedParams::drop);
 		// Then the calls through the forwarders again: a defun that only hands its
 		// parameters on is one now that neither it nor its target takes an environment
 		// (.kb/wasm-ref-type-fold.md, "What follows it").
-		coreModule = am.ik.wasm.WasmCallForwarding.redirect(coreModule);
+		coreModule = pass(coreModule, am.ik.wasm.WasmCallForwarding::redirect);
 		// At the size level, the functions the same but for their integer constants are
 		// one body taking those constants (.kb/optimize-dead-code-elimination.md,
 		// "Functions the same but for constants, one body"), in front of the shake, which
@@ -12548,8 +12556,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		java.util.function.IntPredicate runtimeOrHeld = runtime;
 		int emittedOrHeld = emitted;
 		if (prefersSize) {
-			am.ik.wasm.WasmConstantParams.Merged merged = am.ik.wasm.WasmConstantParams.merge(coreModule,
-					f -> f == build || f == counted || pinnedSet.contains(f), dispatchers.callers());
+			byte[] beforeConstant = coreModule;
+			am.ik.wasm.WasmConstantParams.Merged merged = pass(beforeConstant,
+					m -> am.ik.wasm.WasmConstantParams.merge(m,
+							f -> f == build || f == counted || pinnedSet.contains(f), dispatchers.callers()),
+					new am.ik.wasm.WasmConstantParams.Merged(beforeConstant, new int[0][]));
 			coreModule = merged.module();
 			int[][] members = merged.members();
 			java.util.BitSet runtimeHeld = new java.util.BitSet();
@@ -12582,9 +12593,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (int f : finished(peepholePureNonNullCalls(importShift), emitted, kept)) {
 			pure.set(f);
 		}
-		byte[] swept = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(am.ik.wasm.WasmIdleHandlers
-			.drop(am.ik.wasm.WasmWriteOnlyGlobals.rewrite(reached.module()), WasmLispCompiler::onlyReturns)));
-		swept = am.ik.wasm.WasmPeephole.rewrite(am.ik.wasm.WasmLocalSink.sink(swept), pure::get);
+		byte[] swept = pass(reached.module(), am.ik.wasm.WasmWriteOnlyGlobals::rewrite);
+		swept = pass(swept, m -> am.ik.wasm.WasmIdleHandlers.drop(m, WasmLispCompiler::onlyReturns));
+		swept = pass(swept, am.ik.wasm.WasmDeadEnds::mark);
+		swept = pass(swept, am.ik.wasm.WasmUntargetedBlocks::unwrap);
+		swept = pass(swept, am.ik.wasm.WasmLocalSink::sink);
+		swept = pass(swept, m -> am.ik.wasm.WasmPeephole.rewrite(m, pure::get));
 		// Last, over the shaken bodies, the locals: the ones of a type never live at once
 		// share a slot (Ctx.allocTemp never recycles one, and V8's baseline compiler
 		// takes a time of the locals times the blocks open; .kb/startup-image.md, "The
@@ -12609,32 +12623,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		// immutable global of the module, in front of the index order that gives them
 		// their one-byte indices (.kb/optimize-dead-code-elimination.md, "A constant
 		// once").
-		byte[] shortened = am.ik.wasm.WasmLateConstants.shorten(res.module());
+		byte[] shortened = pass(res.module(), am.ik.wasm.WasmLateConstants::shorten);
 		// At the size level, a vector of function values, whose numbers follow one
 		// another, is a call of a function that counts
 		// (.kb/optimize-dead-code-elimination.md, "The numbers of the function values"):
 		// in front of the runs below, which would take each value on its own.
-		byte[] hoisted = am.ik.wasm.WasmSharedConstants
-			.hoist(prefersSize ? am.ik.wasm.WasmCountedArrays.count(shortened) : shortened);
+		byte[] countedModule = pass(shortened, m -> prefersSize ? am.ik.wasm.WasmCountedArrays.count(m) : m);
+		byte[] hoisted = pass(countedModule, am.ik.wasm.WasmSharedConstants::hoist);
 		// Then the top-level copies a local's reads need not keep
 		// (.kb/optimize-dead-code-elimination.md, "A copy the forward propagation
 		// takes").
-		byte[] copied = am.ik.wasm.WasmLocalCopies.eliminate(hoisted);
+		byte[] copied = pass(hoisted, am.ik.wasm.WasmLocalCopies::eliminate);
 		// Then an inline slot read's miss takes the value its cast failed on, with the
 		// reader's environment push gone from between the two (.kb/defstruct.md, "A call
 		// of a predicate or a reader is the primitive"): behind the copies, one of which
 		// a re-read that a local keeps is.
-		copied = am.ik.wasm.WasmCastMisses.rewrite(copied);
+		copied = pass(copied, am.ik.wasm.WasmCastMisses::rewrite);
 		// Then the order of the operands again, at the size level behind the runs.
 		if (!prefersSize) {
-			copied = am.ik.wasm.WasmOperandOrder.order(copied, false);
+			copied = pass(copied, m -> am.ik.wasm.WasmOperandOrder.order(m, false));
 		}
 		// Then a local that keeps a reference while it is tested for null, as the branch
 		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
 		// as the branch"): in front of the merge, which gives such a local other values.
-		copied = am.ik.wasm.WasmNullBranches.rewrite(copied);
+		copied = pass(copied, am.ik.wasm.WasmNullBranches::rewrite);
 		if (prefersSize) {
-			copied = am.ik.wasm.WasmBracketedCalls.outline(copied);
+			copied = pass(copied, am.ik.wasm.WasmBracketedCalls::outline);
 		}
 		else {
 			// At the speed levels a trusted integer read keeps its i31 arm where it
@@ -12642,34 +12656,36 @@ public final class WasmLispCompiler implements LispCompiler {
 			// value a call made (.kb/wasm-int-fusion.md, "The size level: the smaller
 			// emission of each site"): over the shaken module, whose sites are the
 			// ones that stay.
-			copied = am.ik.wasm.WasmBoxedReads.outline(copied);
+			copied = pass(copied, am.ik.wasm.WasmBoxedReads::outline);
 		}
 		// Then the stores no path reads (.kb/optimize-dead-code-elimination.md, "A store
 		// no path reads"), each of which would keep its local's slot from the locals live
 		// there.
-		byte[] shaken = am.ik.wasm.WasmLocalOrder
-			.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(am.ik.wasm.WasmLocalSink.sink(copied)));
+		byte[] shaken = pass(copied, am.ik.wasm.WasmLocalSink::sink);
+		shaken = pass(shaken, am.ik.wasm.WasmLocalCoalesce::coalesce);
+		shaken = pass(shaken, am.ik.wasm.WasmLocalOrder::reorder);
 		// At the size level, the arms of a dispatch that are the same but for a constant
 		// are one reading it from the static data by the key
 		// (.kb/optimize-dead-code-elimination.md, "The constants of a dispatch's arms, a
 		// table by the key"): a load and a call more there, so not at the speed level.
 		// In front of the pack, which takes the tables with the rest.
 		if (prefersSize) {
-			shaken = am.ik.wasm.WasmKeyedConstants.table(shaken, keyedConstantsBase, keyedConstantsEnd, packData);
+			shaken = pass(shaken,
+					m -> am.ik.wasm.WasmKeyedConstants.table(m, keyedConstantsBase, keyedConstantsEnd, packData));
 		}
 		// Then the ladders -- a dispatcher's, a table's over keys --, over the bodies the
 		// shake made one of: what their arms all read first read once in front of the
 		// blocks, and the arms that are the same instructions one
 		// (.kb/optimize-dead-code-elimination.md, "A ladder's arms").
-		shaken = am.ik.wasm.WasmLadderArms.rewrite(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmLadderArms::rewrite);
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
 		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
-		shaken = am.ik.wasm.WasmLiteralTable.rewrite(shaken, f -> f >= 0 && (f == finalBuild || f == finalCounted),
-				prefersSize);
+		shaken = pass(shaken, m -> am.ik.wasm.WasmLiteralTable.rewrite(m,
+				f -> f >= 0 && (f == finalBuild || f == finalCounted), prefersSize));
 		measured("simplified", shaken);
 		if (packData) {
 			CompileProgress.stage("packing the data");
@@ -12678,7 +12694,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "The initial memory, packed").
 			// At the size levels the Huffman-coded stream competes and the smaller raw
 			// module wins; the default level keeps LZ4.
-			shaken = am.ik.wasm.WasmDataPack.pack(shaken, prefersSize);
+			shaken = pass(shaken, m -> am.ik.wasm.WasmDataPack.pack(m, prefersSize));
 			measured("with its data packed", shaken);
 		}
 		int @Nullable [] finalRemap = remap;
@@ -12693,9 +12709,13 @@ public final class WasmLispCompiler implements LispCompiler {
 			// what their instructions push or name are one body taking those operands
 			// (.kb/optimize-dead-code-elimination.md, "Functions the same but for their
 			// operands, one body"), where that saves more than the runs behind it would.
-			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.mergeAhead(shaken,
-					finished(FUNC_START + importShift, finalRemap), finished(dispatchers.callers(), finalRemap),
-					keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld));
+			int @Nullable [] mergedFrom = finalRemap;
+			java.util.function.IntPredicate wholeBefore = keptWhole(mergedFrom, importShift, emittedOrHeld,
+					runtimeOrHeld);
+			am.ik.wasm.WasmOperandParams.Merged merged = pass(shaken,
+					m -> am.ik.wasm.WasmOperandParams.mergeAhead(m, finished(FUNC_START + importShift, mergedFrom),
+							finished(dispatchers.callers(), mergedFrom), wholeBefore),
+					new am.ik.wasm.WasmOperandParams.Merged(shaken, null, wholeSet(shaken, wholeBefore)));
 			finalRemap = composed(finalRemap, merged.funcRemap());
 			// Then the runs of instructions the module repeats, each a function that is
 			// called where one stood (.kb/optimize-dead-code-elimination.md, "A run of
@@ -12703,8 +12723,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// not in the runtime's functions nor in the ones the passes in front of the
 			// shake made, which every path of a program runs through, but for their cold
 			// code.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outline(merged.module(),
-					merged.whole()::get, finished(runOnce, finalRemap)::get);
+			int @Nullable [] outlineFrom = finalRemap;
+			am.ik.wasm.WasmOutliner.Outlined outlined = pass(merged.module(),
+					m -> am.ik.wasm.WasmOutliner.outline(m, merged.whole()::get, finished(runOnce, outlineFrom)::get),
+					new am.ik.wasm.WasmOutliner.Outlined(merged.module(), null, new java.util.BitSet()));
 			shaken = outlined.module();
 			measured("with its repeated code shared", shaken);
 			finalRemap = composed(finalRemap, outlined.funcRemap());
@@ -12716,7 +12738,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			// earn.
 			java.util.function.IntPredicate whole = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
 			java.util.BitSet runs = outlined.made();
-			byte[] unboxed = am.ik.wasm.WasmI31Arguments.unbox(shaken, f -> !whole.test(f));
+			byte[] unboxed = pass(shaken, m -> am.ik.wasm.WasmI31Arguments.unbox(m, f -> !whole.test(f)));
 			if (unboxed != shaken) {
 				am.ik.wasm.WasmIndexOrder.Reordered again = am.ik.wasm.WasmIndexOrder.reorder(unboxed);
 				shaken = again.module();
@@ -12729,24 +12751,29 @@ public final class WasmLispCompiler implements LispCompiler {
 			// path of a program runs through, but for an id test, a few instructions
 			// that stood in line there, and not where the tables below read. Into a run
 			// too: what a run alone calls it calls wherever it stood.
-			java.util.function.IntPredicate stays = keptWhole(finalRemap, importShift, emittedOrHeld, runtimeOrHeld);
+			int @Nullable [] movesFrom = finalRemap;
+			java.util.function.IntPredicate stays = keptWhole(movesFrom, importShift, emittedOrHeld, runtimeOrHeld);
 			java.util.BitSet taking = runs;
 			java.util.BitSet idTests = new java.util.BitSet();
-			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), finalRemap)) {
+			for (int f : finished(WasmBulkRuntimeBuilder.idTests(importShift), movesFrom)) {
 				idTests.set(f);
 			}
-			byte[] moved = am.ik.wasm.WasmInliner.inlineLast(shaken,
-					finished(java.util.stream.IntStream
-						.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
-						.toArray(), finalRemap),
-					f -> stays.test(f) && !taking.get(f), idTests::get, among(finished(siteBodies, finalRemap)));
+			byte[] moved = pass(shaken,
+					m -> am.ik.wasm.WasmInliner.inlineLast(m,
+							finished(java.util.stream.IntStream
+								.concat(Arrays.stream(dispatchers.callers()), Arrays.stream(dispatchers.readers()))
+								.toArray(), movesFrom),
+							f -> stays.test(f) && !taking.get(f), idTests::get,
+							among(finished(siteBodies, movesFrom))));
 			if (moved != shaken) {
 				// As behind the first one: an argument handed over in a local goes where
 				// the body reads it, and a body's null tests stand in its caller's
 				// frames.
-				moved = am.ik.wasm.WasmNullBranches
-					.rewrite(am.ik.wasm.WasmLocalCopies.eliminate(am.ik.wasm.WasmLocalSink.sink(moved)));
-				shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(moved));
+				byte[] refined = pass(moved, am.ik.wasm.WasmLocalSink::sink);
+				refined = pass(refined, am.ik.wasm.WasmLocalCopies::eliminate);
+				refined = pass(refined, am.ik.wasm.WasmNullBranches::rewrite);
+				refined = pass(refined, am.ik.wasm.WasmLocalCoalesce::coalesce);
+				shaken = pass(refined, am.ik.wasm.WasmLocalOrder::reorder);
 			}
 		}
 		CompileProgress.stage("shortening the code");
@@ -12757,7 +12784,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/optimize-dead-code-elimination.md, "Code no path reaches, and blocks no
 		// branch names"). A run executes no more for it, so not only at the size level;
 		// in place, renumbering nothing.
-		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(am.ik.wasm.WasmDeadEnds.mark(shaken));
+		shaken = pass(shaken, am.ik.wasm.WasmDeadEnds::mark);
+		shaken = pass(shaken, am.ik.wasm.WasmUntargetedBlocks::unwrap);
 		if (prefersSize) {
 			// At the size level, behind all of those: the dispatchers over function
 			// values call a callee of their own count through a table its funcId indexes
@@ -12767,36 +12795,40 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "The arms of a dispatch, a table
 			// of functions"). An indirect call where a branch and a direct one stood, so
 			// not at the speed level; and behind the passes that read no table.
-			shaken = am.ik.wasm.WasmKeyedCallees.table(shaken, finished(dispatchers.callers(), finalRemap),
-					finished(dispatchers.readers(), finalRemap), dispatchers.values(),
-					finishedCallers(dispatchers.byKey(), finalRemap), finished(dispatchers.funcref(), finalRemap));
-			shaken = am.ik.wasm.WasmTabledArms.table(shaken);
+			int @Nullable [] tableFrom = finalRemap;
+			shaken = pass(shaken, m -> am.ik.wasm.WasmKeyedCallees.table(m, finished(dispatchers.callers(), tableFrom),
+					finished(dispatchers.readers(), tableFrom), dispatchers.values(),
+					finishedCallers(dispatchers.byKey(), tableFrom), finished(dispatchers.funcref(), tableFrom)));
+			shaken = pass(shaken, am.ik.wasm.WasmTabledArms::table);
 			// Then the arms of the dispatches left as branches that are the same but for
 			// a function, one naming it by that table
 			// (.kb/optimize-dead-code-elimination.md, "The functions of a dispatch's
 			// arms, a table by the key").
-			shaken = am.ik.wasm.WasmKeyedFunctions.table(shaken);
+			shaken = pass(shaken, am.ik.wasm.WasmKeyedFunctions::table);
 			// Then the tables of labels still there, over keys far apart mostly the
 			// default's, in the parts that say something
 			// (.kb/optimize-dead-code-elimination.md, "A table of labels in parts"): a
 			// comparison more a part, so not at the speed level.
-			shaken = am.ik.wasm.WasmTableParts.cut(shaken);
+			shaken = pass(shaken, am.ik.wasm.WasmTableParts::cut);
 		}
 		// Then the locals those left written and read once or stored where no path reads
 		// them, and what stands at the end of a body's frames, in fewer bytes
 		// (.kb/optimize-dead-code-elimination.md, "The end of a frame"): behind the
 		// tables, which read an arm by the `return` it ends in.
-		shaken = am.ik.wasm.WasmFrameEnds.shorten(am.ik.wasm.WasmLocalSink.sink(shaken));
+		shaken = pass(shaken, am.ik.wasm.WasmLocalSink::sink);
+		shaken = pass(shaken, am.ik.wasm.WasmFrameEnds::shorten);
 		// Then what every call of a function does -- the same argument, the same
 		// instructions around it --, done by the function, and its parameters in the
 		// order its calls compute them in (.kb/optimize-dead-code-elimination.md, "What
 		// every call of a function does"): it runs no more for it, so not only at the
 		// size level.
-		shaken = am.ik.wasm.WasmCallSites.absorb(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmCallSites::absorb);
 		if (prefersSize) {
 			// Then the operands' merge again.
-			am.ik.wasm.WasmOperandParams.Merged merged = am.ik.wasm.WasmOperandParams.merge(shaken,
-					finished(FUNC_START + importShift, finalRemap));
+			int @Nullable [] mergeFrom = finalRemap;
+			am.ik.wasm.WasmOperandParams.Merged merged = pass(shaken,
+					m -> am.ik.wasm.WasmOperandParams.merge(m, finished(FUNC_START + importShift, mergeFrom)),
+					new am.ik.wasm.WasmOperandParams.Merged(shaken, null, new java.util.BitSet()));
 			shaken = merged.module();
 			finalRemap = composed(finalRemap, merged.funcRemap());
 		}
@@ -12806,13 +12838,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (.kb/optimize-dead-code-elimination.md, "The adjacent-instruction peepholes").
 		// Behind the merge, to which a number pushed wide and narrowed is the operand it
 		// is where it is pushed wide alone.
-		shaken = am.ik.wasm.WasmPeephole.finish(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmPeephole::finish);
 		if (!prefersSize) {
 			// At the speed levels: a null test and a failed cast a call that does not
 			// come back answers leave for one landing a body, where the sites pay for
 			// it (.kb/optimize-dead-code-elimination.md, "The misses of a body, one
 			// landing"). The size levels' sites are calls already.
-			shaken = am.ik.wasm.WasmMissLandings.rewrite(shaken);
+			shaken = pass(shaken, am.ik.wasm.WasmMissLandings::rewrite);
 		}
 		// Then what a body computes again is computed once: a test of an instance's class
 		// by its layout's address, and any value every path to it has computed -- an
@@ -12821,30 +12853,32 @@ public final class WasmLispCompiler implements LispCompiler {
 		// levels share, which a value kept in a local would part. The blocks whose
 		// branches all went with them go (.kb/optimize-dead-code-elimination.md, "A field
 		// tested again, read once" and "A value computed again, computed once").
-		shaken = am.ik.wasm.WasmValuesOnce.rewrite(am.ik.wasm.WasmFieldsOnce.rewrite(shaken),
-				finished(FUNC_INT_NEW + importShift, finalRemap));
-		shaken = am.ik.wasm.WasmUntargetedBlocks.unwrap(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmFieldsOnce::rewrite);
+		int boxer = finished(FUNC_INT_NEW + importShift, finalRemap);
+		shaken = pass(shaken, m -> am.ik.wasm.WasmValuesOnce.rewrite(m, boxer));
+		shaken = pass(shaken, am.ik.wasm.WasmUntargetedBlocks::unwrap);
 		// Then the ends of the frames once more, which those left other than they found
 		// them (.kb/optimize-dead-code-elimination.md, "The end of a frame").
-		shaken = am.ik.wasm.WasmFrameEnds.shorten(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmFrameEnds::shorten);
 		// Then the locals: the ones that merge and those reads made share the slots of
 		// the ones never live with them, as every other local does.
-		shaken = am.ik.wasm.WasmLocalOrder.reorder(am.ik.wasm.WasmLocalCoalesce.coalesce(shaken));
+		shaken = pass(shaken, am.ik.wasm.WasmLocalCoalesce::coalesce);
+		shaken = pass(shaken, am.ik.wasm.WasmLocalOrder::reorder);
 		// Then what stands in front of a frame, the frame's parameter: a value every way
 		// into a loop stores, one both ways out of a condition load first, and one
 		// stored there (.kb/optimize-dead-code-elimination.md, "A value a frame takes").
 		// Behind the passes that read an instruction next to the load it takes.
-		shaken = am.ik.wasm.WasmFrameParams.enter(shaken);
+		shaken = pass(shaken, am.ik.wasm.WasmFrameParams::enter);
 		if (prefersSize) {
 			// Then the literals the finished bodies read in many places, a global each
 			// again (.kb/wasm-gc-strings.md, "A literal is one object").
-			shaken = am.ik.wasm.WasmLiteralArray.settle(shaken);
+			shaken = pass(shaken, am.ik.wasm.WasmLiteralArray::settle);
 		}
 		// Then the constants again: the bodies' passes took places of the boxed ones that
 		// have a global away and left the arguments written out, and none reads the
 		// numbers behind this. Not the integers at the speed levels: an engine has one in
 		// the instruction that takes it.
-		shaken = am.ik.wasm.WasmSharedConstants.settle(shaken, prefersSize);
+		shaken = pass(shaken, m -> am.ik.wasm.WasmSharedConstants.settle(m, prefersSize));
 		// Last, the indices themselves: what the code names most takes the indices a
 		// one-byte LEB128 holds, and a type nothing names goes
 		// (.kb/optimize-dead-code-elimination.md, "The indices by use").
@@ -12857,8 +12891,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			// (.kb/optimize-dead-code-elimination.md, "A run of instructions, once"): a
 			// frame more on the way to a throw, in what runs once and behind a type test
 			// that failed, none where one held.
-			am.ik.wasm.WasmOutliner.Outlined outlined = am.ik.wasm.WasmOutliner.outlineAside(shaken,
-					finished(runOnce, finalRemap)::get);
+			int @Nullable [] asideFrom = finalRemap;
+			am.ik.wasm.WasmOutliner.Outlined outlined = pass(shaken,
+					m -> am.ik.wasm.WasmOutliner.outlineAside(m, finished(runOnce, asideFrom)::get),
+					new am.ik.wasm.WasmOutliner.Outlined(shaken, null, new java.util.BitSet()));
 			shaken = outlined.module();
 			finalRemap = composed(finalRemap, outlined.funcRemap());
 		}
@@ -12873,6 +12909,29 @@ public final class WasmLispCompiler implements LispCompiler {
 	private static void measured(String how, byte[] module) {
 		CompileProgress.detail(() -> am.ik.wasm.WasmSections.functionCount(module) + " functions in " + module.length
 				+ " bytes " + how);
+	}
+
+	// A pass of one module for another: where it throws a defect, the module it was given
+	// stands (.kb/optimize-dead-code-elimination.md, "A body a pass leaves alone").
+	private static byte[] pass(byte[] module, java.util.function.Function<byte[], byte[]> work) {
+		return am.ik.wasm.WasmBodyRefusal.pass(module, work::apply);
+	}
+
+	// A pass of one module for a result, with what stands for the module it leaves as it
+	// was: the input module or what the pass answers for it.
+	private static <T> T pass(byte[] module, java.util.function.Function<byte[], T> work, T kept) {
+		return am.ik.wasm.WasmBodyRefusal.attempt(kept, () -> work.apply(module));
+	}
+
+	// The functions a predicate holds of, as the operand parameters' merge keeps them.
+	private static java.util.BitSet wholeSet(byte[] module, java.util.function.IntPredicate whole) {
+		java.util.BitSet kept = new java.util.BitSet();
+		for (int f = 0; f < am.ik.wasm.WasmSections.functionCount(module); f++) {
+			if (whole.test(f)) {
+				kept.set(f);
+			}
+		}
+		return kept;
 	}
 
 	// The shared bodies whose sites the program's forms count, dead ones too: with one

@@ -21,20 +21,26 @@ wasmtime, the least of five.
 
 ## 1. `count`, `every`, `some`, `reduce` with a keyword and `remove` still make the list
 
-One `TYPE_CONS`, and over a string one `TYPE_CHAR`, an element before the first test: `some` true of
-the first character is 49 ms where the test itself is nothing, `count` over a string 74 against a
-list's 13. An index walk as `position` has costs a dual scan at each site (0.9 KB there, one function a
-program since), and changes what a function that writes the sequence during the walk sees: today a
-snapshot on all four backends, where SBCL walks in place. `count` of a character over a string is the
-walk `_str_position` makes, 14 ms for these 3,000,000 elements, with a count kept in place of an index: a
-mode of that function to try first, asked as `positionScan` asks it. No program may grow at the size
-levels.
+One `TYPE_CONS`, and over a string one `TYPE_CHAR`, an element before the first test. Measured 2026-12-31
+(`.kb/seq-conversion-runtime.md`, "Not making the list, measured and not taken"), which overturns the premise that
+making the list is what such a call costs: an index walk is SLOWER wherever it goes to the end. What is left, neither of
+which may make a program larger at any level:
 
-At the size levels the list is still made by a loop over `aref`. A runtime function of the shared
-calls instead (`_seq_len`, `_arr_get`, `_str_char_at`) takes 120 to 630 B off a program that has no
-other element access (`(every #'characterp s)` 4,821 -> 4,213, `(reverse s)` 6,620 -> 5,991) and adds
-61 to httpbin's Worker, 83 to a jzon parse and stringify. What is missing is a gate that tells the two
-apart: the lowerings spell `aref` too (`position`, `map`, `elt`), so the source does not say.
+- **A `count` of a character in a string** kept by `_str_position` in place of an index: 110 -> 13 ms. It costs 289 to
+  303 B at the default level in a program that counts a character in what may be a string and has no
+  `position` over one, 74 in one that has; nothing at the size levels, which never ask. It needs those bytes from
+  elsewhere, or a gate that says the count is worth them.
+- **An early exit** (`some` true of the first character: 70 ms, of which the test is nothing): the list made a
+  piece at a time, by a mode of `_vec_to_list` that lists the elements from an index on, some 16 of them, and a loop at the
+  site over the pieces. Not measured. A function that writes the sequence during the walk then sees another
+  answer than on the interpreter and the JVM, which list it whole (SBCL walks in place).
+
+At the size level, what a program of one such operator still has over the default level is the element access:
+`(every #'evenp list)` 1,845 B against 1,661, `(count #\a "banana")` 2,560 against 2,128, `(every #'characterp s)` 4,251 against
+4,029. A runtime function of the shared calls (`_seq_len`, `_arr_get`, `_str_char_at`) in place of the loop takes 120
+to 630 B off (some 500 of them the generic subtraction's, which are gone since) and adds 61 to httpbin's Worker, 83 to a
+jzon parse and stringify. The gate that tells the two apart is the one `am.ik.wasm.WasmIndexSteps` has: the whole
+module, asked whether `_idx_ref` is reached from anywhere but the lister.
 
 ## 2. Comparisons that still make or call for an object (wasm)
 

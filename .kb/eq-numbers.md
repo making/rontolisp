@@ -78,7 +78,7 @@ ci-spec `eql-of-a-literal-and-a-literal-evaluated-twice` and
 **What the tests of several kinds took off** (2026-12-31, against `4f25449133`, raw / `gzip -9`): a jzon parse and
 stringify 242,963 / 93,470 -> 241,760 / 93,035, at size 129,969 / 72,240 -> 129,747 / 72,130; at size hello-ningle's
 Worker 461,876 / 236,975 -> 461,690 / 236,776, hello-clack's 138,025 / 78,073 -> 137,953 / 78,028, spring-di 852,555 ->
-852,509; zlib 79,176 / 31,251 -> 79,076 / 31,227; httpbin's and the Java rows of `size-report` the same bytes. No program
+852,509; zlib 79,176 / 31,251 -> 79,076 / 31,227; httpbin's the same bytes, a Java row of `size-report` 0 to 21 less. No program
 larger at any level, the rows and 160 small ones; a list's site 60 to 128 B less at the default level and 56 to 66 at
 size, an `or` of six kinds 23 and none, an `eql` with nil 5 and none. CPU ns a test, its loop in it (the least of five,
 10,000,000 elements), the walk of a list of nil, integers, characters and symbols -> the tests, by where the item is:

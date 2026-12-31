@@ -107,7 +107,7 @@ per call ([seq-coerce-runtime.md](seq-coerce-runtime.md)).
   in every module: +452 B, and a packed vector no faster.
 - **Not at the size levels**, where the scan shares its calls with the module's other accesses: with a body
   that makes the same calls, httpbin's Worker +61 B and a jzon parse and stringify +83, a program with no
-  other access -120 to -630.
+  other access -120 to -630. "The list of a vector at the size level" below.
 - The sequence is a snapshot, as before: a function that changes it during the walk is not seen by the walk
   (SBCL's walks in place).
 
@@ -129,6 +129,43 @@ A thousand elements, 3,000 calls, ms, the least of five (load 25 on 64 cores), b
 
 Pinned by the fuel of `WasmLispCompilerIntegrationTest#aCharacterVectorIndexAgreesAcrossTheFourSpellings`
 and, over every representation, by `#compileCharVectorEltAndCoerce`.
+
+**Not making the list, measured and not taken** (2026-12-31, as above, CPU ms):
+- An index walk at each site, as `position` has it (`every`, `some`, `count-if`, `reduce`, written out by hand):
+  slower wherever the walk goes to the end, for the maker of the list reads the storage in place and an
+  `aref` an element does not. The list against the walk, over a string in string form: `every` 87 / 138, `some`
+  true of none 124 / 154, `count-if` 126 / 173, `reduce` with a `:key` 170 / 193; over a vector 92 / 77; over a
+  list 40 / 45 and 58 / 42. An early exit alone gains, `some` true of the first character 70 / 0. A site is 873 to
+  1,190 B more at the default level, 49 to 180 at the size level.
+- A count kept by `_str_position`, for `count` of a character in a string: 110 -> 13, of a literal one
+  88 -> 19, with bounds 141 -> 13, of 3-byte characters 132 -> 32; a written `make-string` 97 and a vector as
+  before. 289 to 303 B more at the default level in a program that looks for no character by `position`, 74 in one
+  that does.
+
+## The list of a vector at the size level (2026-12-31)
+**The scan over `aref`, stepped by the generic difference only in a module that has it anyway.** A call of
+`_rat_sub` is 3 B less than the step in place, and brings some 500 with the bignum arm where nothing else calls
+it: a program was larger at the size level than at the default one. `am.ik.wasm.WasmIndexSteps` steps the index of
+`%seq-to-list` in place (`ref.cast i31; i31.get_s; i32.const 1; i32.sub; ref.i31`) where that leaves `_rat_sub`
+unreached: asked of the whole module, in front of the type fold, as `WasmRepeatedCalls` is
+([cons-access-runtime.md](cons-access-runtime.md)). Every other module is the same bytes: hello-clack, hello-ningle,
+httpbin, jzon, spring-di.
+
+| `--optimize=size`, raw | before | now | the default level |
+| --- | ---: | ---: | ---: |
+| `(every #'alpha-char-p string)` | 6,812 | 6,271 | 6,443 |
+| `(every #'evenp list)` | 2,321 | 1,845 | 1,661 |
+| `(some #'digit-char-p string)` | 3,190 | 2,645 | 2,813 |
+| `(reverse string)` | 6,673 | 6,099 | 6,401 |
+| `(count #\a string)` | 3,106 | 3,013 | 3,307 |
+| `(reduce #'+ string :key #'char-code)` | 5,577 | 5,462 | 5,775 |
+
+- CPU ms of 3,000 calls over 1,000 characters at that level, the least of five: `every` 174 -> 158, over a simple
+  vector 131 -> 117, `count` 226 -> 187.
+- **In place in every module** is not taken: hello-clack +4 B, jzon +18 (its other copy of the scan, of
+  `make-array`'s `:initial-contents`, is then no longer the same body), httpbin -4. With the index an i64 +17, +31
+  and +8.
+- Pinned by `WasmLispCompilerTest#aSequenceOperatorSiteDoesNotCarryItsOwnCopyOfTheSharedConversions`.
 
 ## What `coerce` answers
 **An object of the type is itself; any other is what the type's family converts it to; what is then not
