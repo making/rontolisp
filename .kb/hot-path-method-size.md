@@ -131,6 +131,14 @@ chunker can adopt it.
   small arguments go a run per piece, not a closure each. The generated tables are this shape:
   `%gf-static-methods`' list of a generic's methods and a dispatcher's run-time entries, hundreds
   of 20-60-node arguments (fset's `compare`, 426 methods: a 77 KB lambda before).
+- **A piece has a whole method's budget, wherever it was cut out** (`Cutter.methodBudget`,
+  2026-12-31), and a nest is cut in place only while half a method is left. A chain of `if`s, each
+  in the else arm of the one before, is so cut into runs of half a method. With what was left where
+  it was cut out, each arm was a closure inside the one before: the chains of `%string`, `%equals`
+  and `%hash` in the Spring Boot tests (1,764 arms the first) were 4,196 closures and are 46. The
+  tests' run on the JVM, three in turn at load 54-95, the same output: 36-44 s, 110-118 CPU s, 1.5
+  GB -> 15-19, 56-62, 1.1; their compile as long as before, the classes 74.16 -> 74.14 MB. Pin
+  `AstOutlinerTest#aFlatCondOrListOrAChainOfIfsIsCutIntoAChainOfRuns`.
 - **A `let`/`let*` binding's value is a cut position** (2026-11-06; only the body was): a piece
   called where the binding stands sees what the value would, the outer scope and, under `let*`,
   the bindings before it. A big binding value had nothing to cut, so the piece wrapping its `let`

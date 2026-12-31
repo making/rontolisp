@@ -703,6 +703,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	private final Set<JavaClass> loweredLocals = new LinkedHashSet<>();
 
 	/**
+	 * Those declared in each body of the library's source ({@link #lowering}), which
+	 * {@link #lastly()} gives back with it.
+	 */
+	private final Map<Object, Set<JavaClass>> localsLowered = new HashMap<>();
+
+	/**
 	 * The anonymous classes made with {@code <>} in this pass, and what lowering each
 	 * made: the class may be lowered again against another supertype.
 	 */
@@ -1664,7 +1670,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.currentClass = generatedIn;
 			this.unit = generatedUnit;
 			lowerReached();
-			if (this.lowerings == lowered && this.classes.version() == version) {
+			if (this.lowerings == lowered && this.classes.version() == version && !lastly()) {
 				break;
 			}
 			this.generationOver = false;
@@ -2046,6 +2052,13 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		for (Object body : bodies) {
+			if (this.localsLowered.containsKey(body)) {
+				this.lastly.add(body);
+			}
+			List<Object> found = this.foundIn.remove(body);
+			if (found != null) {
+				found.forEach(this.valuesOf::remove);
+			}
 			// a sweep passes by no body given back: the next one starts at the first
 			if (body instanceof Method method) {
 				if (this.loweredMethods.remove(method)) {
@@ -2462,6 +2475,9 @@ final class JavaLowering implements JavaEmitter.Context {
 			handed(handing, given);
 		}
 		Map<Integer, Set<JavaEmitter.Naming>> namings = this.classes.namingParameters.get(method);
+		if (arguments != null && method.parameters.contains(this.stringType)) {
+			gives(method);
+		}
 		if (namings != null) {
 			new TreeMap<>(namings).forEach((index, each) -> List.copyOf(each).forEach(naming -> {
 				if (given == null) {
@@ -2711,6 +2727,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		this.dispatching.computeIfAbsent(receiver, type -> new HashMap<>())
 			.computeIfAbsent(method, call -> Collections.newSetFromMap(new IdentityHashMap<>()))
 			.add(this.effects);
+		if (method.parameters.contains(this.stringType)) {
+			gives(new Called(receiver, method));
+		}
 		Map<Method, Dispatched> methods = this.dispatched.computeIfAbsent(receiver, type -> new LinkedHashMap<>());
 		Dispatched known = methods.get(method);
 		if (known == null) {
@@ -2781,6 +2800,13 @@ final class JavaLowering implements JavaEmitter.Context {
 						reach(body);
 						for (Effects caller : callers.getOrDefault(call.getKey(), Set.of())) {
 							caller.calls.add(body);
+						}
+						Set<Object> given = this.givers.getOrDefault(new Called(type, call.getKey()), Set.of());
+						if (!given.isEmpty()) {
+							this.givers.computeIfAbsent(body, key -> new LinkedHashSet<>()).addAll(given);
+							if (this.classes.namingParameters.containsKey(body)) {
+								this.lastly.addAll(given);
+							}
 						}
 					}
 				}
@@ -3944,13 +3970,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Lowers a local or an anonymous class where it is declared, once a pass: its members
-	 * read the locals in scope there, each a slot of the class set where an instance is
-	 * made.
+	 * Lowers a local or an anonymous class where it is declared, once a pass and again
+	 * where the pass ends with a body lowered again ({@link #lastly()}): its members read
+	 * the locals in scope there, each a slot of the class set where an instance is made.
 	 */
 	private void lowerLocal(JavaClass made) {
 		this.facts.classes.put(Objects.requireNonNull(made.declaration), made);
-		if (!this.loweredLocals.add(made)) {
+		if (!lowersLocal(made)) {
 			return;
 		}
 		checkFunctional(made);
@@ -4001,6 +4027,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 	}
 
+	/** Whether a local class is still to be lowered in this pass, noting it lowered. */
+	private boolean lowersLocal(JavaClass made) {
+		Object body = lowering();
+		if (body != null) {
+			this.localsLowered.computeIfAbsent(body, key -> new LinkedHashSet<>()).add(made);
+		}
+		return this.loweredLocals.add(made);
+	}
+
 	/**
 	 * A local class and the member types declared in it, each behind its own boundary.
 	 */
@@ -4010,7 +4045,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		lowerClass(made);
 		for (JavaClass member : made.members.values()) {
 			member.isLocal = true;
-			if (this.loweredLocals.add(member)) {
+			if (lowersLocal(member)) {
 				lowerMembers(member);
 			}
 		}
@@ -7192,17 +7227,34 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public LispVal textOf(Typed value, int pos) {
 		if (value.constant() != null || !value.type().isReference() || value.type() == JavaType.Null.NULL
-				|| value.type().equals(this.stringType) || isPlain(value.type()) || textsPresent(value.type())) {
+				|| value.type().equals(this.stringType) || isPlain(value.type())) {
 			return stringOf(value, pos);
 		}
 		JavaClass type = told(value.type());
-		if (type == null || holdsObjectStrings()) {
-			return objectString(value);
+		boolean present = textsPresent(value.type());
+		LispVal text;
+		if (present) {
+			text = stringOf(value, pos);
 		}
-		LispVal form = value.form();
-		LispVal held = JavaForms.isSimple(form) ? form : temporary();
-		LispVal chosen = call("if", held, toldCall(type, ofObject("toString()"), held), string("null"));
-		return held == form ? chosen : JavaForms.let((LispSymbol) held, form, List.of(chosen));
+		else if (type == null || holdsObjectStrings()) {
+			text = objectString(value);
+		}
+		else {
+			LispVal form = value.form();
+			LispVal held = JavaForms.isSimple(form) ? form : temporary();
+			LispVal chosen = call("if", held, toldCall(type, ofObject("toString()"), held), string("null"));
+			text = held == form ? chosen : JavaForms.let((LispSymbol) held, form, List.of(chosen));
+		}
+		answers(text, textOf(type), present);
+		return text;
+	}
+
+	/**
+	 * What a text of an object is no {@code null} by: the call of {@code toString()}.
+	 * @param told the type telling the object's classes ({@link #told}), if one does
+	 */
+	private Called textOf(@Nullable JavaClass told) {
+		return new Called(told != null ? told : this.objectType.declaration(), ofObject("toString()"));
 	}
 
 	/** A value as text, as string concatenation makes it: no null (JLS 5.1.11). */
@@ -7408,13 +7460,16 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** What the values of the body being lowered are, as far as {@code null} goes. */
 	private static final class Values {
 
-		/** The calls that may answer {@code null} as far as the pass knows, by form. */
+		/**
+		 * The calls that may answer {@code null} as far as the pass knows, by form: every
+		 * one in the pass that finds which do, where a class made later can answer one.
+		 */
 		final Map<LispVal, Called> calls = new IdentityHashMap<>();
 
 		/**
-		 * The values a form's is one of that may be {@code null} as far as the pass
-		 * knows, by the form: a conditional's two, and a local's, by its variable, that
-		 * it is declared with and assigned.
+		 * The values a form's is one of that may be {@code null} as far as the pass knows
+		 * ({@link #isKnown}), by the form: a conditional's two, and a local's, by its
+		 * variable, that it is declared with and assigned.
 		 */
 		final Map<LispVal, List<LispVal>> alternatives = new IdentityHashMap<>();
 
@@ -7434,6 +7489,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * they answer.
 	 */
 	private final Map<Object, @Nullable Set<Called>> valuesOf = new IdentityHashMap<>();
+
+	/**
+	 * The keys of {@link #valuesOf} by the body of the library's source they were found
+	 * in: one lowered again finds them anew.
+	 */
+	private final Map<Object, List<Object>> foundIn = new HashMap<>();
 
 	/** The methods and the locals this pass took for ones that are no {@code null}. */
 	private final Set<Object> presenceTaken = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -7463,6 +7524,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		return form == THIS || form == RECEIVER || form instanceof LispString || this.nonNull.contains(form)
 				|| this.presentLocals.contains(form)
 				|| (form instanceof LispSymbol symbol && symbol.name().startsWith("*"));
+	}
+
+	/**
+	 * Whether a form is no {@code null} whatever the pass lowers behind it. In the pass
+	 * that finds which methods answer none, what a call answers is not known yet, nor
+	 * what is one of such values: a class made later can answer {@code null}, and a local
+	 * be assigned one. Each is noted, so that the end of the pass tells it by all of them
+	 * and the next pass finds nothing it took wrongly.
+	 */
+	private boolean isKnown(LispVal form) {
+		return isPresent(form) && (this.classes.presenceKnown
+				|| !this.values.calls.containsKey(form) && !this.values.alternatives.containsKey(form));
 	}
 
 	/**
@@ -7500,16 +7573,31 @@ final class JavaLowering implements JavaEmitter.Context {
 			return;
 		}
 		Called called = new Called(method.isStatic || method.isPrivate ? null : receiver, method);
-		if (isPresent(called, this::answersPresent)) {
+		answers(form, called, isPresent(called, this::answersPresent));
+	}
+
+	/**
+	 * Notes that a form's value is what a call answers.
+	 * @param present whether the pass knows it to be no {@code null}
+	 */
+	private void answers(LispVal form, Called called, boolean present) {
+		if (present) {
 			this.nonNull.add(form);
 		}
-		else {
+		if (!present || !this.classes.presenceKnown) {
 			this.values.calls.put(form, called);
 		}
 	}
 
 	/** Whether no body a call runs is one that answers {@code null}. */
 	private boolean isPresent(Called called, Predicate<Method> body) {
+		if (called.method().owner.absent != null) {
+			// taken out since: a statement that throws (JavaClasses.unlink)
+			return false;
+		}
+		if (called.method().isConstructor()) {
+			return true;
+		}
 		JavaClass receiver = called.receiver();
 		if (receiver == null) {
 			return body.test(called.method());
@@ -7527,7 +7615,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private void declares(Local local, @Nullable LispVal value) {
 		// one declared with no value is read behind an assignment
 		boolean present = value == null || isPresent(value);
-		this.values.alternatives.put(local.symbol(), new ArrayList<>(present ? List.of() : List.of(value)));
+		this.values.alternatives.put(local.symbol(),
+				new ArrayList<>(value == null || isKnown(value) ? List.of() : List.of(value)));
 		this.values.locals.put(local.symbol(), local.key);
 		if (present && value != null && !this.classes.assignedLocals.contains(local.key)) {
 			this.nonNull.add(local.symbol());
@@ -7545,10 +7634,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private void assigns(Local local, LispVal value) {
 		List<LispVal> held = this.values.alternatives.get(local.symbol());
-		if (held != null && !isPresent(value)) {
+		if (held != null && !isKnown(value)) {
 			held.add(value);
 		}
-		if (this.nonNull.remove(local.symbol()) && this.classes.assignedLocals.add(local.key)) {
+		boolean taken = this.nonNull.remove(local.symbol());
+		if (this.classes.assignedLocals.add(local.key) && taken) {
 			this.classes.changed();
 		}
 	}
@@ -7568,6 +7658,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * one is none for good, and the program is lowered again.
 	 */
 	private void found(Object of, List<LispVal> values) {
+		Object body = lowering();
+		if (body != null) {
+			this.foundIn.computeIfAbsent(body, key -> new ArrayList<>()).add(of);
+		}
 		Set<Called> calls = new LinkedHashSet<>();
 		boolean present = values.stream().allMatch(form -> collect(form, calls, new ArrayList<>()));
 		Set<Called> before = this.valuesOf.getOrDefault(of, Set.of());
@@ -7591,7 +7685,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @return whether they tell it
 	 */
 	private boolean collect(LispVal form, Set<Called> calls, List<LispVal> seen) {
-		if (isPresent(form)) {
+		if (this.classes.presenceKnown && isPresent(form)) {
 			return true;
 		}
 		Called called = this.values.calls.get(form);
@@ -7600,8 +7694,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			return true;
 		}
 		List<LispVal> alternatives = this.values.alternatives.get(form);
-		if (alternatives == null || seen.stream().anyMatch(each -> each == form)) {
-			return alternatives != null;
+		if (alternatives == null) {
+			return isPresent(form);
+		}
+		if (seen.stream().anyMatch(each -> each == form)) {
+			return true;
 		}
 		seen.add(form);
 		return alternatives.stream().allMatch(each -> collect(each, calls, seen));
@@ -9102,6 +9199,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** Names what a text given a field names ({@link JavaClasses#namingFields}). */
 	private void namesAssigned(Field field, @Nullable Typed value) {
+		gives(field);
 		for (JavaEmitter.Naming naming : List.copyOf(this.classes.namingFields.getOrDefault(field, Set.of()))) {
 			if (value == null) {
 				namesAny(field.owner, naming);
@@ -9175,6 +9273,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				// the assignments lowered so far noted nothing of what they give it
 				this.classes.changed();
+				this.lastly.addAll(this.givers.getOrDefault(field, Set.of()));
 			}
 			return;
 		}
@@ -9190,7 +9289,57 @@ final class JavaLowering implements JavaEmitter.Context {
 			.add(naming)) {
 			// the calls lowered so far noted nothing of what they pass there
 			this.classes.changed();
+			this.lastly.addAll(this.givers.getOrDefault(method, Set.of()));
 		}
+	}
+
+	/**
+	 * The bodies of a library this pass lowered that give a text to a parameter of each
+	 * method, called straight or through a type ({@link Called}), and to each field of
+	 * {@code String}, by the method, the call and the field.
+	 */
+	private final Map<Object, Set<Object>> givers = new HashMap<>();
+
+	/**
+	 * The bodies to lower again where the pass ends ({@link #lastly()}): those of
+	 * {@link #givers} lowered before what they give the text was found to name something,
+	 * and those lowered again whose local classes, lowered once a pass, were not.
+	 */
+	private final Set<Object> lastly = new LinkedHashSet<>();
+
+	/**
+	 * Notes the body being lowered among {@link #givers}: in a pass whose table changed,
+	 * the one a body is lowered again in.
+	 */
+	private void gives(Object to) {
+		Object giver = lowering();
+		if (giver != null && !this.unit.source().library() && this.classes.version() != this.startVersion) {
+			this.givers.computeIfAbsent(to, key -> new LinkedHashSet<>()).add(giver);
+		}
+	}
+
+	/**
+	 * Lowers again, where the pass ends, the bodies the next pass would lower otherwise
+	 * for a fact this one found behind them: what gave a text found to name something
+	 * since, what gave that one its own in turn -- a chain of them was a pass a link --,
+	 * and local classes with their bodies. Nothing else is left to find then, so what
+	 * these reach is met in the order the next pass would meet it, which the kept forms
+	 * follow.
+	 * @return whether a body was lowered again
+	 */
+	private boolean lastly() {
+		boolean again = false;
+		while (!this.lastly.isEmpty()) {
+			List<Object> bodies = List.copyOf(this.lastly);
+			this.lastly.clear();
+			for (Object body : bodies) {
+				this.loweredLocals.removeAll(Objects.requireNonNullElse(this.localsLowered.remove(body), Set.of()));
+			}
+			lowerAgain(bodies);
+			lowerReached();
+			again = true;
+		}
+		return again;
 	}
 
 	/** The fields read whose texts are what the program assigns them ({@link #names}). */
@@ -9732,12 +9881,11 @@ final class JavaLowering implements JavaEmitter.Context {
 				JavaClass type = told(receiver.type());
 				LispVal text = plain ? runtimeCall("to-string", receiver.form()) : type != null && !holdsObjectStrings()
 						? toldCall(type, ofObject(signature), receiver.form()) : objectString(receiver);
-				if (plain || textsPresent(receiver.type())) {
+				if (plain) {
 					this.nonNull.add(text);
 				}
 				else {
-					this.values.calls.put(text,
-							new Called(type != null ? type : this.objectType.declaration(), ofObject(signature)));
+					answers(text, textOf(type), textsPresent(receiver.type()));
 				}
 				return text;
 			case "equals(Object)":
@@ -12250,7 +12398,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (isPresent(whenTrue) && isPresent(whenFalse)) {
 				this.nonNull.add(form);
 			}
-			else {
+			if (!isKnown(whenTrue) || !isKnown(whenFalse)) {
 				this.values.alternatives.put(form, List.of(whenTrue, whenFalse));
 			}
 		}
@@ -28069,6 +28217,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			LispVal placed = located(form, pos);
 			LispVal answer = through == null ? placed : call("progn", through, placed);
 			boolean text = resolved.returnType().equals(this.stringType) && method.returnType.equals(this.stringType);
+			Called textOf = text ? this.values.calls.get(form) : null;
+			if (textOf != null) {
+				this.values.calls.put(answer, textOf);
+			}
 			if ((text && (isPresent(form) || (method.owner.intrinsic && !method.answersNull)))
 					|| (JavaIntrinsics.isBuilder(method.owner) && method.returnType instanceof ClassType)) {
 				this.nonNull.add(answer);
@@ -29064,6 +29216,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal valued(LispVal form, LispVal value) {
 		if (isPresent(value)) {
 			this.nonNull.add(form);
+			if (!isKnown(value)) {
+				this.values.alternatives.put(form, List.of(value));
+			}
 		}
 		if (this.nativeTexts.contains(value)) {
 			this.nativeTexts.add(form);
@@ -29276,7 +29431,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		recordConstruction(made, creation, resolved.method(), creation.arguments(), resolved.arguments());
 		LispVal instance = made(made, resolved.method(),
 				instanceArguments(made, creation.outer(), resolved.forms(), pos), pos);
-		this.nonNull.add(instance);
+		answers(instance, new Called(null, resolved.method()), true);
 		return new Typed(instance, type);
 	}
 
