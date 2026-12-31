@@ -727,9 +727,11 @@ entry's `typeReached` condition counts where the program reaches its class anywh
 JDK runs by reflection where the compiled program holds what it runs: a method the program calls,
 an instance method whose every body a call of it can run is in the program, a constructor the
 program makes with, a constant, a static field of a class the program initializes, an instance
-field. A lookup naming a member by constants (`String.class.getMethod("length")`) puts it in the
-program, as GraalVM's native image keeps what such a lookup names, and so does an entry of
-reachability metadata naming it. Any other use is refused where
+field. `String.format` and `formatted` run so only where the program also formats by a control
+the compiler cannot tell. A lookup naming a member by constants
+(`String.class.getMethod("length")`) puts it in the program, as GraalVM's native image keeps what
+such a lookup names, and so does an entry of reachability metadata naming it. Any other use is
+refused where
 the program runs (`UnsupportedOperationException`: it runs only by reflection), as is a member the
 subset's library lacks; `equals`, `hashCode` and `toString` of `Object`, and `name`, `ordinal` and
 `compareTo` of `Enum`, run wherever they are found. So jmustache finds `{{length}}` of a `String`,

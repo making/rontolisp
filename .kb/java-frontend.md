@@ -1912,7 +1912,9 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
 - **What runs (measured, decided): a member runs where the compiled program holds what it runs**
   (`inProgram`; an instance method where every body a call of it can run is lowered), and
   `Object`'s `equals`, `hashCode`, `toString` and `Enum`'s `name`, `ordinal`, `compareTo` wherever
-  found (`ALWAYS_HELD`, k89's). Rejected: every member of every held class running -- the invokers
+  found (`ALWAYS_HELD`, k89's); `String.format` and `formatted` where the program also formats by a
+  control the lowering cannot follow (below: "A text handed on names what its calls give it").
+  Rejected: every member of every held class running -- the invokers
   reached the bodies of every method of no parameter of ~90 classes in mustache and, through
   `Class`'s own, would turn on the full tables of every class, a feedback no size bound holds; and
   an instance method held where one it overrides is called, which reached
@@ -7151,6 +7153,67 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   brings its class and a builder (`printf("%5d%n", n)` 13,014 -> 7,635 B, at `size` 9,770 ->
   6,025).
 
+## A text handed on names what its calls give it (2026-12-31)
+
+**Invariant: the walk of a format holds the conversions of the texts its controls can be, and no
+others, where the lowering can follow each control to what gives it.** `Context.names(text, naming)`
+follows a parameter of any method or constructor of the program's own (`namingParameters`), a field of
+`String` (`namingFields`), `Objects.requireNonNull`'s and a tested value (`standsFor`), and for a
+control the texts a concatenation is joined of (`Naming.ofOperands`: each a text in which every
+specifier of it ends; a number and a `boolean` name nothing). A formatter's pattern and a zone's id are
+followed alike. The first parameter or field found so lowers the program again.
+
+- **What can give another text names every conversion**: a body assigning the parameter; a field
+  `public` or `protected` and not `final`; a write no assignment shows, by reflection -- a `final`
+  field's too (`fieldUse`) -- or by a field updater (`fieldUpdater`); a method or a constructor
+  reached by a reference, by the library's Java source (`List.forEach` of the program's `Consumer`)
+  or by a host (`JavaReactorExports.exports`, `JavaWitExports.exports`: one of an exported
+  interface's member class, of a resource and a wrapper too); Common Lisp loading the program
+  (`this.loaded`, which also reads no `final` field of an instance as its constant:
+  `instanceConstant`); a session.
+- **Traps.** What the library's source names is passed over as its own (`namesFormat`,
+  `namesPattern`, `namesZone`), so a text it or generated code gives the program is named from the
+  file of the method or the field (`namesAny`). A new way to write a field or to reach a method has
+  to say so -- `called(method)` with no arguments does, `reach` names nothing --, else the walk lacks
+  a conversion and refuses what a JDK formats. Test each in a program of its own: another control's
+  conversions hide it.
+- **A body its receiver chooses is given what the call passes** (`virtual`'s `passed`), a
+  lambda's too: without it one interface's `log(String, Object...)` named every conversion.
+- **Reflection adds no walk** (`inProgram`): Spring looks up `String`'s methods by computed names, which
+  held every conversion for a `String.format` nothing called; without this the rest is +144 B on
+  `hello-mvcfn-spring`. A lookup by constants (`String.class.getMethod("format", ..)`) puts the walk
+  of every conversion in (`literalMembers`, `formatsAny`).
+- Raw / gzip -9 at `size` (Spring's as they ship):
+
+  | Program | before | after |
+  |---|---|---|
+  | `log(String control, Object... args)` given `"%d items%n"` | 48,761 / 28,961 | 21,248 / 12,013 |
+  | an exception's constructor `(String control, Object... args)` | 49,403 / 29,377 | 26,170 / 14,658 |
+  | spring-di | 913,725 / 546,755 | 866,277 / 516,419 |
+  | `hello-mvcfn-spring` | 423,319 / 290,343 | 418,623 / 287,666 |
+  | `rest-controller` | 1,160,497 / 722,201 | 1,145,784 / 711,342 |
+  | the Boot Worker | 2,555,741 / 1,623,227 | 2,556,563 / 1,623,588 |
+
+- **The Boot Worker grows by where its classes are numbered, not by what it holds; accepted for what the
+  others lose.** The lowered program has the same 90,493 forms, 16,800 characters fewer, and those that
+  grew are the tables read by a class's number; six of 5,482 classes are first met elsewhere
+  (`PatternSyntaxException`, three of `Conversions`, `TemporalQueries.Question`, `ZoneChanges.Region`).
+  By elimination, not shown (measured where it was +345 B): with four of the six back in their places
+  +926 B, with the 35 `"..".formatted(..)` it compares by reference left to the walk +463 B. The cure is
+  an order of the classes that does not follow the lowering.
+- **What grows is what was refused or wrong**: a host's call of an exported method that hands on its
+  control (trapped: 36,904 -> 68,945; one of an exported interface 16,216 -> 30,542), a lookup by
+  constants of `String.format` (99,309 -> 114,763).
+- CPU at the default level, the least of seven runs in turn, wasm and the JVM: a control handed on as it
+  is, or one only the run knows, the same module; joined to a text (150,000 of `%.2f`) 1.27 -> 0.48 s and
+  2.73 -> 2.02 s; held by a field (300,000) 2.03 -> 0.71 s and 2.76 -> 1.69 s; `"..".formatted(..)` where
+  strings are compared by reference (300,000) 2.17 -> 0.15 s and 3.00 -> 0.93 s. What checks nothing reads
+  the control once, and pieces do not read it.
+- Pins: java-spec `a-control-handed-on-is-what-its-calls-give-it`,
+  `common-lisp-and-java-call-each-other` (`Label`), `a-class-is-a-value` (the lookup);
+  `JavaReactorTest` (`shown`, `plain`); `JavaWitImportTest` (`drawn`);
+  `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches`.
+
 ## The text of an object whose type tells its classes (2026-12-31)
 
 **Invariant: the text of one class's object brings no other value's.** `%string` ends in
@@ -8440,11 +8503,9 @@ constants every call of a static or private method passes; what a program prints
 Four leads, each measured first (wasm):
 
 - **A constant passed on** (taken): a pattern, template or zone id a native notes (`ofPattern`,
-  `ZoneId.of` and their kind) that is a parameter of a static or private method no body
-  assigns names what every call passes there, a capturing lambda included
-  (`JavaClasses.namingParameters`); the first such parameter, or a later assignment, lowers
-  the program again; a reference or a session names what a computed text names. A
-  constructor, an overridable instance method and a field are no such parameter. YAVI's
+  `ZoneId.of` and their kind) that is a parameter no body assigns names what every call passes
+  there, a capturing lambda included; a reference or a session names what a computed text names.
+  What is followed: "A text handed on names what its calls give it". YAVI's
   `isLocalDatePattern` is private: k43's `yavi/Event.java` 921,352 -> 848,308 by this alone.
 - **Resolving leniently** (taken): every lenient branch of `Parsed` is behind `lenients()`,
   which `withResolverStyle` answers unless its argument is a read of `STRICT` or `SMART`; a

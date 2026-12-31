@@ -222,8 +222,42 @@ final class JavaIntrinsics {
 			Map.entry(ASSERT + "ThrowableTypeAssert.as(String,Object[])", 0),
 			Map.entry(ASSERT + "NotThrownAssert.as(String,Object[])", 0));
 
+	/**
+	 * A text a format's control is joined of names the conversions it holds, where each
+	 * of its specifiers ends in it: a control of such texts holds those of each.
+	 */
+	private static final JavaEmitter.Naming FORMAT_PART = new JavaEmitter.Naming() {
+
+		@Override
+		public void name(Context lowering, @Nullable String text) {
+			lowering.namesFormat(text != null && JavaFormatControls.parts(text) != null ? text : null);
+		}
+
+		@Override
+		public JavaEmitter.Naming ofOperands() {
+			return this;
+		}
+	};
+
 	/** A format's control names the conversions it holds. */
-	static final JavaEmitter.Naming FORMAT_NAMING = (lowering, text) -> lowering.namesFormat(text);
+	static final JavaEmitter.Naming FORMAT_NAMING = new JavaEmitter.Naming() {
+
+		@Override
+		public void name(Context lowering, @Nullable String text) {
+			lowering.namesFormat(text);
+		}
+
+		@Override
+		public JavaEmitter.Naming ofOperands() {
+			return FORMAT_PART;
+		}
+	};
+
+	/** Whether a member of {@code String} writes a format of the control it is given. */
+	static boolean isFormat(JavaClass.Method method) {
+		return method.owner.intrinsic && method.owner.name.equals(STRING)
+				&& (method.name.equals("format") || method.name.equals("formatted"));
+	}
 
 	/**
 	 * The members taking a pattern of {@code MessageFormat}, by the index of the pattern:

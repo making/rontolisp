@@ -23016,7 +23016,9 @@ standalone:
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
-  # Lisp value it shows -- a native method's arguments and value included.
+  # Lisp value it shows -- a native method's arguments and value included. A format's
+  # control and a formatter's pattern Lisp gives a constructor or a method have what the
+  # Java file's own have not.
   - name: common-lisp-and-java-call-each-other
     file: main.lisp
     source: |
@@ -23054,6 +23056,9 @@ standalone:
         (format t "~a~%" (|Geometry.count(java.util.Map,java.util.List)| tally (list "a" "b" "c" "a")))
         (format t "~a ~a~%" (gethash "a" tally) (gethash "c" tally)))
       (format t "~s~%" (gethash "squares" (|Geometry.squares(int)| 3)))
+      (let ((label (|Label.new(String)| "%.2f|%1$e")))
+        (format t "~a ~a ~a~%" (|Label.own()|) (|Label.of(Object)| label 1.5d0)
+                (|Label.on(String,int)| label "EEE d" 5)))
     stdout: |
       12
       HI! 49 true Q
@@ -23079,14 +23084,38 @@ standalone:
       3 [a, c, b, a]
       2 1
       (1 4 9)
+      1 2026 1.50|1.500000e+00 Mon 5
     files:
       Geometry.java: |
+        import java.time.LocalDate;
+        import java.time.format.DateTimeFormatter;
         import java.util.ArrayList;
         import java.util.HashMap;
         import java.util.List;
         import java.util.Map;
 
         record Point(int x, int y) { }
+
+        class Label {
+            private final String control;
+
+            Label(String control) {
+                this.control = control;
+            }
+
+            String of(Object value) {
+                return String.format(control, value);
+            }
+
+            String on(String pattern, int day) {
+                return DateTimeFormatter.ofPattern(pattern).format(LocalDate.of(2026, 1, day));
+            }
+
+            static String own() {
+                Label own = new Label("%d");
+                return own.of(1) + " " + own.on("yyyy", 1);
+            }
+        }
 
         class Geometry {
             static native int square(int n);
@@ -23974,6 +24003,7 @@ standalone:
               });
               reflect("String.charAt", () -> String.class.getMethod("charAt", int.class).invoke("abc", 1));
               reflect("String.valueOf", () -> String.class.getMethod("valueOf", int.class).invoke(null, 42));
+              reflect("String.format", () -> String.class.getMethod("format", String.class, Object[].class).invoke(null, "%05d|%.2f|%h", new Object[] { 7, 1.5, "x" }));
               reflect("String.compareTo", () -> {
                   Method bridge = String.class.getMethod("compareTo", Object.class);
                   return bridge + " " + bridge.isBridge() + " " + bridge.isSynthetic() + " " + bridge.invoke("a", "b");
@@ -25286,6 +25316,7 @@ standalone:
       String.length: public int java.lang.String.length() 1 -> 4 (String)
       String.charAt: b (Character)
       String.valueOf: 42 (String)
+      String.format: 00007|1.50|78 (String)
       String.compareTo: public int java.lang.String.compareTo(java.lang.Object) true true -1 (String)
       String.missing: java.lang.NoSuchMethodException: java.lang.String.missing()
       Integer.MAX_VALUE: public static final int java.lang.Integer.MAX_VALUE -> 2147483647 (String)
@@ -52386,6 +52417,147 @@ standalone:
            2|00000000000002
               3|000000000000003
           2|11   |
+  # A control a program hands on -- to a constructor and the field it sets, a record's
+  # component, a body its receiver chooses, a text joined to others -- is what every call
+  # gives it: the format holds the conversions those name, and answers a JDK's text.
+  - name: a-control-handed-on-is-what-its-calls-give-it
+    file: Handed.java
+    source: |
+      import java.util.*;
+
+      public class Handed {
+          static abstract class Message {
+              protected final String format;
+
+              Message(String format) {
+                  this.format = Objects.requireNonNull(format, "no format");
+              }
+
+              static Message of(String format, Object one) {
+                  return new One(format, one);
+              }
+
+              static Message of(String format, Object one, Object two) {
+                  return new Two(format, one, two);
+              }
+          }
+
+          static final class One extends Message {
+              final Object one;
+
+              One(String format, Object one) {
+                  super(format);
+                  this.one = one;
+              }
+
+              @Override
+              public String toString() {
+                  return String.format(this.format, this.one);
+              }
+          }
+
+          static final class Two extends Message {
+              final Object one, two;
+
+              Two(String format, Object one, Object two) {
+                  super(format);
+                  this.one = one;
+                  this.two = two;
+              }
+
+              @Override
+              public String toString() {
+                  return String.format(this.format, this.one, this.two);
+              }
+          }
+
+          enum Unit {
+              METER("%.1f m"), FOOT("%,.0f ft"), NONE(null);
+
+              private final String format;
+
+              Unit(String format) {
+                  this.format = format;
+              }
+
+              String of(double length) {
+                  return format == null ? "none" : format.formatted(length);
+              }
+          }
+
+          record Row(String format, int cells) {
+              String of(Object... values) {
+                  return String.format("|" + format + "|" + cells + "%n", values);
+              }
+          }
+
+          interface Log {
+              void log(String control, Object... args);
+          }
+
+          static class Named implements Log {
+              private final String name;
+
+              Named(String name) {
+                  this.name = name;
+              }
+
+              @Override
+              public void log(String control, Object... args) {
+                  System.out.printf(name + ": " + control + "%n", args);
+              }
+          }
+
+          static class Loud extends Named {
+              Loud() {
+                  super("loud");
+              }
+
+              @Override
+              public void log(String control, Object... args) {
+                  super.log(control + "!", args);
+              }
+          }
+
+          static void check(boolean ok, String control, Object... args) {
+              if (!ok) {
+                  throw new IllegalStateException(String.format(control, args));
+              }
+          }
+
+          public static void main(String[] args) {
+              int n = 1;
+              System.out.println(Message.of("%d item", n) + "|" + Message.of("%2$s of %1$05d", 12, "many") + "|" + Message.of("%S", null));
+              try {
+                  System.out.println(Message.of("%d: %c", 1, true));
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+              for (Unit unit : Unit.values()) {
+                  System.out.print(unit.of(1234.56) + ";");
+              }
+              System.out.print(new Row("%-6s|%4d", 2).of("ab", 12) + new Row("%x", 1).of(255));
+              for (Log log : new Log[] {new Named("main"), new Loud()}) {
+                  log.log("%s and %b", "text", n > 0);
+              }
+              try {
+                  check(n == 1, "%d arguments", n);
+                  check(n > 1, "%d arguments of %h", n, "hi");
+              }
+              catch (IllegalStateException e) {
+                  System.out.println(e.getMessage());
+              }
+          }
+      }
+    stdout: |
+      1 item|many of 00012|NULL
+      c != java.lang.Boolean
+      1234.6 m;1,235 ft;none;|ab    |  12|2
+      |ff|1
+      main: text and true
+      loud: text and true!
+      1 arguments of d01
   # A final instance field every construction of the program sets to one constant
   # folds; a subclass's constructor, a final field written after setAccessible(true),
   # and an instance a new by reflection makes keep the field.

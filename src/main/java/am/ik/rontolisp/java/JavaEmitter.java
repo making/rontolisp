@@ -64,6 +64,14 @@ interface JavaEmitter {
 
 		void name(Context lowering, @Nullable String text);
 
+		/**
+		 * What each text one is joined of names, or {@code null} where a concatenation
+		 * names what a text computed where the program runs does.
+		 */
+		default @Nullable Naming ofOperands() {
+			return null;
+		}
+
 	}
 
 	/** A kind of argument a format the run time walks can be given. */
@@ -485,8 +493,9 @@ interface JavaEmitter {
 
 		/**
 		 * Notes what a text given where this is called names: a known one's by itself;
-		 * where it is a parameter of a static or private method that no body assigns,
-		 * what every call of the method passes; otherwise a computed one's.
+		 * where it is a parameter that no body assigns, or a field, what every call and
+		 * every assignment gives it; where it is joined, what each text it is joined of
+		 * names ({@link Naming#ofOperands}); otherwise a computed one's.
 		 */
 		void names(Typed text, Naming naming);
 
