@@ -97,7 +97,8 @@ class CompilerBinaryTest {
 
 			Path cache = this.directory.resolve("cache");
 			List<String> said = new ArrayList<>();
-			CompilerBinary build = new CompilerBinary(cache, "1.2.3", "abc1234", first, said::add, said::add);
+			CompilerBinary build = new CompilerBinary(cache, "1.2.3", "abc1234", first, "this JVM", said::add,
+					said::add);
 			assertThat(build.kept(asset, firstPublished, releases, true)).isNull();
 			assertThat(build.kept(asset, null, releases, false)).isNull();
 			assertThat(requests).hasValue(0);
@@ -120,14 +121,17 @@ class CompilerBinaryTest {
 			assertThat(build.given(kept)).isEqualTo(kept);
 			// the same sources at another commit are another build: a module that fetches
 			// carries its compiler's commit
-			assertThat(new CompilerBinary(cache, "1.2.3", "fff0000", first, said::add, said::add).given(kept)).isNull();
+			assertThat(
+					new CompilerBinary(cache, "1.2.3", "fff0000", first, "this JVM", said::add, said::add).given(kept))
+				.isNull();
 
 			// the plugin of other sources: within hours of the release's answer it asks
 			// nothing, later the file is not sent again
 			FileTime written = FileTime.fromMillis(1_000_000);
 			Files.setLastModifiedTime(kept, written);
 			FileTime hoursAgo = FileTime.from(Instant.now().minus(Duration.ofHours(7)));
-			CompilerBinary later = new CompilerBinary(cache, "1.2.3", "abc1234", second, said::add, said::add);
+			CompilerBinary later = new CompilerBinary(cache, "1.2.3", "abc1234", second, "this JVM", said::add,
+					said::add);
 			assertThat(later.given(kept)).isNull();
 			assertThat(later.kept(asset, secondPublished, releases, false)).isNull();
 			assertThat(requests).hasValue(2);
