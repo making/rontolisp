@@ -5095,8 +5095,9 @@ cases:
     # a defn a def memoizes, and a name an earlier eval defined. A JVM host routes the
     # calls of each such function through a cell the redefinition sets. A defn in a
     # body (the program's or an earlier eval's) is called, taken and redefined by a
-    # later eval through the global holding it. Oracle-identical (clj 1.12.6,
-    # 2026-10-30).
+    # later eval through the global holding it. A dispatch function calls a function
+    # reading class like any other, and a multimethod holds the one it was given.
+    # Oracle-identical (clj 1.12.6, 2026-10-30, the dispatch functions 2027-01-02).
     host: eval redefines what the program defines
     skip:
       wasm: a wasm module carries no lowering, so the verbs refuse at run time
@@ -5133,6 +5134,25 @@ cases:
       (eval '(defn rd-nested [] :redefined))
       (eval '(let [k 1] (defn rd-nested2 [] k)))
       (println (rd-call-nested) (rd-nested) (eval '(map (fn [f] (f)) [rd-nested2])))
+      (defn rd-kind [x] (class x))
+      (def rd-kinds (fn [x y] [(rd-kind x) (class y)]))
+      (defmulti rd-by-kind (fn [x] (rd-kind x)))
+      (defmethod rd-by-kind String [x] :s)
+      (defmethod rd-by-kind nil [x] :nil)
+      (defmethod rd-by-kind :new [x] :new)
+      (defmulti rd-by-kinds #(rd-kinds %1 %2))
+      (defmethod rd-by-kinds [String nil] [x y] :s-nil)
+      (defmethod rd-by-kinds [:new nil] [x y] :new-nil)
+      (defmulti rd-held rd-kind)
+      (defmethod rd-held String [x] :held)
+      (println (rd-by-kind "a") (rd-by-kind nil) (rd-by-kinds "a" nil) (rd-held "a"))
+      (eval '(defn rd-kind [x] :new))
+      (println (rd-by-kind "a") (rd-by-kind nil) (rd-by-kinds "a" nil) (rd-held "a"))
+      (defmulti rd-kept rd-kind)
+      (defmethod rd-kept :new [x] :kept)
+      (eval '(def rd-kinds (fn [x y] [String nil])))
+      (eval '(defn rd-kind [x] (class x)))
+      (println (rd-by-kind "a") (rd-by-kinds 1 2) (rd-kept "a"))
     expected: |
       2 1 (2) [:new 2] [50 60]
       75025 26
@@ -5140,6 +5160,9 @@ cases:
       :late2 :k2
       10
       :redefined :redefined (1)
+      :s :nil :s-nil :held
+      :new :new :new-nil :held
+      :s :s-nil :kept
   - name: an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars
     # The interpreter keeps one function cell per var where the program lowers as it
     # runs, so whatever replaces a root -- a defn or def below, an eval'd one, an
