@@ -42,7 +42,7 @@ final class ClojureFutureLowering {
 	/** The windowed in-order deref behind parallel `pmap`. */
 	static final String PMAP_WINDOW = "RONTOLISP::%CLOJURE-PMAP-WINDOW";
 
-	/** The promise constructor (the FUTURE producer beside the runner). */
+	/** The promise constructor (the PROMISE producer). */
 	static final String PROMISE_MAKE = "RONTOLISP::%CLOJURE-PROMISE";
 
 	/** The promise store behind the checked {@code deliver}. */
@@ -137,6 +137,7 @@ final class ClojureFutureLowering {
 	 * @return the lowered spawn
 	 */
 	static LispVal futureSpawnForm(ClojureLowering ctx, LispVal thunk) {
+		ctx.usedExInfo = true; // a failed future's deref carries its error as the cause
 		LispSymbol cell = ctx.freshTemp();
 		LispSymbol worker = ctx.freshTemp();
 		LispVal guarded = ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(),

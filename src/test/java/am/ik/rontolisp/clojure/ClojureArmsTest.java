@@ -284,11 +284,13 @@ class ClojureArmsTest {
 
 	@Test
 	void theRefusalFamilyIsMadeByAReaderOfAConditionsClass() {
-		// a catch by class, class and instance? of a condition read the class a refusal
-		// carries; a catch of Throwable, which takes every condition untested, does not
+		// a catch by class, class and instance? of a condition, and the message of the
+		// exception a failed future's deref throws, read the class a refusal carries; a
+		// catch of Throwable, which takes every condition untested, does not
 		String refusal = "(rontolisp::%clojure-illegal-argument-exception \"m\")";
 		for (String reader : List.of("(defun c%e-catches-x (c) (rontolisp::%clojure-catches c '(\"x\")))",
-				"(rontolisp::%clojure-exception-class e)", "(rontolisp::%clojure-instance-of e '(\"x\"))")) {
+				"(rontolisp::%clojure-exception-class e)", "(rontolisp::%clojure-instance-of e '(\"x\"))",
+				"(rontolisp::%clojure-future-start task cell)")) {
 			assertThat(ClojureArms.scan(read(refusal + reader), ClojureArms.Family.REFUSAL).builds()).as(reader)
 				.isTrue();
 		}
