@@ -1195,6 +1195,10 @@ class LispReaderTest {
 		LispStructLiteral literal = (LispStructLiteral) LispReader.readFromString("#1=#S(P :X #1# :Y (Z #1#))");
 		assertThat(literal.slotValues().get(0)).isSameAs(literal);
 		assertThat(((LispCons) ((LispCons) literal.slotValues().get(1)).cdr()).car()).isSameAs(literal);
+		// A template holds a labelled datum around it as a constant, before its end too.
+		LispCons around = (LispCons) LispReader.readFromString("#1=(A `(B #1#))");
+		LispCons constant = (LispCons) ((LispCons) around.toList().get(1)).toList().get(2);
+		assertThat(constant.toList().get(1)).isSameAs(around);
 		// A label that stands for nothing but itself has no datum to record.
 		assertThatThrownBy(() -> LispReader.readFromString("#1=#1#")).isInstanceOf(LispReadException.class);
 	}

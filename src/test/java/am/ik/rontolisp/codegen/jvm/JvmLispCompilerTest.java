@@ -12444,8 +12444,7 @@ class JvmLispCompilerTest {
 				;; texts the program does not spell, so it cannot know it reads them
 				(print (try (concatenate 'string "#" ".(+ 1 2)")))
 				(print (try (concatenate 'string "#1" "=(a b)")))
-				;; a backquote template is the frontend's: no symbol named by a backquote
-				(print (try "`(a ,b)"))
+				(print (try (format nil "~a(a ,b)" (code-char 96))))
 				""")).isEqualTo(
 				"""
 						"Unknown character name: #\\\\Foo"

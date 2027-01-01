@@ -74,14 +74,14 @@ final class WasmReadRuntimeBuilder {
 	record ReadCtx(int nilOffset, int emptyNameOffset, int quoteOffset, int functionOffset, boolean ehMode,
 			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, IdentitySlots identityHash,
 			int structDirBase, int structDirCount, int charNamesBase, int charNamesCount, int aokBase,
-			int pathnameLayoutAddr, Msg msgEndOfFile, Msg msgUnmatchedClose, Msg msgNothingBeforeDot,
-			Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix, Msg msgArgument, Msg msgRagged, Msg msgNested,
+			int pathnameLayoutAddr, Msg msgCharName, Msg msgRadix, Msg msgArgument, Msg msgRagged, Msg msgNested,
 			Msg msgProper, Msg msgPackedNum, Msg msgReadEval, Msg msgFeature, Msg msgLabels, Msg msgStructType,
 			Msg msgStructClassHint, Msg msgStructName, Msg msgStructEmpty, Msg msgStructOdd, Msg msgStructNoSlot,
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
 			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, ReExportTable reExports,
-			boolean clUserPristine, boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
-			Msg msgComplex, Msg msgSharp, Msg msgInvalidChar, boolean barredSlots) {
+			boolean clUserPristine, boolean ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
+			boolean readtables, boolean complexReads, Msg msgComplex, Msg msgSharp, Msg msgInvalidChar,
+			boolean barredSlots) {
 	}
 
 	/**
@@ -135,6 +135,10 @@ final class WasmReadRuntimeBuilder {
 	 * scanner rather than refused: the program defines {@code %read-guarded}
 	 * @param readEval whether a {@code #.} is recorded the same way: the program defines
 	 * the evaluator {@code %rd-evaluate} too
+	 * @param templates whether a backquote is: the program may read a template
+	 * ({@code LispNames.RD_TEMPLATE})
+	 * @param readtables whether the program reads with a readtable it can change: it
+	 * defines the reader {@code %rtr-read}
 	 * @param complexReads whether {@code #C(re im)} reads as a complex: the program is
 	 * complex-capable ({@code ComplexCapability}); elsewhere it signals
 	 * @return the reader context
@@ -143,7 +147,8 @@ final class WasmReadRuntimeBuilder {
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, IdentitySlots identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
 			ReadBaseVar readBase, int readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
-			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
+			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean templates, boolean readtables,
+			boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -241,8 +246,6 @@ final class WasmReadRuntimeBuilder {
 		return new ReadCtx(nilOffset, emptyNameOffset, quoteOffset, functionOffset, ehMode, simd, instanceTypeIndex,
 				layoutFormat, identityHash, structDirBase, structDirCount, charNamesBase, CHAR_NAMES.length, aokBase,
 				instanceTypeIndex >= 0 && pathnameAddr != null ? pathnameAddr : -1,
-				msg(st, ClosRegistry.END_OF_FILE_MESSAGE), msg(st, ReadFailure.UNMATCHED_CLOSE_MESSAGE),
-				msg(st, ReadFailure.NOTHING_BEFORE_DOT_MESSAGE), msg(st, ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE),
 				msg(st, "Unknown character name after #\\"), msg(st, "Invalid digits after #x/#o/#b/#R"),
 				msg(st, "Invalid # argument"), msg(st, "ragged array contents"),
 				msg(st, "expected a nested list in array contents"), msg(st, "array contents must be proper lists"),
@@ -260,7 +263,7 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
 				msg(st, "Package marker in uninterned symbol"), readBase, readHome, reExportTable(st, reExports),
-				clUserPristine, ownSpelling, featureGuards, readEval, complexReads,
+				clUserPristine, ownSpelling, featureGuards, readEval, templates, readtables, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
 				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"), registry.hasBarredSlot());
 	}
@@ -1236,7 +1239,14 @@ final class WasmReadRuntimeBuilder {
 		i32(w, '`');
 		w.write(Instruction.I32_EQ);
 		ifVoid(w);
-		emitErr(w, ctx, ctx.msgBackquote());
+		if (ctx.templates()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+		}
+		else {
+			emitErr(w, ctx, ctx.msgBackquote());
+		}
 		end(w);
 
 		// atom: scan + upcase the maximal symbol-char run through _rd_token (the token
@@ -3503,6 +3513,16 @@ final class WasmReadRuntimeBuilder {
 		advanceCursor(w); // skip opening quote
 		loadMem32(w, HEAP);
 		setLocal(w, HPL);
+		// the markers and, at most, the text left
+		WasmEmitHelper.emitGrowHeapTo(w, () -> {
+			getLocal(w, HPL);
+			loadMem32(w, END_ADDR);
+			w.write(Instruction.I32_ADD);
+			loadMem32(w, CURSOR);
+			w.write(Instruction.I32_SUB);
+			i32(w, 2);
+			w.write(Instruction.I32_ADD);
+		});
 		// mem[hp] = '"'
 		getLocal(w, HPL);
 		i32(w, 0x22);
@@ -4061,7 +4081,7 @@ final class WasmReadRuntimeBuilder {
 		end(w);
 	}
 
-	// === _load(path) -> t (builtin) ===
+	// === _load(path) -> t, nil, or the text left ===
 
 	/**
 	 * Opens the file named by the {@code path} string value via WASI {@code path_open}
@@ -4072,7 +4092,9 @@ final class WasmReadRuntimeBuilder {
 	 * environment. A form may read or load itself, so where the text goes on is a local's
 	 * while one runs. The text is popped behind the last form, unless a name the intern
 	 * pool had not seen lies above it. Returns {@code t}, or nil when the file could not
-	 * be opened or read (a directory opens).
+	 * be opened or read (a directory opens), or, as a string, the text from the first
+	 * datum on that this parse records a {@link ReadFailure} for: {@code %load-source}
+	 * reads on there. In a program that can change a readtable that is the whole text.
 	 */
 	static byte[] buildLoadBody(ReadCtx ctx) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -4127,11 +4149,15 @@ final class WasmReadRuntimeBuilder {
 		w.write(Instruction.CALL);
 		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PATH_OPEN);
 		setLocal(w, ERRNO);
-		// pop the staged path ; top = off
+		// pop the staged path ; next = top = off + 1, a byte left in front of the text
 		i32(w, HEAP);
 		getLocal(w, OFF);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
 		getLocal(w, OFF);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(NEXT);
 		setLocal(w, TOP);
 		getLocal(w, ERRNO);
 		w.write(Instruction.I32_EQZ);
@@ -4182,20 +4208,27 @@ final class WasmReadRuntimeBuilder {
 		emitNull(w);
 		w.write(Instruction.RETURN);
 		end(w);
-		// advance heap pointer past the file content so parsed strings allocate after it
+		// advance heap pointer past the file content, and a byte more, so parsed strings
+		// allocate after it ; top = that address
+		add(w, TOP, 1);
 		i32(w, HEAP);
 		getLocal(w, TOP);
 		w.write(Instruction.I32_STORE, 0x02, 0x00);
-		// parse + eval each top-level datum; a form the text ends inside of (an
-		// unterminated #| included) or a ')' that closes nothing is refused before
-		// anything of it is evaluated
-		getLocal(w, OFF);
-		setLocal(w, NEXT);
+		if (ctx.readtables()) {
+			emitTextLeft(w, OFF, NEXT, TOP);
+			w.write(Instruction.END);
+			return body.toByteArray();
+		}
+		// parse + eval each top-level datum
 		block(w);
 		loop(w);
-		// cursor = next ; end = top ; what a form read left there is its own
+		// cursor = next ; end = top - 1 ; what a form read left there is its own
 		storeMem32(w, CURSOR, () -> getLocal(w, NEXT));
-		storeMem32(w, END_ADDR, () -> getLocal(w, TOP));
+		storeMem32(w, END_ADDR, () -> {
+			getLocal(w, TOP);
+			i32(w, 1);
+			w.write(Instruction.I32_SUB);
+		});
 		storeMem32(w, WasmLispCompiler.READ_FAIL_ADDR, () -> i32(w, 0));
 		emitSkipWs(w, ctx);
 		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
@@ -4217,8 +4250,12 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // loop
 		end(w); // block
+		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+		ifVoid(w);
+		emitTextLeft(w, OFF, NEXT, TOP);
+		w.write(Instruction.RETURN);
+		end(w);
 		emitPopText(w, OFF, TOP);
-		emitLoadFailCheck(w, ctx);
 		// return t -- the cached symbol t from _t_sym, the same instance every
 		// other true result uses, NOT the i31 1 (the interpreter's load answers t)
 		w.write(Instruction.CALL);
@@ -4227,42 +4264,29 @@ final class WasmReadRuntimeBuilder {
 		return body.toByteArray();
 	}
 
-	/** {@code _load}'s refusal of what the reader recorded in {@code READ_FAIL_ADDR}. */
-	private static void emitLoadFailCheck(WasmWriter w, ReadCtx ctx) {
-		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
-		ifVoid(w);
-		if (ctx.featureGuards()) {
-			loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
-			i32(w, ReadFailure.FEATURE_GUARD);
-			w.write(Instruction.I32_AND);
-			ifVoid(w);
-			emitErr(w, ctx, ctx.msgFeature());
-			end(w);
-		}
-		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
+	// Pushes the text from next to the byte before top as a string, whose markers go over
+	// the byte on either side of it, and gives the text's own bytes back.
+	private static void emitTextLeft(WasmWriter w, int start, int next, int top) {
+		getLocal(w, next);
 		i32(w, 1);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgEndOfFile());
-		end(w);
-		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
-		i32(w, ReadFailure.ERROR_MASK);
-		w.write(Instruction.I32_AND);
-		i32(w, ReadFailure.NOTHING_BEFORE_DOT);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgNothingBeforeDot());
-		end(w);
-		loadMem32(w, WasmLispCompiler.READ_FAIL_ADDR);
-		i32(w, ReadFailure.ERROR_MASK);
-		w.write(Instruction.I32_AND);
-		i32(w, ReadFailure.MORE_THAN_ONE_AFTER_DOT);
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		emitErr(w, ctx, ctx.msgMoreThanOneAfterDot());
-		end(w);
-		emitErr(w, ctx, ctx.msgUnmatchedClose());
-		end(w);
+		w.write(Instruction.I32_SUB);
+		i32(w, '"');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		getLocal(w, top);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		i32(w, '"');
+		w.write(Instruction.I32_STORE8, 0x00, 0x00);
+		getLocal(w, next);
+		i32(w, 1);
+		w.write(Instruction.I32_SUB);
+		getLocal(w, top);
+		getLocal(w, next);
+		w.write(Instruction.I32_SUB);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		WasmEmitHelper.emitStrFreshCall(w);
+		emitPopText(w, start, top);
 	}
 
 	// === the # dispatch helper bodies ===

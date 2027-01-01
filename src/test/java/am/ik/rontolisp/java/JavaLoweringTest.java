@@ -2446,7 +2446,8 @@ class JavaLoweringTest {
 			.contains(
 					"(DEFUN |%jdk-methods| (|%k| |%v| |%a|) (COND ((EQL |%k| 0) (IF (= (LENGTH |%v|) 0) T :FALSE)) "
 							+ "((EQL |%k| 1) (LENGTH |%v|))))",
-					"(DEFUN |%jdk-tests| (|%k| |%v|) (COND ((EQL |%k| 0) (SIMPLE-STRING-P |%v|))))")
+					"(DEFUN |%jdk-tests| (|%k| |%v|) (DECLARE (OPTIMIZE (SPEED 0)) (TYPE (SIGNED-BYTE 31) |%k|)) "
+							+ "(COND ((EQL |%k| 0) (SIMPLE-STRING-P |%v|))))")
 			.noneMatch(form -> form.startsWith("(SETQ |%jdk-named-fields| "));
 		// What reflection answers in full is made of what the program can ask alone: a
 		// constructor looked up by its types makes the tables of constructors, not of the

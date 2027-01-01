@@ -26,7 +26,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/stress.py SOURCE OUT` | `WasmRawIntegers` with every place a number that may be one, and a second body wherever one may be: in front of the tree's classes, with `-ea -Dstress.raw=true -Dstress.split=true` |
 | `tools/gen.py OUTDIR FROM TO` | programs of functions over declared integers that hand them on every way, one a seed, each call's answer and what ran printed; `OUTDIR/rows.txt` for `tools/Rows.java` |
 | `tools/funcsizes.py PATTERN ERR...` | the functions whose names match, by their bytes in several compiles side by side: a run-time library's typed, at speed 0 and as it was |
-| `tools/vec-set.patch` | the untyped store's arms in one function, `_vec_set`, as far as they were tried |
+| `tools/tcmp.py ROUNDS A.wasm B.wasm` | two modules of `bench/store-times.lisp`, `library.lisp` or `formats.lisp` run in turn: each row's least CPU and the ratio, and whether an answer differs |
 | `tools/fn.py DUMP INDEX [FROM] [TO]` | one function's instructions, indented by frame |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
@@ -43,6 +43,8 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `bench/untyped.lisp` | what no inline path takes: arrays of six representations through one undeclared function, arithmetic over floats nothing declares, a string's characters |
 | `bench/RegexFuzz.java SEED COUNT` | random patterns over random texts, every find, group, flag, replacement and split a line: a false declaration of `regex.lisp` traps or differs from the tree without it; a JDK 25's lines but for 1.5 % (`requireEnd()` behind a search that failed, a grapheme's boundary in a region, a repeated body that took nothing), on every backend the same |
 | `bench/stores.lisp` | untyped stores of every kind of value at every kind of subscript into 16 representations, answers and messages; `bench/store-times.lisp`, what one costs by representation |
+| `bench/library.lisp`, `bench/formats.lisp` | what the library's functions whose numbers are declared cost (`search`, `subseq`, `parse-integer`, a URL's escapes), and the renderer of a computed `format` control by directive |
+| `bench/JavaMoves.java ROUNDS WHICH` | what `java.lisp` moves and searches (`rotate`, `regions`, `repeats`, `builder`, copies, sorts, `all`): a JDK's lines |
 | `bench/UniProbe.java` | 41 properties and classes over the code points, a count and a hash each: a JDK 25's lines |
 | `bench/RegexBench.java ROUNDS`, `bench/RegexCompileBench.java ROUNDS`, `bench/JavaCold.java ROUNDS WHICH` | twelve patterns searched, replaced and split; the twelve compiled; what `java.lisp` converts and scans (`parse`, `bits`, `radix`, `format`, `builder`, `text`, `all`) |
 | `bench/Misses.java` | the misses a landing takes: a null read, stored and called through, alone and several in a body, under a `try` with a `finally`, in two `try`s of one body with a `synchronized` block, in a loop, and one nothing catches; a JDK 25's lines are the expectation on every backend |

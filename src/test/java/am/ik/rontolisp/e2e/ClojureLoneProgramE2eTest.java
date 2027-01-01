@@ -28,13 +28,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.abort;
 
 /**
- * {@code subs}, {@code .substring} and {@code .charAt} take a double or ratio bound as
- * its truncation, in a program that reads no condition's class (the refusal family is
- * stripped there, so its alias of {@code subseq} is plain {@code subseq}), on the
- * interpreter, the JVM and both wasm backends. The spec corpus cannot pin this: it reads
- * classes, so its program keeps the family. Answers are clj 1.12.6's.
+ * Programs whose answer hangs on what they do not do, each compiled alone and run on the
+ * interpreter, the JVM and both wasm backends. The spec corpus cannot pin them: it is one
+ * program, which does it. Answers are clj 1.12.6's.
+ *
+ * <ul>
+ * <li>{@code subs}, {@code .substring} and {@code .charAt} take a double or ratio bound
+ * as its truncation where no condition's class is read (the refusal family is stripped
+ * there, so its alias of {@code subseq} is plain {@code subseq}).</li>
+ * <li>A multimethod finds the method a class value in a dispatch vector spells where no
+ * class chain is walked.</li>
+ * </ul>
  */
-class ClojureStringBoundE2eTest {
+class ClojureLoneProgramE2eTest {
 
 	record Program(String name, String source, String expected) {
 
@@ -70,7 +76,29 @@ class ClojureStringBoundE2eTest {
 						"[abc a ]\n"),
 				new Program("integers-and-in-loop-indexes-are-unchanged", "(def s (apply str [\"ab\" \"c\"]))"
 						+ " (println (apply str (for [i (range 3)] (subs s i (inc i)))) (.substring s 1) (.charAt s 2))",
-						"abc bc c\n"));
+						"abc bc c\n"),
+				new Program("a-class-in-a-vector-a-function-made-outside-the-defmulti-answers", """
+						(defrecord R [a])
+						(def outside (let [n 3] (fn [x] [(class x) [n (class x)]])))
+						(defmulti m outside)
+						(defmethod m [String [3 String]] [x] :string)
+						(defmethod m [R [3 R]] [x] :record)
+						(defmethod m :default [x] :default)
+						(println (m "a") (m (->R 1)) (m 1))
+						(println (= (get-method m [(class "a") [3 String]]) (get-method m [String [3 String]])))
+						""", ":string :record :default\ntrue\n"),
+				new Program("a-computed-dispatch-value-holding-a-class", """
+						(def k [String 3])
+						(def cls (class :a))
+						(defmulti m (fn [x] [(class x) 3]))
+						(defmethod m k [x] :string)
+						(defmethod m [cls 3] [x] :keyword)
+						(defmethod m :default [x] :default)
+						(println (m "a") (m :a) (m 1))
+						(defmulti conv (fn [from to] [(class from) to]))
+						(defmethod conv [clojure.lang.Keyword String] [x _] (name x))
+						(println (conv :a String))
+						""", ":string :keyword :default\na\n"));
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -99,10 +127,10 @@ class ClojureStringBoundE2eTest {
 
 	private static String interpret(String program) throws Exception {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		CliStack.call("clojure-string-bound", () -> {
+		CliStack.call("clojure-lone-program", () -> {
 			LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
 			for (LispVal form : evaluator
-				.clojureProgram(SourceLanguage.CLOJURE.read(program, Features.INTERPRETER, "bound.clj"))) {
+				.clojureProgram(SourceLanguage.CLOJURE.read(program, Features.INTERPRETER, "lone.clj"))) {
 				evaluator.eval(form);
 			}
 			return null;
@@ -111,14 +139,14 @@ class ClojureStringBoundE2eTest {
 	}
 
 	private static String runOnJvm(String program) throws Exception {
-		String name = "ClojureStringBound";
+		String name = "ClojureLoneProgram";
 		ClassLoader loader = new CompiledClasses(
 				new JvmSourceCompiler(name).sourceLanguage("clojure").compile(program, null),
-				ClojureStringBoundE2eTest.class.getClassLoader());
+				ClojureLoneProgramE2eTest.class.getClassLoader());
 		Method main = loader.loadClass(name).getMethod("main", String[].class);
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (var _ = ThreadStdio.out(out)) {
-			CliStack.call("clojure-string-bound", () -> main.invoke(null, (Object) new String[0]));
+			CliStack.call("clojure-lone-program", () -> main.invoke(null, (Object) new String[0]));
 		}
 		return out.toString(StandardCharsets.UTF_8);
 	}
@@ -133,10 +161,10 @@ class ClojureStringBoundE2eTest {
 			.runtimeFeatures(frontend.features().names())
 			.build()
 			.compile(frontend.forms());
-		Path path = Files.createTempFile(workDir, "bound", component ? "-c.wasm" : ".wasm");
+		Path path = Files.createTempFile(workDir, "lone", component ? "-c.wasm" : ".wasm");
 		Files.write(path, module);
-		Path outFile = Files.createTempFile(workDir, "bound", ".out");
-		Path errFile = Files.createTempFile(workDir, "bound", ".err");
+		Path outFile = Files.createTempFile(workDir, "lone", ".out");
+		Path errFile = Files.createTempFile(workDir, "lone", ".err");
 		Process process = new ProcessBuilder("wasmtime", "run", path.toString()).redirectOutput(outFile.toFile())
 			.redirectError(errFile.toFile())
 			.start();

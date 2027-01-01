@@ -1281,6 +1281,45 @@ public final class ClojureLowering {
 	boolean classObjectsEmitted;
 
 	/**
+	 * The multimethods with a method whose dispatch vector spells a kind's class, which
+	 * its row holds as the tag {@code class} answers in a dispatch function.
+	 */
+	final Set<String> kindElementRows = new HashSet<>();
+
+	/**
+	 * The multimethods whose dispatch vector may hold a class value, not its tag: the
+	 * dispatch function is no {@code fn} of literals and {@code class} calls
+	 * ({@link ClojureDispatchLowering#noteDispatchValue}), or {@code get-method} is
+	 * handed one.
+	 */
+	final Set<String> classValueVectors = new HashSet<>();
+
+	/**
+	 * Whether a {@code get-method} over a computed multimethod may hand any of them a
+	 * class value.
+	 */
+	boolean anyClassValueVector;
+
+	/**
+	 * Whether a method's dispatch value is computed, so its row may hold a class value.
+	 */
+	boolean computedRows;
+
+	/** Whether the session's emitted {@code isa?} reads a class value as its tag. */
+	boolean classValuesMet;
+
+	/**
+	 * Whether the search past an exact miss may meet a class value on one side and the
+	 * tag of its class on the other, which are one class: {@code isa?} then reads a class
+	 * value as its tag ({@link ClojureHierarchyLowering#basicIsaDefun}). Elsewhere the
+	 * two never meet, and the program does not pay for the reading.
+	 */
+	boolean meetsClassValues() {
+		return this.classObjects && (this.computedRows || this.anyClassValueVector && !this.kindElementRows.isEmpty()
+				|| this.kindElementRows.stream().anyMatch(this.classValueVectors::contains));
+	}
+
+	/**
 	 * The catch clauses lowered so far, each to bind the host exception a caught
 	 * {@code java:java-exception} stands for ({@link #bindCaught}).
 	 */
@@ -2634,6 +2673,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
+			this.classValuesMet = meetsClassValues();
 		}
 		if (this.usedProtocols) {
 			this.protocolsEmitted = true;
@@ -2970,6 +3010,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
+			this.classValuesMet = meetsClassValues();
 		}
 		else if (this.usedClassChains) {
 			// The class-chain readers join an earlier buffer's hierarchy runtime (their
@@ -2988,6 +3029,11 @@ public final class ClojureLowering {
 			if (!forms.isEmpty()) {
 				out.add(0, new ClojureTopLevel(forms, false));
 			}
+		}
+		else if (this.usedHierarchy && !this.classValuesMet && meetsClassValues()) {
+			// the search of an earlier buffer's runtime first meets a class value
+			out.add(0, new ClojureTopLevel(List.of(ClojureHierarchyLowering.basicIsaDefun(this)), false));
+			this.classValuesMet = true;
 		}
 		if (this.usedProtocols && (!this.protocolsEmitted || this.walkTests.size() != this.walkTestsEmitted)) {
 			// The protocol runtime travels ahead of the buffer that first needs
@@ -7320,7 +7366,7 @@ public final class ClojureLowering {
 			case "prefer-method" -> ClojureHierarchyLowering.preferMethodValue();
 			case "prefers" -> ClojureCoreLowering.prefersValue(name);
 			case "remove-all-methods" -> ClojureCoreLowering.removeAllMethodsValue(name);
-			case "get-method" -> ClojureDispatchLowering.getMethodValue();
+			case "get-method" -> ClojureDispatchLowering.getMethodValue(this);
 			case "remove-method" -> ClojureDispatchLowering.removeMethodValue();
 			case "methods" -> ClojureDispatchLowering.methodsValue();
 			case "instance?" -> ClojureDispatchLowering.instanceValue(this);

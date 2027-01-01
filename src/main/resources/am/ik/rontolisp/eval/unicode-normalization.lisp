@@ -18,8 +18,10 @@
    digits, the most significant first and each but the last offset by 32; a
    digit d is the character 48 + d, skipping the backslash."
   (let ((text (car cursor)) (i (cdr cursor)) (value 0))
+    (declare (type (signed-byte 31) i value))
     (loop
       (let* ((c (char-code (char text i))) (d (if (> c 92) (- c 49) (- c 48))))
+        (declare (type (signed-byte 31) c d))
         (setq i (+ i 1))
         (if (>= d 32)
             (setq value (+ (* value 32) (- d 32)))
@@ -51,6 +53,7 @@
    than the mapping before. A mapping's first code point is its distance from
    the first of the mapping before of its sort, canonical or compatibility,
    twice that or, below it, one less than twice the distance down."
+  (declare (optimize (speed 0)))
   (let ((properties (make-hash-table :test 'equal))
         (pairs (make-hash-table :test 'equal)))
     (let* ((text (rontolisp::%unorm-classes)) (cursor (cons text 0)) (code 0))
@@ -122,6 +125,7 @@
   "Whether a text of such code points alone is in the form already: one with
    no entry, a Hangul syllable or a composite where the form composes, one
    whose only mapping is a compatibility mapping where the form is canonical."
+  (declare (type (signed-byte 31) code))
   (if (and (>= code 44032) (<= code 55203))
       compose
       (let ((entry (gethash code properties)))
@@ -135,6 +139,7 @@
   "The composite of FIRST and SECOND, or nil: a Hangul syllable of a leading
    consonant and a vowel, or of such a syllable and a trailing consonant, by
    arithmetic; any other from the table."
+  (declare (type (signed-byte 31) first second))
   (cond ((and (>= first 4352) (< first 4371) (>= second 4449) (< second 4470))
          (+ 44032 (* 28 (+ (* 21 (- first 4352)) (- second 4449)))))
         ((and (>= first 44032) (<= first 55203) (> second 4519) (< second 4547)
@@ -156,6 +161,7 @@
         (out (svref state 2))
         (kept nil)
         (last 0))
+    (declare (type (signed-byte 31) last))
     (if (svref state 1)
         (progn
           (dolist (mark (rontolisp::%unorm-reversed (svref state 1)))
@@ -200,10 +206,12 @@
   "Feeds STATE the decomposition of CODE: the canonical one, or with COMPAT the
    compatibility one. A Hangul syllable is its two or three jamo by
    arithmetic, and itself where the form composes them again."
+  (declare (type (signed-byte 31) code))
   (if (and (>= code 44032) (<= code 55203))
       (if (svref state 3)
           (rontolisp::%unorm-feed code nil state)
           (let* ((at (- code 44032)) (trail (rem at 28)))
+            (declare (type (signed-byte 31) at trail))
             (rontolisp::%unorm-feed (+ 4352 (truncate at 588)) nil state)
             (rontolisp::%unorm-feed (+ 4449 (truncate (rem at 588) 28)) nil
                                     state)
@@ -231,6 +239,7 @@
   (let ((n (length text))
         (limit (cond (compat 160) (compose 768) (t 192)))
         (i 0))
+    (declare (type (signed-byte 31) n limit i))
     (loop
       (if (or (>= i n) (>= (char-code (char text i)) limit)) (return nil))
       (setq i (+ i 1)))

@@ -8635,6 +8635,38 @@ cases:
       T
       ((#S(RD-NODE :VAL 2 :NEXT 1) #(3 (4))) (1 2 3 4))
       (:READER-ERROR :READER-ERROR)
+  # A template a compiled program reads when it runs, by the same route: the scanner writes
+  # its backquotes and commas as marker lists, %rd-template makes the code of them. The last
+  # rows read it with a readtable of the program's own.
+  - name: runtime-read-backquote-templates
+    source: |
+      (defvar rbt-a '(1 2))
+      (defvar rbt-b 5)
+      (defun rbt-f (&rest x) (cons :f x))
+      (defun rbt-eval (strings)
+        (mapcar (lambda (s) (handler-case (eval (read-from-string s)) (reader-error () :reader-error) (end-of-file () :eof)))
+                strings))
+      (print (rbt-eval '("`(a ,rbt-b ,@rbt-a c)" "`(a . ,rbt-b)" "`(,@rbt-a . ,rbt-b)" "`,rbt-b" "`',@rbt-a" "`(a ,.(list 3) b)"
+                         "`#(a ,rbt-b #(c ,@rbt-a) \"s\")" "`(#1=(a ,rbt-b) #1#)" "(cons '#1=(x) `(#1# ,rbt-b))"
+                         "`(a #.(+ 1 2) ,(rbt-f `(b ,rbt-b)))")))
+      (print (rbt-eval '("(eval ``(a ,',rbt-b ,rbt-b))" "(eval ``(a ,,@(list 'rbt-b ''q)))" "(eval ``(a ,@,'rbt-a))"
+                         "(eval (second `(a `(b ,(list rbt-b ,rbt-b)))))")))
+      (print (rbt-eval '("`,@rbt-a" ",rbt-a" "(a ,rbt-b)" "`(a ,rbt-b" "`" "`(a ,)")))
+      (print (with-input-from-string (s "`(a ,rbt-b) `(,@rbt-a) c") (list (eval (read s)) (eval (read s)) (read s))))
+      (print (list (multiple-value-list (let ((*read-suppress* t)) (read-from-string "`(a ,@b) c")))
+                   (read-from-string "#+(or) `(a ,@b) c")))
+      (let ((*readtable* (copy-readtable nil)))
+        (set-macro-character #\! (lambda (s c) (declare (ignore c)) (list 'not (read s t nil t))))
+        (set-macro-character #\$ (get-macro-character #\`))
+        (print (rbt-eval '("`(a !,rbt-b ,!rbt-b ,@rbt-a)" "(eval (second $(a `(b ,(+ 1 ,rbt-b)))))" "`#(a ,rbt-b !nil)"
+                           "`(#1=(a ,rbt-b) #1#)" "(!,rbt-a)"))))
+    expected: |
+      ((A 5 1 2 C) (A . 5) (1 2 . 5) 5 (QUOTE 1 2) (A 3 B) #(A 5 #(C 1 2) "s") ((A 5) (A 5)) ((X) (X) 5) (A 3 (:F (B 5))))
+      ((A 5 5) (A 5 Q) (A 1 2) (B (5 5)))
+      (:READER-ERROR :READER-ERROR :READER-ERROR :EOF :EOF :READER-ERROR)
+      ((A 5) (1 2) C)
+      ((NIL 9) C)
+      ((A (NOT 5) NIL 1 2) (B 6) #(A 5 (NOT NIL)) ((A 5) (A 5)) :READER-ERROR)
   - name: read-from-string-upcase
     source: |
       (print (read-from-string "foo"))
@@ -29487,6 +29519,7 @@ cases:
     # A stream is a source too: its forms run one by one, so those before an error
     # did, it stays open at its end, and what a form leaves in *package* ends with the
     # load; *load-pathname* is what a file stream was opened with and nil otherwise.
+    # A file may hold whatever read reads: a guard, a label, a template, #. .
     # A keyword load does not take is a program-error unless :allow-other-keys is true.
     source: |
       (defun lopt-wr (path text dir ie)
@@ -29513,6 +29546,10 @@ cases:
       (print (handler-case (lopt-ld "(print :ran) (car 1) (print :never)") (type-error () :type-error)))
       (print (handler-case (lopt-ld "(print :ran) (print") ((or end-of-file reader-error) () :unreadable)))
       (print (list (lopt-ld "(setq *package* (find-package :keyword))") (eq *package* (find-package :keyword))))
+      (lopt-wr "lopt-rd.lisp" "(defmacro lopt-m (x) `(list ,x #+(or) gone #-(or) :kept))
+      (print (let ((l '(#1=(a) #1#))) (list (lopt-m 5) (eq (car l) (cadr l)) #.(+ 1 2))))
+      (print" :output :supersede)
+      (print (handler-case (load "lopt-rd.lisp") ((or end-of-file reader-error) () :unreadable)))
       (print (handler-case (load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
       (print (handler-case (funcall #'load "lopt-ok.lisp" :bogus 1) (program-error () :program-error)))
     expected: |
@@ -29531,6 +29568,8 @@ cases:
       :RAN
       :UNREADABLE
       (T NIL)
+      ((5 :KEPT) T 3)
+      :UNREADABLE
       :PROGRAM-ERROR
       :PROGRAM-ERROR
 
@@ -35028,6 +35067,25 @@ cases:
       (eval-when (:compile-toplevel :load-toplevel :execute)
         (setf *readtable* *ci-rt-standard*))
       (print (list *ci-rt-inverted* '!foo (symbol-name '[x]) (eq *readtable* *ci-rt-standard*)))
+      ;; # and the escapes under other characters, and what a failed guard skips: a list
+      ;; element by element, each reader macro's read suppressed.
+      (eval-when (:compile-toplevel :load-toplevel :execute)
+        (setf *readtable* (copy-readtable nil))
+        (set-syntax-from-char #\$ #\#)
+        (set-syntax-from-char #\! #\\)
+        (set-syntax-from-char #\% #\|)
+        (set-dispatch-macro-character #\$ #\?
+          (lambda (s c n) (declare (ignore c))
+            (let ((d (read s t nil t)))
+              (if *read-suppress* nil (list 'quote (list n d (peek-char nil s nil nil)))))))
+        (set-macro-character #\] (get-macro-character #\)))
+        (set-macro-character #\[ (lambda (s c) (declare (ignore c)) (cons 'list (read-delimited-list #\] s t)))))
+      (print (list $(1 2) $\a $x10 $2(7) $+common-lisp 1 $-common-lisp 2 $| a #| b |# |# 3 '$:foo))
+      (print (list $?abc $3?(x y) '$2A((1 2) (3 4)) "a!"b"))
+      (print (mapcar #'symbol-name '(a!bc !! %foo bar% a%b c%d 1!2 %% \a!b)))
+      (print (list #+(or) $?gone $+(or) (a $?no-such-package:b [1 "]" 2] !) %)% $|)|#) :kept))
+      (eval-when (:compile-toplevel :load-toplevel :execute)
+        (setf *readtable* *ci-rt-standard*))
     expected: |
       ((:BANG FOO) (:BANG (A B)) (:Q NIL "bar") (:Q 3 3) (1 2 3))
       (5 (:BANG X))
@@ -35036,6 +35094,10 @@ cases:
       ((:URI "http://x/") NIL T T)
       (:KEPT (:BANG IN) (4 5) (A B) (:Q 3 2) :STAYS :LAST)
       ((FOO |foo| |Foo|) !FOO "[X]" T)
+      (#(1 2) #\a 16 #(7 7) 1 3 #:FOO)
+      ((NIL ABC #\Space) (3 (X Y) #\Space) #2A((1 2) (3 4)) "a\"b")
+      ("AbC" "!" "foo bar" "Ab cD" "12" "" "ab")
+      (:KEPT)
   - name: a-reader-macro-reads-into-the-compiling-image
     source: |
       ;; compile-file reads in the image it compiles in, so what a reader macro function
@@ -35189,6 +35251,10 @@ cases:
                                           (lambda (s c) (cons :list (funcall fn s c)))))
                (ci-rr-all "\"abc\" (\"d\" (e))")))
       (print (list (ci-rr-all "!x a!b [1]") (eq *readtable* *ci-rr-table*)))
+      ;; load reads a file with it, and with what a form of the file makes of it.
+      (with-open-file (out "ci-rr.lisp" :direction :output :if-exists :supersede)
+        (write-string "(print '(a !b)) (set-macro-character #\\% (get-macro-character #\\')) (print %(c [1]))" out))
+      (let ((*readtable* (copy-readtable *ci-rr-table*))) (load "ci-rr.lisp"))
     expected: |
       ((:BANG X) (A (:BANG B)) A (:BANG B) :WHAT X A?B (:VEC 1 (:BANG 2) (3)) (:VEC) AFTER)
       ((:Q NIL X) (:Q 3 (A B)) (:K NIL #\z) (:K 12 #\a) A$KB #(1 (:BANG 2)) #((:BANG A) (:BANG A)) #'CAR #'CDR #\a #\! 255 5 5 #*101 KEPT (:BANG IN) Z)
@@ -35201,6 +35267,8 @@ cases:
       ((("ABC" "ABC" "ABC" "AbC" "xY") (12 100.0 100.0 255 255 -1/2) T T "UN") (("abc" "abc" "abc" "abc" "xy") (12 100.0 100.0 255 255 -1/2) T T "un") (("abc" "ABC" "Abc" "abC" "xY") (12 100.0 100.0 255 255 -1/2) T T "Un") (("ABC" "abc" "Abc" "abC" "xy") (12 100.0 100.0 255 255 -1/2) T T "Un"))
       ("ABC" (:LIST "D" (:LIST E)))
       ((!X A!B [1]) NIL)
+      (A (:BANG B))
+      (C (:VEC 1))
   # Shapes parenscript, jonathan, rutils (cl-redis) and trivia (typo) load through: a
   # package's own `while` beside rontolisp's, a go and a block's exit in a return-from's
   # value form, a ratio specializer, a built-in macro aliased (under a keyword too), a
@@ -48405,6 +48473,7 @@ standalone:
                     (stp '(not integer) 'number)
                     (stp '(satisfies oddp) 'number)
                     (stp '(and) 'number)
+                    ;; An enumeration is below a type when each element is of it.
                     (stp '(member 1 2) 'number)
                     (stp '(eql 1) 'number)
                     ;; An (or ...) sub is decided branch by branch ahead of an (or ...)
@@ -48417,7 +48486,7 @@ standalone:
                     (subtypep 'rational '(or ratio integer))
                     (stp 'rational '(or integer float)))))
     stdout: |
-      ((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL T T T T T NIL))
+      ((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL T T T T T T T NIL))
   # simple-vector/simple-array/simple-string are lattice EDGES, not aliases: the
   # reverse direction answers nil, as SBCL 2.2.9's does on this very program --
   # except group 3's 2nd and 4th, where base-string stays an alias because there

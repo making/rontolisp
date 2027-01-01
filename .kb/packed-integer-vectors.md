@@ -198,7 +198,9 @@ Machinery: [wasm-int-fusion.md](wasm-int-fusion.md).
 - `(setf (aref packed i) <integer tree>)` compiles the value RAW
   (`WasmIntFusionCompiler.tryCompileRaw`) and stores through `_iv_set`; in statement position
   (`WasmExprCompiler.compileForEffect`) the value is never materialized, so the hot-loop store
-  allocates NOTHING.
+  allocates NOTHING. Where the array's representation is not known and the value no tree, the store
+  is a call of `_vec_set` ([adjustable-arrays.md](adjustable-arrays.md), "What an element access
+  costs").
 - **Literal contents are one allocation** (`WasmArrayCompiler.compilePackedLiteralContents`):
   `(make-array n :element-type '(unsigned-byte w) :initial-contents (list e..))`, or a quoted
   list, of a literal `n` up to 64 whose `n` contents are integer literals the width holds is

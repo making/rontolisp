@@ -340,6 +340,15 @@ class ClojureSessionTest {
 					&& form.contains("(\"java.lang.Long\" \"java.lang.Number\""))
 			.anyMatch(form -> form.startsWith("(RONTOLISP::%CLOJURE-NOTE-VALUE-CLASSES \"exception\" ")
 					&& form.contains("\"java.lang.ArithmeticException\""));
+		// where no class is walked, the first method a class value in a dispatch vector
+		// meets makes isa? read a class value as its tag, once
+		String readsTags = "(DEFUN C%H-ISA? (|h| |child| |parent|) (LET* ((|child| (RONTOLISP::%CLOJURE-DISPATCH-KIND |child|))";
+		ClojureSession vectors = new ClojureSession();
+		assertThat(forms(vectors.read("(def h (let [n 3] (fn [x] [(class x) n]))) (defmulti g h)")))
+			.noneMatch(form -> form.startsWith(readsTags));
+		assertThat(forms(vectors.read("(defmethod g [String 3] [x] :s)"))).anyMatch(form -> form.startsWith(readsTags));
+		assertThat(forms(vectors.read("(defmethod g [clojure.lang.Keyword 3] [x] :k)")))
+			.noneMatch(form -> form.startsWith(readsTags));
 	}
 
 	@Test

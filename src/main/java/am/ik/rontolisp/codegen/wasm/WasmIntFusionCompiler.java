@@ -982,13 +982,30 @@ final class WasmIntFusionCompiler {
 		ctx.writer.write(Instruction.BR, 1);
 		ctx.writer.write(Instruction.END);
 		emitFallbacks(List.of(root), ctx);
-		int boxedSlot = ctx.allocTemp();
-		ctx.writer.write(Instruction.SET_LOCAL);
-		ctx.writer.writeUnsignedLeb128(boxedSlot);
-		WasmArrayCompiler.emitUnboxIntForStore(ctx, boxedSlot);
+		WasmArrayCompiler.emitIntLowCall(ctx.writer);
 		ctx.writer.write(Instruction.END);
 		ctx.nextI64Local = savedI64;
 		return true;
+	}
+
+	/**
+	 * Whether {@link #tryCompileRaw} makes an integer operation tree or a raw read of
+	 * {@code expr}, no literal: what a packed vector then takes with no box.
+	 * @param expr the value of a store
+	 * @param ctx the compile context
+	 * @return whether the value is raw at the speed levels
+	 */
+	static boolean storesRaw(LispVal expr, WasmLispCompiler.Ctx ctx) {
+		if (!sitesConsidered(ctx) || LispMacroExpander.containsComplex(expr)) {
+			return false;
+		}
+		Classified classified = classifyOrdered(expr, ctx,
+				site -> nodes(classify(expr, ctx, java.util.Map.of(), site, 0)));
+		if (classified == null || classified.site().leaves.size() > MAX_EXPR_LEAVES) {
+			return false;
+		}
+		Node root = classified.roots().get(0);
+		return !(root instanceof ExprLeaf) && !(root instanceof ConstLeaf) && countOps(root) <= MAX_OPS;
 	}
 
 	/**
