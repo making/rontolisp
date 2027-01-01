@@ -10501,6 +10501,11 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * Whether what is told is of a call reflection makes ({@link #reflectionTells}).
+	 */
+	private boolean reflected;
+
+	/**
 	 * {@link #tells} of a call reflection makes, which is the program's and may give any
 	 * argument.
 	 */
@@ -10512,17 +10517,21 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		JavaClasses.Unit around = this.unit;
 		this.unit = this.classes.unit(this.declared.get(0));
+		this.reflected = true;
 		try {
 			telling.tell(this, arguments);
 		}
 		finally {
+			this.reflected = false;
 			this.unit = around;
 		}
 	}
 
 	@Override
 	public void namesDatePattern(@Nullable String pattern) {
-		boolean own = this.unit.source().program();
+		// a library's framework makes any class by its constructor: what reflection gives
+		// is no sign the program writes the name of a region
+		boolean own = this.unit.source().program() && !this.reflected;
 		if (this.unit.source().library() || this.classes.everyDateLetter && !own) {
 			// the library's own calls pass on a pattern a call of the program's named
 			return;

@@ -16,18 +16,13 @@ and the JDK harness: `.todo/artefacts/k87-java-library-java-text-beyond-messagef
 (`JavaIntrinsics.TELLING`): a new member that takes a pattern tells it there. Left, by what
 programs name:
 
-## First: the names of regions in a program that names no `z`
+## First: what the date formats cost a program that names none
 
-- rest-controller, whose own source has no date format, grew 1,127,936 / 696,142 ->
-  1,131,265 / 699,643 (raw / gzip -9, 2027-01-02) when `SimpleDateFormat` came to write a
-  region's name. A program whose own source gives no such pattern is to stay as it was; what
-  answers `SimpleDateFormat.regions()` yes there is not found. Measured, each alone:
-  `JavaIntrinsics.dateRegions` without `reaches(ZONE_NAMED)` 1,131,289 / 699,801; a pattern
-  given by reflection (`JavaLowering.reflectionTells`) not counted as the program's own, the
-  same bytes. Not measured: the two together, and `JavaClasses.ownMessageComputed`. If no
-  sign holds, take the names out again (`z` of a region refused, as before).
-- Not measured with the names: spring-boot-webmvc, spring-di, the size report's Java rows and
-  the Java examples.
+- rest-controller 1,127,145 / 695,727 -> 1,127,936 / 696,142, spring-boot-webmvc
+  2,469,656 / 1,567,509 -> 2,470,373 / 1,568,009, hello-mvcfn-spring 410,461 / 281,791 ->
+  410,509 / 281,967 (raw / gzip -9, 2027-01-02) by a week year read and a message's dates
+  and times: code (817 B of rest-controller's), not data. Which functions:
+  `-Drontolisp.wasm.debug-func-sizes=true`.
 
 ## Of the date formats
 
