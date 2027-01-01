@@ -915,7 +915,9 @@ ns per iteration, wasmtime / V8:
   41 to 165 B in every program with a computed datum and arguments (2027-01-01), for what CLHS leaves undefined.
 - **Deviations kept.** A plain `type-error` `The value X is not of type CONDITION` where SBCL has a
   `simple-type-error` `X does not designate a condition class.`. A function datum signals as a string
-  holding its printed self: calling it needs a string stream in every program with a computed datum.
+  holding its printed self: calling it needs a string stream in every program with a computed datum. A slot's reader
+  is a plain function, as every generic's value is (the suite's `condition-27-reader-is-generic`; [clos.md](clos.md)).
+  No deviation: `make-condition` refuses an `(or ...)` and an `(and ...)` as SBCL does (`make-condition.3`/`.4`).
 
 ## Phase 4 -- handler-bind + the restart stack
 **Invariant: the restart system is ONE shared Lisp-level lowering in `LispMacroExpander`, identical
