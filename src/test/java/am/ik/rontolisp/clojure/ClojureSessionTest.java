@@ -514,8 +514,8 @@ class ClojureSessionTest {
 	void aBufferRequiresAProjectNamespaceAndALaterOneCallsIt() {
 		// the session reads from the working directory's source path (src without a
 		// deps.edn); the namespace loads once, with the buffer that first requires it
-		ClojureSession session = new ClojureSession(
-				new MemoryClojureFiles(Map.of("src/app/lib.clj", "(ns app.lib) (defn f [x] (inc x))")));
+		ClojureSession session = new ClojureSession(new MemoryClojureFiles(Map.of("src/app/lib.clj",
+				"(ns app.lib) (defn f [x] (inc x))", "src/app/more.clj", "(ns app.more) (defn g [x] (dec x))")));
 		session.setMacroEvaluator(ClojureMacroTime.create());
 		List<String> required = session.read("(require '[app.lib :as l])")
 			.stream()
@@ -532,6 +532,10 @@ class ClojureSessionTest {
 			.map(LispVal::print)
 			.toList();
 		assertThat(again).noneMatch(form -> form.contains("DEFUN"));
+		// one a refused buffer loaded comes with the next
+		assertThatThrownBy(() -> session.read("(do (require 'app.more) (nope))")).hasMessageContaining("nope");
+		assertThat(forms(session.read("(app.more/g 1)"))).anyMatch(form -> form.startsWith("(DEFUN |c%app.more/g|"))
+			.contains(input("(|c%app.more/g| 1)"));
 	}
 
 	@Test

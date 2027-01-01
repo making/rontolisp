@@ -3629,6 +3629,12 @@ class ClojureLoweringTest {
 		assertThat(passes.started).isEqualTo(2);
 		assertThat(passes.definitions("(DEFUN |c%ev| ")).isEqualTo(2);
 		assertThat(passes.definitions("(DEFUN |c%late| ")).isEqualTo(1);
+		// a dynamic var declared below a capture of the thread's bindings is captured
+		// all the same: no pass more where the interpreter runs the program
+		Passes captured = new Passes();
+		Clojure.program(source + " (defn conveyed [f] (future (f))) (def ^:dynamic *depth* 0)", null, () -> captured,
+				ClojureFiles.NONE, true, ClojureBoundary.NONE, true, false, null);
+		assertThat(captured.started).isEqualTo(2);
 		// a target lowering nothing as its program runs has no open pass to stop for
 		Passes closed = new Passes();
 		Clojure.read(source, null, closed);

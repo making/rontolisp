@@ -35,8 +35,13 @@ at the end of it -- a form reaches `result` by several routes (kept `eval-when` 
   backend.
 - `make-load-form-saving-slots` (prelude defun) spells that answer as data --
   `(%obj-new '<tag> 'v1 ... 'vn)` over `%obj-tag` / `%obj-slots`, and nil for the initialization form.
-  Lite: `:slot-names` ignored (every slot travels); the object is rebuilt, not
-  allocated-then-filled, so no self-reference.
+  The object is rebuilt, not allocated-then-filled, so no self-reference. A slot `:slot-names` leaves out
+  holds the unbound marker, a structure's too (SBCL 2.2.9); a name that is no slot is ignored. The variant that
+  reads `:slot-names` comes with a program spelling the keyword (`LispPreludeLibrary.savingSlotsSource`).
+- **Under the compiled `eval`** (`eval-macros.lisp`, `%eval-saved-%obj-new`): no tag answers its layout at
+  run time, so the function keeps the first object of each tag it is handed and the row copies that one
+  (`copy-structure`, then `%obj-set`). A program calling the function and running computed forms carries it:
+  +845 B wasm (`--optimize=size`, 2027-01-01, 80,472 -> 81,317); a dispatch over the program's layouts would grow with them.
 - **A method answering that form leaves the object a literal** (2026-11-06,
   `LoadFormSubstituter.staysLiteral`): its tag, its slots by identity and no init form, and every
   object its slots reach staying a literal too. The quote compilers then build the graph where it

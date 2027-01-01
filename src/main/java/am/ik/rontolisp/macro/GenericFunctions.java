@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -24,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Lisp source read with the real {@link LispReader}, like {@link MopProtocol}: the
- * compile paths prepend {@link #forms()} from
+ * compile paths prepend {@link #forms(boolean)} from
  * {@code LispMacroExpander.expandTopLevelDefinitions} when a program names the protocol
  * ({@code LispMacroExpander.usesGenericFunctionProtocol}); the interpreter evaluates the
  * same forms at the first use.
@@ -50,6 +51,18 @@ public final class GenericFunctions {
 	static final Set<String> METHOD_SET_CHANGERS = Set.of(LispNames.ADD_METHOD, LispNames.REMOVE_METHOD,
 			"ENSURE-METHOD", "%GF-STATIC-METHOD");
 
+	/**
+	 * The unqualified names a form hands a method of its own to a generic function with.
+	 */
+	static final Set<String> METHOD_ADDERS = Set.of(LispNames.ADD_METHOD, "ENSURE-METHOD");
+
+	/**
+	 * The feature {@code generic-functions.lisp} is read with for a program that adds
+	 * methods: the check of their lambda lists is behind it, so no other program carries
+	 * it.
+	 */
+	private static final String ADDS_METHODS = "rontolisp-adds-methods";
+
 	/** The {@code closer-mop} package. */
 	private static final String CLOSER_MOP = "CLOSER-MOP";
 
@@ -61,6 +74,8 @@ public final class GenericFunctions {
 	public static final List<String> ENTRY_NAMES = entryNames();
 
 	@Nullable private static volatile List<LispVal> forms;
+
+	@Nullable private static volatile List<LispVal> addingForms;
 
 	private GenericFunctions() {
 	}
@@ -104,17 +119,19 @@ public final class GenericFunctions {
 	/**
 	 * The runtime's definition forms, in definition order. Parsed once and cached; the
 	 * list is immutable.
+	 * @param addsMethods whether the program names one of {@link #METHOD_ADDERS}
 	 * @return the definitions
 	 */
-	public static List<LispVal> forms() {
-		List<LispVal> cached = forms;
+	public static List<LispVal> forms(boolean addsMethods) {
+		List<LispVal> cached = addsMethods ? addingForms : forms;
 		if (cached == null) {
-			synchronized (GenericFunctions.class) {
-				cached = forms;
-				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource()));
-					forms = cached;
-				}
+			cached = List.copyOf(LispReader.readAllFromString(readSource(),
+					addsMethods ? Features.INTERPRETER.with(List.of(ADDS_METHODS)) : Features.INTERPRETER));
+			if (addsMethods) {
+				addingForms = cached;
+			}
+			else {
+				forms = cached;
 			}
 		}
 		return cached;

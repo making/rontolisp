@@ -1,8 +1,10 @@
 package am.ik.rontolisp.macro;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -15,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SpecialDeclarations;
 import org.jspecify.annotations.Nullable;
 
@@ -187,6 +190,14 @@ public final class MacroCallShapes {
 		 * second its lambda list.
 		 */
 		DEFINED_FUNCTION(null),
+		/** The same, the lambda list without defaults and ahead of options. */
+		DEFINED_GENERIC(null),
+		/** The first argument is the name of a function a method can be of. */
+		DEFINED_METHOD(null),
+		/**
+		 * The first argument is the symbol of a method combination, ahead of its form.
+		 */
+		DEFINED_METHOD_COMBINATION(null),
 		/** The first argument is the symbol of a macro, the second its lambda list. */
 		DEFINED_MACRO("%EVAL-DEFINED-MACRO-P"),
 		/** The same, the name a function's. */
@@ -266,8 +277,9 @@ public final class MacroCallShapes {
 				}
 				case NAME -> isSymbol(first);
 				case VARIABLE -> isVariable(first);
-				case SLOTS, ACCESSORS, CORRECTED_PLACES, CONTROL, DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_MACRO,
-						DEFINED_COMPILER_MACRO, DEFINED_STORE, DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
+				case SLOTS, ACCESSORS, CORRECTED_PLACES, CONTROL, DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_GENERIC,
+						DEFINED_METHOD, DEFINED_METHOD_COMBINATION, DEFINED_MACRO, DEFINED_COMPILER_MACRO,
+						DEFINED_STORE, DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
 					true;
 			};
 			if (!fits) {
@@ -281,6 +293,13 @@ public final class MacroCallShapes {
 				case DEFINED_VARIABLE -> isVariable(first) ? null : misnamed(first);
 				case DEFINED_FUNCTION ->
 					functionName(first) instanceof LispSymbol ? lambdaList(second, false) : misnamed(first);
+				case DEFINED_GENERIC -> {
+					Problem problem = functionName(first) instanceof LispSymbol ? operator(form, first)
+							: misnamed(first);
+					yield problem == null ? generic(form, rest) : problem;
+				}
+				case DEFINED_METHOD -> operator(form, first);
+				case DEFINED_METHOD_COMBINATION -> combination(form);
 				case DEFINED_MACRO -> first instanceof LispSymbol ? lambdaList(second, true) : misnamed(first);
 				case DEFINED_COMPILER_MACRO ->
 					functionName(first) instanceof LispSymbol ? lambdaList(second, true) : misnamed(first);
@@ -309,6 +328,18 @@ public final class MacroCallShapes {
 
 		private static Problem misnamed(LispVal name) {
 			return Problem.simple("Malformed name: " + name.print());
+		}
+
+		/**
+		 * What is wrong with a generic function, or a method of one, of the name of a
+		 * standard macro or special operator (CLHS {@code defgeneric}): the operator
+		 * takes every call of the name.
+		 */
+		private static @Nullable Problem operator(LispCons form, LispVal name) {
+			return name instanceof LispSymbol symbol && PackageRegistry.isStandardOperatorName(symbol.name()) ? Problem
+				.program(
+						((LispSymbol) form.car()).name() + ": " + name.print() + " names a macro or a special operator")
+					: null;
 		}
 
 		/** What is wrong with the slots, or accessors, of variables. */
@@ -346,6 +377,78 @@ public final class MacroCallShapes {
 		private static @Nullable Problem lambdaList(LispVal list, boolean macro) {
 			return (list instanceof LispCons || list instanceof LispNil) && isLambdaList(list, macro) ? null
 					: Problem.program("Malformed lambda list: " + list.print());
+		}
+
+		/**
+		 * What is wrong with a generic function's lambda list and options (CLHS
+		 * {@code defgeneric}): an option but {@code :method} and {@code declare} written
+		 * twice, an unknown one, an argument precedence order that is not each required
+		 * parameter once.
+		 * @param form the definition
+		 * @param rest its arguments from the lambda list on
+		 */
+		private static @Nullable Problem generic(LispCons form, LispVal rest) {
+			String operator = ((LispSymbol) form.car()).name();
+			if (!(rest instanceof LispCons shape)) {
+				return Problem.program(ClosRegistry.arityMessage(operator, 2, UNBOUNDED, form.properLength() - 1));
+			}
+			Problem problem = genericLambdaList(shape.car());
+			Set<String> written = new HashSet<>();
+			LispVal cursor = shape.cdr();
+			for (; problem == null && cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				String key = isClause(cell.car()) && ((LispCons) cell.car()).car() instanceof LispSymbol option
+						? option.unqualifiedName() : "";
+				problem = switch (key) {
+					case ":METHOD", LispNames.DECLARE -> null;
+					case ":ARGUMENT-PRECEDENCE-ORDER", ":DOCUMENTATION", ":GENERIC-FUNCTION-CLASS", ":METHOD-CLASS",
+							":METHOD-COMBINATION" ->
+						!written.add(key)
+								? Problem.program(operator + ": the option " + key + " appears more than once")
+								: option(operator, key, (LispCons) cell.car(), shape.car());
+					default -> Problem.program(operator + " option is not supported: " + cell.car().print());
+				};
+			}
+			return problem;
+		}
+
+		private static @Nullable Problem option(String operator, String key, LispCons option, LispVal lambdaList) {
+			List<LispVal> values = option.toList().subList(1, option.toList().size());
+			boolean fits = switch (key) {
+				case ":ARGUMENT-PRECEDENCE-ORDER" -> {
+					Set<LispVal> required = new HashSet<>();
+					for (LispVal cursor = lambdaList; cursor instanceof LispCons cell
+							&& !((LispSymbol) cell.car()).isLambdaListKeyword(); cursor = cell.cdr()) {
+						required.add(cell.car());
+					}
+					yield values.size() == required.size() && new HashSet<>(values).equals(required);
+				}
+				case ":METHOD-COMBINATION" -> !values.isEmpty() && values.get(0) instanceof LispSymbol;
+				default -> values.size() == 1;
+			};
+			return fits ? null : Problem.program(operator + ": malformed option: " + option.print());
+		}
+
+		/** What is wrong with a method combination's short form or its long one. */
+		private static @Nullable Problem combination(LispCons form) {
+			try {
+				MethodCombinations.expander(form);
+				return null;
+			}
+			catch (IllegalArgumentException malformed) {
+				return Problem.program(Objects.requireNonNull(malformed.getMessage()));
+			}
+		}
+
+		/** What is wrong with a lambda list whose parameters take no default. */
+		private static @Nullable Problem genericLambdaList(LispVal list) {
+			Problem problem = lambdaList(list, false);
+			for (LispVal cursor = list; problem == null && cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (cell.car() instanceof LispCons parameter && parameter.cdr() instanceof LispCons
+						|| cell.car() instanceof LispSymbol keyword && LispNames.LAMBDA_AUX.equals(keyword.name())) {
+					problem = Problem.program("Malformed lambda list of a generic function: " + list.print());
+				}
+			}
+			return problem;
 		}
 
 		/** What is wrong with definitions, the lambda list the second element of each. */
@@ -624,7 +727,10 @@ public final class MacroCallShapes {
 		pieces(pieces, Pieces.NAME, LispNames.BLOCK, LispNames.RETURN_FROM);
 		pieces(pieces, Pieces.VARIABLE, LispNames.DEFINE_SYMBOL_MACRO);
 		pieces(pieces, Pieces.DEFINED_VARIABLE, LispNames.DEFCONSTANT, LispNames.DEFPARAMETER, LispNames.DEFVAR);
-		pieces(pieces, Pieces.DEFINED_FUNCTION, LispNames.DEFGENERIC, LispNames.DEFUN);
+		pieces(pieces, Pieces.DEFINED_FUNCTION, LispNames.DEFUN);
+		pieces(pieces, Pieces.DEFINED_GENERIC, LispNames.DEFGENERIC);
+		pieces(pieces, Pieces.DEFINED_METHOD, LispNames.DEFMETHOD);
+		pieces(pieces, Pieces.DEFINED_METHOD_COMBINATION, LispNames.DEFINE_METHOD_COMBINATION);
 		pieces(pieces, Pieces.DEFINED_MACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_SETF_EXPANDER,
 				LispNames.DEFMACRO, LispNames.DEFTYPE);
 		pieces(pieces, Pieces.DEFINED_COMPILER_MACRO, LispNames.DEFINE_COMPILER_MACRO);

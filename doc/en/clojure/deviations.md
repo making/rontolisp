@@ -414,7 +414,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   name is not: it defines the var where it stands). A program that may make such a call as
   it runs -- the call itself, or
   the verb taken as a value or as a var -- lowers open, like a session, so its protocols
-  dispatch through the class walk and a name it only declares stays open. A call in a macro
+  dispatch through the class walk and a name it only declares stays open. On the interpreter
+  such a program lowers a `go` block a dependency's jar holds (`clojure.core.async`'s own
+  functions, say) when a form first names the function around it: a form this front end does
+  not take is refused there, and not at all in a function nothing names. A call in a macro
   body, or in a function only macro bodies call, runs while the program lowers and opens it
   only where the program also expands macros as it runs or takes that macro's var; a verb
   taken out of a namespace's mapping (`@(get (ns-map 'user) 'eval)`) never opens it, so

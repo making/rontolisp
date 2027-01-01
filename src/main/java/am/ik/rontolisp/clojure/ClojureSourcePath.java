@@ -50,11 +50,12 @@ final class ClojureSourcePath {
 	 * ({@link ClojureBuiltinNamespaces}) rather than the project's
 	 * @param port why the file is the namespace's ClojureScript port rather than its
 	 * {@code .clj}, or {@code null} for a Clojure file
+	 * @param archived whether it was read from a dependency's jar
 	 */
-	record Found(String path, String resource, String text, boolean builtin, @Nullable Port port) {
+	record Found(String path, String resource, String text, boolean builtin, @Nullable Port port, boolean archived) {
 
 		Found(String path, String resource, String text, boolean builtin) {
-			this(path, resource, text, builtin, null);
+			this(path, resource, text, builtin, null, false);
 		}
 
 	}
@@ -313,7 +314,7 @@ final class ClojureSourcePath {
 				return null;
 			}
 			String text = this.files.readArchiveEntry(root.path(), relative);
-			return text == null ? null : new Found(root.path() + "!/" + relative, relative, text, false);
+			return text == null ? null : new Found(root.path() + "!/" + relative, relative, text, false, null, true);
 		}
 		String path = this.files.resolve(root.path(), relative);
 		String text = this.files.read(path);
@@ -343,7 +344,7 @@ final class ClojureSourcePath {
 			String missing = ClojureHostClasses.missingSupertype(imported);
 			if (missing != null) {
 				return new Found(script.path(), script.resource(), script.text(), false,
-						new Port(clojure.resource(), imported, missing));
+						new Port(clojure.resource(), imported, missing), script.archived());
 			}
 		}
 		return clojure;

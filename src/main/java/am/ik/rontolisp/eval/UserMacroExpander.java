@@ -731,7 +731,8 @@ public final class UserMacroExpander {
 				// zero-parameter deftype -- the shape the compilers' own registry pass
 				// understands, so a bare use of the type name (ironclad's
 				// simple-octet-vector in an etypecase) resolves on every backend.
-				LispVal folded = macroEval.foldDeftype(deftype);
+				LispVal folded = LispMacroExpander.standardTypeRefusal(deftype) == null ? macroEval.foldDeftype(deftype)
+						: null;
 				if (folded != null && hasLiteral(folded) && deftype.toList().get(1) instanceof LispSymbol typeName) {
 					emit(requalifyShadowedClNames(properList(List.of(new LispSymbol(LispNames.DEFTYPE), typeName,
 							LispNil.INSTANCE, properList(List.of(ReaderSymbols.QUOTE, folded)))), macroEval));
@@ -803,7 +804,7 @@ public final class UserMacroExpander {
 				LispVal registered = registerNestedDefinitions(expanded, macroEval,
 						UserMacroExpander::isMethodCombinationDefinition, definition -> {
 							if (macroEval.consumedDefinitions() == null) {
-								emit(macroEval.methodCombinationMarker(definition));
+								emit(emitted(macroEval.methodCombinationMarker(definition)));
 							}
 						});
 				// A run that is printed keeps the definition where it stands, as it
@@ -1273,6 +1274,10 @@ public final class UserMacroExpander {
 			// registry (stripDefmacroDefinitions): the combination is registered here
 			// already, and the marker names no function.
 			if (isOperator(form, MethodCombinations.MARKER)) {
+				return;
+			}
+			if (isOperator(form, LispNames.PROGN) && form instanceof LispCons cons && cons.isProperList()) {
+				cons.toList().stream().skip(1).forEach(this::evalAtCompileTime);
 				return;
 			}
 			try {

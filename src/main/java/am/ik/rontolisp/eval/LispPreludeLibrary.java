@@ -26,6 +26,7 @@ import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.TerminalDesignators;
+import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
@@ -7702,13 +7703,17 @@ public final class LispPreludeLibrary {
 	 * @param typeName the source of {@code %printed-type-name}
 	 * ({@link #printedTypeNameSource})
 	 * @param slotKeys how the slot keys of its layouts print
+	 * @param namesSavedSlots whether it can name the slots
+	 * {@code make-load-form-saving-slots} saves
+	 * @param runsSavingForms whether its {@code eval} is to run the form that answers
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
-			boolean makesPackages, String typeName, LispLayout.Keys slotKeys) {
+			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
+			boolean runsSavingForms) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH);
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7724,7 +7729,8 @@ public final class LispPreludeLibrary {
 						.filter(name -> tellsTheWideForm(name, spelled))
 						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
 					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
-					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys());
+					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
+					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7757,6 +7763,10 @@ public final class LispPreludeLibrary {
 				source = String.valueOf(source == null ? SOURCES.get(key) : source)
 					.replace(LispNames.LAMBDA_ALLOW_OTHER_KEYS.toLowerCase(java.util.Locale.ROOT), "");
 			}
+			if ((this.namesSavedSlots || this.runsSavingForms) && LispNames.MAKE_LOAD_FORM_SAVING_SLOTS.equals(key)) {
+				source = savingSlotsSource(String.valueOf(source == null ? SOURCES.get(key) : source),
+						this.namesSavedSlots, this.runsSavingForms);
+			}
 			return source;
 		}
 
@@ -7772,6 +7782,35 @@ public final class LispPreludeLibrary {
 					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
+	}
+
+	/**
+	 * {@code make-load-form-saving-slots} for a program that names the slots to save,
+	 * every other of which stays unbound (a structure's too, as in SBCL), and for one
+	 * whose {@code eval} is to run the answer: it copies the object ({@code
+	 * eval-macros.lisp}).
+	 */
+	private static String savingSlotsSource(String source, boolean named, boolean evaluated) {
+		String parameter = "&key slot-names environment)";
+		String ignored = "(declare (ignore slot-names environment))";
+		String values = "(%obj-slots object)";
+		if (!source.contains(parameter) || !source.contains(ignored) || !source.contains(values)) {
+			throw new IllegalStateException("make-load-form-saving-slots lost what its variants change");
+		}
+		String declared = named ? "(declare (ignore environment))" : ignored;
+		String out = source.replace(ignored, evaluated ? declared + " (%eval-saved-layout object)" : declared);
+		return !named ? out
+				: out.replace(parameter, "&key (slot-names nil %mlfss-named) environment)").replace(values, """
+						(if %mlfss-named
+						    (let ((%mlfss-kept (mapcar (lambda (%mlfss-n) (%obj-slot-index object %mlfss-n))
+						                               slot-names))
+						          (%mlfss-i -1))
+						      (mapcar (lambda (%mlfss-s)
+						                (setq %mlfss-i (+ %mlfss-i 1))
+						                (if (member %mlfss-i %mlfss-kept) %mlfss-s (%obj-new '|%class-%UNBOUND%|)))
+						              (%obj-slots object)))
+						    (%obj-slots object))
+						""");
 	}
 
 	/**

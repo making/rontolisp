@@ -8,6 +8,7 @@ import java.lang.classfile.constantpool.StringEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1247,7 +1248,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * package they come from imports nothing, which is what makes the output run with no
 	 * rontolisp jar on the classpath ({@code .kb/jvm-export.md}). Valid after
 	 * {@link #compile}.
-	 * @return each file's path within an output tree (or jar), mapped to its bytes
+	 * @return each file's path within an output tree (or jar), mapped to its bytes, a
+	 * class ahead of the ones extending it
 	 */
 	public Map<String, byte[]> runtimeClassFiles() {
 		if (!this.needsHandleRuntime && !this.needsHttpRuntime && !this.needsFetchRuntime && !this.needsAsyncRuntime
@@ -1340,7 +1342,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				files.putAll(JvmHttpHandlerRuntimeBuilder.warRuntimeClassFiles());
 			}
 		}
-		return Map.copyOf(files);
+		return Collections.unmodifiableMap(files);
 	}
 
 	@Override

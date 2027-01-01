@@ -22060,8 +22060,11 @@ class LispEvaluatorTest {
 				(list (handler-case (slot-value (make-instance 'ms-box) 'nope)
 				        (error (e) (princ-to-string e)))
 				      (handler-case (setf (slot-value (make-instance 'ms-box) 'nope) 3)
+				        (error (e) (princ-to-string e)))
+				      (handler-case (slot-boundp (make-instance 'ms-box) 'nope)
 				        (error (e) (princ-to-string e))))
-				""").print()).isEqualTo("(\"The slot NOPE is missing\" \"The slot NOPE is missing\")");
+				""").print())
+			.isEqualTo("(\"The slot NOPE is missing\" \"The slot NOPE is missing\" \"The slot NOPE is missing\")");
 	}
 
 	@Test

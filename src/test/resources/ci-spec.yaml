@@ -13978,7 +13978,6 @@ cases:
       14
       #S(CI-LIT-PKG::LIT-PT :X CI-LIT-PKG::LIT-FOO)
   - name: make-load-form-literal-object
-    sbcl: 'implementation-dependent: creation form make-load-form-saving-slots returns'
     source: |
       ;; CLHS 3.2.4.4: an object a macro splices into its own expansion is dumped
       ;; through its own make-load-form method, not by structure -- which is the only
@@ -14002,9 +14001,29 @@ cases:
       (defparameter *mlf-pt* (make-mlf-pt :x 3 :y "four"))
       (defmacro mlf-splice-pt () *mlf-pt*)
       (defmacro mlf-splice-pts () `'(,*mlf-pt* ,(make-mlf-pt :x *mlf-pt*)))
-      (print (multiple-value-list (make-load-form *mlf-pt*)))
       (print (list (mlf-pt-x (mlf-splice-pt)) (mlf-pt-y (mlf-splice-pt))
                    (eq (first (mlf-splice-pts)) (mlf-pt-x (second (mlf-splice-pts))))))
+      ;; Its forms evaluated as a loader does, the creation form and then the
+      ;; initialization form over what that made: a slot the caller does not name, or
+      ;; unbound in the object, is unbound, and one that no object has is no slot to save.
+      (defclass mlf-parts () ((a :initarg :a) (b :initarg :b) (c :initarg :c) (d :allocation :class :initform 9)))
+      (defun mlf-rebuilt (object &rest options)
+        (multiple-value-bind (creation initialization) (apply #'make-load-form-saving-slots object options)
+          (let ((new (eval creation)))
+            (eval (subst new object initialization))
+            (and (not (eq new object)) (eq (class-of new) (class-of object)) new))))
+      (defun mlf-slots (object)
+        (mapcar (lambda (slot) (and (slot-boundp object slot) (slot-value object slot))) '(a b c d)))
+      (print (list (mlf-pt-y (mlf-rebuilt *mlf-pt*)) (mlf-pt-x (mlf-rebuilt *mlf-pt* :slot-names '(x)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2 :c 3) :slot-names '(a c none)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2) :slot-names nil))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :c "3") :environment nil))))
+      ;; A method leaves out the slot nothing can spell.
+      (defclass mlf-kept () ((name :initarg :name) (cache :initarg :cache)))
+      (defmethod make-load-form ((k mlf-kept) &optional env)
+        (make-load-form-saving-slots k :slot-names '(name) :environment env))
+      (defmacro mlf-splice-kept () (make-instance 'mlf-kept :name "kept" :cache (make-hash-table)))
+      (print (slot-value (mlf-splice-kept) 'name))
       ;; A class of another package holding an object only its own method makes: the
       ;; tag its creation form quotes carries the package's name, which is no package
       ;; qualifier (coalton's source-file). The package has a cons of its own (coalton's
@@ -14036,8 +14055,9 @@ cases:
       (in-package :cl-user)
     expected: |
       "dumped"
-      ((%OBJ-NEW '|%struct-MLF-PT| '3 '"four") NIL)
       (3 "four" T)
+      ("four" 3 (1 NIL 3 9) (NIL NIL NIL 9) (1 NIL "3" 9))
+      "kept"
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
   - name: setf-function-definitions
@@ -14760,6 +14780,27 @@ cases:
                (program-error () :program-error)))
       (print (handler-case (eval '(defclass clos-dup-bad3 () ((s :initarg :a)) (:default-initargs :a 1 :a 2)))
                (program-error () :program-error)))
+      ;; So are the malformed options of a defgeneric, and a type or an operator the
+      ;; standard names is not the program's to define (CLHS 11.1.2.1.2): it stays what
+      ;; it is.
+      (defmacro clos-mc-defined (form)
+        `(handler-case (progn ,form :defined) (program-error () :program-error) (error () :error)))
+      (print (list (clos-mc-defined (defgeneric clos-mc-bad (x y) (:argument-precedence-order x)))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x) (:documentation "a") (:documentation "b")))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x) (:unknown-option nil)))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x &optional (y 1))))
+                   (clos-mc-defined (defgeneric clos-mc-good (x &optional (y)) (:argument-precedence-order x)
+                                      (declare (optimize speed)) (declare (optimize safety))))))
+      (print (mapcar (lambda (result) (not (eq result :defined)))
+                     (list (clos-mc-defined (defclass integer () ()))
+                           (clos-mc-defined (define-condition type-error () ()))
+                           (clos-mc-defined (defstruct (hash-table (:conc-name clos-mc-)) a))
+                           (clos-mc-defined (deftype symbol () 'string))
+                           (clos-mc-defined (defgeneric when (x)))
+                           (clos-mc-defined (defmethod if ((x integer)) x)))))
+      (defgeneric clos-mc-typed (x) (:method ((x integer)) :integer) (:method ((x hash-table)) :hash-table)
+        (:method (x) :other))
+      (print (list (clos-mc-typed 1) (clos-mc-typed (make-hash-table)) (clos-mc-typed "s") (typep "s" 'symbol)))
     expected: |
       (:AROUND :DONE T)
       (:BEFORE-DOG :BEFORE-ANIMAL :PRIMARY-DOG :PRIMARY-ANIMAL :AFTER-ANIMAL :AFTER-DOG)
@@ -14772,6 +14813,9 @@ cases:
       :PROGRAM-ERROR
       :PROGRAM-ERROR
       :PROGRAM-ERROR
+      (:PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :DEFINED)
+      (T T T T T T)
+      (:INTEGER :HASH-TABLE :OTHER NIL)
   - name: pathname-family-and-broadcast-streams
     source: |
       ;; The pathname DECOMPOSITION rule: the LAST dot separates the type, and a
@@ -22038,7 +22082,7 @@ cases:
                      (eq (class-of lbr-p) (find-class 'lbr-pt))
                      (eq (class-of 42) (find-class 'integer))
                      (%class-designator lbr-p)))
-        (print (list (slot-boundp lbr-p 'lbr-x) (slot-boundp lbr-p 'lbr-z)))
+        (print (slot-boundp lbr-p 'lbr-x))
         (slot-makunbound lbr-p 'lbr-x)
         (print (slot-boundp lbr-p 'lbr-x)))
       (handler-case (error "lbr ~a" 7)
@@ -22060,14 +22104,13 @@ cases:
       (INTEGER STRING NULL BOOLEAN)
       (INTEGER STRING)
       (LBR-PT T T |%class-LBR-PT|)
-      (T NIL)
+      T
       NIL
       "lbr 7"
       NIL
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
-    sbcl: 'deviation: slot-boundp of no slot answers nil'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -22081,17 +22124,22 @@ cases:
       (defun rtd-st (rtd-a rtd-b) (subtypep rtd-a rtd-b))
       (print (list (rtd-st 'integer 'number) (rtd-st 'string 'integer) (rtd-st 'rtd-parse-error 'error)))
       (defclass rtd-pt () ((rtd-x :initarg :rtd-x :type integer) (rtd-y :initarg :rtd-y :type list)))
+      ;; A slot the object does not have is an error to slot-boundp, with-slots reads none.
+      (defmacro rtd-asked (form) `(handler-case ,form (error () :missing)))
       (let ((rtd-p (make-instance 'rtd-pt :rtd-x 5 :rtd-y nil)))
         (dolist (rtd-name '(rtd-x rtd-y))
           (print (list rtd-name (slot-value rtd-p rtd-name) (slot-boundp rtd-p rtd-name)
-                       (slot-boundp 42 rtd-name))))
-        (print (mapcar (lambda (rtd-name) (slot-boundp rtd-p rtd-name)) (list 'rtd-x 'rtd-line :rtd-x))))
+                       (rtd-asked (slot-boundp 42 rtd-name)))))
+        (print (mapcar (lambda (rtd-name) (rtd-asked (slot-boundp rtd-p rtd-name))) (list 'rtd-x 'rtd-line :rtd-x)))
+        (print (list (rtd-asked (slot-boundp rtd-p 'rtd-line)) (rtd-asked (slot-boundp rtd-p 'rtd-none))
+                     (rtd-asked (slot-boundp 42 'rtd-x)) (with-slots (rtd-x rtd-line) rtd-p rtd-x))))
     expected: |
       :RTD-CAUGHT
       (T NIL T)
-      (RTD-X 5 T NIL)
-      (RTD-Y NIL T NIL)
-      (T NIL NIL)
+      (RTD-X 5 T :MISSING)
+      (RTD-Y NIL T :MISSING)
+      (T :MISSING :MISSING)
+      (:MISSING :MISSING :MISSING 5)
   - name: read-time-eval-residue
     source: |
       (defvar +rte-six+ #.(* 2 3))
@@ -25776,8 +25824,9 @@ cases:
                      (eq (class-of dog) class)
                      (slot-value dog 'name)
                      (typep dog 'fcm-animal)))
-        (setf (find-class 'fcm-dog) class)
-        (print (eq (find-class 'fcm-dog) class)))
+        (let ((asked 0))
+          (setf (find-class 'fcm-dog (incf asked)) class)
+          (print (list asked (eq (find-class 'fcm-dog) class)))))
       (defclass fcm-again () ((x :initform 1 :reader fcm-x)))
       (fcm-forget 'fcm-again)
       (print (find-class 'fcm-again nil))
@@ -25798,7 +25847,7 @@ cases:
       (T FCM-DOG T T 42)
       (T NIL T T T NIL T T T T)
       (NIL :SIGNALED FCM-DOG T "rex" T)
-      T
+      (1 T)
       NIL
       (FCM-AGAIN 2)
       NIL
@@ -25998,6 +26047,42 @@ cases:
       (defmethod dmc-u ((x number)) :number)
       (defmethod dmc-v (x) x)
       (print (list *dmc-times* (dmc-m 1) (dmc-m 1.5) *dmc-last* (dmc-u 1) (dmc-v 1)))
+      ;; One a handler-case guards, in a package that only uses cl; every section of an
+      ;; :arguments lambda list, matched to the generic's by section.
+      (defpackage :ci-dmc (:use :cl))
+      (in-package :ci-dmc)
+      (handler-case
+          (define-method-combination collect () ((methods *))
+            (:arguments a &optional (b :none b-given) &rest r &key ((:zed z) (list a b)) &aux (x (list z)))
+            `(list ,a ,b ,b-given ,r ,z ,x ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+        (error () (print :refused)))
+      (defgeneric three (p q &optional s &key zed) (:method-combination collect))
+      (defmethod three (p q &optional s &key zed) (list p q s zed))
+      (print (list (three 1 2) (three 1 2 3) (three 1 2 3 :zed 4)))
+      (defgeneric none () (:method-combination collect))
+      (defmethod none () :none)
+      (print (none))
+      ;; Two methods of one group with the same specializers, an order that is none, an
+      ;; unknown combination and a malformed definition are errors.
+      (define-method-combination both () ((firsts (:a)) (others * :order (car (list :most-specific-last))))
+        `(list ,@(mapcar (lambda (m) `(call-method ,m)) (append firsts others))))
+      (defgeneric ordered (x) (:method-combination both))
+      (defmethod ordered :a ((x integer)) :a)
+      (defmethod ordered :b ((x integer)) :b)
+      (defmethod ordered :b ((x number)) :number)
+      (defgeneric pair (x) (:method-combination both))
+      (defmethod pair :b ((x integer)) :b)
+      (defmethod pair :c ((x integer)) :c)
+      (define-method-combination by-order (order) ((methods * :order order))
+        `(list ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+      (defgeneric disordered (x) (:method-combination by-order :sideways))
+      (defmethod disordered (x) x)
+      (print (mapcar (lambda (call) (handler-case (funcall call) (error () :refused)))
+                     (list (lambda () (ordered 1)) (lambda () (pair 1)) (lambda () (disordered 1))
+                           (lambda () (defgeneric unknown (x) (:method-combination no-such-combination)))
+                           (lambda () (define-method-combination odd :operator))
+                           (lambda () (define-method-combination grouped () ((methods)))))))
+      (in-package :cl-user)
     expected: |
       ((22 9) (:AROUND-A :A :AFTER-A))
       ((230 105) (:AROUND-C :AROUND-A :BEFORE-B :A :B :AFTER-A :AFTER-B))
@@ -26017,6 +26102,9 @@ cases:
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
       (DMC-TIMES 6 3 DMC-LAST (:NONE :NUMBER :INTEGER) ("closed" 1))
+      ((1 :NONE NIL NIL (1 :NONE) ((1 :NONE)) (1 2 NIL NIL)) (1 3 T NIL (1 3) ((1 3)) (1 2 3 NIL)) (1 3 T (:ZED 4) 4 (4) (1 2 3 4)))
+      (NIL :NONE NIL NIL (NIL :NONE) ((NIL :NONE)) :NONE)
+      ((:A :NUMBER :B) :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
   - name: built-in-class-is-a-metaclass
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -28932,6 +29020,16 @@ cases:
                        (handler-case (progn (change-class x 'clsurf-to) :changed) (error () :refused)))
                      (list (make-instance 'clsurf-kept) (make-clsurf-struct) (make-condition 'simple-error)
                            5 (list 1 2) "string" 'symbol #'car)))
+      ;; An initialization argument a call writes is a symbol and a value.
+      (print (let ((class 'clsurf-to))
+               (mapcar (lambda (thunk)
+                         (handler-case (progn (funcall thunk) :made) (program-error () :malformed)))
+                       (list (lambda () (make-instance 'clsurf-to :a))
+                             (lambda () (make-instance class :a))
+                             (lambda () (make-instance 'clsurf-to '(a) 1))
+                             (lambda () (change-class (make-instance 'clsurf-kept) 'clsurf-to :a))
+                             (lambda () (change-class (make-instance 'clsurf-kept) class '(a) 1))
+                             (lambda () (make-instance class :a 1))))))
     expected: |
       (CLSURF-SUB 1 42 7)
       (:T 42 1 NIL)
@@ -28944,6 +29042,7 @@ cases:
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
       (:CHANGED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
+      (:MALFORMED :MALFORMED :MALFORMED :MALFORMED :MALFORMED :MADE)
   - name: clos-slot-options-and-metaobject-types
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -49263,6 +49362,19 @@ standalone:
                      (eq (closer-mop:slot-definition-name
                           (first (closer-mop:class-slots (class-of cell))))
                          'sap-other::v))))
+      ;; A slot the class does not have asks slot-missing, and none of the four generics.
+      (defmethod slot-missing ((class sap-meta) object name operation &optional (new nil new-p))
+        (push (if new-p (list name operation new) (list name operation)) *sap-log*)
+        :missing)
+      (let ((p (make-instance 'sap-point :x 1)) (name 'sap-none))
+        (setq *sap-log* nil)
+        (print (list (slot-value p 'sap-none) (slot-value p name) (setf (slot-value p name) 5)
+                     (slot-boundp p 'sap-none) (slot-boundp p name) (eq (slot-makunbound p name) p)))
+        (print (reverse *sap-log*))
+        ;; with-slots reads what its body reads.
+        (setq *sap-log* nil)
+        (print (with-slots (x sap-none) p x))
+        (print *sap-log*))
     stdout: |
       ((:WRITE X 1) :BOUNDP (:WRITE Y 2))
       (10 20 T)
@@ -49270,6 +49382,10 @@ standalone:
       (NIL (:UNBOUND X) 1 1)
       ((:READ X) (:READ Y) :BOUNDP (:WRITE X 3) (:WRITE Y 4) (:READ X) (:READ Y) :MAKUNBOUND :BOUNDP (:READ X))
       (50 T)
+      (:MISSING :MISSING 5 T T T)
+      ((SAP-NONE SLOT-VALUE) (SAP-NONE SLOT-VALUE) (SAP-NONE SETF 5) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-MAKUNBOUND))
+      10
+      ((:READ X))
   - name: slot-access-generics-called-with-no-method
     source: |
       ;; A program calling the slot-access protocol's generics has them with their system
@@ -49701,6 +49817,28 @@ standalone:
                      (handler-case (add-method (ensure-generic-function 'gfp-only)
                                                (find-method *gfp-over* nil '(integer)))
                        (error () :signaled)))))
+      ;; A method's lambda list is congruent with the generic's, which has no method to
+      ;; compare: the last defgeneric's, whatever the metaobject was made with.
+      (defun gfp-added (gf lambda-list)
+        (handler-case
+            (progn
+              (add-method gf
+                          (make-instance 'standard-method :lambda-list lambda-list :qualifiers ()
+                                         :specializers (loop for parameter in lambda-list
+                                                             until (member parameter lambda-list-keywords)
+                                                             collect (find-class 'integer))
+                                         :function (constantly :added)))
+              (funcall gf 1))
+          (program-error () :incongruent)))
+      (defgeneric gfp-keyed (x &key a))
+      (print (mapcar (lambda (lambda-list) (gfp-added #'gfp-keyed lambda-list))
+                     '((x y) (x &optional a) (x) (x &key b) (x &key b (a 1)) (x &key &allow-other-keys) (x &rest a))))
+      (defgeneric gfp-rekeyed (x &key a) (:generic-function-class standard-generic-function)
+        (:method ((x symbol) &key a) (list a)))
+      (find-method #'gfp-rekeyed '() (list (find-class 'symbol)))
+      (defgeneric gfp-rekeyed (x) (:generic-function-class standard-generic-function)
+        (:method ((x symbol)) :symbol))
+      (print (list (gfp-added #'gfp-rekeyed '(x)) (gfp-rekeyed 'a)))
       ;; The classes below integer, float and the sequence classes are classes too.
       (defgeneric gfp-narrow (x))
       (defmethod gfp-narrow ((x integer)) (list :integer))
@@ -49802,14 +49940,22 @@ standalone:
         (setq *gfp-ran* nil)
         (print (list (multiple-value-list (funcall (car entry) 1)) (multiple-value-list (funcall (car entry) 2))
                      (reverse *gfp-ran*))))
-      ;; Under one define-method-combination defined the change takes effect or signals.
+      ;; Under one define-method-combination defined a call the change is for takes it or
+      ;; signals, any other is what it was.
       (define-method-combination gfp-chained () ((methods (gfp-chained) :required t))
         `(list ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
       (defgeneric gfp-defined (x) (:method-combination gfp-chained))
       (defmethod gfp-defined gfp-chained ((x integer)) :integer)
       (defmethod gfp-defined gfp-chained ((x number)) :number)
-      (let ((refused (handler-case (progn (gfp-take #'gfp-defined 'integer 'gfp-chained) nil) (error () t))))
-        (print (equal (gfp-defined 1) (if refused '(:integer :number) '(:number)))))
+      (gfp-take #'gfp-defined 'integer 'gfp-chained)
+      (print (list (if (member (handler-case (gfp-defined 1) (error () :signaled)) '((:number) :signaled) :test #'equal)
+                       t
+                       nil)
+                   (gfp-defined 1.5)))
+      ;; The first method on an initialization generic once the protocol is there.
+      (defclass gfp-again () ((n :initarg :n :initform 0 :accessor gfp-again-n)))
+      (defmethod reinitialize-instance :after ((object gfp-again) &key) (incf (gfp-again-n object)))
+      (print (gfp-again-n (reinitialize-instance (make-instance 'gfp-again :n 1) :n 2)))
     stdout: |
       ((:DOG :ANIMAL "rex") (:ANIMAL "cat"))
       (9 16 :ZERO GFP-AREA 2 T T)
@@ -49834,6 +49980,8 @@ standalone:
       (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
       ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
       ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      (:INCONGRUENT :INCONGRUENT :INCONGRUENT :INCONGRUENT :ADDED :ADDED :ADDED)
+      (:ADDED :SYMBOL)
       ((((NIL (FIXNUM)) (NIL (INTEGER))) (:FIXNUM :INTEGER)) (((NIL (DOUBLE-FLOAT)) (NIL (FLOAT))) (:DOUBLE-FLOAT :FLOAT)) (((NIL (SIMPLE-VECTOR)) (NIL (VECTOR))) (:SIMPLE-VECTOR :VECTOR)) (((NIL (VECTOR))) (:VECTOR)))
       ((:VECTOR) NIL)
       ((:SIMPLE-VECTOR :VECTOR) (:FIXNUM :INTEGER) (:DOUBLE-FLOAT :FLOAT))
@@ -49850,7 +49998,8 @@ standalone:
       ((NIL) (1 2) (NIL T :T))
       ((1 2) (T) (NIL :T T))
       ((1 2) (1 2) (NIL :T T :T))
-      T
+      (T (:NUMBER))
+      3
   # Alone: it names neither find-method nor compute-applicable-methods, so the compiled
   # program has no table of its defmethods' methods.
   - name: methods-added-and-removed-without-a-method-table

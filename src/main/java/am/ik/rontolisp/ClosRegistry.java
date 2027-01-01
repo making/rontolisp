@@ -4544,6 +4544,18 @@ public final class ClosRegistry {
 	}
 
 	/**
+	 * Whether a symbol names a type the standard defines (CLHS Figure 4-2). A program may
+	 * not define it: the consequences are undefined (CLHS 11.1.2.1.2).
+	 * @param name the symbol
+	 * @return whether it is {@code cl}'s symbol of such a type
+	 */
+	public static boolean namesStandardType(LispSymbol name) {
+		String member = name.standardTypeName();
+		return PackageRegistry.isClSymbol(member)
+				&& (UNREGISTERED_TYPE_NAMES.contains(member) || CONDITION_CLASS_NAMES.contains(member));
+	}
+
+	/**
 	 * Whether a name, bare or {@code cl}-qualified, is one of {@code cl}'s built-in
 	 * classes ({@link #BUILTIN_CLASS_NAMES}, {@link #FIND_CLASS_ONLY_CLASS_NAMES}).
 	 * @param name the class name as spelled

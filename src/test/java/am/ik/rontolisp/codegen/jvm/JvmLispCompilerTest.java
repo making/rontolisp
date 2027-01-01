@@ -10159,10 +10159,11 @@ class JvmLispCompilerTest {
 		// unbound-slot.
 		assertThat(compileAndRun("(defclass sb-pt () ((x :initarg :x) (y :initform 9)))"
 				+ " (let ((p (make-instance 'sb-pt)))" + " (print (slot-boundp p 'x)) (print (slot-boundp p 'y))"
-				+ " (print (slot-boundp p 'sb-absent))" + " (setf (slot-value p 'x) 1) (print (slot-boundp p 'x))"
+				+ " (print (handler-case (slot-boundp p 'sb-absent) (error (e) (princ-to-string e))))"
+				+ " (setf (slot-value p 'x) 1) (print (slot-boundp p 'x))"
 				+ " (slot-makunbound p 'x) (print (slot-boundp p 'x))"
 				+ " (print (handler-case (slot-value p 'x) (unbound-slot (e) (list :unbound (slot-value e 'name))))))"))
-			.isEqualTo("NIL\nT\nNIL\nT\nNIL\n(:UNBOUND X)");
+			.isEqualTo("NIL\nT\n\"The slot SB-ABSENT is missing\"\nT\nNIL\n(:UNBOUND X)");
 	}
 
 	@Test

@@ -1030,6 +1030,9 @@ final class ClojureVarLowering {
 		if (kind == ClojureLowering.Kind.MACRO) {
 			return ClojureMacroLowering.programMacroRoot(ctx, key);
 		}
+		if (ctx.late != null && ctx.late.waits(key)) {
+			return ctx.late.rootOf(key);
+		}
 		if (kind == ClojureLowering.Kind.FUNCTION) {
 			LispSymbol fn = ctx.defnCounts.getOrDefault(key, 0) > 1 ? ctx.currentDefnSym(key)
 					: ClojureLowering.varSym(key);

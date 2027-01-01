@@ -3003,6 +3003,31 @@
 ;; The one object an expansion makes is the readtable of with-standard-io-syntax.
 (defun %eval-row-%obj-new (args env) '(copy-readtable nil))
 
+;; What make-load-form-saving-slots answers is one too. No tag answers its layout at run
+;; time: such an object is a copy of one of its tag the operator was handed.
+(defvar %eval-saved-layouts% nil)
+
+(defun %eval-saved-layout (object)
+  (let ((tag (%obj-tag object)))
+    (if (assoc tag %eval-saved-layouts%)
+        nil
+        (setq %eval-saved-layouts%
+              (cons (cons tag object) %eval-saved-layouts%)))))
+
+(defun %eval-saved-%obj-new (args env)
+  (list '%eval-saved-object (car args) (cons 'list (cdr args))))
+
+(defun %eval-saved-object (tag values)
+  (let ((object (copy-structure (cdr (assoc tag %eval-saved-layouts%)))) (i 0))
+    (dolist (value values object)
+      (%obj-set object i value)
+      (setq i (+ i 1)))))
+
+(defun %eval-saved-or-made-%obj-new (args env)
+  (if (eq (cadr (car args)) '%readtable)
+      (%eval-row-%obj-new args env)
+      (%eval-saved-%obj-new args env)))
+
 ;; The message of a wrong count is a call with the counts, any other a string.
 (defun %eval-row-%program-error (args env)
   (let ((message (car args)))

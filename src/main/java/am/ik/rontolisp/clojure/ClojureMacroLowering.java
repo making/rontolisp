@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.IntPredicate;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -345,6 +346,10 @@ final class ClojureMacroLowering {
 		}
 		List<LispVal> forms = new ArrayList<>();
 		for (ClojureLowering.MacroFlagWrite write : writes) {
+			if (ctx.late != null) {
+				int slash = write.key().indexOf('/');
+				ctx.late.changing(write.key().substring(0, slash), write.key().substring(slash + 1));
+			}
 			if (ctx.globals.get(write.key()) != ClojureLowering.Kind.MACRO) {
 				// a definition since the flag replaced the kind and the metadata: the
 				// tracking is stale, so a flag this write clears restores nothing
@@ -2070,7 +2075,10 @@ final class ClojureMacroLowering {
 				ClojureNamespaceLowering.loadMapped(ctx, name);
 				ctx.macroBodyDepth++;
 				try {
-					return ctx.detached(() -> ClojureNamespaceLowering.mappingPartOfNamed(ctx, verb, name, part));
+					Supplier<LispVal> mapping = () -> ctx
+						.detached(() -> ClojureNamespaceLowering.mappingPartOfNamed(ctx, verb, name, part));
+					// a var it lists is named by whoever takes it out
+					return ctx.late == null ? mapping.get() : ctx.late.asking(mapping);
 				}
 				finally {
 					ctx.macroBodyDepth--;

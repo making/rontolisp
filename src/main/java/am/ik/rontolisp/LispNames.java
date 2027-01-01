@@ -6005,6 +6005,12 @@ public final class LispNames {
 	public static final String SLOT_PROTOCOL_BOUNDP = "%SLOT-PROTOCOL-BOUNDP";
 
 	/**
+	 * {@code (%slot-protocol-held-p obj name)}: {@link #SLOT_HELD_P_INTERNAL} through the
+	 * protocol.
+	 */
+	public static final String SLOT_PROTOCOL_HELD_P = "%SLOT-PROTOCOL-HELD-P";
+
+	/**
 	 * {@code (%slot-protocol-makunbound obj name)}: a makunbound through the protocol.
 	 */
 	public static final String SLOT_PROTOCOL_MAKUNBOUND = "%SLOT-PROTOCOL-MAKUNBOUND";
@@ -12297,6 +12303,14 @@ public final class LispNames {
 	 * {@link #SLOT_READ_INTERNAL}.
 	 */
 	public static final String SLOT_BOUND_P_INTERNAL = "%SLOT-BOUND-P";
+
+	/**
+	 * The internal {@code (%slot-held-p obj 'slot)}: {@code slot-boundp}, but nil where
+	 * the instance has no such slot. What {@code with-slots} asks on entry, where CL
+	 * reads nothing, and the library where every instance has the slot: it carries no
+	 * report.
+	 */
+	public static final String SLOT_HELD_P_INTERNAL = "%SLOT-HELD-P";
 
 	/**
 	 * The internal {@code (%struct-type-error value "OPERATOR" 'type)} signal: a
