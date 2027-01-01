@@ -6724,9 +6724,10 @@ measured programs.
   (155,029 B of wasm). `Thread.sleep` of a negative `Duration` is no sleep, of zero one an
   interrupt ends (measured).
 - **`java.text.MessageFormat`** (a `Format` since k87: "java.text: DecimalFormat, NumberFormat,
-  ChoiceFormat and a message's number and choice types") takes argument indexes with or
-  without a format type; date, time, list and the `java.time` types are refused by name when
-  the pattern is read (`deviations.md`).
+  ChoiceFormat and a message's number and choice types"; its dates and times:
+  "java.text: SimpleDateFormat, ..") takes argument indexes with or without a format type;
+  list and the `java.time` types are refused by name when the pattern is read
+  (`deviations.md`).
   What the specification leaves open -- the refusals' words (`negative argument number: `), the
   largest index (10,000), the quotes `toPattern` writes, how a number with no type prints -- is
   a JDK 25's answers to a grid (printed by the four backends but for the refused types and `1e23` / `2e23`). A number with no
@@ -8226,7 +8227,7 @@ prose.
   constants into every message.
 - **The questions** (`JavaIntrinsics`): `MessageFormat.typed()` is answered by whether a
   pattern of the program can name `number` or `choice`: a constant given to a member of
-  `MESSAGE_PATTERNS` (MessageFormat's constructors, `applyPattern`, `format`; `Logger.log` and
+  `TELLING` (MessageFormat's constructors, `applyPattern`, `format`; `Logger.log` and
   `logp` with parameters) names its types (`JavaLowering.namesMessageType`, a closed argument's
   type of either case), a computed one or a call of `LogRecord.setParameters` all of them; the
   library's own calls pass on what a call of the program named. A type no call gives (a JUnit
@@ -8240,22 +8241,23 @@ prose.
 - **A JDK as the harness of the library**: the item compiled the library's `java.text` files
   as a patch of `java.base` (`javac --patch-module`), the natives stubbed, so that every probe
   ran against them in seconds; the four backends were checked after.
-- Not there (the item's rest, `.todo/k87`): MessageFormat's date and time types,
+- Not there (the item's rest, `.todo/k87`): MessageFormat's list and `java.time` types,
   `MessageFormat.parse`, `CompactNumberFormat`, strict reading, `BreakIterator`, `Collator`,
   the character iterators, `AttributedString`, `formatToCharacterIterator`. The date formats:
   the next section.
 - Pins: java-spec `standalone:` `numbers-are-written-read-and-chosen-by-the-formats-of-java-text`;
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the three
-  questions); `RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot` (a date
-  type refused by name).
+  questions); `RontoLispCliStreamsTest#aJavaFileRunsCompilesAndIsRefusedWhereItCannot` (a type
+  refused by name).
 
 ## java.text: SimpleDateFormat, DateFormatSymbols, DateFormat's factories (2026-12-25, k87)
 
 **Invariant: a `SimpleDateFormat` writes and reads a date as JDK 25 does in the five
 locales, on the four backends, through the format's `Calendar`; a program naming none of it
 is byte-identical, and one naming it holds no `DecimalFormat` unless it asks for the number
-format, and no check of a calendar that is not lenient unless it reaches
-`Calendar.setLenient`.** Provenance: the letters, their presentations, the quoting and the
+format, no check of a calendar that is not lenient unless it reaches `Calendar.setLenient`,
+and of the week years, the zones, the words and the century of two digits what its date
+patterns can name.** Provenance: the letters, their presentations, the quoting and the
 year of two digits are the class's documentation; every other rule is a JDK 25's answer to a
 probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/` (its
 `README.md` maps each probe to what it settled).
@@ -8296,6 +8298,19 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   of seven locales' are equal). `SimpleDateFormat` compares and copies itself: through
   `DateFormat`'s members a null number format would cost every `DateFormat` of a program's
   own a check (+56 B).
+- **A message's dates** (`MessageFormat`'s types `date` and `time`, a `Date` of no type;
+  `MessageDates.java`): who pays is three questions. `dated()`: a constant pattern names one
+  of the types (its style tells its letters), or one is computed and a message may be given a
+  date. `moments()`: a message may be given a date, which is
+  `JavaLowering.hands` having seen a `Date` passed on as something that does not say it is one
+  (an argument, an assignment, an answer, a cast, an array's element) -- not one a text is
+  joined with, a member of `Objects`, an `equals`. "The program makes a `Date`" was too wide:
+  every Spring context makes one for its start (`AbstractApplicationContext`), and spring-di
+  grew 10.8 KB by the format and the calendar. `dates()`, for the pattern written back: either,
+  or a format set in a program that makes a `SimpleDateFormat`. A message's types by reflection
+  are not counted, as before: refused where it runs (spring-di lists MessageFormat's members,
+  17.6 KB of number formats). A message of `{0,date,..}` is 143,299 / 71,838 B of Preview 1,
+  one given a `Date` 132,699 / 69,598, one of numbers and texts 54,667 as before (2027-01-02).
 - **A calendar that is not lenient** (`Calendar.strict()`, REACHES `Calendar.setLenient`;
   `StrictCalendar.java`): `GregorianCalendar.computeTime` refuses a field the program set
   (`order > 1`) outside `getMinimum` .. `getMaximum` by its name, a day October 1582 lacks,
@@ -8308,8 +8323,24 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
 - **The week year** (`GregorianCalendar.getWeekYear`) is the year, one more where the first
   week holds days of December, one less where January's days are of a week above the sixth:
   every day of the years 1 to 9999 in eleven week pairs (`Edges3.java`, 40,172,649 days). A
-  JDK's of an earlier year follows no rule found (refused); `setWeekDate`, and so `Y` read,
-  is refused.
+  JDK's of an earlier year follows no rule found (refused, and so are the weeks of one and a
+  week date there not lenient).
+- **A week date** (`setWeekDate`; `WeekModel2.java`, 1,000,000 cases) is the first day of the
+  week year's week 1 and weeks of seven days from it, straight over October 1582: not what
+  the three fields set name there. It computes every field at once. `Y` read is the last
+  thing a reading tells the calendar, dropped where a `y` was read after it.
+- **What a date pattern names decides what a program holds** (`JavaIntrinsics.DATE_LETTERS`:
+  `weekYears` `Y`; `zones` `z Z X`; `words` `G E a` and three or more of `M L`, or symbols
+  made; `centuries` a year of one letter or two in a program that reads dates, or what tells
+  the century's start). `JavaIntrinsics.TELLING` says what each call tells: a pattern its
+  letters, a style those of its patterns in every locale, a computed or a localized pattern
+  every letter. Beside them `Calendar.pending()` (a program that sets and clears no field
+  holds no `computeTime`) and `Calendar.offsets()` (one that cannot set an offset field none
+  of its reading). **Trap: a call reaches its telling by every route that gives an argument**:
+  a call, a creation, `super(..)`, an anonymous class, a reference, reflection
+  (`reflectionTells`, noted as the program's; but a message's types, which are refused where
+  untold); one missed writes a wrong text silently. Each
+  question stands alone in its `if` (Traps of `Calendar.strict()` above).
 - **Sizes** (2026-12-25, raw / gzip -9 B). Byte-identical: `Hello` (Preview 1, component,
   class), `examples/java/shop` (the three), `examples/java/http/Server.java` (component,
   `--no-wasi`), spring-di at `--optimize=size` (1,185,849 / 643,945), a calendar that sets no
@@ -8344,7 +8375,8 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   `GregorianCalendar.computeTime` or the format's reading.
 - Refused or not there: `.todo/k87`. Pins: java-spec `standalone:`
   `a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone` (`strict`, `formats`,
-  `reading`, `members`, `names`; `image:` holds what is refused or not read);
+  `weeks`, `reading`, `members`, `names`, `messages`; `image:` holds what is refused or not
+  read);
   `JavaLoweringTest#theLibraryIsJavaSourceLoweredAsFarAsTheProgramReaches` (the two
   questions), `#theLibrarysSourceIsJavaAJdkCompiles`; `JavaJdkMembersTest`.
 
