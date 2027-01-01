@@ -131,13 +131,19 @@ runtime, so most causes coincide; measure a fix on both.
 | `objects`, others: `change-class.error.4`, `make-instance.error.2`, `defgeneric.34`, `defgeneric.error.22`, `setf-class-name.2` | 5 | 5 | `.todo/n66` |
 | `pprint-logical-block.error.*`: a `:prefix` that is no string shows a Java `NullPointerException` on the JVM and TRAPS on wasm; the stream `nil` of `pprint-indent`, `pprint-newline` and `pprint-tab` | 9 | 9 | `.todo/041` |
 | `loop.4.7`/`.4.8`/`.5.error.3`/`.4`: `macroexpand` at run time | 4 | 4 | stays out |
-| `misc.162`/`.176` | 2 | 2 | none: find the causes first |
+| `misc.162`: a `labels` function of a form built at run time has an `&optional` parameter | 1 | 1 | stays out (`doc/en/guides/eval-limitations.md`) |
+| `misc.176`: a `return-from` in the default of an `&optional` parameter, in a lambda `compile` is handed quoted, leaves the block with two values more than its own (below) | 1 | 1 | `.todo/n66` |
 | `most-positive-fixnum` at run time (`case.5`, `incf.9`, `function.17`, ...) | 11 | 0 | decided |
 | `print.backquote.random.12`, a random row | 1 | 0 | none |
 | one each: `make-package.error.1` (the compile registers a literal name, so the first call never conflicts), `string.fold.1`, `load-pathname.1`, `load-truename.1`, `warn.14`; `adjust-array.basest.11`/`.string.11` on the JVM; `apply.4`, `misc.253a` and `listen.7` (`listen` refuses a file stream) on wasm | 8 | 7 | `.todo/n66` |
 
 The other way round, `make-symbol.6` and `copy-symbol.4`/`.5` pass compiled and fail on the interpreter:
 `.todo/156`.
+
+`misc.176` in one line, `(5 NIL NIL)` for `(5)`: `(multiple-value-list (funcall (compile nil '(lambda (c) (block b
+(flet ((g (x &optional (y (return-from b c))) x)) (multiple-value-call #'g (values 1)))))) 5))`. The same lambda written
+in the program answers `(5)`, its lambda list being lowered ahead: `LispMacroExpander.exitPart` takes a lambda list for
+names, so `settleExits` leaves the exits of its defaults alone.
 
 **What the driver itself costs**: a refusal without a position is bisected, 6 to 8 compiles of the
 chapter each. Such a form stands in the call of a user macro (the suite's `report-and-ignore-errors`);
