@@ -69,6 +69,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.StructLiteralFolder;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
+import am.ik.rontolisp.PackageNameTakenException;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.PackageResolver;
@@ -4512,7 +4513,21 @@ public final class LispEvaluator {
 			// A package that has the name already is the failure reported first.
 			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
 					: existingPackages(LispNames.MAKE_PACKAGE, used);
-			return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
+			while (true) {
+				try {
+					return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
+				}
+				catch (PackageNameTakenException taken) {
+					// A correctable error (CLHS), which the compiled make-package signals
+					// with the same restart.
+					boolean nickname = !taken.designator().equals(name);
+					signalContinuablePackageError(taken, nickname ? "Leave the nickname out." : "Return that package.");
+					if (!nickname) {
+						return packageKeyword(name);
+					}
+					nicknames = nicknames.stream().filter(given -> !given.equals(taken.designator())).toList();
+				}
+			}
 		}));
 		this.globalEnv.defineFunction(LispNames.DELETE_PACKAGE, new LispFunction(LispNames.DELETE_PACKAGE, args -> {
 			requireSingleArg(LispNames.DELETE_PACKAGE, args);
@@ -4612,8 +4627,19 @@ public final class LispEvaluator {
 			List<LispVal> symbols = symbolOperands(args.get(0));
 			String target = targetPackage(LispNames.IMPORT, args);
 			// A symbol or a LIST of symbols, like CL; a different symbol of the same
-			// name already present in the target is a name conflict (package-error).
-			this.packageResolver.importSymbols(symbolSpellings(symbols, target), target);
+			// name already present in the target is a name conflict, a correctable
+			// package-error.
+			List<String> imported = new ArrayList<>();
+			for (String spelled : symbolSpellings(symbols, target)) {
+				am.ik.rontolisp.RuntimePackageException conflict = this.packageResolver.importConflict(spelled, target);
+				if (conflict == null) {
+					imported.add(spelled);
+				}
+				else {
+					signalContinuablePackageError(conflict, "Leave the symbol out.");
+				}
+			}
+			this.packageResolver.importSymbols(imported, target);
 			return LispTrue.INSTANCE;
 		}));
 		// symbol-package: the same keyword shape find-package yields, so the two are
@@ -18339,7 +18365,8 @@ public final class LispEvaluator {
 				// The correctable case (SBCL's "INTERN it."): a CONTINUE restart that
 				// interns the name in the source package, after which the definition
 				// is tried again and finds it.
-				eval(packageErrorForm(message, packageSlot(message, definition.designator()), true), this.globalEnv);
+				eval(packageErrorForm(message, packageSlot(message, definition.designator()), "INTERN it."),
+						this.globalEnv);
 				this.packageResolver.internSpellingIn(definition.designator(), missing, true);
 			}
 		}
@@ -18397,7 +18424,7 @@ public final class LispEvaluator {
 	 * backends' prelude path; never returns normally.
 	 */
 	private LispVal signalPackageError(String message, LispVal designator) {
-		return eval(packageErrorForm(message, designator, false), this.globalEnv);
+		return eval(packageErrorForm(message, designator, null), this.globalEnv);
 	}
 
 	/**
@@ -18413,11 +18440,22 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The {@code (error 'package-error ...)} form {@link #signalPackageError} evaluates;
-	 * with {@code continuable} it is wrapped in a {@code restart-case} offering
-	 * {@code continue}, which returns normally.
+	 * Signals a refusal of the resolver that the program can go on past, as
+	 * {@code cerror} does: returns where the {@code continue} restart is taken.
+	 * @param refusal the refusal
+	 * @param restart what the restart does, its report
 	 */
-	private static LispVal packageErrorForm(String message, LispVal designator, boolean continuable) {
+	private void signalContinuablePackageError(am.ik.rontolisp.RuntimePackageException refusal, String restart) {
+		String message = String.valueOf(refusal.getMessage());
+		eval(packageErrorForm(message, packageSlot(message, refusal.designator()), restart), this.globalEnv);
+	}
+
+	/**
+	 * The {@code (error 'package-error ...)} form {@link #signalPackageError} evaluates;
+	 * with {@code restart} it is wrapped in a {@code restart-case} offering a
+	 * {@code continue} that reports so and returns normally.
+	 */
+	private static LispVal packageErrorForm(String message, LispVal designator, @Nullable String restart) {
 		List<LispVal> parts = new ArrayList<>();
 		parts.add(new LispSymbol(LispNames.ERROR));
 		parts.add(quoteValue(new LispSymbol(ClosRegistry.PACKAGE_ERROR_CLASS_NAME)));
@@ -18425,7 +18463,7 @@ public final class LispEvaluator {
 		parts.add(quoteValue(designator));
 		parts.add(new LispSymbol(":FORMAT-CONTROL"));
 		parts.add(quoteValue(new LispString(ClosRegistry.textControl(message))));
-		if (continuable) {
+		if (restart != null) {
 			LispVal form = LispNil.INSTANCE;
 			for (int i = parts.size() - 1; i >= 0; i--) {
 				form = new LispCons(parts.get(i), form);
@@ -18433,9 +18471,9 @@ public final class LispEvaluator {
 			parts.clear();
 			parts.add(new LispSymbol(LispNames.RESTART_CASE));
 			parts.add(form);
-			parts.add(new LispCons(new LispSymbol(LispNames.CONTINUE), new LispCons(LispNil.INSTANCE, new LispCons(
-					new LispSymbol(":REPORT"),
-					new LispCons(new LispString("INTERN it."), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))))));
+			parts.add(new LispCons(new LispSymbol(LispNames.CONTINUE),
+					new LispCons(LispNil.INSTANCE, new LispCons(new LispSymbol(":REPORT"),
+							new LispCons(new LispString(restart), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))))));
 		}
 		LispVal form = LispNil.INSTANCE;
 		for (int i = parts.size() - 1; i >= 0; i--) {

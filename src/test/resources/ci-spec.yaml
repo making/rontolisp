@@ -5422,6 +5422,14 @@ cases:
       (print (if (member :ci-rpkg (package-used-by-list :cl)) t nil))
       (print (if (member :ci-rpkg (list-all-packages)) t nil))
       (print (handler-case (make-package :ci-rpkg) (package-error (c) (package-error-package c))))
+      ;; A name that is taken and a symbol that conflicts are correctable errors:
+      ;; continuing leaves the one in question out.
+      (handler-bind ((package-error #'continue))
+        (print (list (make-package :ci-rpkg) (package-nicknames (make-package :ci-rpkg3 :nicknames '(:ci-rp :ci-rp3) :use nil))
+                     (let ((own (intern "CAR" :ci-rpkg3)))
+                       (list (import '(car cdr) :ci-rpkg3) (eq (find-symbol "CAR" :ci-rpkg3) own)
+                             (eq (find-symbol "CDR" :ci-rpkg3) 'cdr)))
+                     (delete-package :ci-rpkg3))))
       (print (make-package "CI-RSTR" :use :cl :nicknames "CI-RS"))
       (print (package-nicknames "CI-RS"))
       (print (rename-package :ci-rp :ci-rpkg2 :ci-rp2))
@@ -5461,6 +5469,7 @@ cases:
       T
       T
       :CI-RPKG
+      (:CI-RPKG ("CI-RP3") (T T T) T)
       :CI-RSTR
       ("CI-RS")
       :CI-RPKG2
@@ -49547,6 +49556,14 @@ standalone:
       (export 'ci-chk-l1 "CI-CHK-U")
       (use-package "CI-CHK-U")
       (unuse-package "CI-CHK-U")
+      (flet ((correctable (thunk)
+               (block nil
+                 (handler-bind ((package-error
+                                 (lambda (c) (return (and (remove 'abort (compute-restarts c) :key #'restart-name) t)))))
+                   (funcall thunk)))))
+        (print (list (correctable (lambda () (make-package "CI-CHK-U")))
+                     (correctable (lambda () (make-package "CI-CHK-V" :nicknames '("CI-CHK-U"))))
+                     (correctable (lambda () (intern "CAR" "CI-CHK-T1") (import 'car "CI-CHK-T1"))))))
       (print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
                      '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
     stdout: |
@@ -49576,6 +49593,7 @@ standalone:
       (T T T T T T T T)
       T
       (:PERR :PERR)
+      (T T T)
       ((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |
