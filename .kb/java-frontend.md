@@ -8276,19 +8276,27 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   spaces and a minus included, and fails where fewer are left; nothing is tried again. `GMT`
   and an offset are read only where the field starts with `GMT`: after a space `GMT` is a
   name.
-- **A zone's names are UTC's and GMT's alone** (`Zones`): a region's name written is refused,
-  read it fails. java.text's `z` is java.time's for 632 ids, five locales, two styles and
-  four instants but the three-letter ids' root `zzzz` (`ZoneWords.java`), so
-  `java.time.format.ZoneNames`' tables would answer it through a native bridge. Not taken
-  yet: every `SimpleDateFormat` made asks the default zone, so its program holds every
-  region where a host names that zone ("The default zone of a module with no WASI" is not
-  one), and all their names would come with any pattern that may name `z` -- 11,943 /
-  3,693 B of a Preview 1 module by a `DateTimeFormatter` writing `z` beside one writing
-  none, and `ServletWebRequest`'s and Jackson's RFC 1123 patterns name it in every Spring
-  Worker; reading needs more, the region a JDK reads a name as. A JDK looks for
-  a name among its default zone's first (`UTC` is read as `Etc/UTC` under that default,
-  `Greenwich Mean Time` as London under `Europe/London`): the spec case sets the default
-  zone before it reads names.
+- **A region's name written** (`regions()`, `Calendar.zoneWritten`) is java.time's
+  (`ZoneNames.name`) at the calendar's `DST_OFFSET`, in the spans a JDK names the other time
+  of a region too (`America/Vancouver` from 2026: `PDT` of its standard time). Every
+  `SimpleDateFormat` made asks the default zone, so its program holds every region, and
+  their names with `z`: `yyyy-MM-dd HH:mm:ss z (zzzz)` written is 78,128 / 44,112 B of
+  Preview 1 refusing them, 88,931 / 51,346 writing them (2027-01-02). `ServletWebRequest`'s
+  and Jackson's RFC 1123 patterns name `z` in every Spring Worker, which reads GMT by them,
+  so a pattern counts only where the program's own source gives it (`JavaIntrinsics.OWN_ZONE`;
+  a computed one too, 103,141 / 54,424 -> 113,837 / 61,871, but a local, a field or a
+  parameter given constants is none: `JavaLowering.names`), or where `ZoneNames.name` is
+  reached anyway; a library's is refused by name where it meets a region.
+  632 ids, five locales, two styles, 120 instants from 1850 to 2100 beside a JDK
+  (`ZoneNamed.java`): the same but the root's full names of `IET` (an offset there), `IST` in
+  its daylight time of 1941 to 1945 (an offset), and the Canadian names of 39 ids, which a
+  JDK writes by the locales it was asked for before (`Juba Daylight Time` after the British
+  ones, `Juba Daylight Saving Time` alone: ours). Not the same either: a `SimpleTimeZone` of
+  the id `utc` in lower case.
+- **A name read is UTC's or GMT's alone** (`Zones.read`): a region's fails. Reading needs the
+  region a JDK reads a name as. A JDK looks for a name among its default zone's first (`UTC`
+  is read as `Etc/UTC` under that default, `Greenwich Mean Time` as London under
+  `Europe/London`): the spec case sets the default zone before it reads names.
 - **The numbers are the format's own** (`SimpleDateFormat.numbers()`, REACHES
   `DateFormat.getNumberFormat`): a JDK's writing follows neither grouping nor a digit count
   set on the number format (`Edges5.java`), and its reading is an integer format's (a minus,

@@ -602,6 +602,12 @@ interface JavaEmitter {
 		boolean namesDateLetter(String letters);
 
 		/**
+		 * Whether a date pattern the program's own source gives names the letter z or is
+		 * computed where it runs, for which the program holds the names of its regions.
+		 */
+		boolean datesNameZones();
+
+		/**
 		 * Notes that the program can set an offset field of a calendar where this is
 		 * called.
 		 */

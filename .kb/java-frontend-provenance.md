@@ -457,7 +457,7 @@ own" is a number of our own, not a JDK's.
   file's `tzdb` line; [java-frontend.md](java-frontend.md), "java.time: the regions", says
   how a newer one is taken.
 - **k87 `DecimalFormat`, `NumberFormat`, `DecimalFormatSymbols`, `ChoiceFormat`, a message's
-  number and choice types**: no rule from the documentation's prose either; the grammar, the
+  number, choice, date and time types**: no rule from the documentation's prose either; the grammar, the
   digits, the rounding, the reading, the symbols and the texts are a JDK 25's answers to
   probes written for them (`Grammar.java` reads every short pattern), each probe's verdict in
   the artefacts' `README.md`; the hash codes of `NumberFormat`, `DecimalFormat` and
@@ -469,8 +469,10 @@ own" is a number of our own, not a JDK's.
   what the calendar is asked and told (a `GregorianCalendar` noting each call), what a text
   is read as and where a reading says it failed, the refusals' words, equality and the hash
   code from JDK 25's answers (the `dates/` probes, each one's verdict in their `README.md`);
-  the week year a rule fitted to every day of the years 1 to 9999 in eleven week pairs. The
-  words and the styles' patterns CLDR's; `DateFormatSymbols.hashCode` our own.
+  the week year a rule fitted to every day of the years 1 to 9999 in eleven week pairs, the
+  date of a week one fitted to 1,000,000 random cases. A region's name is java.time's table,
+  checked for every id (`ZoneNamed.java`). The words and the styles' patterns CLDR's;
+  `DateFormatSymbols.hashCode` our own.
 - **k43 the formatter of `java.time`**: `Parsed` has the
   name a JDK's refusals show; the words of months, days, eras and half days are CLDR's.
 - **k52 what the formatter left** (weeks, quarters, Julian days, `java.time.chrono`): the quarters' words and field names

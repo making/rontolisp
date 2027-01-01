@@ -10416,6 +10416,10 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void namesMessage(@Nullable String pattern) {
+		if (pattern == null && this.unit.source().program() && !this.classes.ownMessageComputed) {
+			this.classes.ownMessageComputed = true;
+			this.classes.changed();
+		}
 		if (this.unit.source().library() || this.classes.messageComputed) {
 			// the library's own calls pass on a pattern a call of the program's named
 			return;
@@ -10518,13 +10522,18 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void namesDatePattern(@Nullable String pattern) {
-		if (this.unit.source().library() || this.classes.everyDateLetter) {
+		boolean own = this.unit.source().program();
+		if (this.unit.source().library() || this.classes.everyDateLetter && !own) {
 			// the library's own calls pass on a pattern a call of the program's named
 			return;
 		}
-		boolean named = pattern == null;
+		boolean named = false;
 		if (pattern == null) {
+			named = !this.classes.everyDateLetter;
 			this.classes.everyDateLetter = true;
+			if (own) {
+				named |= noteDateLetter(JavaIntrinsics.OWN_ZONE);
+			}
 		}
 		else {
 			boolean quoted = false;
@@ -10539,6 +10548,9 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				else if (!quoted) {
 					named |= noteDateLetter(c);
+					if (own && c == 'z') {
+						named |= noteDateLetter(JavaIntrinsics.OWN_ZONE);
+					}
 					if (end - i > 2 ? c == 'M' || c == 'L' : c == 'y' || c == 'Y') {
 						named |= noteDateLetter(end - i > 2 ? JavaIntrinsics.WORDS : JavaIntrinsics.TWO_DIGITS);
 					}
@@ -10574,6 +10586,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	public boolean namesDateLetter(String letters) {
 		return asked("namesDateLetter " + letters, () -> this.classes.session || this.classes.everyDateLetter
 				|| letters.chars().anyMatch(letter -> this.classes.dateLetters.contains((char) letter)));
+	}
+
+	@Override
+	public boolean datesNameZones() {
+		return asked("datesNameZones",
+				() -> this.classes.session || this.classes.dateLetters.contains(JavaIntrinsics.OWN_ZONE)
+						|| this.classes.ownMessageComputed && this.classes.datesHanded);
 	}
 
 	@Override
