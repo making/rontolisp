@@ -12337,7 +12337,10 @@ class JvmLispCompilerTest {
 				(print (multiple-value-list (read-from-string "(1 2) x")))
 				(print (nth-value 1 (read-from-string "42")))
 				(multiple-value-bind (v i) (read-from-string "(a b)") (print v) (print i))
-				""")).isEqualTo("(ABC 3)\n((1 2) 6)\n2\n(A B)\n5");
+				(print (mapcar (lambda (s) (multiple-value-list (read-from-string s)))
+				               '("a`b" "1.5,2.5" "a1,000" "1,000x" "#3(a b)c" "#2(1)")))
+				""")).isEqualTo(
+				"(ABC 3)\n((1 2) 6)\n2\n(A B)\n5\n" + "((A 1) (1.5 3) (A1 2) (|1,000X| 6) (#(A B B) 7) (#(1 1) 5))");
 	}
 
 	// The stop index counts CHARACTERS: a supplementary-plane character is one, not two

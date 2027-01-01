@@ -6228,6 +6228,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Told by the emitters where a function value is called and what may arrive
 		// there; the registry gate below asks it.
 		WasmDesignatorFlow designatorFlow = new WasmDesignatorFlow();
+		for (DefunDecl defun : defuns) {
+			// the prelude's, which names an internal of its own
+			if ((LispNames.GET_MACRO_CHARACTER.equals(defun.name())
+					|| LispNames.GET_DISPATCH_MACRO_CHARACTER.equals(defun.name()))
+					&& programUsesSymbol(defun.bodyExprs(), LispNames.RT_ENTRY_INTERNAL)) {
+				designatorFlow.answersKept(defun.name());
+			}
+		}
 		// Set by a Preview 1 %sleep-ms site (Ctx.sleepCompiled), read where the
 		// poll_oneoff import is appended.
 		boolean[] sleepCompiled = new boolean[1];
@@ -7925,21 +7933,25 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<String, WasmFunctionInfo> runTimeDispatchers = ShadowedBuiltins.runTimeNames(closRegistry, functions::get);
 		// A symbol a program of a language with failures of its own calls is a value of
 		// another class, which is such a failure: its run time calls none by its name.
-		boolean designatorSymbolArrives = !signalsRawFailures
-				&& (usesRuntimeDesignator || usesApplyRuntime || nameResolvable || anyDefunNameSpelled(defuns,
-						runTimeDispatchers.keySet(), userSpelledLiterals, symbolBuilders))
-				&& designatorFlow.symbolArrives(functions.values());
+		WasmDesignatorFlow.Arrival arrival = !signalsRawFailures
+				&& (usesRuntimeDesignator || usesApplyRuntime || nameResolvable
+						|| anyDefunNameSpelled(defuns, runTimeDispatchers.keySet(), userSpelledLiterals,
+								symbolBuilders)) ? designatorFlow.symbolArrives(functions.values())
+										: WasmDesignatorFlow.Arrival.NONE;
 		// A computed (symbol-function x) / (fdefinition x) boxes the resolved funcId
 		// as a function VALUE, and a (coerce v 'function) over a literal function
 		// designator (or a computed result type, which can name FUNCTION at run
 		// time) lowers to the same box -- so the name registry has to be live even
 		// when no funcall/apply call site spell it.
 		boolean runtimeFunctionBox = settled.runtimeFunctionBox.get();
-		boolean registryLive = usesEval || designatorSymbolArrives || runtimeFunctionBox;
+		boolean registryLive = usesEval || arrival != WasmDesignatorFlow.Arrival.NONE || runtimeFunctionBox;
 		// The registry's rows are the names a runtime designator can carry; the ladders
 		// take those plus every funcId materialized as a value. Computed together, so a
 		// row always has its case.
-		Predicate<String> arrivesUnspelled = arrivesUnspelled(nameResolvable);
+		// Where no symbol but those the program quotes arrives, none a run makes of data
+		// does.
+		Predicate<String> arrivesUnspelled = arrivesUnspelled(
+				nameResolvable && (usesEval || arrival == WasmDesignatorFlow.Arrival.ANY || runtimeFunctionBox));
 		Set<Integer> registryFuncIds = registryFuncIds(defuns, runTimeDispatchers, valueFuncIds, spelledLiterals,
 				registryLive, arrivesUnspelled, symbolBuilders, callOnlyRuntimes);
 		Set<Integer> dispatchableFuncIds = new HashSet<>(valueFuncIds);
@@ -8632,7 +8644,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				rdArrayNBody = WasmReadRuntimeBuilder.buildRdArrayNBody(readCtx);
 				rdPackedBody = WasmReadRuntimeBuilder.buildRdPackedBody(readCtx);
 				rdStructBody = WasmReadRuntimeBuilder.buildRdStructBody(readCtx);
-				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody();
+				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody(readCtx);
 				rdLenBody = WasmReadRuntimeBuilder.buildRdLenBody(readCtx);
 				rdLevelBody = WasmReadRuntimeBuilder.buildRdLevelBody(readCtx);
 				rdDimsBody = WasmReadRuntimeBuilder.buildRdDimsBody(readCtx);
