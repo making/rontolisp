@@ -1,0 +1,35 @@
+    sealed interface Ei<L, R> permits Le, Ri { } record Le<L, R>(L v) implements Ei<L, R> { } record Ri<L, R>(R v) implements Ei<L, R> { }
+    record Box<T>(T v) { }
+====
+    static String f@@(List<? extends Map<String, ? extends Ei<? extends Integer, ? extends String>>> in) { var s = new StringBuilder(); in.forEach(x1 -> { x1.forEach((x2k, x2) -> { switch (x2) { case Le(var a) -> s.append(a.intValue()); case Ri(var b) -> s.append(b.length()); } }); }); return s.toString(); }
+=> f@@(List.of(Map.of("k", new Le<Integer, String>(7))))
+--
+    static String f@@(Map<String, ? extends Ei<? extends Integer, ? extends String>> in) { var s = new StringBuilder(); in.forEach((x2k, x2) -> { switch (x2) { case Le(var a) -> s.append(a.intValue()); case Ri(var b) -> s.append(b.length()); } }); return s.toString(); }
+=> f@@(Map.of("k", new Le<Integer, String>(7)))
+--
+    static String f@@(List<? extends Ei<? extends Integer, ? extends String>> in) { var s = new StringBuilder(); in.forEach(x2 -> { switch (x2) { case Le(var a) -> s.append(a.intValue()); case Ri(var b) -> s.append(b.length()); } }); return s.toString(); }
+=> f@@(List.of(new Le<Integer, String>(7)))
+--
+    static <A extends Number> String f@@(Callable<? extends Callable<A>> in) throws Exception { return "" + in.call().call().intValue(); }
+=> f@@(() -> () -> 7)
+--
+    static String f@@(Callable<? extends Callable<? extends Number>> in) throws Exception { return "" + in.call().call().intValue(); }
+=> f@@(() -> () -> 7)
+--
+    static <A extends CharSequence> String f@@(Supplier<? extends Callable<Box<? extends A>>> in) throws Exception { return "" + in.get().call().v().length(); }
+=> f@@(() -> () -> new Box<>("z"))
+--
+    static <A, B> B f@@(Function<A, ? extends Function<A, B>> in, A a) { return in.apply(a).apply(a); }
+=> f@@(x -> y -> x + y, 4)
+--
+    static <A, B> B f@@(Supplier<Function<A, B>> in, A a) { return in.get().apply(a); }
+=> f@@(() -> y -> y + 1, 4)
+--
+    static <A, B> B f@@(Supplier<? extends Function<? super A, ? extends B>> in, A a) { return in.get().apply(a); }
+=> f@@(() -> y -> y + 1, 4)
+--
+    static <A> A f@@(Supplier<? extends Supplier<? extends A>> in) { return in.get().get(); }
+=> f@@(() -> () -> "a").length() + f@@(() -> { return () -> 5; })
+--
+    static <A, B, C> Function<A, C> f@@(Function<? super A, ? extends Supplier<? extends B>> in, Function<? super B, ? extends C> g) { return a -> g.apply(in.apply(a).get()); }
+=> f@@((Integer x) -> () -> x + "!", s -> s.length()).apply(10)

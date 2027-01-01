@@ -1,0 +1,111 @@
+//// In1
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+public class In1 {
+    static class State { int seen; String last = ""; }
+    record Amount(int value, String unit) { }
+    static class Limit<T> implements Gatherer<T, int[], T> {
+        final int n;
+        Limit(int n) { this.n = n; }
+        public Supplier<int[]> initializer() { return () -> new int[1]; }
+        public Integrator<int[], T, T> integrator() { return Integrator.of((s, x, d) -> s[0]++ < n && d.push(x)); }
+    }
+    static <T> Gatherer<T, ?, T> first(int n) { return Gatherer.ofSequential(State::new, (s, x, d) -> s.seen++ >= n || d.push(x)); }
+    //<<20
+    static <T> Gatherer<T, ?, T> firstGreedy(int n) { return Gatherer.ofSequential(State::new, Gatherer.Integrator.ofGreedy((s, x, d) -> s.seen++ >= n || d.push(x))); }
+    static Object t20() { return Stream.of(1, 2, 3).gather(firstGreedy(2)).toList(); }
+    //>>20
+    static <T> Gatherer<T, ?, T> dedupe() { return Gatherer.ofSequential(() -> new ArrayList<T>(), (s, x, d) -> { if (!s.isEmpty() && s.get(0).equals(x)) return true; s.clear(); s.add(x); return d.push(x); }); }
+    static <T> Gatherer<T, ?, T> sort(Comparator<? super T> c) { return Gatherer.ofSequential(() -> new ArrayList<T>(), (s, x, d) -> s.add(x), (s, d) -> { s.sort(c); s.forEach(d::push); }); }
+    static <T> Gatherer<T, ?, T> until(Predicate<? super T> p) { return Gatherer.of((s, x, d) -> !p.test(x) && d.push(x)); }
+    static <T, U> Gatherer<T, ?, U> flat(Function<? super T, ? extends List<? extends U>> f) { return Gatherer.of((s, x, d) -> { for (U u : f.apply(x)) if (!d.push(u)) return false; return true; }); }
+    static <T, U, R> Gatherer<T, ?, R> then(Gatherer<T, ?, U> a, Gatherer<U, ?, R> b) { return a.andThen(b); }
+    static <T> Gatherer<T, ?, List<T>> pair() { return Gatherers.windowFixed(2); }
+    static double boom(Integer x) { return x / 2.0; }
+    //<<0
+    static Object t0() { return Stream.of(1, 2, 3).gather(first(2)).toList(); }
+    //>>0
+    //<<1
+    static Object t1() { return Stream.of(1, 2, 3).gather(Gatherer.ofSequential(State::new, Gatherer.Integrator.ofGreedy((s, x, d) -> s.seen++ > 1 || d.push(x)))).toList(); }
+    //>>1
+    //<<2
+    static Object t2() { return Stream.of(1, 2, 3).gather(Gatherer.ofSequential(State::new, Gatherer.Integrator.ofGreedy((s, x, d) -> s.seen++ > 1 || d.push(x + 1)))).map(x -> x * 2).toList(); }
+    //>>2
+    //<<3
+    static Object t3() { return Stream.of(1, 2, 3, 4).gather(then(first(3), Gatherers.windowFixed(2))).toList(); }
+    //>>3
+    //<<4
+    static Object t4() { return Stream.of(1, 2, 3, 4).gather(then(first(3), Gatherers.fold(() -> "", (a, x) -> a + x))).toList(); }
+    //>>4
+    //<<5
+    static Object t5() { return Stream.of(1, 2, 3, 4).gather(then(first(3), Gatherers.scan(() -> 0, (a, x) -> a + x))).toList(); }
+    //>>5
+    //<<6
+    static Object t6() { List<Integer> l = new ArrayList<>(); Stream.of(1, 1, 3, 4).gather(dedupe()).forEach(l::add); return l; }
+    //>>6
+    //<<7
+    static Object t7() { List<Amount> l = new ArrayList<>(); Stream.of(new Amount(2, "b"), new Amount(1, "a")).gather(sort(Comparator.comparing((Amount x) -> x.value()))).forEach(l::add); return l; }
+    //>>7
+    //<<8
+    static Object t8() { return Stream.of(1, 2, 3).gather(until((Integer x) -> x > 2)).mapToInt(x -> x).sum(); }
+    //>>8
+    //<<9
+    static Object t9() { return Stream.of(1, 2, 3).gather(new Limit<>(2)).map(x -> x * x).toList(); }
+    //>>9
+    //<<10
+    static Object t10() { return Stream.of("a", "bb").gather(Gatherers.mapConcurrent(2, Function.identity())).collect(Collectors.reducing(0.0, x -> x.length() / 2.0, Double::sum)); }
+    //>>10
+    //<<11
+    static Object t11() { return Stream.of(1, 2, 3).gather(then(flat(x -> List.of(new Amount(x.intValue(), "u"))), Gatherers.windowFixed(2))).toList(); }
+    //>>11
+    //<<12
+    static Object t12() { return Stream.of(1, 2, 3).collect(Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), TreeMap::new, Collectors.reducing(0, x -> x, Integer::sum)), m -> m.firstEntry().getValue())); }
+    //>>12
+    //<<13
+    static Object t13() { return Stream.of(1, 2, 3).gather(until(x -> x > 2)).mapToInt(x -> x).sum(); }
+    //>>13
+    //<<14
+    static Object t14() { return Stream.of(1, 1, 3).gather(dedupe()).map(x -> x + 1).toList(); }
+    //>>14
+    //<<15
+    static Object t15() { return Stream.of(1, 1, 3).gather(In1.dedupe()).mapToInt(Integer::intValue).sum(); }
+    //>>15
+    //<<16
+    static Object t16() { return Stream.of(1, 2, 3, 4).gather(first(3).andThen(Gatherers.windowFixed(2))).toList(); }
+    //>>16
+    //<<17
+    static Object t17() { return Stream.of(1, 2, 3, 4).gather(In1.<Integer>first(3).andThen(Gatherers.fold(() -> "", (a, x) -> a + x.intValue()))).toList(); }
+    //>>17
+    //<<18
+    static Object t18() { return Stream.of(1, 2, 3, 4).gather(then(pair(), flat(x -> x))).toList(); }
+    //>>18
+    //<<19
+    static Object t19() { return Stream.of(1, 2, 3, 4).gather(then(first(3), then(first(2), pair()))).map(List::size).toList(); }
+    //>>19
+    interface Body { Object get() throws Exception; }
+    static void run(int n, Body b) { String r; try { r = String.valueOf(b.get()); } catch (Exception e) { r = e.toString(); } System.out.println("t" + n + " " + r); }
+    public static void main(String[] args) {
+        run(0, In1::t0); //==0
+        run(1, In1::t1); //==1
+        run(2, In1::t2); //==2
+        run(3, In1::t3); //==3
+        run(4, In1::t4); //==4
+        run(5, In1::t5); //==5
+        run(6, In1::t6); //==6
+        run(7, In1::t7); //==7
+        run(8, In1::t8); //==8
+        run(9, In1::t9); //==9
+        run(10, In1::t10); //==10
+        run(11, In1::t11); //==11
+        run(12, In1::t12); //==12
+        run(13, In1::t13); //==13
+        run(14, In1::t14); //==14
+        run(15, In1::t15); //==15
+        run(16, In1::t16); //==16
+        run(17, In1::t17); //==17
+        run(18, In1::t18); //==18
+        run(19, In1::t19); //==19
+        run(20, In1::t20); //==20
+    }
+}

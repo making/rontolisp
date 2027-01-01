@@ -1,0 +1,46 @@
+    sealed interface Ei<L, R> { } record Le<L, R>(L v) implements Ei<L, R> { } record Ri<L, R>(R v) implements Ei<L, R> { }
+    record Box<T>(T v, List<T> l) { Box(T v) { this(v, List.of(v)); } }
+    interface Shape { double area(); } record Sq(double s) implements Shape { public double area() { return s * s; } }
+    sealed interface Opt<T> { } record Som<T>(T v) implements Opt<T> { } record Non<T>() implements Opt<T> { }
+    sealed interface Tr<T extends Comparable<T>> { } record Lf<T extends Comparable<T>>(T v) implements Tr<T> { } record Br<T extends Comparable<T>>(Tr<T> l, Tr<T> r) implements Tr<T> { }
+====
+    static double f@@(Box<? extends Shape> b) { return switch (b) { case Box(var s, var l) -> s.area() + l.get(0).area(); }; }
+=> f@@(new Box<>(new Sq(2)))
+--
+    static double f@@(Box<? extends Shape> b) { return b instanceof Box(Shape s, List<? extends Shape> l) ? s.area() + l.size() : 0; }
+=> f@@(new Box<>(new Sq(2)))
+--
+    static double f@@(Object b) { return b instanceof Box<?>(Shape s, var l) ? s.area() + l.size() : b instanceof Box<?>(var s, var l) ? s.hashCode() : 0; }
+=> f@@(new Box<>(new Sq(2))) + f@@(new Box<>(7))
+--
+    static int f@@(Ei<? extends Number, ? extends CharSequence> e) { return switch (e) { case Le(var n) -> n.intValue(); case Ri(var s) -> s.length(); }; }
+=> f@@(new Le<>(2.5)) + "" + f@@(new Ri<>("abc"))
+--
+    static int f@@(List<? extends Ei<? extends Number, ?>> es) { int n = 0; for (var e : es) if (e instanceof Le(var x)) n += x.intValue(); return n; }
+=> f@@(List.of(new Le<Integer, String>(2), new Ri<Integer, String>("abc"), new Le<Double, Object>(1.5)))
+--
+    static <T> List<T> f@@(Collection<? extends Opt<? extends T>> os) { List<T> r = new ArrayList<>(); for (Opt<? extends T> o : os) switch (o) { case Som<? extends T>(var v) -> r.add(v); case Non<? extends T>() -> { } } return r; }
+=> f@@(List.of(new Som<>(1), new Non<Integer>(), new Som<>(3)))
+--
+    static <T> List<T> f@@(Collection<? extends Opt<? extends T>> os) { List<T> r = new ArrayList<>(); for (Opt<? extends T> o : os) switch (o) { case Som(var v) -> r.add(v); case Non() -> { } } return r; }
+=> f@@(List.of(new Som<>(1), new Non<Integer>(), new Som<>(3)))
+--
+    static <T extends Comparable<T>> T f@@(Tr<T> t) { return switch (t) { case Lf<T>(T v) -> v; case Br<T>(Tr<T> l, Tr<T> r) -> { T a = f@@(l), b = f@@(r); yield a.compareTo(b) > 0 ? a : b; } }; }
+=> f@@(new Br<>(new Lf<>(3), new Br<>(new Lf<>(9), new Lf<>(4))))
+--
+    static Object f@@(Tr<?> t) { return switch (t) { case Lf<?>(var v) -> v; case Br<?>(var l, var r) -> List.of(f@@(l), f@@(r)); }; }
+=> f@@(new Br<>(new Lf<>(3), new Br<>(new Lf<>(9), new Lf<>(4))))
+--
+    static Object f@@(Tr<? extends Number> t) { return 1; }
+    static Object g@@(Opt<? super Integer> o) { return o instanceof Som<? super Integer>(var v) ? "v" + v : o instanceof Som<? super Integer> s ? s.v() : "none"; }
+=> g@@(new Som<Number>(2.5)) + "" + g@@(new Non<Object>())
+--
+    static <K, V extends Comparable<V>> Object f@@(Map<K, ? extends Opt<V>> m) { V best = null; for (var e : m.entrySet()) if (e.getValue() instanceof Som<V>(V v) && (best == null || v.compareTo(best) > 0)) best = v; return best; }
+=> f@@(Map.of("a", new Som<>(3), "b", new Som<>(5)))
+--
+    static Object f@@(Iterator<? extends Map.Entry<String, ? extends List<? extends Number>>> i) { int n = 0; while (i.hasNext()) { var e = i.next(); if (e.getValue() instanceof ArrayList<? extends Number> l) for (Number x : l) n += x.intValue(); } return n; }
+=> f@@(Map.of("a", new ArrayList<>(List.of(1, 2.5)), "b", new ArrayList<Integer>()).entrySet().iterator())
+--
+    static class Node<T> { T v; Node(T v) { this.v = v; } } static class Num<T extends Number> extends Node<T> { Num(T v) { super(v); } double d() { return v.doubleValue(); } } static class Txt extends Node<String> { Txt(String s) { super(s); } }
+    static Object f@@(Node<?> n) { return n instanceof Num<?> m ? m.d() + m.v.intValue() : n instanceof Txt t ? t.v.length() : n.v; }
+=> f@@(new Num<>(2)) + "" + f@@(new Txt("abc")) + f@@(new Node<>('c'))

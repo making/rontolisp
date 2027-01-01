@@ -1,0 +1,124 @@
+    sealed interface Result<T, X> permits Ok, Err { }
+    record Ok<T, X>(T value) implements Result<T, X> { }
+    record Err<T, X>(X error) implements Result<T, X> { }
+    sealed interface Shape permits Circle, Square, Tri { }
+    record Circle(double r) implements Shape { }
+    record Square(double s) implements Shape { }
+    record Tri(double a, double h) implements Shape { }
+    enum Color { RED, GREEN, BLUE }
+    record Pair<A, B>(A a, B b) { static <A, B> Pair<A, B> of(A a, B b) { return new Pair<>(a, b); } }
+    sealed interface Node<K extends Comparable<K>> { }
+    record Leaf<K extends Comparable<K>>() implements Node<K> { }
+    record Fork<K extends Comparable<K>>(Node<K> left, K key, Node<K> right) implements Node<K> { }
+====
+    static <S extends Shape> double area@@(S s) { return switch (s) { case Circle c -> 3 * c.r(); case Square(double q) -> q * q; case Tri(var a, var h) -> a * h / 2; }; }
+=> area@@(new Circle(1)) + area@@(new Tri(2, 3)) + area@@((Shape) new Square(2))
+--
+    static <T, X> String f@@(Result<T, X> r) { if (!(r instanceof Ok<T, X>(T v))) return "err"; return "ok" + v; }
+=> f@@(new Ok<>(1)) + f@@(new Err<>("e"))
+--
+    static <T, X> String f@@(Result<T, X> r) { return switch (r) { case Ok<T, X>(T v) when v instanceof String s && s.length() > 2 -> "long" + s; case Ok<T, X>(T v) -> "ok" + v; case Err<T, X>(X e) when e == null -> "null"; case Err<T, X>(X e) -> { String s = "e" + e; yield s; } }; }
+=> f@@(new Ok<>("abc")) + f@@(new Ok<>("a")) + f@@(new Err<>(null)) + f@@(new Err<>(3))
+--
+    static <K extends Comparable<K>> Node<K> put@@(Node<K> n, K k) { return switch (n) { case Leaf<K>() -> new Fork<>(n, k, n); case Fork<K>(Node<K> l, K x, Node<K> r) when k.compareTo(x) < 0 -> new Fork<>(put@@(l, k), x, r); case Fork<K>(Node<K> l, K x, Node<K> r) when k.compareTo(x) > 0 -> new Fork<>(l, x, put@@(r, k)); case Fork<K> f -> f; }; }
+    static <K extends Comparable<K>> List<K> list@@(Node<K> n) { return switch (n) { case Leaf<K> l -> List.of(); case Fork<K>(var l, var k, var r) -> { var o = new ArrayList<K>(list@@(l)); o.add(k); o.addAll(list@@(r)); yield o; } }; }
+    static <K extends Comparable<K>> int depth@@(Node<K> n) { return n instanceof Fork<K>(Node<K> l, K k, Node<K> r) ? 1 + Math.max(depth@@(l), depth@@(r)) : 0; }
+    static Object go@@() { Node<String> n = new Leaf<>(); for (String s : "the quick brown fox jumps over the lazy dog".split(" ")) n = put@@(n, s); return list@@(n) + "" + depth@@(n); }
+=> go@@()
+--
+    static String f@@(Pair<Color, Color> p) { return switch (p) { case Pair<Color, Color>(Color a, Color b) when a == b -> "same"; case Pair<Color, Color>(Color a, var b) -> a + "-" + b; }; }
+=> f@@(Pair.of(Color.RED, Color.RED)) + f@@(Pair.of(Color.RED, Color.BLUE))
+--
+    static <T, X> Pair<List<T>, List<X>> split@@(List<Result<T, X>> l) { var a = new ArrayList<T>(); var b = new ArrayList<X>(); for (var r : l) switch (r) { case Ok<T, X>(T v) -> a.add(v); case Err<T, X>(X e) -> b.add(e); } return new Pair<>(a, b); }
+=> split@@(List.of(new Ok<Integer, String>(1), new Err<>("x"), new Ok<>(2)))
+--
+    static <A, B, C> Result<C, String> zip@@(Result<A, String> x, Result<B, String> y, BiFunction<? super A, ? super B, ? extends C> f) { return switch (new Pair<>(x, y)) { case Pair<Result<A, String>, Result<B, String>>(Ok<A, String>(A a), Ok<B, String>(B b)) -> new Ok<>(f.apply(a, b)); case Pair<Result<A, String>, Result<B, String>>(Err<A, String>(var e), var z) -> new Err<>(e); case Pair<Result<A, String>, Result<B, String>>(var z, Err<B, String>(var e)) -> new Err<>(e); }; }
+=> zip@@(new Ok<>(1), new Ok<>("b"), (a, b) -> a + b) + "" + zip@@(new Ok<Integer, String>(1), new Err<String, String>("no"), (a, b) -> a + b)
+--
+    static <T, X> Result<T, X> ok@@(T t) { return new Ok<>(t); }
+    static <T, R, X> Result<R, X> map@@(Result<T, X> r, Function<? super T, ? extends R> f) { return switch (r) { case Ok<T, X>(var v) -> new Ok<>(f.apply(v)); case Err<T, X> e -> new Err<>(e.error()); }; }
+=> map@@(map@@(ok@@("four"), String::length), n -> n * 2)
+--
+    static <T, X> Function<T, Result<T, X>> lift@@() { return Ok::new; }
+=> Pair.of(lift@@().apply(1), Stream.of(1, 2).map(Ok<Integer, String>::new).toList())
+--
+    interface Visitor@@ { <T> String visit(T t, List<? extends T> l); }
+=> new Visitor@@() { public <T> String visit(T t, List<? extends T> l) { T u = l.isEmpty() ? t : l.get(0); return "" + u + l.size(); } }.visit(1, List.of(2.5, 3))
+--
+    interface A@@ { default String hi() { return "A"; } } interface B@@ { default String hi() { return "B"; } }
+    static class C@@ implements A@@, B@@ { public String hi() { return A@@.super.hi() + B@@.super.hi() + ((Supplier<String>) A@@.super::hi).get(); } }
+=> new C@@().hi()
+--
+    static abstract class Shaped@@<S extends Shaped@@<S>> { int n; abstract S self(); S add(int k) { n += k; return self(); } } static class Im@@ extends Shaped@@<Im@@> { Im@@ self() { return this; } Im@@ twice() { n *= 2; return this; } }
+=> new Im@@().add(2).twice().add(1).n
+--
+    static void swap@@(List<?> l) { help@@(l); } private static <T> void help@@(List<T> l) { T t = l.get(0); l.set(0, l.get(1)); l.set(1, t); }
+    static Object go@@() { var l = new ArrayList<>(List.of("a", "b")); swap@@(l); return l; }
+=> go@@()
+--
+    static Object go@@() { var l = Arrays.asList(1, 2.5, 3L); double s = 0; for (var n : l) s += n.doubleValue(); return s + "" + l.get(0).getClass().getSimpleName(); }
+=> go@@()
+--
+    static Object go@@() { enum Dir { N, S; Dir flip() { return this == N ? S : N; } } interface Op { int ap(int a); } record P(int x, Dir d) { P { if (x < 0) throw new IllegalArgumentException("neg"); } P() { this(7, Dir.S); } static P zero() { return new P(0, Dir.N); } } Op o = a -> a * 3; return new P() + "" + P.zero().d().flip() + o.ap(4) + new P(1, Dir.N).equals(new P(1, Dir.N)); }
+=> go@@()
+--
+    interface Thrower@@<T, E extends Exception> { T get() throws E; } static <T, E extends Exception> T call@@(Thrower@@<T, E> t) throws E { return t.get(); }
+    static Object go@@() { try { return call@@(() -> { if (true) throw new java.io.IOException("io"); return 1; }); } catch (java.io.IOException e) { return "caught " + e.getMessage(); } }
+=> go@@() + call@@(() -> "plain")
+--
+    static <K, V extends Comparable<? super V>> List<K> top@@(Map<K, V> m, int n) { return m.entrySet().stream().sorted(Map.Entry.<K, V>comparingByValue().reversed()).limit(n).map(Map.Entry::getKey).toList(); }
+=> top@@(Map.of("a", 1, "b", 3, "c", 2), 2)
+--
+    static <K, V extends Comparable<? super V>> LinkedHashMap<K, V> sorted@@(Map<K, V> m) { return m.entrySet().stream().sorted(Map.Entry.comparingByValue()).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (a, b) -> a, LinkedHashMap::new)); }
+=> sorted@@(Map.of("a", 5, "b", 3, "c", 4))
+--
+    static <T> Map<Boolean, List<T>> part@@(Collection<? extends T> c, Predicate<? super T> p) { return c.stream().collect(Collectors.partitioningBy(p, Collectors.toList())); }
+=> part@@(List.of(1, 2, 3), x -> x > 1)
+--
+    static <T, K> Collection<T> distinct@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a, LinkedHashMap::new)).values(); }
+=> distinct@@(List.of("a", "bb", "c", "dd"), String::length)
+--
+    static Object go@@() { Map<Color, List<String>> m = Stream.of("r1", "g1", "r2").collect(Collectors.groupingBy(s -> s.startsWith("r") ? Color.RED : Color.GREEN, () -> new EnumMap<>(Color.class), Collectors.mapping(s -> s.toUpperCase(), Collectors.toCollection(LinkedList::new)))); return m; }
+=> go@@()
+--
+    static <T> Collector<T, ?, List<List<T>>> chunk@@(int n) { return Collector.of(ArrayList::new, (l, t) -> { if (l.isEmpty() || l.getLast().size() == n) l.add(new ArrayList<>()); l.getLast().add(t); }, (a, b) -> { a.addAll(b); return a; }); }
+=> Stream.of(1, 2, 3, 4, 5).collect(chunk@@(2))
+--
+    static <T> Collector<T, ?, Optional<T>> last@@() { class Box { T v; } return Collector.of(Box::new, (b, t) -> b.v = t, (a, b) -> b.v == null ? a : b, b -> Optional.ofNullable(b.v)); }
+=> Stream.of(1, 2, 3).collect(last@@()).map(x -> x + 1)
+--
+    static <T, A, R> Collector<T, ?, R> only@@(Predicate<? super T> p, Collector<? super T, A, R> d) { BiConsumer<A, ? super T> acc = d.accumulator(); return Collector.of(d.supplier(), (a, t) -> { if (p.test(t)) acc.accept(a, t); }, d.combiner(), d.finisher()); }
+=> Stream.of(1, 2, 3, 4).collect(only@@(x -> x % 2 == 0, Collectors.summingInt(x -> x * 10)))
+--
+    static <T extends Comparable<? super T>> Collector<T, ?, Optional<Pair<T, T>>> minMax@@() { return Collectors.teeing(Collectors.minBy(Comparator.naturalOrder()), Collectors.maxBy(Comparator.naturalOrder()), (a, b) -> a.flatMap(x -> b.map(y -> new Pair<>(x, y)))); }
+=> Stream.of(3, 1, 2).collect(minMax@@()).map(p -> p.b() - p.a())
+--
+    static <T> Collector<T, StringJoiner, String> join@@(String s, Function<? super T, String> f) { return Collector.of(() -> new StringJoiner(s, "<", ">"), (j, t) -> j.add(f.apply(t)), StringJoiner::merge, StringJoiner::toString, Collector.Characteristics.CONCURRENT); }
+=> Stream.of(1, 2).collect(join@@("-", x -> "n" + x)) + join@@("", String::valueOf).characteristics()
+--
+    static Object go@@() { int[] acc = Stream.of(1, 2, 3).collect(() -> new int[2], (a, x) -> { a[0] += x; a[1]++; }, (a, b) -> { a[0] += b[0]; a[1] += b[1]; }); return acc[0] / (double) acc[1]; }
+=> go@@()
+--
+    static <T> Spliterator<T> take@@(Spliterator<T> s, int n) { return new Spliterators.AbstractSpliterator<T>(n, s.characteristics()) { int left = n; @Override public boolean tryAdvance(Consumer<? super T> a) { return left-- > 0 && s.tryAdvance(a); } }; }
+=> StreamSupport.stream(take@@(Stream.iterate(1, x -> x * 2).spliterator(), 5), false).toList()
+--
+    static <T> Gatherer<T, ?, Pair<Integer, T>> indexed@@() { return Gatherer.ofSequential(AtomicInteger::new, (i, t, d) -> d.push(new Pair<>(i.getAndIncrement(), t))); }
+=> Stream.of("a", "b").gather(indexed@@()).map(p -> p.a() + p.b().toUpperCase()).toList()
+--
+    static <T, K> Gatherer<T, ?, List<T>> runs@@(Function<? super T, ? extends K> k) { class St { List<T> l = new ArrayList<>(); K last; } return Gatherer.ofSequential(St::new, Gatherer.Integrator.ofGreedy((s, t, d) -> { K x = k.apply(t); boolean go = true; if (!s.l.isEmpty() && !Objects.equals(x, s.last)) { go = d.push(List.copyOf(s.l)); s.l.clear(); } s.last = x; s.l.add(t); return go; }), (s, d) -> { if (!s.l.isEmpty()) d.push(s.l); }); }
+=> Stream.of(1, 3, 2, 4, 5).gather(runs@@(x -> x % 2)).toList()
+--
+    static <T> Gatherer<T, ?, T> every@@(int n) { return Gatherer.ofSequential(() -> new int[1], (s, t, d) -> s[0]++ % n == 0 ? d.push(t) : true); }
+=> IntStream.rangeClosed(1, 7).boxed().gather(every@@(3)).mapToInt(Integer::intValue).sum()
+--
+    static <T, R> Gatherer<T, ?, R> mapNotNull@@(Function<? super T, ? extends R> f) { return Gatherer.of((_, t, d) -> { R r = f.apply(t); return r == null || d.push(r); }); }
+=> Stream.of("1", "x", "3").gather(mapNotNull@@(s -> s.equals("x") ? null : Integer.valueOf(s))).reduce(0, Integer::sum)
+--
+    record Window@@<T>(int size) implements Gatherer<T, ArrayList<T>, List<T>> { public Window@@ { if (size < 1) throw new IllegalArgumentException("window size must be positive"); } public Supplier<ArrayList<T>> initializer() { return () -> new ArrayList<>(size); } public Integrator<ArrayList<T>, T, List<T>> integrator() { return Gatherer.Integrator.ofGreedy((w, e, d) -> { w.add(e); if (w.size() < size) return true; var r = new ArrayList<T>(w); w.clear(); return d.push(r); }); } public BiConsumer<ArrayList<T>, Downstream<? super List<T>>> finisher() { return (w, d) -> { if (!d.isRejecting() && !w.isEmpty()) { d.push(new ArrayList<T>(w)); w.clear(); } }; } }
+=> Stream.of(1, 2, 3, 4, 5).gather(new Window@@<>(2)).toList() + "" + Stream.of(1, 2).gather(new Window@@<Integer>(3)).map(List::size).toList()
+--
+    static <T, R> Gatherer<T, ?, R> scan@@(Supplier<R> i, BiFunction<? super R, ? super T, ? extends R> f) { class State { R cur = i.get(); boolean integrate(T e, Gatherer.Downstream<? super R> d) { return d.push(cur = f.apply(cur, e)); } } return Gatherer.ofSequential(State::new, Gatherer.Integrator.<State, T, R>ofGreedy(State::integrate)); }
+=> Stream.of(1, 2, 3).gather(scan@@(() -> 100, (a, x) -> a + x)).toList()
+--
+    static <T> Gatherer<T, ?, T> tail@@(int n) { return Gatherer.<T, ArrayDeque<T>, T>ofSequential(ArrayDeque::new, Gatherer.Integrator.ofGreedy((q, t, d) -> { if (q.size() == n) q.removeFirst(); q.addLast(t); return true; }), (q, d) -> { while (!q.isEmpty() && !d.isRejecting()) d.push(q.removeFirst()); }); }
+=> Stream.of(1, 2, 3, 4).gather(tail@@(2)).map(x -> x * x).toList()

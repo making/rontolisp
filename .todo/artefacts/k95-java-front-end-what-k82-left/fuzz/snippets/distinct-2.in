@@ -1,0 +1,19 @@
+    record Pair<A, B>(A a, B b) { }
+====
+    static <T, K> Map<K, T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a)); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { var m = c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a)); return m.values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, K> k) { var m = c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a)); return m.values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, K> k) { var m = c.stream().collect(Collectors.toMap(k, x -> x)); return m.values(); }
+=> d@@(List.of("a", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, K> k) { var m = c.stream().collect(Collectors.toMap(x -> k.apply(x), x -> x)); return m.values(); }
+=> d@@(List.of("a", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, K> k) { var m = c.stream().collect(Collectors.toMap(k, Function.identity())); return m.values(); }
+=> d@@(List.of("a", "cc"), String::length)
