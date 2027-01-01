@@ -79,6 +79,7 @@ categories:
       - { slug: restart-case, name: restart-case }
       - { slug: restart-bind, name: restart-bind }
       - { slug: with-simple-restart, name: with-simple-restart }
+      - { slug: with-condition-restarts, name: with-condition-restarts }
       - { slug: make-condition, name: make-condition }
       - { slug: make-instance, name: make-instance }
       - { slug: slot-value, name: slot-value }

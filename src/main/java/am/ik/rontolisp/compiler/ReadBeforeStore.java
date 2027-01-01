@@ -63,8 +63,8 @@ public final class ReadBeforeStore {
 	 * the program's variables.
 	 */
 	private static final Set<String> COMPILER_GLOBALS = Set.of(LispNames.MV_SPILL, LispNames.HANDLER_CLUSTERS_VAR,
-			LispNames.RESTART_CLUSTERS_VAR, LispNames.STANDARD_OUTPUT_VAR, LispNames.STANDARD_INPUT_VAR,
-			LispNames.ERROR_OUTPUT_VAR);
+			LispNames.RESTART_CLUSTERS_VAR, LispNames.SIGNALLED_RESTARTS_VAR, LispNames.STANDARD_OUTPUT_VAR,
+			LispNames.STANDARD_INPUT_VAR, LispNames.ERROR_OUTPUT_VAR);
 
 	/**
 	 * The operators that run no code of the program's but a function it hands them (which

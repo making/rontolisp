@@ -2691,6 +2691,19 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * Pops saved packages down to {@code depth} the way {@link #popPackage} does -- each
+	 * pop puts back the package it saved -- and leaves the current package alone when no
+	 * push is left over: what an in-program {@code handler-case} catch restores after a
+	 * stack overflow, so an {@code in-package} the protected form ran stands.
+	 * @param depth the saved-package stack depth to return to
+	 */
+	public synchronized void restorePackageStack(int depth) {
+		while (stack().size() > depth) {
+			setCurrent(stack().removeLast());
+		}
+	}
+
+	/**
 	 * Gives the calling thread a current package and a saved-package stack of its own
 	 * until {@link #unbindThreadPackage}: what it resolves reads that package, an
 	 * {@code in-package} it runs moves only that package, and another thread keeps its

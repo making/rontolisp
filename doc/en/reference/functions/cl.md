@@ -477,8 +477,9 @@ page.
 | `print-object` | `(print-object obj stream)` | the generic function the printer consults; define a method to control how instances of a type print |
 | `describe` | `(describe obj)` | write `describe-object`'s description of the object; no values |
 | `describe-object` | `(describe-object obj stream)` | the generic function `describe` calls; its system method writes the object and its type |
-| `find-restart` | `(find-restart 'retry c)` | the innermost active restart with that name as a first-class object, or `nil`. Lite: the condition argument is ignored |
+| `find-restart` | `(find-restart 'retry c)` | the innermost active restart with that name as a first-class object, or `nil`; one associated with another condition than the argument is not found |
 | `invoke-restart` | `(invoke-restart :reconnect host)` | invoke a restart by name (symbol or keyword) or object, with arguments; a `restart-case` restart transfers control to its clause |
+| `invoke-restart-interactively` | `(invoke-restart-interactively 'retry)` | invoke a restart with the arguments its `:interactive` function returns, with none where it has no such function |
 | `compute-restarts` | `(compute-restarts)` | every active restart record, innermost first |
 | `restart-name` | `(restart-name r)` | the name of a restart object |
 | `muffle-warning` | `(muffle-warning w)` | invoke the `muffle-warning` restart a `warn` establishes, aborting the warning before it prints |

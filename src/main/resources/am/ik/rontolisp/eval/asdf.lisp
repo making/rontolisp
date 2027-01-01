@@ -153,19 +153,22 @@
    (%detail :initarg :detail :initform nil :reader %asdf-missing-detail))
   (:report
    (lambda (condition stream)
-     (format stream "Component ~s not found" (asdf::missing-requires condition))
-     (when (%asdf-missing-detail condition)
-       (format stream " ~a" (%asdf-missing-detail condition))))))
+     (write-string (%asdf-missing-text condition "") stream))))
 
 (define-condition asdf:missing-dependency (asdf:missing-component)
   ((asdf::required-by :initarg :required-by :reader asdf::missing-required-by))
   (:report
    (lambda (condition stream)
-     (format stream "Component ~s not found, required by ~a"
-             (asdf::missing-requires condition)
-             (asdf:component-name (asdf::missing-required-by condition)))
-     (when (%asdf-missing-detail condition)
-       (format stream " ~a" (%asdf-missing-detail condition))))))
+     (write-string (%asdf-missing-text condition
+                                       (format nil ", required by ~a"
+                                               (asdf:component-name
+                                                (asdf::missing-required-by
+                                                 condition)))) stream))))
+
+(defun %asdf-missing-text (condition by)
+  (format nil "Component ~s not found~a~@[ ~a~]"
+          (asdf::missing-requires condition) by
+          (%asdf-missing-detail condition)))
 
 (define-condition asdf:load-system-definition-error
     (asdf:system-definition-error)

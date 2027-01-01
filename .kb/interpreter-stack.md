@@ -78,6 +78,14 @@ PROGRAM's, so a ceiling inherited from the platform is a different product on ea
   binding depths, `handler-case` frames, the load package stack and
   current package, the load directory and system stacks, the mute flag. Nothing a program
   ASSIGNED is rolled back, as after any error.
+- **An in-program landing catches one too** (2027-01-01): `handler-case` (and `ignore-errors`,
+  Clojure `try`, Scheme `guard`) and the `handler-bind` pad catch a raw `StackOverflowError` as
+  the JVM backend's format-control-less `simple-error`, restoring the control stacks with
+  `ControlState.restoreAfterCatch` first (an `in-package` the protected form ran stands; the
+  REPL's `restore()` still resets the package). No matching clause rethrows the original
+  error. WASM still traps; a self tail call never overflows on any backend.
+  [error-handling.md](error-handling.md), "A stack overflow is a simple-error on the
+  interpreter and the JVM backend".
 - Non-daemon threads a program started (the embedded HTTP server) still hold the JVM open
   after main returns: joining the worker changed nothing about that.
 
@@ -189,7 +197,9 @@ which is why the pairing, not a margin, is the fix. `RontoLispCliTest#theStackOp
 and `RontoLispCliTest#theStackOptionRefusesASizeNoThreadCanBeGiven` pin the flag;
 `RontoLispCliStreamsTest#anUncaughtStackOverflowInAFileIsOneLineAndExitOne` the report and
 `#aStackOverflowAtTheReplIsReportedAndTheSessionKeepsItsDefinitions` the recovery, in both
-languages.
+languages. `LispEvaluatorTest#aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks`,
+`#aStackOverflowNoClauseTakesIsRethrownAsItself` and `#aThousandStackOverflowsInARowAreCaught`
+(1 MiB threads) pin the in-program catch, the restored control stacks and the rethrow.
 
 `JvmSizedMainTest` pins the compiled launcher: depth under `-Xint` in a child JVM at the
 default and at `-Drontolisp.stack=1`/`=0`, the one-line report and exit 1 from thread 0, the

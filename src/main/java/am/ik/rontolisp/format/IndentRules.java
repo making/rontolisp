@@ -72,7 +72,7 @@ public final class IndentRules {
 		// Definitions: name and lambda list on the first line, body at 2.
 		for (String name : List.of("defun", "defmacro", "define-compiler-macro", "define-setf-expander", "defsetf",
 				"deftype", "async-defun", "prog2", "progv", "destructuring-bind", "multiple-value-bind", "with-slots",
-				"with-accessors", "with-package-iterator")) {
+				"with-accessors", "with-package-iterator", "with-condition-restarts")) {
 			rules.put(name, Style.body(2, 2));
 		}
 		rules.put("defmethod", Style.defmethod());

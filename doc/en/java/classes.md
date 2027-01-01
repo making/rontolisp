@@ -250,8 +250,8 @@ library](index.md#using-a-third-party-library)).
 
 `String.format`, `formatted`, `printf` and a `Formatter` take `%d`, `%s`, `%S`, `%f`, `%e`,
 `%E`, `%g`, `%G`, `%a`, `%A`, `%x`, `%X`, `%o`, `%c`, `%b`, `%h`, `%H`, `%n`, `%%`, and `%t` and
-`%T` with each of their letters over a `long`, a `Date` and the date and time classes of
-`java.time`, with the flags `-`, `0`, `+`, a space, `,`, `(` and `#`, a width, a precision and
+`%T` with each of their letters over a `long`, a `Date`, a `Calendar` and the date and time
+classes of `java.time`, with the flags `-`, `0`, `+`, a space, `,`, `(` and `#`, a width, a precision and
 an argument index (`%2$s`) or the argument of the specifier before (`%<s`). A `BigInteger` is written by `%d`, `%x`, `%X` and `%o`, its sign
 ahead of its digits, and a `BigDecimal` by `%f`, `%e`, `%E`, `%g` and `%G`, its own digits
 rounded half up. A `Formattable` writes itself for `%s` and `%S`.

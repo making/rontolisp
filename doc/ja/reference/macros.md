@@ -6,7 +6,7 @@
 |-------|--------|-------------|
 | `cond` | `(cond (test1 body1...) ...)` | 複数の節を持つ条件分岐。最初に真となったtestのbodyを返します |
 | `case` | `(case key (k1 body1...) ((k2 k3) body2...) (otherwise body...))` | `eql` で比較したkeyによるディスパッチ。キーは評価されません。リストキーはいずれかの要素にマッチします。`t`/`otherwise` がデフォルトです。何もマッチしなければnilを返します |
-| `ecase` | `(ecase key (k1 body1...) ((k2 k3) body2...))` | 網羅的な `case`。デフォルト節はなく(`t`/`otherwise` は通常のキーです)、マッチしないキーは `error` を通知します |
+| `ecase` | `(ecase key (k1 body1...) ((k2 k3) body2...))` | 網羅的な `case`。デフォルト節はなく(`t`/`otherwise` は通常のキーです)、マッチしないキーは `type-error`(期待される型はキーの `(member ...)`)を通知します |
 | `ccase` | `(ccase key (k1 body1...) ...)` | `ecase` と同様で、`key` は place。マッチしないキーは `type-error` を `store-value` リスタートの内側で通知し、新しい値は `key` に格納されてディスパッチがやり直されます(リスタートモード。それ以外では `ecase` と同一) |
 | `and` | `(and expr1 expr2...)` | 短絡評価のAND。最初のnilまたは最後の値を返します。`(and)` は `t` を返します |
 | `or` | `(or expr1 expr2...)` | 短絡評価のOR。最初の非nil値またはnilを返します。`(or)` は `nil` を返します |
@@ -24,7 +24,7 @@
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` を `setf` プレースへ一般化したもの。プレースの部分式と値はすべて代入前に評価されます。nilを返します |
 | `block` | `(block name body...)` | 名前付きブロック。最後のフォームの値、またはマッチする `(return-from name v)` の値を返します。マッチはすべてのバックエンドでレキシカルなので、クロージャ内の `return-from` はソース上でそれを囲むブロックを抜けます |
 | `typecase` | `(typecase x (integer body...) (string body...) (t default...))` | `x` の型によるディスパッチ。サポートされる型名: `integer`, `float`, `number`, `rational`, `string`, `symbol`, `keyword`, `cons`, `list`, `null`, `atom`, `character`, `hash-table`, `boolean`(および `t`/`otherwise`)と、複合指定子 `(or ...)`/`(and ...)`/`(not ...)`/`(member ...)`/`(eql ...)`/`(satisfies ...)` および `(integer 0 9)` のような範囲付き数値型。何もマッチしなければnilを返します |
-| `etypecase` | `(etypecase x (integer body...) (string body...))` | 網羅的な `typecase`。デフォルト節はなく、どの節にも型がマッチしないオブジェクトは `error` を通知します |
+| `etypecase` | `(etypecase x (integer body...) (string body...))` | 網羅的な `typecase`。デフォルト節はなく、どの節にも型がマッチしないオブジェクトは `type-error`(期待される型は節の型の `(or ...)`)を通知します |
 | `ctypecase` | `(ctypecase x (integer body...) (string body...))` | `etypecase` と同様で、`x` は place。マッチしない値は `type-error` を `store-value` リスタートの内側で通知し、新しい値は `x` に格納されてディスパッチがやり直されます(リスタートモード。それ以外では `etypecase` と同一) |
 | `error` | `(error "bad value: ~a" x)`, `(error 'my-error :v x)`, `(error obj)` | エラーを通知し、[`handler-case`](macros/handler-case.md) に捕捉されなければ実行を中止します。designator: リテラルの制御文字列(`format` と同じディレクティブ)、initarg 付きのクォートされたコンディション型シンボル(型付きコンディションを構築。`define-condition` の `:report` がメッセージになります)、またはコンディションオブジェクト。インタプリタとJVMはメッセージとコンディションを保持する例外をスローし、wasm-GC は捕捉フォームを含むプログラムでは WebAssembly 例外をスローし、含まなければトラップします。`format` と同様に関数値を持たないマクロです(`#'error` はサポートされません) |
 | `cerror` | `(cerror continue-format datum args...)` | **継続可能な**エラーを通知します: シグナルの周囲に `continue` リスタートが確立されるため、`handler-bind` ハンドラが [`continue`](functions/continue.md) を呼べば nil を返して先へ再開できます。誰も起動しなければ `error` と同じ動作です |
@@ -35,6 +35,7 @@
 | `restart-case` | `(restart-case form (name (args...) body...)...)` | 名前付きリスタートを確立して `form` を評価します。リスタートが起動されるとここまで巻き戻り、節本体がインラインで実行されます(節から外側の `tagbody` へ `go` できます)。`--no-gc` は主フォームのみの簡易展開を保ちます |
 | `restart-bind` | `(restart-bind ((name fn)...) body...)` | 関数が**起動点で**実行されるリスタートを確立します(巻き戻しなし) |
 | `with-simple-restart` | `(with-simple-restart (name fmt args...) body...)` | `restart-case` の糖衣: リスタートが起動されるとフォームから `(values nil t)` が返ります |
+| `with-condition-restarts` | `(with-condition-restarts condition restarts body...)` | リスタートを `condition` と関連付けて `body` を評価します。別のコンディションに対しては [`find-restart`](functions/find-restart.md) がそれらを見つけません |
 | `setf` | `(setf place value)` | 一般化代入。placeとして `car`, `cdr`, `nth`, `first`..`fourth`, `rest`, `caXXXr` をサポートします |
 | `push` | `(push item place)` | placeにあるリストの先頭にitemを追加します。新しいリストを返します |
 | `pop` | `(pop place)` | placeにあるリストの先頭要素を取り除いて返します |
@@ -47,7 +48,7 @@
 | `with-open-file` | `(with-open-file (s "f.txt" :direction :output) (write-line "hi" s))` | ファイルを開き、ストリームを `s` に束縛し、bodyを評価し、ファイルを閉じます。bodyの値を返します。サポートされるのは `:direction` オプション(`:input` がデフォルト、`:output`)と `:element-type` オプション(`'character` がデフォルト、バイナリストリームには `'(unsigned-byte 8)`)で、どちらもリテラルでなければなりません |
 | `with-open-stream` | `(with-open-stream (s (make-string-input-stream "hi")) (read-line s))` | すでに開いているストリームを束縛して本体を評価し、閉じる。`open` を伴わない `with-open-file` |
 | `check-type` | `(check-type place typespec [string])` | `place` の値が指定された型でなければ `type-error` をシグナルし、型に合致していれば nil を返します。リスタートモードでは `store-value` リスタートが新しい値を `place` に格納して再検査します |
-| `assert` | `(assert test-form [(place...) [datum args...]])` | `test-form` が偽ならエラーをシグナルし、真なら nil を返します。リスタートモードでは `store-value` リスタートが新しい値をすべての place に格納して再テストします |
+| `assert` | `(assert test-form [(place...) [datum args...]])` | `test-form` が偽ならエラーをシグナルし、真なら nil を返します。リスタートモードでは `continue` リスタートが再テストし、`store-value` リスタートは新しい値をすべての place に格納してから再テストします |
 | `declare` | `(declare declaration...)` | 解析されるだけの no-op: nil に評価され、引数は評価も検証もされません |
 | `declaim` | `(declaim declaration...)` | `declare` と同様の no-op（ファイルレベルの宣言用） |
 | `proclaim` | `(proclaim declaration)` | `declaim` と同様の no-op（引数は評価されます） |

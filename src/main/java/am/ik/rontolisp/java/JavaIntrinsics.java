@@ -179,6 +179,8 @@ final class JavaIntrinsics {
 	 */
 	private static final String MILLIS = CONVERSIONS + ".millis()";
 
+	private static final String GIVEN_CALENDARS = CONVERSIONS + ".calendars()";
+
 	private static final Map<String, String> FORMAT_ARGUMENTS = Map.of(CONVERSIONS + ".exacts()", EXACT,
 			CONVERSIONS + ".dates()", "java.util.Date", CONVERSIONS + ".temporals()",
 			"java.time.temporal.TemporalAccessor", CONVERSIONS + ".formattables()", FORMATTABLE);
@@ -1060,6 +1062,9 @@ final class JavaIntrinsics {
 		}
 		if (member.equals(MILLIS)) {
 			return lowering.formats(JavaEmitter.Formatted.MILLIS);
+		}
+		if (member.equals(GIVEN_CALENDARS)) {
+			return lowering.formatsCalendars();
 		}
 		if (member.equals(HALVES)) {
 			return lowering.halvesPairs();
@@ -4236,7 +4241,10 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.makesUnder(supertype) ? JavaForms.T : JavaForms.NIL));
 		natives.put(MILLIS,
 				(lowering, call) -> lowering.formats(JavaEmitter.Formatted.MILLIS) ? JavaForms.T : JavaForms.NIL);
+		natives.put(GIVEN_CALENDARS, (lowering, call) -> lowering.formatsCalendars() ? JavaForms.T : JavaForms.NIL);
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
+		natives.put("java.util.Calendar.zone0(String,int,boolean,int)", library("java.time.format.ZoneNames", "name"));
+		natives.put("java.util.Calendar.fixed0(String,int,boolean)", library("java.time.format.ZoneNames", "fixed"));
 		natives.put(CONVERSIONS + ".written0(String,int,String,int,int)",
 				(lowering, call) -> runtimeCall("format-text", call.argument(0), call("code-char", call.argument(1)),
 						call.argument(2), call.argument(3), call.argument(4)));

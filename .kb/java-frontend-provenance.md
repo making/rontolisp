@@ -554,7 +554,10 @@ own" is a number of our own, not a JDK's.
   a collection's text, `println` and a plain `%s` write its name, and `print`, a width, a precision and
   a capital conversion refuse it, JDK 25's answers (`java-spec.yaml`:
   `a-string-concatenation-converts-by-static-type`).
-- **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**.
+- **k85 `Formatter`, `Formattable`, `%g` `%a` `%t`**. A `Calendar` under `%t`: the letters from
+  `Formatter`'s documentation; its zone's offset and name, and the calendar left as it was, JDK 25's
+  answers to the probes in `.todo/artefacts/r16-a-calendar-given-to-a-java-t-conversion/`
+  (`Names2` prints each date of a region `java.time` names otherwise; its output is left out).
 - **k72 `StringJoiner`, `StringTokenizer`, `BitSet`, `Scanner`, `Readable`, `Buffer`,
   `CharBuffer`, hexadecimal floats**:
   `BitSet.hashCode` the documented formula.

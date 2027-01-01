@@ -63,6 +63,9 @@ final class Conversions {
     /** A TemporalAccessor. */
     private static native boolean temporals();
 
+    /** A java.util.Calendar. */
+    private static native boolean calendars();
+
     /** A Formattable. */
     private static native boolean formattables();
 
@@ -351,6 +354,9 @@ final class Conversions {
         if (temporals() && argument instanceof TemporalAccessor temporal) {
             return new Accessor(temporal);
         }
+        if (calendars() && argument instanceof Calendar calendar) {
+            return new Zoned(calendar, Calendar.formatted(calendar));
+        }
         mismatched(suffix, argument);
         return null;
     }
@@ -579,6 +585,12 @@ final class Conversions {
             this.fields = Dates.fields(millis);
         }
 
+        /** A calendar's, its milliseconds after the fields. */
+        Millis(long[] fields) {
+            this.millis = fields[10];
+            this.fields = fields;
+        }
+
         long get(int field, char letter) {
             long hour = fields[4];
             return switch (field) {
@@ -607,6 +619,37 @@ final class Conversions {
 
         void year(StringBuilder into, char letter) {
             digits(into, fields[0], 4);
+        }
+    }
+
+    /**
+     * A Calendar's fields, read in its own zone. Named in no member's type, Calendar is
+     * read by a program that makes one alone.
+     */
+    private static final class Zoned extends Moment {
+
+        private final Object calendar;
+
+        private final long[] fields;
+
+        private final Millis read;
+
+        Zoned(Object calendar, long[] fields) {
+            this.calendar = calendar;
+            this.fields = fields;
+            this.read = new Millis(fields);
+        }
+
+        long get(int field, char letter) {
+            return read.get(field, letter);
+        }
+
+        void year(StringBuilder into, char letter) {
+            read.year(into, letter);
+        }
+
+        String zone(char letter, Locale l) {
+            return Calendar.zoneNamed((Calendar) calendar, fields, words(l));
         }
     }
 

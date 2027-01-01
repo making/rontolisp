@@ -7751,11 +7751,26 @@ cases:
       (print (ecase 'b ((a) "A") ((b c) "BC")))
       (print (etypecase 42 (string "s") (integer "i")))
       (print (etypecase "x" (string "s") (integer "i")))
+      ;; A value no clause takes is a type-error of every key, or of every type, the ones no
+      ;; value of the program is among them.
+      (defstruct eed-unmade a)
+      (defmacro eed-refused (form)
+        `(handler-case ,form
+           (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (list (eed-refused (ecase 5)) (eed-refused (ecase 5 ((a b) 1) (c 2) (nil 3) ((nil) 4)))))
+      (print (eed-refused (etypecase 'x (string 1) ((or integer cons) 2) (eed-unmade 3) (nil 4))))
+      (print (let ((x 5))
+               (list (eed-refused (ccase x ((a b) 1) (c 2))) (eed-refused (ctypecase x (symbol 1) (eed-unmade 2))))))
+      (print (handler-case (etypecase 5) (type-error (c) (list (typep c 'simple-error) (type-error-datum c)))))
     expected: |
       "two"
       "BC"
       "i"
       "s"
+      ((5 (MEMBER)) (5 (MEMBER A B C NIL)))
+      (X (OR STRING (OR INTEGER CONS) EED-UNMADE NIL))
+      ((5 (MEMBER A B C)) (5 (OR SYMBOL EED-UNMADE)))
+      (NIL 5)
   - name: ctypecase-exhaustive-type-dispatch
     source: |
       (print (ctypecase 42 (string "s") (integer "i")))
@@ -21684,6 +21699,62 @@ cases:
                                              (car (type-of c)))))
                        (error "first")))
                  (error (e) (list (type-of e) ci-hb-log)))))
+      ;; invoke-restart-interactively calls the restart with what its :interactive
+      ;; function answers
+      (print (list (restart-case (invoke-restart-interactively 'ci-ask)
+                     (ci-ask (&rest args) (list :asked args)))
+                   (restart-case (invoke-restart-interactively 'ci-ask)
+                     (ci-ask (a b) :interactive (lambda () (list 1 2)) (list a b)))
+                   (restart-bind ((ci-ask (lambda (&rest args) args)
+                                          :interactive-function (lambda () (list 3))))
+                     (invoke-restart-interactively 'ci-ask))))
+      ;; a restart whose :test is false of the condition asked about is skipped
+      (print (list (restart-case (invoke-restart 'ci-ask)
+                     (ci-ask () :test (lambda (c) c) :tested)
+                     (ci-ask () :next))
+                   (restart-bind ((ci-ask (lambda () :outer)))
+                     (restart-bind ((ci-ask (lambda () :inner) :test-function #'null))
+                       (list (invoke-restart 'ci-ask)
+                             (invoke-restart (find-restart 'ci-ask (make-condition 'error))))))))
+      ;; with-condition-restarts associates restarts with a condition while its forms run
+      (defvar *ci-rs-mine* (make-condition 'simple-error :format-control "mine"))
+      (defvar *ci-rs-other* (make-condition 'simple-error :format-control "other"))
+      (defun ci-rs-found (&rest conditions)
+        (mapcar (lambda (c)
+                  (list (if (find-restart 'ci-ask c) t nil)
+                        (count 'ci-ask (compute-restarts c) :key #'restart-name)))
+                conditions))
+      (print (restart-case
+                 (list (multiple-value-list
+                         (with-condition-restarts *ci-rs-mine* (list (find-restart 'ci-ask))
+                           (values-list (ci-rs-found *ci-rs-mine* *ci-rs-other* nil))))
+                       (ci-rs-found *ci-rs-mine* *ci-rs-other* nil))
+               (ci-ask () nil)))
+      ;; restart-case over a signal associates its restarts with the condition, a cerror's
+      ;; continue beside them; over any other form with none
+      (defmacro ci-rs-signal (form)
+        `(handler-bind ((condition
+                         (lambda (c)
+                           (invoke-restart 'ci-ask (ci-rs-found c *ci-rs-other*)
+                                           (if (find-restart 'continue c) t nil)
+                                           (if (find-restart 'continue *ci-rs-other*) t nil)))))
+           (restart-case ,form (ci-ask (&rest found) found))))
+      (defmacro ci-rs-failing (x) `(error "x ~a" ,x))
+      (print (list (ci-rs-signal (error *ci-rs-mine*))
+                   (ci-rs-signal (signal 'simple-condition :format-control "x" :format-arguments (list 1)))
+                   (ci-rs-signal (warn "x ~a" (list 1)))
+                   (ci-rs-signal (cerror "go" "x"))
+                   (ci-rs-signal (ci-rs-failing 1))
+                   (ci-rs-signal (progn (error "x")))))
+      (print (handler-bind ((error (lambda (c) (invoke-restart (find-restart 'ci-ask c)))))
+               (handler-bind ((warning (lambda (c) (declare (ignore c)) (error "within"))))
+                 (restart-case (restart-case (warn "x") (ci-ask () :associated))
+                   (ci-ask () :free)))))
+      ;; the functions named like restarts look for the one of their condition
+      (print (restart-case
+                 (with-condition-restarts *ci-rs-mine* (list (find-restart 'store-value))
+                   (list (store-value 1 *ci-rs-other*) (store-value 2 *ci-rs-mine*)))
+               (store-value (v) v)))
     expected: |
       (:RECONNECTED 42)
       3
@@ -21704,6 +21775,12 @@ cases:
       :OUTER-RAN
       :OUTER-RAN
       (TYPE-ERROR (TYPE-ERROR :INNER))
+      ((:ASKED NIL) (1 2) (3))
+      (:NEXT (:INNER :OUTER))
+      (((T 1) (NIL 0) (T 1)) ((T 1) (T 1) (T 1)))
+      ((((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) T NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (T 1)) NIL NIL))
+      :FREE
+      2
   # The correctable family establishes a store-value restart in restart mode:
   # ccase/ctypecase store into the keyform place, check-type/assert into the
   # place, and re-test in a retry loop (.kb/error-handling.md).
@@ -21729,6 +21806,15 @@ cases:
                (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))
                  (funcall (lambda () (assert (= (+ x y) 10) (x y z))))
                  (list x y z))))
+      ;; continue tests an assert again, one with places or without, of a variable whose
+      ;; name is special elsewhere
+      (print (let ((w nil))
+               (handler-bind ((error (lambda (c) (setq w (type-of c)) (continue c))))
+                 (list (assert w) w
+                       (progn (setq w nil)
+                              (assert w (w) 'type-error :datum 1 :expected-type 'symbol))
+                       w))))
+      (print (let ((w :special)) (declare (special w)) (symbol-value 'w)))
       ;; the no-match error is a type-error naming the value and expected type
       (print (handler-case (let ((x "x")) (ccase x ((1 2) :a)))
                (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
@@ -21745,7 +21831,7 @@ cases:
                (handler-bind ((type-error (lambda (c) (declare (ignore c)) (store-value 1))))
                  (let ((x 0))
                    (if (eql x 0) (ccase x (1 (values :e x))) (apply #'values (list x)))))))
-      ;; a non-place keyform and a place-less assert keep the lite expansion
+      ;; a non-place keyform has no restart
       (print (handler-case (ccase "x" (7 :seven)) (error (c) (princ-to-string c))))
       (print (handler-case (assert nil) (error (c) (princ-to-string c))))
       ;; a successful check-type and assert still answer nil
@@ -21858,6 +21944,8 @@ cases:
       (:INT 7)
       (3 2)
       (5 5 5)
+      (NIL SIMPLE-ERROR NIL TYPE-ERROR)
+      :SPECIAL
       ("x" (MEMBER 1 2))
       (SYM (OR INTEGER STRING))
       "ECASE: no clause matches \"x\""
@@ -45909,6 +45997,13 @@ standalone:
       (print (eval '(with-slots (x) em-wa (setf x 2) x)))
       (print (eval '(with-accessors ((a em-wa-x)) em-wa (setf a 3) a)))
       (print (eval '(macrolet ((m () 1)) (m))))
+      ;; The place of a store a symbol macro, a macro or the tail of a list holds.
+      (print (eval '(let ((v (make-array 3 :fill-pointer 2 :initial-element 0)))
+                      (symbol-macrolet ((f (fill-pointer v))) (setq f 1)) v)))
+      (print (eval '(let ((s (copy-seq "abcd")))
+                      (macrolet ((middle (s) `(subseq ,s 1 3))) (setf (middle s) "zz")) s)))
+      (print (eval '(let ((l (list 1 2 3))) (with-accessors ((a third)) l (incf a)) l)))
+      (print (eval `(let ((l (list 1 2 3))) ,(cdr '(:add setf (cddr l) 5)) l)))
       ;; The package an in-package makes current is the printer's: no other form here
       ;; spells the variable.
       (defpackage :em-lib (:use :cl) (:export #:out))
@@ -45931,8 +46026,43 @@ standalone:
       2
       3
       1
+      #(0)
+      "azzd"
+      (1 2 4)
+      (1 2 . 5)
       (EM-APP::OWN EM-LIB:OUT CAR MINE)
       (OWN OUT CAR COMMON-LISP-USER::MINE)
+  - name: eval-stores-in-the-place-a-restart-names
+    source: |
+      ;; Standalone: no other store in the data has to bring what these places need.
+      (defstruct es-pt a)
+      ;; A store that is lost signals again and again: the handler gives up.
+      (defun es-storing (value form)
+        (let ((failures 0))
+          (handler-case
+              (handler-bind ((error (lambda (c)
+                                      (declare (ignore c))
+                                      (when (> (incf failures) 3) (throw 'endless :endless))
+                                      (store-value value))))
+                (catch 'endless (eval form)))
+            (error (c) (princ-to-string c)))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (list (check-type (car x) string) x))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (list (ctypecase (nth 1 x) (symbol 1) (string 2)) x))))
+      (print (es-storing 'b '(let ((x (make-es-pt :a 1))) (list (ccase (es-pt-a x) (a 1) ((b c) 2)) (es-pt-a x)))))
+      (print (es-storing "s" '(let ((x (make-array nil :initial-element 0))) (list (check-type (aref x) string) (aref x)))))
+      (print (es-storing "s" '(let ((x (list 1))) (list (check-type (the t (cdr x)) string) x))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (symbol-macrolet ((h (cadr x))) (list (check-type h string) x)))))
+      (print (es-storing 3 (list 'let '((x 0)) (list 'list (list 'check-type '(ldb (byte 4 4) x) '(eql 3)) 'x))))
+      (print (es-storing 5 '(let ((x (vector 1 2))) (list (assert (eql (aref x 1) 5) ((aref x 1))) x))))
+    stdout: |
+      (NIL ("s" 2))
+      (2 (1 "s"))
+      (2 B)
+      (NIL "s")
+      (NIL (1 . "s"))
+      (NIL (1 "s"))
+      (NIL 48)
+      (NIL #(1 5))
   - name: eval-reaches-every-standard-name-from-a-form-read-at-run-time
     source: |
       ;; Standalone: no gate can see what these forms name.
