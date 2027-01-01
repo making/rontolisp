@@ -62,9 +62,6 @@ The module is code 717,423 B (`call` 207,463 B, `local.get` 161,210, `i32.const`
    callees 1,075.
 4. **A function that answers a boolean, as `i32`**: 1,094 B, 168 of 499 such functions pay (1,996 sites
    test the answer, 1,568 take it as a value). A `void` method's nil: 0.5 KB.
-5. **The report of a wrong argument count** in a program that is Java alone: `_arity_err`, its pieces and
-   the callee's shape in the dispatchers, 1.7 KB of hello-mvcfn-spring's Worker on 2026-12-25 (k17). A JDK
-   raises a `ClassCastException` there, as a failed dispatch does here now.
 
 Measured and not taken: an outliner of three bytes (larger on six of eight programs), more rounds of
 it, a `catch_ref` for each pair of handlers (1.6 KB, another meaning), the literals interned in the order of

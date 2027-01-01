@@ -11693,8 +11693,16 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   check the line by `at:`. The text is the table's, a host failure's read off its report, a
   `%java-throwable`'s `toString()` as it is (any text: hence the condition is passed, or nil).
   Read with `%string-search` alone (`%java-text-at`; `search` +10.6 KB of wasm, a character
-  loop +11.5 KB). No handler holds the condition, so no signal site builds one ("Measured"
+  loop +11.5 KB), but in a wasm module of Java alone that throws: it asks for the prefix `java.`
+  and no more, which `%java-raised-p` cuts and compares with what a thrown object's text takes
+  (`Throws` -655 B, 2027-01-01; a program that throws nothing holds neither, +412 B, and
+  searches). No handler holds the condition, so no signal site builds one ("Measured"
   below); a program starting threads keeps `%java-thread-main`'s `handler-case` ("Threads").
+- **`%java-throwable`'s `:report` answers the text rather than write it** (2027-01-01;
+  `(lambda (condition) (%normalize-string ..))`, one parameter, `LispMacroExpander.renderedReport`):
+  written to the sink it took the string stream's run time, which a program that throws has
+  nothing else for (`Throws` -1,104 B of wasm, -2,283 B of class). A `toString()` of null is the
+  text `null`, as a JDK's.
 - **What nothing caught is reported with what it encloses**: the lines `printStackTrace()`
   writes (`\tSuppressed: `, `Caused by: `, `[CIRCULAR REFERENCE: ..]`; `Throwable.trace`), a
   JDK's without frames (`java-spec.yaml` `standalone:` with `stderr:`), then the location line
@@ -11864,6 +11872,30 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     after. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
     `undefined-function` arm in the variant of Java alone was 243 B of hello-mvcfn-spring's
     Worker, so it is not in it.
+  - **Nor a class of a wrong count's report, nor a name to call a function by** (2027-01-01;
+    [error-handling.md](error-handling.md), "A program that signals its raw failures itself"), with
+    the tests for instances nothing makes gone ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "A
+    number a struct's values are told apart by") and a thrown object's text taken without a stream
+    ("Uncaught" above). Raw / gzip -9 of wasm, a tree of that day:
+
+    | program | before | after |
+    |---|---|---|
+    | `Throws`, closed | 6,852 / 3,898 | 4,761 / 2,805 |
+    | `Throws`, default level | 8,205 / 4,370 | 5,911 / 3,202 |
+    | `LazyThrowable` (k17's `init/size`), closed | 12,241 / 6,738 | 10,588 / 5,841 |
+    | `java/http/Server.java`'s Worker, size | 91,392 / 50,178 | 89,242 / 49,060 |
+    | hello-servlet's Worker, size | 120,458 / 65,993 | 118,381 / 64,868 |
+    | hello-mvcfn-spring's Worker | 412,741 / 283,086 | 410,970 / 282,323 |
+    | rest-controller's Worker | 1,129,573 / 696,939 | 1,127,649 / 695,920 |
+    | spring-boot-webmvc's Worker | 2,499,510 / 1,578,400 | 2,471,705 / 1,568,714 |
+    | spring-di, size | 851,248 / 503,231 | 847,282 / 501,706 |
+    | spring-di, default level | 1,830,487 / 732,240 | 1,825,673 / 730,929 |
+
+    Of the 442 rows of the examples at the default level and at `size` 273 are smaller, 169 the same
+    size, none larger (-332,887 B raw, -138,081 gzipped, Common Lisp's among them: a Lisp module
+    loses the tests and the records alone, zlib's 79,076 -> 78,063 by default).
+    Of spring-boot-webmvc's 27,805 B some 24,900 are its literals', read from an array now
+    ([wasm-gc-strings.md](wasm-gc-strings.md), "The array is weighed against the table").
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

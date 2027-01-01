@@ -2531,8 +2531,9 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
-		// A program that signals its raw failures itself gives the text; it prints
-		// atoms alone, but the payload of a WIT call's error arm whole.
+		// A program that signals its raw failures itself gives the text, and calls no
+		// function by its name; it prints atoms alone, but the payload of a WIT call's
+		// error arm whole.
 		assertThat(compileAndRun("""
 				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
 				(defun rontolisp::%raw-index-failure (index length)
@@ -2542,6 +2543,8 @@ class WasmLispCompilerIntegrationTest {
 				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
 				(print (te (lambda () (car 5))))
 				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (funcall (car (list 'te))))))
+				(print (te (lambda () (funcall (car (list #'te))))))
 				(print (te (lambda () (aref (vector 1) 3))))
 				(print (te (lambda () (truncate 1 (car (list 0))))))
 				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
@@ -2549,6 +2552,8 @@ class WasmLispCompilerIntegrationTest {
 				""")).isEqualTo("""
 				"type"
 				"null"
+				"type"
+				"Function expects 1 argument, got 0"
 				"~a-2"
 				"zero"
 				(:A "b")""");
@@ -21158,6 +21163,28 @@ class WasmLispCompilerIntegrationTest {
 		String answers = runModule(compile(values), "tabled-callees.wasm");
 		assertThat(answers).endsWith("(1 12))");
 		assertThat(runModule(tabled, "tabled-callees-size.wasm")).isEqualTo(answers);
+		// Where no apply runs, each per-arity dispatcher resolves and reports for itself,
+		// but for the shape of a callee it cannot serve: one function they hand it to
+		// tells that, by the number of the function.
+		String funcalled = """
+				(defun one (x) x)
+				(defun more (x &rest r) (list x r))
+				(defun try (thunk)
+				  (handler-case (funcall thunk)
+				    (error (c) (princ-to-string c))))
+				(defvar *gs* (list (lambda () 1) #'one (lambda (x) (list x)) (lambda (x y) (list y x)) (lambda (x y z) (list z y x))
+				                   (lambda (a b c d e) (list a e)) #'more (lambda (x &optional y) (list x y)) #'cons
+				                   'more 'nosuch nil 42))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20 30)))) *gs*))
+				""";
+		String reports = runModule(compile(funcalled), "told-misses.wasm");
+		assertThat(reports).contains(
+				"\"Function expects 5 arguments, got 0\" \"Function expects at least 1 argument, got 0\"",
+				"(\"Function expects 0 arguments, got 1\" 10 (10)", "\"CONS expects 2 arguments, got 3\" (10 (20 30))");
+		assertThat(runModule(compile(funcalled, OptimizeLevel.SIZE), "told-misses-size.wasm")).isEqualTo(reports);
 	}
 
 	@Test

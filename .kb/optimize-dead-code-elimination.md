@@ -276,7 +276,10 @@ segment as one active segment per surviving run, **each at the address it alread
   `StringTable.addLayoutRecord`, `addLayoutText`): a record's address is in the body that makes or
   tests the instance. Two blobs hold such addresses where no scan sees them and pin what they name
   (`pinLayoutRecord`): the `#S` reader's directory and the image's instance maker's table. A new
-  one owes the same.
+  one owes the same, and its function is a reader of `WasmRefTypeFolder.Identities`
+  (`WasmLispCompiler.layoutReaders`): a test for a layout nothing the module runs makes is false, so
+  only what is made keeps a record ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "A number a struct's
+  values are told apart by").
 - **A closure's funcId is such a constant** (the `TYPE_CLOSURE` field is i32): on Preview 1 /
   `--no-wasi` the funcIds (~330 on a small program) fall inside the blob that starts at 256, so each
   live one keeps the string it lands in. Exact size equality across a funcId shift holds only under
@@ -804,7 +807,13 @@ count's dispatcher, whose table holds it, so no call comes back.
   (`SpreadShapes`): a shape the report names an operator for takes the funcId off the
   dispatcher's local, not a constant of its own, so they are one group of the table.
 - **Where no `apply` runs nothing is central**: the hand-over would bring back every callee an
-  `apply` could name.
+  `apply` could name. What several per-arity dispatchers repeat there is the arms that tell the shape of
+  a callee of another count, 17 B each: where they pass the 40 B of a function that tells it once
+  (`_arity_miss (fn, got)`, `WasmRuntimeBuilder.buildArityMissBody`, `repeatedMissShapes`), a dispatcher
+  holds the callees of its own count and hands it any other. At break-even the httpbin Worker was 7 B
+  larger (2027-01-01). Not at the other levels: dispatchers with no table keep the keys they can not
+  serve in their own `br_table` either way, and the one candidate measured was 91 B smaller for
+  ladders built twice.
 - **Trap: an interpreted closure's funcId is -1**, no slot of the table: it leaves in front of
   every selector, the spread dispatcher's too, which hands it back to `_apply`. A funcallable
   instance holding one and applied to twelve arguments, more than any route takes, trapped at
@@ -3290,7 +3299,7 @@ their own, and no program sees a number (`#<function NAME>`).
     (`WasmAsyncEmit`, packed with its state in one of two places), the shape in front of
     `_arity_chk` (`WasmApplyCompiler`, `WasmArityBundler`, `eval`'s `CountChecks`), what a reference to a
     function with a numbered cell pushes and the entry of one (`WasmFunctionCells.numbered`);
-  - a body `numberValues` builds again: the ladders and their pages, `_arity_message`,
+  - a body `numberValues` builds again: the ladders and their pages, `_arity_miss`, `_arity_message`,
     `_uc_frame_p`, `_funcref` (its array's length), `_lookup`, `_fun_name`;
   - data `numberValues` writes again: the names those two read (`_lookup`'s answer is all a value
     made by name at run time reads: `eval`, `symbol-function`);

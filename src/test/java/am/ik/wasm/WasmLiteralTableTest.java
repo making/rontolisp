@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.function.IntUnaryOperator;
 
 import am.ik.rontolisp.testsupport.HostWasmtime;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,15 @@ class WasmLiteralTableTest {
 	 * @param memory what the memory begins with
 	 */
 	private static byte[] module(List<int[]> literals, byte[] memory) {
+		return module(literals, memory, 1, 0, k -> k + 1);
+	}
+
+	/**
+	 * @param rounds how many times {@code sum} adds the literals up
+	 * @param spare functions nothing calls
+	 * @param factor what it multiplies literal {@code k} by
+	 */
+	private static byte[] module(List<int[]> literals, byte[] memory, int rounds, int spare, IntUnaryOperator factor) {
 		int half = literals.size() / 2;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		new WasmWriter(out).write("\0asm")
@@ -40,8 +50,12 @@ class WasmLiteralTableTest {
 			.writeTypeSection(types -> types.addFunc(new Type[] { Type.I32, Type.I32 }, new Type[] { Type.I32 })
 				.addFunc(new Type[0], new Type[0])
 				.addFunc(new Type[0], new Type[] { Type.I32 }))
-			.writeFunction(
-					functions -> functions.addFunction(0).addFunction(1).addFunction(1).addFunction(2).addFunction(1))
+			.writeFunction(functions -> {
+				functions.addFunction(0).addFunction(1).addFunction(1).addFunction(2).addFunction(1);
+				for (int i = 0; i < spare; i++) {
+					functions.addFunction(1);
+				}
+			})
 			.writeMemory(memories -> memories.addMemory(1))
 			.writeGlobal(globals -> {
 				for (int k = 0; k < literals.size(); k++) {
@@ -63,11 +77,12 @@ class WasmLiteralTableTest {
 				code.addFunction(body(w -> literals(w, literals, half, literals.size())));
 				code.addFunction(body(w -> {
 					w.write(Instruction.I32_CONST, 0);
-					for (int k = 0; k < literals.size(); k++) {
+					for (int i = 0; i < rounds * literals.size(); i++) {
+						int k = i % literals.size();
 						w.write(Instruction.GET_GLOBAL);
 						w.writeUnsignedLeb128(k);
 						w.write(Instruction.I32_CONST);
-						w.writeSignedLeb128(k + 1);
+						w.writeSignedLeb128(factor.applyAsInt(k));
 						w.write(Instruction.I32_MUL, Instruction.I32_ADD);
 					}
 					for (int k = 0; k < AGAIN; k++) {
@@ -78,6 +93,10 @@ class WasmLiteralTableTest {
 				}));
 				code.addFunction(body(
 						w -> w.write(Instruction.I32_CONST, 1, Instruction.SET_GLOBAL, literals.size() > 3 ? 3 : 0)));
+				for (int i = 0; i < spare; i++) {
+					code.addFunction(body(w -> {
+					}));
+				}
 			})
 			.writeDataSection(data -> data.addActiveData(0, 0, memory));
 		return out.toByteArray();
@@ -156,6 +175,23 @@ class WasmLiteralTableTest {
 		assertThat(WasmLiteralArray.settle(tabled)).isSameAs(tabled);
 		assertThat(WasmLiteralTable.rewrite(few, f -> f == 0, true)).isSameAs(few);
 
+		// The array is weighed as the passes behind leave it. Of two hundred functions
+		// its reader, the last, has a short index once they are in the order of their
+		// uses; and where one instruction stands behind many reads, the reader's call
+		// goes into the function those places share.
+		byte[] often = module(literals, unquoted, 4, 200, k -> k + 1);
+		byte[] read = WasmLiteralTable.rewrite(often, f -> f == 0, true);
+		byte[] tabledOften = WasmLiteralTable.rewrite(often, f -> f == 0);
+		assertThat(read.length).isGreaterThan(tabledOften.length);
+		assertThat(WasmIndexOrder.reorder(read).module().length)
+			.isLessThan(WasmIndexOrder.reorder(tabledOften).module().length);
+		byte[] alike = module(literals, unquoted, 5, 0, k -> 3);
+		byte[] readAlike = WasmIndexOrder.reorder(WasmLiteralTable.rewrite(alike, f -> f == 0, true)).module();
+		byte[] tabledAlike = WasmIndexOrder.reorder(WasmLiteralTable.rewrite(alike, f -> f == 0)).module();
+		assertThat(readAlike.length).isGreaterThan(tabledAlike.length);
+		assertThat(outlined(readAlike).length).isLessThan(outlined(tabledAlike).length);
+		assertThat(sum(outlined(readAlike), "alike")).isEqualTo(sum(alike, "alike-spelled"));
+
 		// A text between two double quotes tells its own length: of those the table has
 		// how many stand one behind another, and the length of one that is a quote alone,
 		// of one with a quote inside and of the ones no quote is around.
@@ -177,6 +213,10 @@ class WasmLiteralTableTest {
 			.isGreaterThan(module.length - WasmLiteralTable.rewrite(module, f -> f == 0, true).length);
 		assertThat(sum(counted, "counted")).isEqualTo(String.valueOf(expected));
 		assertThat(sum(WasmLiteralArray.settle(counted), "counted-settled")).isEqualTo(String.valueOf(expected));
+	}
+
+	private static byte[] outlined(byte[] module) {
+		return WasmOutliner.outline(module, f -> false, f -> false).module();
 	}
 
 	private static int globals(byte[] module) {

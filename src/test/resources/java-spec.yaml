@@ -2236,6 +2236,10 @@ cases:
               String name();
           }
 
+          interface Three {
+              Object of(Object a, Object b, Object c);
+          }
+
           record Cat(String name) implements Named { }
 
           record Dog(String name) implements Named { }
@@ -2381,6 +2385,24 @@ cases:
               } catch (RuntimeException e) {
                   System.out.println("polluted receiver " + e.getClass().getName());
               }
+              // and a function called as another interface's, which takes another count
+              List functions = List.of((Supplier<Object>) () -> "s", (Function<Object, Object>) x -> x, (BiFunction<Object, Object, Object>) (x, y) -> y, (Three) (x, y, z) -> z, new Cat("tama"));
+              List<Supplier<Object>> suppliers = functions;
+              List<Function<Object, Object>> unary = functions;
+              List<BiFunction<Object, Object, Object>> binary = functions;
+              List<Three> ternary = functions;
+              StringBuilder answered = new StringBuilder();
+              for (int i = 0; i < functions.size(); i++) {
+                  int at = i;
+                  for (Supplier<Object> call : List.<Supplier<Object>>of(() -> suppliers.get(at).get(), () -> unary.get(at).apply(1), () -> binary.get(at).apply(1, 2), () -> ternary.get(at).of(1, 2, 3))) {
+                      try {
+                          answered.append(call.get());
+                      } catch (RuntimeException e) {
+                          answered.append('-');
+                      }
+                  }
+              }
+              System.out.println(answered);
               Runnable nothing = args.length > 5 ? () -> { } : null;
               attempt("function", () -> nothing.run());
           }
@@ -2433,6 +2455,7 @@ cases:
       polluted java.lang.ClassCastException
       tama pochi
       polluted receiver java.lang.ClassCastException
+      s----1----2----3----
       function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a
@@ -20099,7 +20122,8 @@ standalone:
     error: "Rejected with code 7"
     at: "Own.java:19 in Own.main(String[])"
   # A class answering a cause of its own through getCause, and nothing reached that sets a
-  # Throwable's: the report writes that cause, as printStackTrace does.
+  # Throwable's: the report writes that cause, as printStackTrace does. A toString() of
+  # null is written as null.
   - name: an-uncaught-exception-answers-its-cause-through-get-cause
     file: Unwrapped.java
     source: |
@@ -20114,6 +20138,10 @@ standalone:
           public Throwable getCause() {
               return inner;
           }
+
+          public String toString() {
+              return getMessage().isEmpty() ? "" : null;
+          }
       }
 
       public class Unwrapped {
@@ -20125,10 +20153,10 @@ standalone:
     stdout: |
       before
     stderr: |
-      Exception in thread "main" Wrapped: outer
+      Exception in thread "main" null
       Caused by: java.lang.IllegalStateException: inner
-    error: "Wrapped: outer"
-    at: "Unwrapped.java:17 in Unwrapped.main(String[])"
+    error: "null"
+    at: "Unwrapped.java:21 in Unwrapped.main(String[])"
   # The class the program starts at is initialized as any class is: what its
   # initialization throws is the cause of the error reported.
   - name: the-class-the-program-starts-at-fails-its-initialization

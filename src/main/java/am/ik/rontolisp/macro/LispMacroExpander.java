@@ -49706,11 +49706,21 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The text a report form writes: a literal string, or a function called on a sink.
+	 * The text a report form writes: a literal string, or a function called on a sink. A
+	 * report of the run time's own libraries may be
+	 * {@code (lambda (c) (%normalize-string text))}, the text with no stream to take it.
 	 */
 	private static LispVal renderedReport(LispVal report, LispVal condition) {
 		if (report instanceof LispString) {
 			return report;
+		}
+		if (isNamedForm(report, LispNames.LAMBDA) && ((LispCons) report).properLength() == 3) {
+			List<LispVal> lambda = ((LispCons) report).toList();
+			if (lambda.get(1) instanceof LispCons parameters && parameters.properLength() == 1
+					&& parameters.car() instanceof LispSymbol reported
+					&& isNamedForm(lambda.get(2), LispNames.NORMALIZE_STRING)) {
+				return makeLet(reported.name(), condition, lambda.get(2));
+			}
 		}
 		LispSymbol stream = new LispSymbol("__crs");
 		return renderedToString(stream,
