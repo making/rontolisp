@@ -310,6 +310,72 @@ arrays' storage locals, `(ref null TYPE_F64ARR)`, are one run behind those (`wri
 vector a run a width behind those (`writePackedViewIndex`, `Ctx.PACKED_VIEW_SLOT_BASE`;
 [declarations-type-checks.md](declarations-type-checks.md), "Declaration-driven array emission").
 
+## An integer handed on as a number (`am.ik.wasm.WasmRawIntegers`, the speed levels, 2027-01-01)
+
+Over the shaken module, in front of `WasmBoxedReads`: a *place* of type `eqref` -- a parameter, a
+local, a function's answer, a frame's result -- becomes an `i64` where every value it takes is an
+integer and what reads it reads the number. Which places: a minimum cut (`WasmMinimumCut`) over
+the bytes of the boxes and the reads that go and those that come; a place that saves less than 8 B
+stays. Callers and callee change together, so there is no second entry.
+
+**Soundness: a place is a number only if every value that reaches it is an integer, whatever the
+program hands in, or ends the program before anything else is seen.** Two boxes of one number are
+one to a program ([eq-numbers.md](eq-numbers.md)), so making a box again is not seen.
+
+- **An integer by its making**: a value boxed there, `ref.i31` of an `i32`, an immutable global of
+  either, or another such place. **Or asked**: a trusted read, which traps for anything else, reads
+  the place with nothing *seen* between: a call, a throw, a return, a branch out, a loop's back
+  edge, and every instruction that leaves nothing, a store into a struct, an array, a global or the
+  memory. A parameter is asked where every path from the entry reads it so, itself or through the
+  function it is handed to; an answer where the instruction behind every call reads it.
+- **The read goes to the value**, or, where something is seen between the two, right in front of
+  the call, the end or the store that takes it: `(f nil (error ..))` signals and does not trap.
+- **Left as it is**: a function an import, an export, the start, an element segment, a global or a
+  `ref.func` names -- `funcall`, `apply`, `#'f`, `eval`, a redefined name, a thread's or a handler's
+  thunk reach theirs through one --, the boxer, a body the decoder refuses and all it calls; a module
+  with a table; a local some path reads before it is stored (its null is nil); what dead code leaves a
+  value in; a frame with parameters or several results, or one a catch, a `br_table` or a `br_on_*`
+  lands in. The second value of a function is a global's, its first an answer like any other.
+- **A width a place**, 31, 32 or 64 bits: a read narrower than what the place may hold keeps its check.
+- **A tail call stays one in a cycle of tail calls and under a handler**: the two answers are one
+  place there. Elsewhere `return_call g` may become `call g`, the conversion and the return.
+- **A second body**: a function some calls hand no integer is copied for those that do where they
+  save its length and 32 B more, and only if the module is shorter with all of them. One round:
+  a second was 0.7 KB of spring-di for a third of the pass's CPU.
+- **Trap: a pass that throws is silent without `-ea`** (`WasmBodyRefusal`), so every check of it runs
+  with assertions on.
+- **Trap: a place left out of the cut by mistake costs bytes, one taken by mistake is an invalid
+  module or a wrong answer.** What shows the second is every place the conditions allow made raw,
+  whatever it costs (`stress.py` in `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`):
+  under it the ci-spec corpus (27,818 places, 1,371 copies), `WasmLispCompilerIntegrationTest`,
+  `JavaSpecE2eTest#e2e` and 150 generated programs (`gen.py` there: the shape of a function, the
+  type and the edge values of its arguments, the way it is called) answer as without the pass, on
+  the interpreter and on the JVM.
+
+Measured on the tree of `1c74f1b7f` without and with it (raw / gzip -9 -n):
+
+| | without | with |
+| --- | --- | --- |
+| spring-di, default | 1,825,665 / 730,944 | 1,796,230 / 729,233 |
+| hello-mvcfn-spring's Worker, default | 6,145,931 / 1,730,076 | 6,124,781 / 1,730,512 |
+| the artefacts' `rows.txt` at the default level, 31 programs | 6,605,020 / 2,349,597 | 6,584,244 / 2,353,057 |
+| a call in a loop of `long` sums | 53 B | 12 B |
+
+- **No program is larger by it.** In the sums is what a call the fusion no longer drops costs
+  ([wasm-int-fusion.md](wasm-int-fusion.md), "Only a body that reads every parameter"), for which
+  hello-ningle and httpbin-ningle are +65 and +91 B: +164 each, then -99 and -73 by the pass. gzip
+  goes either way by 300 B, for the indices by use move.
+- **Not at the size levels**: a box and a read are calls there, and spring-di would be 847,280 ->
+  848,119 / 501,703 -> 502,456. Their modules are the same bytes.
+- CPU of the artefacts' `bench/` (wasmtime, the least of 5): `SwitchBench` 0.64, `IntBench` 0.82,
+  `NullBench` 0.86, `IntBig` 0.93, `Base64Bench` 0.96, `Macro` 0.99, none above 1.00.
+- **CPU of the compile**: spring-di 400 and 386 s -> 428 and 410 (55 and 53 s -> 59 and 58 by the
+  clock) at a load of 20 on 64 threads, 383 and 411 -> 466 and 463 at 30 to 45. The pass alone, in
+  one compile: 19 s, 2.7 by the clock.
+- **What is left** is a value that comes out of a slot, an array or a cons, which is read as an
+  integer only where something computes with it, the shadow of a dual local, and what the generic
+  arithmetic answers (`RawBlame.java` among the artefacts lists the places by what keeps them).
+
 ## Tests
 
 `WasmLispCompilerIntegrationTest#fusedLocalFunctionsAndUnboxedLocalsMatchTheGenericPath` (its second
@@ -322,3 +388,6 @@ its range trapping); ci-spec `flet-fusion-and-unboxed-locals`,
 `declared-integer-ranges-answer-what-undeclared-code-answers` (the sift and a read past either
 end, on the four backends). The ci-spec corpus holds `eval`, so it reaches the exact flavour
 only in a leaf's first copy ([wasm-int-fusion.md](wasm-int-fusion.md), "A leaf compiled twice").
+An integer handed on: `WasmRawIntegersTest` (the conditions one by one, the bodies and the answers),
+`DeclaredIntegerProgram`'s `passed` (the JVM, P1, the component), and 12 bytes a call in
+`WasmLispCompilerTest#theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag`.

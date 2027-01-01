@@ -1805,11 +1805,13 @@ two instructions of an i31 and the call are what they are --; what removes them 
 crossings (an `int` handed to and answered by a function unboxed, a field kept unboxed) and the
 Lisp run time's counters declared.
 
-**What fewer crossings are worth, bounded on that module and not built** (code 2,021,154 B, the
+**What fewer crossings are worth, bounded on that module** (code 2,021,154 B, the
 crossings 234,098 of them: boxes 80,124, trusted reads 69,825, i31 reads 43,825, reads that bail
 20,559, `ref.i31` 13,492, `_int_new` calls 6,273): parameters and results unboxed by a minimum cut
 over the direct calls, the boxed entries and soundness left out, 43,311 B at most (506 parameters,
-99 results), 29,788 with only the parameters read as integers, 6,016 of them for results; an
+99 results), 29,788 with only the parameters read as integers, 6,016 of them for results -- **built
+2027-01-01, with the locals and frames between and a second body where calls differ: -29,435 B**
+([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "An integer handed on as a number"). Not built: an
 interval for each integer, so that a box need not ask its range, 4 to 6 KB; a box a frame answers
 and the code behind it reads again, 76 sites, 1,473 B; `i64.extend_i32_s; i64.const; i64.<cmp>` as
 the 32-bit comparison, 1.1 KB. **Fewer boxes where a declared variable is handed on**: the box it
