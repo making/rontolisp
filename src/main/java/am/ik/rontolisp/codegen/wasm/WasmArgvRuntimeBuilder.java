@@ -49,10 +49,10 @@ final class WasmArgvRuntimeBuilder {
 	 * (placeholder-encoded)
 	 * @param argsGetFunc the function index to call for {@code args_get}
 	 * (placeholder-encoded)
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the encoded function body
 	 */
-	static byte[] build(int argsSizesGetFunc, int argsGetFunc, boolean identityHash) {
+	static byte[] build(int argsSizesGetFunc, int argsGetFunc, IdentitySlots identityHash) {
 		final ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		final WasmWriter w = new WasmWriter(body);
 

@@ -150,7 +150,7 @@ final class WasmFunctionCells {
 	private final @Nullable Numbering numbering;
 
 	/** Whether a cons carries the identity-hash slot: known once bodies are written. */
-	private boolean identityHash;
+	private IdentitySlots identityHash = IdentitySlots.NONE;
 
 	private final Map<String, Integer> entryIndices = new LinkedHashMap<>();
 
@@ -306,11 +306,11 @@ final class WasmFunctionCells {
 	 * cell its global
 	 * @param targets a function's index, by name
 	 * @param sentinelGlobal the global of the UNSUPPLIED marker
-	 * @param identityHash whether a cons carries the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param body what takes each
 	 */
 	void forEachBody(Map<Integer, Integer> rows, ToIntFunction<String> targets, int sentinelGlobal,
-			boolean identityHash, java.util.function.Consumer<byte[]> body) {
+			IdentitySlots identityHash, java.util.function.Consumer<byte[]> body) {
 		if (this.globals.isEmpty()) {
 			return;
 		}
@@ -861,7 +861,7 @@ final class WasmFunctionCells {
 	 * passed (an UNSUPPLIED one ends them) and the rest list. For {@code fmakunbound}'s
 	 * tombstone what it applies is the name, which {@code _apply}'s probe reports.
 	 */
-	private static byte[] shapeBody(Shape shape, int sentinelGlobal, boolean identityHash) {
+	private static byte[] shapeBody(Shape shape, int sentinelGlobal, IdentitySlots identityHash) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
 		final int BINDING = 0;
