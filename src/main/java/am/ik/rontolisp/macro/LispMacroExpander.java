@@ -31048,9 +31048,10 @@ public final class LispMacroExpander {
 	 * {@code (make-condition 'name ...)} call with every keyword initarg the class
 	 * declares read out of the runtime plist, its slot's initform when the plist lacks
 	 * it. Chained-chunked like the change-class dispatch; a type naming no such class is
-	 * a {@code type-error}.
+	 * a {@code type-error}. A class is the type its name is.
 	 */
-	private static List<LispVal> makeConditionRuntimeDefuns(List<ClosRegistry.ClassInfo> classes, boolean rendered) {
+	private static List<LispVal> makeConditionRuntimeDefuns(List<ClosRegistry.ClassInfo> classes, boolean rendered,
+			ClosRegistry closRegistry) {
 		LispSymbol type = new LispSymbol("%mcr_t");
 		LispSymbol args = new LispSymbol("%mcr_a");
 		List<LispVal> clauses = new java.util.ArrayList<>();
@@ -31073,7 +31074,15 @@ public final class LispMacroExpander {
 			clauses.add(listToCons(List.of(designatorTest(type, info.name()), listToCons(call))));
 		}
 		LispVal fallback = rendered ? renderedDesignatorTypeError(type, false) : designatorTypeError(type, false);
-		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback);
+		List<LispVal> defuns = new java.util.ArrayList<>(
+				chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback));
+		LispVal normalize = metaobjectNameNormalization(type, closRegistry);
+		if (normalize != null) {
+			List<LispVal> first = ((LispCons) defuns.get(0)).toList();
+			defuns.set(0, listToCons(
+					List.of(first.get(0), first.get(1), first.get(2), makeProgn(List.of(normalize, first.get(3))))));
+		}
+		return defuns;
 	}
 
 	/**
@@ -38969,7 +38978,8 @@ public final class LispMacroExpander {
 		List<ClosRegistry.ClassInfo> readableClasses = readsNames
 				? runtimeDesignatedClasses(program, closRegistry, true) : designatedClasses;
 		if (makeConditionRuntime) {
-			out.addAll(makeConditionRuntimeDefuns(readableClasses, signalMessages != SignalMessages.LAZY));
+			out.addAll(
+					makeConditionRuntimeDefuns(readableClasses, signalMessages != SignalMessages.LAZY, closRegistry));
 		}
 		if (!closRegistry.classGenerations().isEmpty()) {
 			out.addAll(generationDefuns(closRegistry));

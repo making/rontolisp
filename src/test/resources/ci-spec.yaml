@@ -20408,7 +20408,7 @@ cases:
       (defclass fvb-pt3 (fvb-pt) ((z :initform 9) (w :initarg :w)))
       (define-condition fvb-cond (error) ((a :initarg :a :reader fvb-cond-a) (b :initform 4 :initarg :b :reader fvb-cond-b)))
       (print (mapcar (lambda (s) (and (fboundp s) t)) '(complement make-condition make-sequence documentation proclaim change-class slot-value slot-boundp slot-exists-p slot-makunbound)))
-      (print (let ((c (funcall #'make-condition 'fvb-cond :a 5))) (list (fvb-cond-a c) (fvb-cond-b c) (typep c 'error))))
+      (print (mapcar (lambda (type) (let ((c (funcall #'make-condition type :a 5))) (list (fvb-cond-a c) (fvb-cond-b c) (typep c 'error)))) (list 'fvb-cond (find-class 'fvb-cond))))
       (print (princ-to-string (apply #'make-condition 'simple-error '(:format-control "x ~a" :format-arguments (1)))))
       (print (let ((fs '(complement make-sequence documentation proclaim))) (list (funcall (funcall (first fs) #'evenp) 3) (funcall (second fs) 'list 2 :initial-element 7) (funcall (second fs) '(vector t) 2 :initial-element #\a) (funcall (third fs) 'fv-fn 'function) (null (funcall (fourth fs) '(optimize speed))))))
       (print (let ((p (make-instance 'fvb-pt :x 1)) (fs '(slot-value slot-boundp slot-exists-p slot-makunbound change-class))) (list (funcall (first fs) p 'x) (funcall (second fs) p 'y) (funcall (third fs) p 'q) (eq p (funcall (fourth fs) p 'x)) (slot-boundp p 'x) (eq p (funcall (fifth fs) p 'fvb-pt3 :w 3)) (slot-value p 'z) (slot-value p 'w))))
@@ -20424,7 +20424,7 @@ cases:
       T
       (8 2)
       (T T T T T T T T T T)
-      (5 4 T)
+      ((5 4 T) (5 4 T))
       "x 1"
       (T (7 7) #(#\a #\a) NIL T)
       (1 NIL NIL T NIL T 9 3)

@@ -2987,10 +2987,13 @@ public final class LispEvaluator {
 		// symbol reaches it through the quote, any other value would come back here.
 		this.globalEnv.defineFunction(LispNames.MAKE_CONDITION_RUNTIME,
 				new LispFunction(LispNames.MAKE_CONDITION_RUNTIME, args -> {
-					if (!(args.get(0) instanceof LispSymbol)) {
-						return eval(LispMacroExpander.designatorTypeErrorForm(args.get(0)), this.globalEnv);
+					// a class is the type its name is
+					LispVal type = args.get(0) instanceof LispInstance meta && meta.slotCount() > 0
+							&& this.closRegistry.isClassMetaobject(meta) ? meta.slot(0) : args.get(0);
+					if (!(type instanceof LispSymbol)) {
+						return eval(LispMacroExpander.designatorTypeErrorForm(type), this.globalEnv);
 					}
-					return evalQuotedPlistCall(LispNames.MAKE_CONDITION, args.subList(0, 1), args.get(1));
+					return evalQuotedPlistCall(LispNames.MAKE_CONDITION, List.of(type), args.get(1));
 				}));
 		// The designator resolves here, as resolveChangeClassDesignator resolves a
 		// computed one: anything but a symbol (nil included) would re-enter this
