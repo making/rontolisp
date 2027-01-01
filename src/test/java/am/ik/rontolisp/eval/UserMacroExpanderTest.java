@@ -531,13 +531,15 @@ class UserMacroExpanderTest {
 		assertThat(expand("(let ((n 3)) (dolist (m (list n)) (deftype upto () (list 'integer 0 n))))"))
 			.endsWith("(DEFTYPE UPTO NIL '(INTEGER 0 3))");
 		// So does a store of the variable, whatever form makes it; a quoted one is none.
-		String assigned = "(let ((m 1) (n 3)) (defmacro nested (x) (list '* n x)) %s) (nested 5)";
+		String assigned = "(defmacro store (place) `(setq ,place 4)) (let ((m 1) (n 3)) (defmacro nested (x) (list '* n x)) %s)"
+				+ " (nested 5)";
 		for (String store : List.of("(setq n 4)", "(incf n)", "(rotatef m n)", "(multiple-value-setq (m n) (f))",
-				"(symbol-macrolet ((s n)) (setq s 4))", "(symbol-macrolet ((s n)) (push m s))")) {
+				"(symbol-macrolet ((s n)) (setq s 4))", "(symbol-macrolet ((s n)) (push m s))", "(list (store n))",
+				"(macrolet ((local () '(setq n 4))) (local))")) {
 			assertThatThrownBy(() -> expand(assigned.formatted(store)), "%s", store)
 				.hasMessageContaining("N is unbound");
 		}
-		assertThat(expand(assigned.formatted("(list '(incf n) (incf m))"))).endsWith("(* 3 5)");
+		assertThat(expand(assigned.formatted("(list '(incf n) '(store n) (store m))"))).endsWith("(* 3 5)");
 		// So is one that holds an object no literal spells, bare and over arguments.
 		for (String around : List.of("%s", "(let () %s)")) {
 			assertThat(expand(around.formatted("(deftype has (&optional (n 3)) (list 'member n #'car))")
