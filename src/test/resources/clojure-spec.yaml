@@ -2813,7 +2813,8 @@ cases:
     # A nil method answers a true nil dispatch value only: identity dispatch on
     # a literal :nil keyword falls past it to the :nil method or the default,
     # while a bare class dispatch still answers the nil method for nil (and the
-    # default for :nil, whose class is Keyword). Oracle: clj 1.12.6.1673.
+    # default for :nil, whose class is Keyword); in a dispatch vector too. Oracle: clj
+    # 1.12.6.1673.
     source: |
       (defmulti id-mm identity)
       (defmethod id-mm nil [_] "was-nil")
@@ -2852,6 +2853,11 @@ cases:
     # 1.12.6.1673.
     source: |
       (defmulti inline-class-mm (fn [x] (class x)))
+      (defmulti in-vector (fn [x] [x [(class x)]]))
+      (defmethod in-vector [nil [nil]] [_] "was-nil")
+      (defmethod in-vector [:nil [clojure.lang.Keyword]] [_] "was-kw")
+      (defmethod in-vector :default [_] "dflt")
+      (println (in-vector nil) (in-vector :nil) (in-vector 1))
       (defmethod inline-class-mm nil [_] "was-nil")
       (defmethod inline-class-mm :default [x] "dflt")
       (println (inline-class-mm nil))
@@ -2862,6 +2868,7 @@ cases:
       (defmethod inline-kw-mm :default [x] "dflt")
       (println (inline-kw-mm nil))
       (println (inline-kw-mm :foo))
+      was-nil was-kw dflt
       (println (inline-kw-mm :nil))
       (println (inline-kw-mm "a"))
     expected: |

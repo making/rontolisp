@@ -1042,15 +1042,13 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
-	 * A literal vector's element lowered: the table-key shape except that a nil element
-	 * stays the {@code :nil} keyword, exactly as before -- a class-mapped dispatch vector
-	 * spells its nil element the same way, so a {@code [nil]} row keeps answering it,
-	 * while a runtime vector holding a true nil still misses it, like before. Nested
-	 * vectors recurse here, never onto the marker.
+	 * A literal vector's element lowered: the table-key shape, except that a nil element
+	 * is nil itself, what a run-time vector holds -- the marker stands for a whole
+	 * dispatch value only. Nested vectors recurse here.
 	 */
 	static LispVal dispatchElementForm(ClojureLowering ctx, LispVal datum) {
 		if (isNilDatum(datum)) {
-			return ClojureCollectionLowering.keywordForm("nil");
+			return ClojureLowering.NIL_CONST;
 		}
 		if (datum instanceof LispSymbol s) {
 			String name = s.name();

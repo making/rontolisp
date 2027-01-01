@@ -3263,7 +3263,8 @@ function replacement.
 - `defmulti`: a method table, a default, a prefers table and an `Object` slot plus a rest-args
   dispatcher; `defmethod`'s tail is `fn`'s, like the oracle's. `dispatchKeyForm` keys a method: a
   class spelling by the keyword `class` answers, `nil` by the `(:C%NIL)` marker the dispatcher maps
-  a true nil to (no table keys on nil; a literal `:nil` keeps its row). A class no keyword stands
+  a true nil to (no table keys on nil; a literal `:nil` keeps its row), while a nil inside a
+  dispatch vector is nil itself. A class no keyword stands
   for (`clojure.lang.ISeq`) keys its row by its class value, which a kind's keyword reaches only
   through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
