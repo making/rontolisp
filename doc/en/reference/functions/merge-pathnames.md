@@ -36,10 +36,10 @@ makes relative names name the files there:
 
 A file stream passed as a path is not merged: its path was when the file was opened.
 The file functions of the other languages a program loads take a relative path from the
-working directory, whatever the variable holds, except Scheme's `file-exists?`, which
-merges. In compiled output the operators merge when the program itself binds or sets the
-variable or quotes its name; a binding that only a file loaded at run time, or text the
-program reads and evaluates, contains does not reach them.
+working directory, whatever the variable holds. In compiled output the operators merge
+when the program itself binds or sets the variable or quotes its name; a binding that
+only a file loaded at run time, or text the program reads and evaluates, contains does
+not reach them.
 
 This is how a library names a file relative to a directory it computed earlier
 -- a data file next to its own sources, say. `uiop:merge-pathnames*` is the

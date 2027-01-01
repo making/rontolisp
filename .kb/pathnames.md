@@ -291,8 +291,7 @@ variable holds `#P""` and for a file stream (merged when it was opened), else `m
   `scheme.lisp`, `localtime.lisp`, and uiop's `%lp-file`, whose name is merged already), which
   `PathnameDefaults.settle` takes out of a program that merges nothing. A new file operation there
   stands in it too, and a pass matching the operator looks through `UnmergedPath.operation`
-  (`LoadInliner.loadForm`, `SchemeExitGuardLowering`). Left: Scheme's `file-exists?` is a bare
-  `probe-file`, which merges.
+  (`LoadInliner.loadForm`, `SchemeExitGuardLowering`).
 - A `file-error` carries the merged path; `load`'s and `ensure-directories-exist`'s the designator as
   given, which the latter also answers.
 - `uiop:merge-pathnames*` merges with the variable where its defaults are omitted, and where either
