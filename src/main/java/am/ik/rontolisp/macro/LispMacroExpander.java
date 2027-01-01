@@ -43509,7 +43509,7 @@ public final class LispMacroExpander {
 			FmtPass pass = new FmtPass(items, body, constant ? start : passStart, start);
 			LispVal loop = colon ? sublistLoopExpr(listSym, pass, maxExpr, forced, id)
 					: flatLoopExpr(listSym, pass, maxExpr, forced, id);
-			LispVal ran = forced ? LispTrue.INSTANCE : fmtCall(LispNames.CONSP, listSym);
+			LispVal ran = forced ? LispTrue.INSTANCE : listSym;
 			ops.add(new FmtString(loop, testChoice(ran, pass.lastEnd(), start), testChoice(ran,
 					opensFresh(body) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE, LispNil.INSTANCE)));
 		}
@@ -44363,7 +44363,7 @@ public final class LispMacroExpander {
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
 		bindings.add(listToCons(List.of(o, new LispString(""))));
-		LispVal test = fmtCall(LispNames.CONSP, l);
+		LispVal test = l;
 		List<LispVal> passEnd = new java.util.ArrayList<>();
 		if (forced) {
 			test = forcedPassTest(test, first, bindings, passEnd);
@@ -44406,7 +44406,7 @@ public final class LispMacroExpander {
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
 		bindings.add(listToCons(List.of(o, new LispString(""))));
-		LispVal test = fmtCall(LispNames.CONSP, l);
+		LispVal test = l;
 		List<LispVal> passEnd = new java.util.ArrayList<>();
 		if (forced) {
 			// The forced pass over an empty list runs against an empty sublist.

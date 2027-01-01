@@ -6608,6 +6608,25 @@ cases:
       (ci-fmt-both "~{~a~*~}" '(1))
       (ci-fmt-both "~:{~a~^-~a~}" '((3) (4 5) nil))
       (ci-fmt-both "~{~a~^ ~a~:[~;!~]~}" '(1 2 t 3))
+      ;; An atom where a list is read is the type error of its car; a count ends the
+      ;; passes ahead of it.
+      (ci-fmt-both "~2{~a~}~0{~a~}" '(x y . z) 'a)
+      (defun ci-fmt-refused (thunk)
+        (handler-case (funcall thunk)
+          (type-error (e) (format nil "~s is no ~s" (type-error-datum e) (type-error-expected-type e)))))
+      (defmacro ci-fmt-both-refused (c arg)
+        `(let ((lit (ci-fmt-refused (lambda () (format nil ,c ,arg))))
+               (run (ci-fmt-refused (lambda () (ci-fmt-apply ,c ,arg)))))
+           (princ (if (equal lit run) lit (list lit run)))
+           (terpri)))
+      (defun ci-fmt-apply (c &rest args) (apply #'format nil c args))
+      (ci-fmt-both-refused "~{~a~}" 'a)
+      (ci-fmt-both-refused "~{~a~^, ~}" '(x y . z))
+      (ci-fmt-both-refused "~1{~a~}" "ab")
+      (ci-fmt-both-refused "~:{~a~}" 'b)
+      (ci-fmt-both-refused "~:{~a~}" '((x) . y))
+      (ci-fmt-both-refused "~:{~a~}" '(5))
+      (ci-fmt-both-refused "~{~{~a~}~}" '((1) 2))
       (princ (ci-fmt-missing "~2@*" 1))
       (terpri)
       (princ (ci-fmt-missing "~@?" "~a"))
@@ -6671,6 +6690,14 @@ cases:
       format: ~* moves outside the argument list
       format: not enough arguments for directive ~a
       1 2!3
+      XY
+      A is no LIST
+      Z is no LIST
+      "ab" is no LIST
+      B is no LIST
+      Y is no LIST
+      5 is no LIST
+      2 is no LIST
       format: ~* moves outside the argument list
       format: not enough arguments for directive ~a
       11x end
