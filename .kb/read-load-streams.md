@@ -152,7 +152,8 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   `#nA` and `#P`, `(cl-user::%rd-build k n datum)`. Elsewhere both stay refused. Cost, wasm P1 raw /
   gzip -9 and class: `(read-from-string "#1A\"ab\"")` 27,469 / 13,800 -> 77,545 / 33,397, 59,784 ->
   188,805, most of it the label walk; not selected by `load` or `(eval (read))`, which it would
-  cost 4,566 / 1,618 each. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked),
+  cost 4,566 / 1,618 each. A program that changes a readtable and reads pays 7 B (`%rtr-sharp-datum`),
+  any other nothing. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked),
   `LispReaderTest#anArrayOrAPathnameIsOfAnyObjectBehindIt`.
 - **`_read_expr` grows the memory for the text left before it assembles a string literal**
   (`emitReadString`, +19 B in a program that reads; [wasm-gc-strings.md](wasm-gc-strings.md), "Every
