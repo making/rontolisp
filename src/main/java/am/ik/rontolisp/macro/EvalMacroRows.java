@@ -241,7 +241,25 @@ public final class EvalMacroRows {
 
 	private static final String ORDERED_PAIRS_ENV = "%EVAL-ORDERED-PAIRS-ENV";
 
-	private static final String WRITTEN_STORES = "%EVAL-WRITTEN-STORES";
+	private static final String EXPAND_PLACES_THROUGH = "%EVAL-EXPAND-PLACES-THROUGH";
+
+	private static final String STORES_THROUGH = "%EVAL-STORES-THROUGH";
+
+	/**
+	 * What {@code get-setf-expansion} answers where a form can store through a setf
+	 * expander, {@code (place env)}: the prelude's own knows a variable and a function.
+	 */
+	public static final String EVAL_SETF_EXPANSION = "%EVAL-SETF-EXPANSION";
+
+	/**
+	 * The definitions that stand in for others where a setf expander can define a place.
+	 */
+	private static final Map<String, String> EXPANDER_STAND_INS = Map.of("%EVAL-UPDATE-PLACE",
+			"%EVAL-WRITTEN-UPDATE-PLACE", "%EVAL-UPDATE-PLACES", "%EVAL-WRITTEN-UPDATE-PLACES", "%EVAL-ROW-PSETF",
+			"%EVAL-WRITTEN-PSETF");
+
+	/** {@code (%eval-where FLAG then else)}, one of the two in a program's table. */
+	private static final String WHERE = "%EVAL-WHERE";
 
 	private EvalMacroRows() {
 	}
@@ -304,11 +322,23 @@ public final class EvalMacroRows {
 	 * @param indexedStringInput whether an evaluated form can be an indexed
 	 * {@code with-input-from-string}, whose row asks the stream's {@code file-position}
 	 * @param savesObjects whether the program calls {@code make-load-form-saving-slots}
+	 * @param places the definitions of symbol macros and setf expanders the program hands
+	 * {@code _eval} when it runs
+	 * @param innerPlaces whether a place a store goes back through can stand for another,
+	 * as a macro call, a symbol macro or a {@code the} does ({@link Stores#inner})
+	 * @param expandsSetf whether an expander, or the program's code, calls
+	 * {@code get-setf-expansion}
 	 */
 	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean dotted,
 			boolean ordersStores, boolean declaredPlaces, boolean writesMacros, boolean restarts,
 			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions,
-			boolean localSetf, boolean indexedStringInput, boolean savesObjects) {
+			boolean localSetf, boolean indexedStringInput, boolean savesObjects, List<LispCons> places,
+			boolean innerPlaces, boolean expandsSetf) {
+
+		private boolean defines(String definer) {
+			return this.places.stream()
+				.anyMatch(place -> place.car() instanceof LispSymbol head && definer.equals(head.unqualifiedName()));
+		}
 
 		private boolean storesIn(String operator) {
 			return this.storesAnywhere || this.storedPlaces.contains(operator);
@@ -342,6 +372,12 @@ public final class EvalMacroRows {
 		private boolean anywhere;
 
 		private boolean anyVariable;
+
+		/** The operators of the places inside those that store through one. */
+		private final Set<String> innerOperators = new TreeSet<>();
+
+		/** The variables that are one. */
+		private final Set<String> innerVariables = new TreeSet<>();
 
 		/**
 		 * The operators of the places, and of the places inside those that store through
@@ -377,6 +413,8 @@ public final class EvalMacroRows {
 		public void addAll(Stores other) {
 			this.operators.addAll(other.operators);
 			this.variables.addAll(other.variables);
+			this.innerOperators.addAll(other.innerOperators);
+			this.innerVariables.addAll(other.innerVariables);
 			this.anywhere = this.anywhere || other.anywhere;
 			this.anyVariable = this.anyVariable || other.anyVariable;
 		}
@@ -410,6 +448,28 @@ public final class EvalMacroRows {
 			return unknown || !expanded.isEmpty();
 		}
 
+		/**
+		 * Whether a place inside another can stand for a third, where the data has the
+		 * stores whole.
+		 * @param symbolMacro whether a variable can be a symbol macro
+		 * @param macro whether an operator is a macro of a form
+		 * @return whether one can
+		 */
+		public boolean inner(Predicate<String> symbolMacro, Predicate<String> macro) {
+			return this.innerVariables.stream().anyMatch(symbolMacro)
+					|| this.innerOperators.stream().anyMatch(name -> LispNames.THE.equals(name) || macro.test(name));
+		}
+
+		private void addInner(LispVal place) {
+			if (place instanceof LispSymbol variable) {
+				this.innerVariables.add(variable.name());
+			}
+			else if (place instanceof LispCons access && access.car() instanceof LispSymbol operator) {
+				this.innerOperators.add(operator.name());
+			}
+			add(place);
+		}
+
 		private void add(LispVal place) {
 			if (place instanceof LispSymbol variable) {
 				this.variables.add(variable.name());
@@ -422,15 +482,20 @@ public final class EvalMacroRows {
 			this.operators.add(operator.name());
 			List<LispVal> parts = access.toList();
 			switch (operator.name()) {
-				case LispNames.VALUES -> parts.subList(1, parts.size()).forEach(this::add);
-				case LispNames.THE, LispNames.LDB, LispNames.MASK_FIELD -> {
+				case LispNames.VALUES -> parts.subList(1, parts.size()).forEach(this::addInner);
+				case LispNames.THE -> {
 					if (parts.size() > 2) {
 						add(parts.get(2));
 					}
 				}
+				case LispNames.LDB, LispNames.MASK_FIELD -> {
+					if (parts.size() > 2) {
+						addInner(parts.get(2));
+					}
+				}
 				case LispNames.GETF -> {
 					if (parts.size() > 1) {
-						add(parts.get(1));
+						addInner(parts.get(1));
 					}
 				}
 				case LispNames.AREF -> {
@@ -714,6 +779,7 @@ public final class EvalMacroRows {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
+		Table table = new Table();
 		Set<String> correctable = needs.restarts() ? CORRECTABLE_OPERATORS : Set.of();
 		boolean stores = operators.stream()
 			.anyMatch(name -> STORING_OPERATORS.contains(name) || correctable.contains(name));
@@ -759,24 +825,46 @@ public final class EvalMacroRows {
 				queue.add(SPREAD);
 			}
 		}
-		boolean writesExpanders = operators.contains(LispNames.DEFSETF)
-				|| operators.contains(LispNames.DEFINE_SETF_EXPANDER);
-		if (writesExpanders) {
-			queue.add(WRITTEN_STORES);
+		for (LispCons place : needs.places()) {
+			LispTrees.anyCons(place, call -> {
+				if (call.car() instanceof LispSymbol head && DEFINITIONS.containsKey(head.unqualifiedName())) {
+					queue.add(head.unqualifiedName());
+				}
+				return false;
+			});
 		}
-		boolean ordersStores = needs.ordersStores() || writesExpanders;
+		boolean writesExpanders = operators.contains(LispNames.DEFSETF)
+				|| operators.contains(LispNames.DEFINE_SETF_EXPANDER)
+				|| needs.defines(LispNames.EVAL_DEFINE_SETF_EXPANDER);
+		boolean through = stores && (writesExpanders || needs.innerPlaces());
+		if (writesExpanders) {
+			table.standIns().putAll(EXPANDER_STAND_INS);
+			table.flag(":EXPANDERS", true);
+			table.flag(":GETF", needs.storesIn(LispNames.GETF) || operators.contains(LispNames.GETF));
+			table.flag(":BYTES", Stream.of(LispNames.LDB, LispNames.MASK_FIELD)
+				.anyMatch(name -> needs.storesIn(name) || operators.contains(name)));
+			table.flag(":APPLY", needs.storesIn(LispNames.APPLY) || operators.contains(LispNames.APPLY));
+			if (needs.expandsSetf()) {
+				queue.add(EVAL_SETF_EXPANSION);
+			}
+		}
+		boolean ordersStores = needs.ordersStores() || through;
 		if (ordersStores) {
 			queue.add(ORDERED_PAIRS);
 		}
 		boolean symbolMacros = operators.contains(LispNames.SYMBOL_MACROLET)
-				|| operators.contains(LispNames.DEFINE_SYMBOL_MACRO);
-		if (ordersStores && symbolMacros) {
+				|| operators.contains(LispNames.DEFINE_SYMBOL_MACRO)
+				|| needs.defines(LispNames.EVAL_DEFINE_SYMBOL_MACRO);
+		if (ordersStores && symbolMacros && !through) {
 			queue.add(ORDERED_PAIRS_ENV);
 		}
 		boolean storesValues = stores && needs.storedPlaces().contains(LispNames.VALUES);
 		if (storesValues) {
 			queue.add(VALUES_STORES);
 		}
+		table.flag(":SYMBOL-MACROS", symbolMacros);
+		table.flag(":VALUES", storesValues);
+		table.flag(":ASSIGNS-PLACES", symbolMacros && storesValues);
 		if (stores && needs.storesByFunction() || needs.namesFunctions()) {
 			queue.add(LispNames.EVAL_NO_SETF);
 			if (needs.definesSetf()) {
@@ -807,49 +895,62 @@ public final class EvalMacroRows {
 					|| LispNames.isCarCdrComposition(name))) {
 			queue.add(EVAL_STORE_ARMS_COMPOSITION);
 		}
-		drain(queue, selected, quoted);
+		drain(queue, selected, quoted, table);
 		if (selected.stream().anyMatch(name -> name.startsWith("%EVAL-LOOP"))) {
 			// The loop rows store their hidden variables as (nth k %eval-loop).
 			queue.add(EVAL_STORE_ARMS_POSITION);
-			drain(queue, selected, quoted);
+			drain(queue, selected, quoted, table);
 		}
-		Map<String, String> standIns = new HashMap<>();
+		if (symbolMacros && selected.contains(ROW_PREFIX + LispNames.PSETQ)) {
+			// A variable of it that is a symbol macro is a place.
+			queue.add(ROW_PREFIX + LispNames.PSETF);
+			drain(queue, selected, quoted, table);
+		}
 		if (Stream.of(LispNames.APPLY, LispNames.LDB, LispNames.MASK_FIELD)
 			.anyMatch(place -> selected.contains(PLACE_PREFIX + place))) {
-			standIns.putAll(NESTED_STAND_INS);
+			table.standIns().putAll(NESTED_STAND_INS);
 		}
 		if (selected.contains(PLACE_PREFIX + LispNames.APPLY) || needs.storesIn(ANY_AREF)) {
-			standIns.putAll(RANK_STAND_INS);
+			table.standIns().putAll(RANK_STAND_INS);
 		}
 		boolean macros = !userRows.isEmpty() || selected.contains(LispNames.EVAL_RUN_TIME_MACRO)
 				|| selected.contains(LispNames.EVAL_ROW_MACROLET);
 		if (needs.dotted() && macros) {
 			queue.add(EXPAND_ONCE);
-			drain(queue, selected, quoted);
+			drain(queue, selected, quoted, table);
 		}
 		boolean macroPlaces = stores && (macros || needs.declaredPlaces());
+		boolean updates = UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name));
+		boolean parallel = selected.contains(ROW_PREFIX + LispNames.PSETF);
+		String expandPlaces = null;
+		if (through) {
+			table.flag(":EXPANDS", macroPlaces || symbolMacros);
+			queue.add(STORES_THROUGH);
+			expandPlaces = macroPlaces || symbolMacros ? EXPAND_PLACES_THROUGH : null;
+		}
+		else if (stores && symbolMacros) {
+			expandPlaces = EXPAND_PLACES_SM;
+		}
+		else if (macroPlaces) {
+			expandPlaces = EXPAND_PLACES;
+		}
+		if (expandPlaces != null && (updates || parallel && (through || symbolMacros))) {
+			queue.add(expandPlaces);
+		}
 		if (macroPlaces) {
 			queue.add(LispNames.EVAL_MACRO_PLACE);
-			if (UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name))) {
-				queue.add(EXPAND_PLACES);
-			}
-			if (ordersStores) {
+			if (ordersStores && !through) {
 				queue.add(EXPAND_PAIRS);
 			}
-			drain(queue, selected, quoted);
 		}
-		if (stores && symbolMacros && (selected.contains(ROW_PREFIX + LispNames.PSETF)
-				|| UPDATING_OPERATORS.stream().anyMatch(name -> selected.contains(ROW_PREFIX + name)))) {
-			queue.add(EXPAND_PLACES_SM);
-			drain(queue, selected, quoted);
-		}
+		drain(queue, selected, quoted, table);
 		if (selected.contains(LispNames.EVAL_SPECIAL_LET)) {
 			for (String operator : SCOPED_OPERATORS) {
 				if (selected.contains(ROW_PREFIX + operator)) {
 					queue.add(SCOPED_PREFIX + operator);
 				}
 			}
-			drain(queue, selected, quoted);
+			drain(queue, selected, quoted, table);
 		}
 		if (needs.malformed()) {
 			for (String operator : selectedOperators(selected, ROW_PREFIX)) {
@@ -859,7 +960,7 @@ public final class EvalMacroRows {
 					queue.add(predicate);
 				}
 			}
-			drain(queue, selected, quoted);
+			drain(queue, selected, quoted, table);
 		}
 		List<LispVal> forms = new ArrayList<>();
 		for (String name : selected) {
@@ -869,8 +970,7 @@ public final class EvalMacroRows {
 		}
 		for (String name : selected) {
 			if (!isVariable(definition(name))) {
-				String standIn = standIns.get(name);
-				forms.add(standIn == null ? definition(name) : renamed(definition(standIn), name));
+				forms.add(table.definition(name));
 			}
 		}
 		Map<String, String> rows = new TreeMap<>();
@@ -885,20 +985,33 @@ public final class EvalMacroRows {
 		if (needs.savesObjects()) {
 			rows.put(LispNames.OBJ_NEW, savedRow);
 		}
+		if (symbolMacros) {
+			rows.computeIfPresent(LispNames.PSETQ, (name, row) -> ROW_PREFIX + LispNames.PSETF);
+		}
+		Map<String, String> expandedPlaces = new HashMap<>();
+		if (expandPlaces != null) {
+			for (String operator : UPDATING_OPERATORS) {
+				expandedPlaces.put(operator, expandPlaces);
+			}
+			if (through || symbolMacros) {
+				expandedPlaces.put(LispNames.PSETF, expandPlaces);
+			}
+			if (symbolMacros) {
+				expandedPlaces.put(LispNames.PSETQ, expandPlaces);
+			}
+		}
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {
-			macroDispatch = expansion(rows, userRows, macroPlaces, symbolMacros, needs.malformed(), needs.dotted());
+			macroDispatch = expansion(rows, userRows, expandedPlaces, needs.malformed(), needs.dotted());
 		}
 		else if (!rows.isEmpty()) {
-			forms
-				.add(expansion(rows, userRows, macroPlaces, symbolMacros, needs.malformed(), needs.dotted() && macros));
+			forms.add(expansion(rows, userRows, expandedPlaces, needs.malformed(), needs.dotted() && macros));
 		}
 		if (needs.dotted()) {
 			forms.add(dotted(macros, rows));
 		}
 		if (ordersStores || storesValues) {
-			forms.add(orderedStore(ordersStores, macroPlaces && ordersStores, writesExpanders, storesValues,
-					symbolMacros));
+			forms.add(orderedStore(through, ordersStores, macroPlaces && ordersStores, storesValues, symbolMacros));
 		}
 		if (selected.contains(EXPAND_ONCE)) {
 			forms.add(globalExpansion(selected.contains(LispNames.EVAL_RUN_TIME_MACRO),
@@ -925,11 +1038,51 @@ public final class EvalMacroRows {
 		return new Selection(List.copyOf(forms), macroDispatch, Set.copyOf(quoted));
 	}
 
-	private static void drain(Deque<String> queue, Set<String> selected, Set<String> quoted) {
+	/**
+	 * The definitions as one program has them: one stands in for another, and each
+	 * {@code (%eval-where FLAG then else)} is one of its two forms.
+	 *
+	 * @param standIns the names of the definitions that stand in, by the name they have
+	 * @param flags the flags that are on
+	 */
+	private record Table(Map<String, String> standIns, Set<String> flags) {
+
+		Table() {
+			this(new HashMap<>(), new TreeSet<>());
+		}
+
+		void flag(String flag, boolean on) {
+			if (on) {
+				this.flags.add(flag);
+			}
+		}
+
+		LispVal definition(String name) {
+			String standIn = this.standIns.get(name);
+			return standIn == null ? resolved(EvalMacroRows.definition(name))
+					: renamed(resolved(EvalMacroRows.definition(standIn)), name);
+		}
+
+		private LispVal resolved(LispVal form) {
+			if (!(form instanceof LispCons cons)) {
+				return form;
+			}
+			if (cons.car() instanceof LispSymbol head && WHERE.equals(head.name())) {
+				List<LispVal> parts = cons.toList();
+				return resolved(parts.get(this.flags.contains(((LispSymbol) parts.get(1)).name()) ? 2 : 3));
+			}
+			LispVal car = resolved(cons.car());
+			LispVal cdr = resolved(cons.cdr());
+			return car == cons.car() && cdr == cons.cdr() ? form : new LispCons(car, cdr);
+		}
+
+	}
+
+	private static void drain(Deque<String> queue, Set<String> selected, Set<String> quoted, Table table) {
 		while (!queue.isEmpty()) {
 			String name = queue.poll();
 			if (selected.add(name)) {
-				walk(definition(name), false, name.startsWith(SOFT_PREFIX), queue, quoted);
+				walk(table.definition(name), false, name.startsWith(SOFT_PREFIX), queue, quoted);
 			}
 		}
 	}
@@ -984,15 +1137,13 @@ public final class EvalMacroRows {
 	 * form reaches it, asked for a macro's, the rows of the built-ins are behind
 	 * {@code (if (%eval-tail form) form ...)}.
 	 * @param builtIns the definition holding the row of each built-in
-	 * @param macroPlaces whether a place can be a macro call, which the rows that read
-	 * and store one are handed expanded
-	 * @param symbolMacros whether a place can be a symbol macro, which those rows are
-	 * handed expanded too
+	 * @param expandedPlaces what expands the arguments of the rows that read and store a
+	 * place, where one can be a macro call or a symbol macro
 	 * @param counted whether the arguments of a built-in are judged
 	 * @param dottedMacros whether a dotted form is asked for a macro's expansion
 	 */
-	private static LispVal expansion(Map<String, String> builtIns, Map<String, UserRow> userRows, boolean macroPlaces,
-			boolean symbolMacros, boolean counted, boolean dottedMacros) {
+	private static LispVal expansion(Map<String, String> builtIns, Map<String, UserRow> userRows,
+			Map<String, String> expandedPlaces, boolean counted, boolean dottedMacros) {
 		LispSymbol op = new LispSymbol("%EVAL-OP");
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
@@ -1004,13 +1155,8 @@ public final class EvalMacroRows {
 			boolean judged = userRow == null ? counted : dottedMacros;
 			LispVal arguments = !judged ? list(new LispSymbol(LispNames.CDR), form)
 					: userRow == null ? judgedArguments(name.name(), form) : spreadArguments(userRow, form);
-			LispVal passed = arguments;
-			if (UPDATING_OPERATORS.contains(name.name()) && (macroPlaces || symbolMacros)) {
-				passed = list(new LispSymbol(symbolMacros ? EXPAND_PLACES_SM : EXPAND_PLACES), passed, env);
-			}
-			else if (symbolMacros && LispNames.PSETF.equals(name.name())) {
-				passed = list(new LispSymbol(EXPAND_PLACES_SM), passed, env);
-			}
+			String expand = expandedPlaces.get(name.name());
+			LispVal passed = expand == null ? arguments : list(new LispSymbol(expand), arguments, env);
 			return list(new LispSymbol(Objects.requireNonNull(rows.get(name.name()))), passed, env);
 		};
 		LispVal chain;
@@ -1066,10 +1212,11 @@ public final class EvalMacroRows {
 	/**
 	 * {@link LispNames#EVAL_ORDERED_STORE}:
 	 * {@code (defun %eval-ordered-store (form env) (if (eq (car form) 'setf) (%eval-ordered-pairs (cdr form)) nil))},
-	 * {@code %eval-written-stores} asked first where a form can define a setf expander,
-	 * then {@code %eval-values-stores} where one can store in a {@code (values ...)}.
+	 * {@code %eval-values-stores} asked first where one can store in a
+	 * {@code (values ...)}; {@code %eval-stores-through} alone where a form can store
+	 * through a setf expander or a place inside another that stands for a third.
 	 */
-	private static LispVal orderedStore(boolean ordersStores, boolean macroPlaces, boolean writesExpanders,
+	private static LispVal orderedStore(boolean through, boolean ordersStores, boolean macroPlaces,
 			boolean storesValues, boolean symbolMacros) {
 		LispSymbol form = new LispSymbol("%EVAL-FORM");
 		LispSymbol env = new LispSymbol("%EVAL-ENV");
@@ -1082,15 +1229,15 @@ public final class EvalMacroRows {
 		if (ordersStores && storesValues) {
 			ordered = list(new LispSymbol(LispNames.OR), list(new LispSymbol(VALUES_STORES), pairs), ordered);
 		}
+		if (through) {
+			ordered = list(new LispSymbol(STORES_THROUGH), pairs, env);
+		}
 		LispVal stores = symbolMacros
 				? list(new LispSymbol(LispNames.MEMBER), list(new LispSymbol(LispNames.CAR), form),
 						list(ReaderSymbols.QUOTE, list(new LispSymbol(LispNames.SETF), new LispSymbol(LispNames.SETQ))))
 				: list(new LispSymbol(LispNames.EQ_GENERAL), list(new LispSymbol(LispNames.CAR), form), store);
 		return list(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.EVAL_ORDERED_STORE), list(form, env),
-				list(new LispSymbol(LispNames.IF), stores,
-						writesExpanders ? list(new LispSymbol(LispNames.OR),
-								list(new LispSymbol(WRITTEN_STORES), pairs, env), ordered) : ordered,
-						LispNil.INSTANCE));
+				list(new LispSymbol(LispNames.IF), stores, ordered, LispNil.INSTANCE));
 	}
 
 	/**

@@ -7283,6 +7283,15 @@ public final class LispPreludeLibrary {
 			""");
 
 	/**
+	 * {@code get-setf-expansion} where the compiled {@code eval} knows what its places
+	 * stand for ({@link EvalMacroRows#EVAL_SETF_EXPANSION}).
+	 */
+	private static final String WRITTEN_EXPANSION_SOURCE = """
+			(defun get-setf-expansion (place &optional env)
+			  (%eval-setf-expansion place env))
+			""";
+
+	/**
 	 * {@link #MACRO_WRITES_SOURCES} of a program that writes a compiler macro
 	 * ({@link LispNames#SET_COMPILER_MACRO_FUNCTION}).
 	 */
@@ -7927,14 +7936,16 @@ public final class LispPreludeLibrary {
 	 * @param namesSavedSlots whether it can name the slots
 	 * {@code make-load-form-saving-slots} saves
 	 * @param runsSavingForms whether its {@code eval} is to run the form that answers
+	 * @param expandsPlaces whether a form its {@code eval} runs can name a place a setf
+	 * expander defines
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
 			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
-			boolean runsSavingForms) {
+			boolean runsSavingForms, boolean expandsPlaces) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false);
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7951,7 +7962,8 @@ public final class LispPreludeLibrary {
 						.collect(java.util.stream.Collectors.toUnmodifiableSet()),
 					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
 					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
-					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT));
+					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT),
+					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7965,6 +7977,9 @@ public final class LispPreludeLibrary {
 			}
 			if (LispNames.PRINT_CASED_INSTANCE_INTERNAL.equals(key) && this.slotKeys != LispLayout.Keys.TEXT) {
 				return BARRED_SLOT_INSTANCE_SOURCES.get(this.slotKeys);
+			}
+			if (this.expandsPlaces && LispNames.GET_SETF_EXPANSION.equals(key)) {
+				return WRITTEN_EXPANSION_SOURCE;
 			}
 			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
 			if (source == null && this.writesCompilerMacros) {

@@ -95,38 +95,27 @@ public final class UserMacroExpander {
 	 * @return the program with macro definitions consumed and macro calls expanded
 	 */
 	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features) {
-		return expand(program, programHead, features, rows -> {
-		});
+		return expand(program, programHead, features, null, false);
 	}
 
 	/**
 	 * Expands user macros like {@link #expand(List, LispVal, Features)}, handing the
-	 * program's own macros to {@code rows} for a compiled {@code eval} to run.
+	 * program's own macros and places to {@code rows} for a compiled {@code eval} to run,
+	 * and carrying each definition of the program's own that the pass consumed where it
+	 * stood ({@link ConsumedDefinitions}), ahead of the next form it emits.
 	 * @param program the top-level forms
 	 * @param programHead the program's own first form before any splice, or null
 	 * @param features the feature set the program was read with
-	 * @param rows receives the macros the pass consumed, unless it defined none
-	 * @return the program with macro definitions consumed and macro calls expanded
-	 */
-	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
-			Consumer<UserMacroRows> rows) {
-		return expand(program, programHead, features, rows, false);
-	}
-
-	/**
-	 * Expands user macros like {@link #expand(List, LispVal, Features, Consumer)},
-	 * carrying each definition of the program's own that the pass consumed where it stood
-	 * ({@link ConsumedDefinitions}), ahead of the next form it emits.
-	 * @param program the top-level forms
-	 * @param programHead the program's own first form before any splice, or null
-	 * @param features the feature set the program was read with
-	 * @param rows receives the macros the pass consumed, unless it defined none
+	 * @param rows receives the macros and the places the pass consumed, unless it defined
+	 * none: the program then holds a mark of each place
+	 * ({@link LispNames#PLACE_DEFINITION}), which {@code EvalReferences.placed} takes
+	 * out. Null leaves no mark
 	 * @param carrying whether the answer carries the consumed definitions: no backend
-	 * compiles a program that does
+	 * compiles a program that does, and it holds no mark
 	 * @return the program with macro definitions consumed and macro calls expanded
 	 */
 	public static List<LispVal> expand(List<LispVal> program, @Nullable LispVal programHead, Features features,
-			Consumer<UserMacroRows> rows, boolean carrying) {
+			@Nullable Consumer<UserMacroRows> rows, boolean carrying) {
 		// Splice top-level (progn ...)/(eval-when ...) first so a defmacro nested in
 		// the (eval-when (:compile-toplevel ...) (defmacro ...)) idiom is seen (and
 		// nested defuns become top-level for the compilers' Pass 1). The members an
@@ -171,6 +160,9 @@ public final class UserMacroExpander {
 		if (carrying) {
 			session.macroEval.setConsumedDefinitions(new ArrayList<>());
 		}
+		else if (rows != null && session.aheadForms != null) {
+			session.aheadForms.markingPlaces();
+		}
 		// The walk resolves a flattened form at a time: one program to the labels in it.
 		session.macroEval.holdResolverDatumCopies();
 		// The forms in front of the program's own first form are the libraries the
@@ -193,8 +185,9 @@ public final class UserMacroExpander {
 		ReaderMacroReads.clear();
 		ImplementationNameRead.clear();
 		List<LispVal> expanded = session.finish();
-		if (!session.macroDefinitions.isEmpty()) {
-			rows.accept(session.macroRows());
+		UserMacroRows consumed = session.macroRows();
+		if (rows != null && (!session.macroDefinitions.isEmpty() || !consumed.places().isEmpty())) {
+			rows.accept(consumed);
 		}
 		// What the last forms' code did to the packages, for the baked tables.
 		session.emitPackages();
@@ -751,6 +744,11 @@ public final class UserMacroExpander {
 				// no-op anyway).
 				macroEval.evalResolved(resolved);
 				consumedAsRead(form, macroEval);
+				if (this.aheadForms != null) {
+					this.aheadForms.nextForm(this.systemDepth > 0 || this.implementationPrefix, Set.of());
+					this.aheadForms.definePlace((LispCons) resolved, macroEval);
+					emitPlaces();
+				}
 				return;
 			}
 			// A definition inside an expression (a value form, an ignore-errors body)
@@ -788,13 +786,10 @@ public final class UserMacroExpander {
 			// that): register it, drop it, and refuse a nested one the way a nested
 			// defmacro is refused.
 			LispVal harvested = harvestSymbolMacros(expanded, this.symbolMacros, macroEval);
-			if (harvested == null) {
-				return;
-			}
-			expanded = harvested;
 			// A macro expanded into a macro definition -- bare, or nested inside the
 			// progn/eval-when it built around it: consume it as well.
-			expanded = stripDefmacroDefinitions(expanded, macroEval);
+			expanded = harvested == null ? null : stripDefmacroDefinitions(harvested, macroEval);
+			emitPlaces();
 			if (expanded == null) {
 				return;
 			}
@@ -992,6 +987,35 @@ public final class UserMacroExpander {
 		}
 
 		/**
+		 * Emits the marks of the definitions of places the form held, ahead of what else
+		 * it leaves.
+		 */
+		private void emitPlaces() {
+			if (this.aheadForms != null) {
+				this.aheadForms.markPlaces().forEach(this::emit);
+			}
+		}
+
+		/** What {@link UserMacroRows#place} answers. */
+		private List<LispVal> placeForms(CompiledAheadForms ahead, int number) {
+			PackageResolver resolver = this.macroEval.packageResolver();
+			String current = resolver.currentPackageName();
+			resolver.setCurrentPackage(ahead.placePackage(number));
+			try {
+				LispVal call = ahead.placeCall(number, this.macroEval);
+				List<LispVal> forms = new ArrayList<>(ahead.drain());
+				if (call != null) {
+					forms.add(call);
+				}
+				forms.replaceAll(form -> settled(emitted(form)));
+				return forms;
+			}
+			finally {
+				resolver.setCurrentPackage(current);
+			}
+		}
+
+		/**
 		 * Hands a top-level {@code defmacro}, evaluated, to the compiled {@code eval}
 		 * ({@link #runTimeDefinition}).
 		 */
@@ -1054,6 +1078,16 @@ public final class UserMacroExpander {
 				@Override
 				public LispVal trailing(LispVal form) {
 					return settled(emitted(form));
+				}
+
+				@Override
+				public List<Place> places() {
+					return Session.this.aheadForms == null ? List.of() : Session.this.aheadForms.places();
+				}
+
+				@Override
+				public List<LispVal> place(int number) {
+					return placeForms(Objects.requireNonNull(Session.this.aheadForms), number);
 				}
 			};
 		}
@@ -1916,6 +1950,11 @@ public final class UserMacroExpander {
 			@Override
 			public @Nullable LispVal symbolMacro(String name) {
 				return macroEval.symbolMacroScope().get(name);
+			}
+
+			@Override
+			public LispVal environment() {
+				return macroEval.environmentAt(null);
 			}
 		});
 	}
@@ -2871,6 +2910,10 @@ public final class UserMacroExpander {
 			ahead.topLevelMacro(asDefmacro(form));
 			return null;
 		}
+		if (isSetfDefinition(form) && ahead.binders().isEmpty()) {
+			ahead.definePlace(form, macroEval);
+			return null;
+		}
 		LispCons evaluated = evaluatedDefinitions(form, ahead);
 		return evaluated == null ? null : expandAll(evaluated, macroEval);
 	}
@@ -2879,6 +2922,9 @@ public final class UserMacroExpander {
 	private static @Nullable LispCons evaluatedDefinitions(LispCons form, CompiledAheadForms ahead) {
 		if (definesMacro(form)) {
 			return ahead.evaluatesRegistered(form) ? form : null;
+		}
+		if (isSetfDefinition(form)) {
+			return ahead.evaluatesPlace(form) ? form : null;
 		}
 		if (!isBinder(form)) {
 			return null;
@@ -2992,6 +3038,9 @@ public final class UserMacroExpander {
 			into.put(defined.name(), cons.toList().get(2));
 			macroEval.evalResolved(cons);
 			consumed(cons, macroEval);
+			if (macroEval.compiledAheadForms() instanceof CompiledAheadForms ahead) {
+				ahead.definePlace(cons, macroEval);
+			}
 			return null;
 		}
 		if (!LispNames.PROGN.equals(name) && !LispNames.EVAL_WHEN.equals(name)) {
@@ -3716,7 +3765,8 @@ public final class UserMacroExpander {
 					macroEval.evalResolved(definition);
 					consumed(definition, macroEval);
 				}
-				return SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, nameCell.car())));
+				return nameCell.car() instanceof LispSymbol name ? ahead.defineNestedPlace(cons, name, macroEval)
+						: SourceProvenance.inherit(cons, properList(List.of(ReaderSymbols.QUOTE, nameCell.car())));
 			}
 			if (LispNames.isQuote(sym.name()) || LispNames.DEFMACRO.equals(sym.name())
 					|| LispNames.DECLARE.equals(sym.name()) || LispNames.DECLAIM.equals(sym.name())
@@ -4054,7 +4104,7 @@ public final class UserMacroExpander {
 					// The place is expanded first: a macro call in it is no subform to
 					// evaluate once, and a symbol macro no variable.
 					List<LispVal> placed = new ArrayList<>(parts);
-					placed.set(1, expandAll(namedPlace(parts.get(1), macroEval), macroEval));
+					placed.set(1, withoutSymbolMacros(expandAll(parts.get(1), macroEval), macroEval));
 					return expandAll(LispMacroExpander.expandModify((LispCons) properList(placed)), macroEval);
 				}
 				default: {
@@ -4072,16 +4122,15 @@ public final class UserMacroExpander {
 		return malformed != null ? malformed : expandParts(cons, macroEval);
 	}
 
-	/** The place a symbol macro in scope names; any other place itself. */
-	private static LispVal namedPlace(LispVal place, LispEvaluator macroEval) {
+	/** A walked place with the symbol macros in scope it names replaced. */
+	private static LispVal withoutSymbolMacros(LispVal place, LispEvaluator macroEval) {
 		java.util.Map<String, LispVal> macros = macroEval.symbolMacroScope();
-		LispVal named = place;
-		// As many steps as there are names, where one leads back to itself.
-		for (int i = 0; i < macros.size() && named instanceof LispSymbol name
-				&& macros.get(name.name()) instanceof LispVal expansion; i++) {
-			named = expansion;
+		if (macros.isEmpty() || !SymbolCensus.apart(List.of(place)).holdsAny(macros::containsKey)) {
+			return place;
 		}
-		return named;
+		java.util.Map<String, LispVal> walked = new java.util.HashMap<>();
+		macros.forEach((name, expansion) -> walked.put(name, expandAll(expansion, macroEval)));
+		return LispMacroExpander.substituteGlobalSymbolMacros(place, walked);
 	}
 
 	/** Walks what a form holds by the shape every call-site walk knows. */

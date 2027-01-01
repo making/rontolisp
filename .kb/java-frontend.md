@@ -7588,7 +7588,8 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   - Most of that text is the `eq` table of `%java-identity-number`. With the number read from the slot an object
     carries on wasm ([hash-tables.md](hash-tables.md), "The identity-hash slot") that program is 16,074 / 8,377, `shop`,
     which holds no other table, 49,014 / 26,475 -> 44,923 / 24,921, the other four 10 to 35 B less: not done, the
-    numbers would differ between the backends and a start-up image freezes the table.
+    numbers would differ between the backends, and a start-up image freezes the table (`%identity-hash` is barred from
+    a start-up: hello-mvcfn-spring without its image is 1,138,246 B, 410,823 with it).
   - The product of the numbers under `%mask-signed-field` is 434 B less there, 2 to 9 less in four of the listed
     programs and 9 more in `shop`: not taken.
 - **Null** (JLS 5.1.11, 15.18.1): a null object, and a `toString()` that answers null, is `"null"` in a

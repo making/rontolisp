@@ -247,6 +247,21 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The expansion of a macro that stores in the places it is given, for a walk that has
+	 * to see the calls the expansion spells.
+	 * @param form the macro call
+	 * @param operator its operator
+	 * @return the expansion, or {@code null} when the operator is not a built-in macro
+	 */
+	public static @Nullable LispVal expandPlaceMacro(LispCons form, String operator) {
+		return switch (operator) {
+			case LispNames.PSETF -> expandPsetf(form);
+			case LispNames.SHIFTF -> expandShiftf(form);
+			default -> expandBuiltinMacro(form);
+		};
+	}
+
+	/**
 	 * What {@code macroexpand-1} alone answers for a CL macro, where that is not the
 	 * {@link #expandBuiltinMacro} expansion the compile passes read. A code walker that
 	 * trusts {@code macro-function} emits the answer where the form stood, so it runs on
@@ -33427,6 +33442,13 @@ public final class LispMacroExpander {
 		return LispCons.rebuiltList(cons, out);
 	}
 
+	/** Whether a variable is a symbol macro of a place whose subforms can run code. */
+	private static boolean namesSymbolMacroPlace(List<LispVal> variables, java.util.Map<String, LispVal> macros) {
+		return variables.stream()
+			.anyMatch(variable -> variable instanceof LispSymbol
+					&& substituteSymbolMacros(variable, macros) instanceof LispCons);
+	}
+
 	private static LispVal substituteSymbolMacros(LispVal form, java.util.Map<String, LispVal> macros) {
 		if (macros.isEmpty()) {
 			return form;
@@ -33677,8 +33699,15 @@ public final class LispMacroExpander {
 				return listToCons(out);
 			}
 			case LispNames.MULTIPLE_VALUE_SETQ: {
-				// (multiple-value-setq (vars...) form): a var naming a symbol macro needs
-				// the setf semantics of the lowering; otherwise the vars are data.
+				// (multiple-value-setq (vars...) form): with a symbol macro among the
+				// variables a setf of their values (CLHS), which runs the subforms of
+				// the places before the form; otherwise the vars are data.
+				if (parts.size() == 3 && parts.get(1) instanceof LispCons vars && vars.isProperList()
+						&& namesSymbolMacroPlace(vars.toList(), macros)) {
+					LispVal setf = listToCons(List.of(new LispSymbol(LispNames.SETF),
+							new LispCons(new LispSymbol(LispNames.VALUES), vars), parts.get(2)));
+					return substituteSymbolMacros(listToCons(List.of(new LispSymbol(LispNames.VALUES), setf)), macros);
+				}
 				if (parts.size() >= 2 && parts.get(1) instanceof LispCons vars && vars.isProperList()
 						&& vars.toList()
 							.stream()
@@ -33688,8 +33717,16 @@ public final class LispMacroExpander {
 				return parts.size() < 2 ? form : substituteSymbolMacroTail(parts, 2, macros, parts.get(1));
 			}
 			case LispNames.PSETQ: {
-				// (psetq a 1 b 2): a target naming a symbol macro needs the setf
-				// semantics of the lowering; otherwise the targets are data.
+				// (psetq a 1 b 2): with a symbol macro among the targets a psetf (CLHS),
+				// which runs the subforms of each place before its value; otherwise the
+				// targets are data.
+				List<LispVal> targets = new java.util.ArrayList<>();
+				for (int i = 1; i < parts.size(); i += 2) {
+					targets.add(parts.get(i));
+				}
+				if (namesSymbolMacroPlace(targets, macros)) {
+					return substituteSymbolMacros(new LispCons(new LispSymbol(LispNames.PSETF), cons.cdr()), macros);
+				}
 				boolean macroTarget = false;
 				for (int i = 1; i < parts.size(); i += 2) {
 					if (parts.get(i) instanceof LispSymbol target && macros.containsKey(target.name())) {
@@ -58107,7 +58144,7 @@ public final class LispMacroExpander {
 					// A place that names a local function: the expansion's setf reaches
 					// it.
 					AssignedVariables.places(head.name(), parts).stream().anyMatch(this::isLocalPlace)
-							&& placeMacroExpansion(form, head.name()) instanceof LispVal expansion ? walk(expansion)
+							&& expandPlaceMacro(form, head.name()) instanceof LispVal expansion ? walk(expansion)
 									: null;
 				case LispNames.PLACE_INTERNAL -> storedPlace(form, parts);
 				// The body may store into a local place by the name it has here, so the
@@ -58137,14 +58174,6 @@ public final class LispMacroExpander {
 							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
-			};
-		}
-
-		private static @Nullable LispVal placeMacroExpansion(LispCons form, String operator) {
-			return switch (operator) {
-				case LispNames.PSETF -> expandPsetf(form);
-				case LispNames.SHIFTF -> expandShiftf(form);
-				default -> expandBuiltinMacro(form);
 			};
 		}
 
@@ -58901,6 +58930,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * {@link #spillEscapingMvProducers} for the interpreter, which expands a
+	 * {@code (setf (values ...))} and a {@code (shiftf (values ...))} where it runs them,
+	 * answering every value: only there does a name in a place say whether it is a
+	 * variable or a symbol macro.
+	 * @param form a function-body form in tail position
+	 * @return the rewritten form, or {@code form} itself when nothing changed
+	 */
+	public static LispVal spillEscapingMvProducersAsRun(LispVal form) {
+		return settleTail(form, TailMode.PUBLISH_AS_RUN, false).form();
+	}
+
+	/**
 	 * Settles the value of every {@code return}, {@code return-from} and {@code throw} a
 	 * form holds, wherever it sits, as a tail of the compile paths: the value leaves
 	 * through a block however deep the exit is (trivia's {@code match} returns from
@@ -59200,6 +59241,13 @@ public final class LispMacroExpander {
 		 * protected form: a syntactic producer in the tail publishes its secondary value;
 		 * nothing is cleared (the value-count register does that at run time).
 		 */
+		PUBLISH_AS_RUN,
+
+		/**
+		 * The compile paths' first walk over a {@code lambda} body, before the variables
+		 * are analyzed: as the interpreter's, a {@code setf} or {@code shiftf} of a
+		 * {@code values} place expanded.
+		 */
 		PUBLISH,
 
 		/**
@@ -59222,7 +59270,7 @@ public final class LispMacroExpander {
 		}
 
 		boolean clears() {
-			return this != PUBLISH;
+			return this == PUBLISH_AND_CLEAR || this == CLEAR;
 		}
 
 	}
@@ -59331,10 +59379,12 @@ public final class LispMacroExpander {
 			case LispNames.ERROR, LispNames.GO -> new SettledTail(form, true);
 			case LispNames.SETF -> {
 				LispVal values = setfAnsweringValues(cons, parts);
-				yield values == null ? singleCall(form, mode) : settleTail(values, mode, restartMode);
+				yield values == null ? singleCall(form, mode) : mode == TailMode.PUBLISH_AS_RUN
+						? new SettledTail(form, false) : settleTail(values, mode, restartMode);
 			}
 			case LispNames.SHIFTF -> parts.size() < 3 || !isValuesPlace(parts.get(1)) ? singleCall(form, mode)
-					: settleTail(SourceProvenance.inherit(cons, expandShiftf(cons)), mode, restartMode);
+					: mode == TailMode.PUBLISH_AS_RUN ? new SettledTail(form, false)
+							: settleTail(SourceProvenance.inherit(cons, expandShiftf(cons)), mode, restartMode);
 			// The fresh-string form answers its string; one that names a string to append
 			// to answers the body's values.
 			case LispNames.WITH_OUTPUT_TO_STRING -> parts.size() >= 2 && parts.get(1) instanceof LispCons spec
@@ -59352,17 +59402,17 @@ public final class LispMacroExpander {
 			// (UserMacroExpander.isPure).
 			case LispNames.COND ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCond(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 1);
+						: settleClauseTails(cons, parts, 1, mode);
 			case LispNames.CASE ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCase(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 2);
+						: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.ECASE ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandEcase(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 2);
+						: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.CCASE -> mode.clears()
 					? (restartMode ? settleCase(cons, parts, mode)
 							: settleTail(SourceProvenance.inherit(cons, expandCcase(cons)), mode, restartMode))
-					: settleClauseTails(cons, parts, 2);
+					: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.AND ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandAnd(cons)), mode, restartMode)
 						: settleLast(cons, parts, 1, mode, restartMode);
@@ -59880,7 +59930,8 @@ public final class LispMacroExpander {
 	 * the last body form of every clause is a tail. A clause with no body forms is left
 	 * alone -- {@code (cond (test))} answers the test's PRIMARY value only in CL.
 	 */
-	private static SettledTail settleClauseTails(LispCons original, List<LispVal> parts, int firstClause) {
+	private static SettledTail settleClauseTails(LispCons original, List<LispVal> parts, int firstClause,
+			TailMode mode) {
 		List<LispVal> out = new java.util.ArrayList<>(parts);
 		boolean changed = false;
 		for (int i = firstClause; i < parts.size(); i++) {
@@ -59891,7 +59942,7 @@ public final class LispMacroExpander {
 			if (clauseParts.size() < 2) {
 				continue;
 			}
-			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, TailMode.PUBLISH, false);
+			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, mode, false);
 			if (body.form() != clause) {
 				out.set(i, body.form());
 				changed = true;
@@ -61416,8 +61467,8 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandRotatef(LispCons cons, java.util.function.Predicate<String> reachable) {
 		List<LispVal> places = cons.toList().subList(1, cons.toList().size());
-		// Zero or one place: nothing to rotate (a single place is left unchanged in CL).
-		if (places.size() < 2) {
+		// A place alone takes its own value: nothing to see of a variable.
+		if (places.isEmpty() || places.size() == 1 && places.get(0) instanceof LispSymbol) {
 			return LispNil.INSTANCE;
 		}
 		PlaceTemps placeTemps = new PlaceTemps(cons, reachable, true);
