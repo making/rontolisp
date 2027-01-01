@@ -2685,6 +2685,73 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
 - Cost: the JVM's monomorphic `funcall` loop folds entirely; other legs within noise. A program with no
   indirect call is byte-identical.
 
+## A stack overflow is a simple-error on the interpreter and the JVM backend
+**Invariant: a raw `StackOverflowError` that reaches an in-program landing is dispatched as a
+`simple-error` with `FORMAT-CONTROL` and `FORMAT-ARGUMENTS` NIL -- the instance the JVM backend's
+landing pad synthesizes for a raw throwable no classification arm names -- on the interpreter
+(`handler-case`, which `ignore-errors`, Clojure `try`/`catch` and Scheme `guard` expand to, and
+`%hb-guard` for `handler-bind`) and on the JVM; WASM still traps.** Decided 2027-01-01 from the
+two oracles, measured on the same forms around a deep non-tail recursion:
+
+| form | SBCL 2.2.9 | JVM backend | interpreter (before -> after) |
+| --- | --- | --- | --- |
+| CL `(storage-condition ...)` clause | catches `SB-KERNEL::CONTROL-STACK-EXHAUSTED` | not caught; original `StackOverflowError` propagates | died -> same |
+| CL `(error ...)` clause | not caught (dies) | catches as `SIMPLE-ERROR` | died -> catches as `SIMPLE-ERROR` |
+| CL `(serious-condition ...)` clause | catches | catches as `SIMPLE-ERROR` | died -> catches as `SIMPLE-ERROR` |
+| CL `ignore-errors` | not caught (dies) | `(NIL SIMPLE-ERROR)` | died -> `(NIL SIMPLE-ERROR)` |
+| CL `unwind-protect` cleanup | -- | runs, then caught | died -> same |
+| Clojure `catch StackOverflowError` | oracle `clj`: `:caught` | `:caught`, and every catch but `ExceptionInfo`'s | died -> same |
+| Clojure `catch clojure.lang.ExceptionInfo` | oracle: not caught | not caught | died -> same |
+| Java `catch (StackOverflowError e)` | n/a | not caught (the condition is no `java:java-exception`) | died -> same |
+| Scheme `guard` | n/a | catches as `SIMPLE-ERROR` | died -> same |
+
+Why the JVM answer, not SBCL's `storage-condition`:
+- The four backends are pinned to the same output where they can be: the JVM landing pad
+  already catches any `Throwable` and synthesizes a format-control-less `simple-error`, and
+  `%clojure-catches` already takes that shape as a host failure whose class it cannot tell
+  (every Clojure catch but `ExceptionInfo`'s), so the same condition keeps interpreter and JVM
+  identical on all three front ends.
+- A `storage-condition` instance would match no Clojure catch at all (`%clojure-catches` names
+  the class chain of a runtime error, and `storage-condition` has none), failing the Clojure
+  depth driver's `(thrown? StackOverflowError ...)`.
+- Consequence: a Common Lisp `(handler-case ... (error ...))` or `ignore-errors` now takes a
+  deep recursion SBCL leaves uncaught (doc/en/getting-started/file-interpretation.md says so);
+  a `storage-condition` clause does not, as on the JVM.
+
+Mechanics:
+- `evalHandlerCase` catches `StackOverflowError` beside `LispEvalException` and runs
+  `dispatchHandlerCaseClauses`; no clause matches -> the ORIGINAL `StackOverflowError` is
+  rethrown, so an outer landing sees it again. `overflowConditions` (per-thread weak map keyed by
+  the error) hands the condition a first landing synthesized to the next, as the JVM's throwable
+  record does; a matching clause removes the entry.
+- `%hb-guard` (`evalHbGuard`) catches it too: synthesizes/records the condition, runs
+  `%run-handlers`, and rethrows the original after the handlers decline. A `handler-case` nearer
+  than the `handler-bind` catches first, so the outer handler-bind's handler does not run (CL,
+  and the JVM); an inner handler-bind handler sees the same instance the outer `handler-case`
+  binds.
+- Before a clause runs, `ControlState.restoreAfterCatch` puts back the control stacks whose
+  deepest `finally` restores the unwind may have lost: dynamic bindings, handler-case frames,
+  the saved-package stack (each leaked push popped through the package it saved), load dirs,
+  loading systems, mute flag, debugger frame. The current package is NOT reset: an `in-package`
+  the protected form ran stands, as on the JVM (the REPL's `restore()` still resets it).
+  Nothing assigned is rolled back.
+- No depth guard: frame size varies ~3x with JIT warmth ([interpreter-stack.md](interpreter-stack.md)).
+- Cost: every `handler-case` entry captures the state (one `ControlState`, `Map.of()` when no
+  special is bound); only a program running `handler-case` pays. Alternating interpreter runs of
+  a 300,000-iteration `handler-case` loop and of a plain loop, with base and changed jars, were
+  within run-to-run noise under load average 86 (64 cores) -- indicative, not a precise number.
+  A bench-report program runs no `handler-case` and takes no new codepath.
+- WASM traps as before; the JVM backend and both wasm generators are untouched, so compiled
+  `.class`/`.wasm` outputs are byte-identical (checked on representative programs of the r24
+  list).
+- Pins: `LispEvaluatorTest#aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks`
+  (condition shape, error/serious-condition, ignore-errors, unwind-protect + cleanup re-overflow,
+  deep special binding, handler-bind ordering and identity, no-match rethrow, in-package),
+  `#aStackOverflowNoClauseTakesIsRethrownAsItself`, `#aThousandStackOverflowsInARowAreCaught`
+  (1 MiB thread); `ClojureProjectNamespacesTest#aDeepNonTailCallInAThrownAssertionRunsTheCatchOnTheInterpreter`/`...OnTheJvm`;
+  `RontoLispCliStreamsTest#aClojureCatchOfAStackOverflowRunsOnTheInterpreter`/`#aClojureThrownAssertionOverAStackOverflowRunsItsCatchOnTheInterpreter`;
+  clojure-spec `a-stack-overflow-is-caught-by-stack-overflowerror` (skips the two wasm legs).
+
 ## Out of scope (still)
 A program's interactive debugger (`break`, `*debugger-hook*`; only `rontolisp --swank` has one,
 SLIME's, [swank.md](swank.md)), condition-restart association, `--no-gc` catching (the GC path's

@@ -675,13 +675,13 @@ class RontoLispCliStreamsTest {
 	}
 
 	/**
-	 * A host {@code StackOverflowError} is no condition on the interpreter, so a Clojure
-	 * {@code catch StackOverflowError} / {@code thrown?} never runs its handler: the
-	 * program ends with the one-line report (the oracle catches it and goes on; the JVM
-	 * backend's landing does too, {@code ClojureProjectNamespacesTest}).
+	 * A host {@code StackOverflowError} is caught on the interpreter as the JVM backend's
+	 * landing catches it -- a {@code simple-error} without a format control -- so a
+	 * Clojure {@code catch StackOverflowError} / {@code thrown?} runs its handler, as the
+	 * oracle's does; on WASM a stack exhaustion is a trap.
 	 */
 	@Test
-	void aClojureCatchOfAStackOverflowDoesNotRunOnTheInterpreter() throws Exception {
+	void aClojureCatchOfAStackOverflowRunsOnTheInterpreter() throws Exception {
 		Path program = this.tempDir.resolve("overflow_catch.clj");
 		Files.writeString(program, """
 				(defn deep [n] (if (= n 0) 0 (+ 1 (deep (- n 1)))))
@@ -690,13 +690,13 @@ class RontoLispCliStreamsTest {
 				(println "after")
 				""");
 		String[] result = runReporting(program.toString());
-		assertThat(result[0]).isEqualTo("1");
-		assertThat(result[1]).isEqualTo("before\n");
-		assertThat(result[2].trim()).isEqualTo("error: stack overflow (--stack <MiB> raises the limit)");
+		assertThat(result[0]).isEqualTo("0");
+		assertThat(result[1]).isEqualTo("before\n:caught\nafter\n");
+		assertThat(result[2]).isEmpty();
 	}
 
 	@Test
-	void aClojureThrownAssertionOverAStackOverflowEndsTheInterpretedProgram() throws Exception {
+	void aClojureThrownAssertionOverAStackOverflowRunsItsCatchOnTheInterpreter() throws Exception {
 		Path program = this.tempDir.resolve("overflow_thrown.clj");
 		Files.writeString(program, """
 				(ns overflow-thrown (:use clojure.test))
@@ -706,9 +706,10 @@ class RontoLispCliStreamsTest {
 				(run-tests)
 				""");
 		String[] result = runReporting(program.toString());
-		assertThat(result[0]).isEqualTo("1");
-		assertThat(result[1]).isEqualTo("\nTesting overflow-thrown\n");
-		assertThat(result[2].trim()).isEqualTo("error: stack overflow (--stack <MiB> raises the limit)");
+		assertThat(result[0]).isEqualTo("0");
+		assertThat(result[1])
+			.isEqualTo("\nTesting overflow-thrown\n\nRan 2 tests containing 2 assertions.\n0 failures, 0 errors.\n");
+		assertThat(result[2]).isEmpty();
 	}
 
 	@Test

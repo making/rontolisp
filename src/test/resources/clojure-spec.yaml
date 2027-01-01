@@ -193,6 +193,20 @@ cases:
                  (mutual-even? 1000000)))
     expected: |
       true
+  - name: a-stack-overflow-is-caught-by-stack-overflowerror
+    # oracle clj 1.12.6.1673: a million-deep non-tail call throws StackOverflowError,
+    # which a catch takes. The interpreter and the JVM catch it alike (the interpreter's
+    # handler-case / handler-bind catch a raw StackOverflowError as the JVM landing pad's
+    # simple-error without a format control, .kb/error-handling.md); a wasm stack
+    # exhaustion is a trap (doc/*/clojure/deviations.md).
+    skip:
+      wasm: a wasm stack exhaustion is a trap, not a catchable exception
+      wasm_component: a wasm stack exhaustion is a trap, not a catchable exception
+    source: |
+      (defn so-deep [n] (if (zero? n) 0 (inc (so-deep (dec n)))))
+      (println (try (so-deep 100000000) (catch StackOverflowError e :caught)))
+    expected: |
+      :caught
   - name: recur-to-variadic-clause-splits-a-worker
     # Oracle clj 1.12.6.1673: the rest parameter binds the last recur argument
     # itself, so (vr :start [1]) is [1] and (vr :start nil) is nil (a plain
