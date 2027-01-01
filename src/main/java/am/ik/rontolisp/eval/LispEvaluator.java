@@ -91,6 +91,7 @@ import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.clojure.Clojure;
+import am.ik.rontolisp.clojure.ClojureRoots;
 import am.ik.rontolisp.clojure.ClojureRunTime;
 import am.ik.rontolisp.clojure.ClojureTopLevel;
 import am.ik.rontolisp.reader.Features;
@@ -340,6 +341,15 @@ public final class LispEvaluator {
 	 * ({@link #setClojureRunTime}); null where none runs.
 	 */
 	private @Nullable ClojureRunTime clojureRunTime;
+
+	/** Whether {@link #installClojureRunTime} defined its functions. */
+	private boolean clojureRunTimeInstalled;
+
+	/**
+	 * The vars whose setter the lowering recorded, by key, and how much it had lowered
+	 * then ({@link #askClojureRoot}).
+	 */
+	private final Map<String, Integer> clojureRootsAsked = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
 	 * How many threads an interrupt is pending for ({@link #interrupt}), read at every
@@ -10090,8 +10100,30 @@ public final class LispEvaluator {
 					LispString.literal("java.lang.Throwable")));
 
 	private void installClojureRunTime() {
-		this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
-				new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
+		if (!this.clojureRunTimeInstalled) {
+			this.clojureRunTimeInstalled = true;
+			this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
+					new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
+			ClojureRootCells.install(this, this::askClojureRoot, (cell, function) -> {
+			});
+		}
+		this.clojureRootsAsked.clear();
+	}
+
+	/**
+	 * Has the lowering record the setter of a var whose root is about to be stored
+	 * ({@link ClojureRoots#SETTABLE_VERB}), unless nothing lowered since it last did.
+	 */
+	private void askClojureRoot(LispString key) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			return;
+		}
+		int lowered = runTime.lowered();
+		if (!Integer.valueOf(lowered).equals(this.clojureRootsAsked.get(key.value()))) {
+			lowerClojureAtRunTime(ClojureRoots.SETTABLE_VERB, List.of(key));
+			this.clojureRootsAsked.put(key.value(), lowered);
+		}
 	}
 
 	/**
@@ -10101,15 +10133,21 @@ public final class LispEvaluator {
 	 * {@code Compiler$CompilerException} with the lowering's words.
 	 */
 	private LispVal lowerClojureAtRunTime(LispVal verbValue, LispVal argsValue) {
-		ClojureRunTime runTime = this.clojureRunTime;
-		if (runTime == null || !(verbValue instanceof LispString verb)) {
-			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		if (!(verbValue instanceof LispString verb)) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + " takes a verb's name, not " + verbValue.print());
 		}
 		LispVal prepared = applyGlobal(RUN_TIME_ARGUMENTS, List.of(verbValue, argsValue));
-		List<LispVal> args = prepared instanceof LispCons cons ? cons.toList() : List.of();
+		return lowerClojureAtRunTime(verb.value(), prepared instanceof LispCons cons ? cons.toList() : List.of());
+	}
+
+	private LispVal lowerClojureAtRunTime(String verb, List<LispVal> args) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		}
 		List<ClojureTopLevel> lowered;
 		try {
-			lowered = runTime.lower(verb.value(), args, currentClojureNamespace(), new ClojureRunTime.Host() {
+			lowered = runTime.lower(verb, args, currentClojureNamespace(), new ClojureRunTime.Host() {
 				@Override
 				public @Nullable List<LispVal> metasOf(List<LispVal> values) {
 					return clojureMetasOf(values);
@@ -10336,6 +10374,15 @@ public final class LispEvaluator {
 			}
 			return eval(valueForm);
 		});
+	}
+
+	/**
+	 * The name a symbol of a form not yet evaluated has in the global environment.
+	 * @param symbol the symbol
+	 * @return the name
+	 */
+	String globalName(LispSymbol symbol) {
+		return ((LispSymbol) this.packageResolver.resolve(symbol)).name();
 	}
 
 	/**

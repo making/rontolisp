@@ -82,12 +82,12 @@ class ClojureLateBodiesTest {
 				(defn earlier [] (go (nth-expanded)))
 				(defn later [] (go (nth-expanded)))
 				""");
-		library.put("stub/many.clj",
-				"(ns stub.many\n  (:require [clojure.core.async :refer [go]]))\n"
-						+ IntStream.range(0, 40)
-							.mapToObj(i -> "(defn f" + i + " [] (go " + i + "))\n")
-							.collect(Collectors.joining())
-						+ "(defn deep [n] (go " + "(inc ".repeat(300) + "n" + ")".repeat(300) + "))\n");
+		String forty = IntStream.range(0, 40)
+			.mapToObj(i -> "(defn f" + i + " [] (go " + i + "))\n")
+			.collect(Collectors.joining());
+		library.put("stub/many.clj", "(ns stub.many\n  (:require [clojure.core.async :refer [go]]))\n" + forty
+				+ "(defn deep [n] (go " + "(inc ".repeat(300) + "n" + ")".repeat(300) + "))\n");
+		library.put("stub/more.clj", "(ns stub.more\n  (:require [clojure.core.async :refer [go]]))\n" + forty);
 		library.put("stub/broken.clj", """
 				(ns stub.broken
 				  (:require [clojure.core.async :refer [go]]))
@@ -113,7 +113,8 @@ class ClojureLateBodiesTest {
 	void aProgramHoldsTheBodiesItsFormsName() throws Exception {
 		// a value a macro takes at expansion -- a call, a mapping's var -- names the
 		// function too; a macro counting its calls and an alias changing below keep a
-		// body in place; and the first eval runs before the form that named its function
+		// body in place; the first eval runs before the form that named its function; and
+		// altering a var no form spells names nothing else
 		String program = """
 				(require '[clojure.core.async :as a] '[stub.impl :as impl])
 				(println (eval '(a/tally 2)) (eval '(a/chan)))
@@ -123,12 +124,16 @@ class ClojureLateBodiesTest {
 				(println (a/tally 3) (at-expansion 4) (through-a-mapping 5))
 				(println (- (sides/later) (sides/earlier)) (sides/heading) (sides/leaving))
 				(println (a/pipe 4) (with-redefs [impl/step -] (a/pipe 4)))
+				(defn chosen [] #'impl/step)
+				(alter-var-root (chosen) (fn [f] (comp inc f)))
+				(println (a/pipe 4))
 				""";
 		assertThat(run("app", program)).isEqualTo("""
 				2 :chan
 				3 4 5
 				1 :north :south
 				[0 1 4 9] [0 -1 -2 -3]
+				[1 2 5 10]
 				""");
 		assertThat(defined("app", program)).containsExactly("clojure.core.async/pipe", "clojure.core.async/tally",
 				"clojure.core.async/shown", "stub.sides/heading", "stub.sides/leaving", "stub.sides/earlier",
@@ -156,21 +161,25 @@ class ClojureLateBodiesTest {
 				(eval '(do (in-ns 'clojure.core.async) (clojure.core/defn pipe [n] [n]) (clojure.core/in-ns 'user)))
 				(println (sort (keys (ns-publics (symbol "clojure.core.async")))))
 				(println ((resolve (symbol "clojure.core.async/tally")) 3))
+				(alter-var-root (get (ns-publics 'clojure.core.async) 'chan) (fn [f] (comp name f)))
+				(println (eval '(a/chan)))
 				""")).isEqualTo("""
 				:refused
 				[:shown 2] [0 0 1 0 1 4]
 				:north :patched
 				(Shown chan go go-loop into-pipe pipe shower shown tally)
 				1
+				chan
 				""");
 	}
 
 	@Test
 	void anyThreadNamesABody() throws Exception {
 		// one whose stack the body's walks outgrow, and several at once: no form runs
-		// ahead of the bodies its lowering found lowered
+		// ahead of the bodies its lowering found lowered, and no alteration of one is
+		// lost to the definition or to another's
 		assertThat(run("app", """
-				(require 'stub.many)
+				(require 'stub.many 'stub.more)
 				(let [named (promise)]
 				  (.start (Thread. nil #(deliver named (try (eval '(fn? stub.many/deep)) (catch Throwable t (str t))))
 				                   "small" 262144))
@@ -180,7 +189,15 @@ class ClojureLateBodiesTest {
 				      runs (doall (repeatedly 8 #(future @gate (mapv eval calls))))]
 				  (deliver gate :open)
 				  (println (every? #(= (range 40) %) (map deref runs))))
-				""")).isEqualTo("true 301\ntrue\n");
+				(let [v #(resolve (symbol "stub.more" (str "f" %)))
+				      gate (promise)
+				      runs (doall (repeatedly 8 #(future @gate (doseq [i (range 40)]
+				                                                 (alter-var-root (v i) (fn [f] (comp inc f)))
+				                                                 ((v i))))))]
+				  (deliver gate :open)
+				  (run! deref runs)
+				  (println (= (range 8 48) (map #((v %)) (range 40)))))
+				""")).isEqualTo("true 301\ntrue\ntrue\n");
 	}
 
 	@Test
@@ -191,7 +208,8 @@ class ClojureLateBodiesTest {
 
 	/** The library's functions the program's forms define, in order. */
 	private static List<String> defined(String project, String program) throws Exception {
-		Pattern defun = Pattern.compile("^\\(DEFUN \\|c%((?:clojure\\.core\\.async|stub\\.sides)/[a-z-]+)\\|");
+		Pattern defun = Pattern
+			.compile("^\\(DEFUN \\|c%((?:clojure\\.core\\.async|stub\\.sides)/[a-z-]+)(?:%dispatch)?\\|");
 		return read(project, program).forms()
 			.stream()
 			.flatMap(form -> defun.matcher(form.print()).results())

@@ -124,6 +124,15 @@ public final class ClojureRunTime {
 	}
 
 	/**
+	 * How many datums the lowering took since the program started, each of which may have
+	 * defined a name anew: what it said of a var before the last one may not hold.
+	 * @return the count
+	 */
+	public int lowered() {
+		return this.lowering.loweredAfterRun;
+	}
+
+	/**
 	 * {@link #lower}, with the entries ahead of the call's own -- the runtimes it is the
 	 * first to need, the definitions it is the first to reach -- evaluated before another
 	 * thread's call lowers: that one counts on them, so its forms may not run before
@@ -371,6 +380,9 @@ public final class ClojureRunTime {
 				throw new LispReadException("Wrong number of args (" + args.size() + ") passed to: clojure.core/eval");
 			}
 			return ClojureMacroLowering.decodeDatum(ctx, args.get(0));
+		}
+		if (verb.equals(ClojureRoots.SETTABLE_VERB)) {
+			return ClojureLowerUtil.list(ClojureRoots.SETTABLE, args.get(0));
 		}
 		List<LispVal> items = new ArrayList<>();
 		items.add(

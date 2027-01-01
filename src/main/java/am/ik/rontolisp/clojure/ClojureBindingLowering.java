@@ -57,24 +57,24 @@ final class ClojureBindingLowering {
 	static List<LispVal> defForms(ClojureLowering ctx, LispVal form, List<LispVal> items,
 			@Nullable List<LispVal> hoisted) {
 		Def def = defined(ctx, form, items, hoisted);
-		if (def.repoints().isEmpty()) {
+		if (def.behind().isEmpty()) {
 			return def.forms();
 		}
 		List<LispVal> forms = new ArrayList<>(def.forms());
-		forms.addAll(def.repoints());
+		forms.addAll(def.behind());
 		return forms;
 	}
 
 	/**
 	 * A {@code def} lowered: its forms, the store answering the definition's value last,
 	 * and behind them the stores re-pointing the cells a defn's earlier calls name
-	 * ({@link ClojureLowering#repointsRedefinitions}).
+	 * ({@link ClojureLowering#repointsRedefinitions}) and what keeps the root for a
+	 * dispatch function ({@link ClojureDispatchLowering#recordRoot}).
 	 *
 	 * @param forms the definition's forms
-	 * @param repoints the stores re-pointing the earlier calls, run once the root is
-	 * stored
+	 * @param behind what runs once the root is stored
 	 */
-	private record Def(List<LispVal> forms, List<LispVal> repoints) {
+	private record Def(List<LispVal> forms, List<LispVal> behind) {
 	}
 
 	private static Def defined(ClojureLowering ctx, LispVal form, List<LispVal> items,
@@ -133,7 +133,7 @@ final class ClojureBindingLowering {
 			ctx.dynamicVars.add(key);
 		}
 		boolean redef = ctx.redefinable(key, nameDatum);
-		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || redef,
+		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || ctx.replaced(key, nameDatum),
 				items.size() == at + 1 ? items.get(at) : null);
 		if (ClojureLowerUtil.yieldsFun(value) && !redef) {
 			ctx.globalDirectFuns.add(key);
@@ -192,18 +192,20 @@ final class ClojureBindingLowering {
 			forms.add(ClojureValueMethodLowering.noteFnClass(ClojureLowering.varSym(key), key));
 		}
 		forms.addAll(macroForms);
-		List<LispVal> repoints = List.of();
+		List<LispVal> behind = new ArrayList<>();
 		if (ctx.repointsRedefinitions() && ctx.defnCounts.containsKey(key)) {
 			// the calls lowered while a defn held the var name its function cells: they
 			// reach the new root through the dispatcher, as the oracle's calls through
 			// the var do ((def f (memoize f)) memoizes a recursive f's own calls)
 			LispSymbol args = new LispSymbol("__clojure_args");
-			repoints = ctx.repointed(key,
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
-							ClojureLowerUtil.list(ClojureLowering.AMPERSAND_REST, args),
-							ctx.callableApply(ClojureLowering.varSym(key), args)));
+			behind.addAll(ctx.repointed(key,
+					ctx.repointsRoots() ? ClojureRoots.callingValue(key)
+							: ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
+									ClojureLowerUtil.list(ClojureLowering.AMPERSAND_REST, args),
+									ctx.callableApply(ClojureLowering.varSym(key), args))));
 		}
-		return new Def(forms, repoints);
+		behind.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
+		return new Def(forms, behind);
 	}
 
 	/**
@@ -258,13 +260,13 @@ final class ClojureBindingLowering {
 	static LispVal def(ClojureLowering ctx, LispVal form, List<LispVal> items) {
 		Def def = defined(ctx, form, items, null);
 		List<LispVal> forms = def.forms();
-		if (!def.repoints().isEmpty()) {
+		if (!def.behind().isEmpty()) {
 			// the definition still answers its value: the stores run behind it
 			List<LispVal> answered = new ArrayList<>();
 			answered.add(ClojureLowerUtil.sym("prog1"));
 			answered
 				.add(forms.size() == 1 ? forms.get(0) : ClojureLowerUtil.cons(ClojureLowerUtil.sym("progn"), forms));
-			answered.addAll(def.repoints());
+			answered.addAll(def.behind());
 			forms = List.of(ClojureLowerUtil.list(answered));
 		}
 		if (ctx.nestedDefAnswersVar) {
@@ -416,6 +418,9 @@ final class ClojureBindingLowering {
 		// may store any IFn there, a map or a keyword too
 		boolean redef = ctx.redefinable(key, items.get(1));
 		ctx.globals.put(key, dynamic || redef ? ClojureLowering.Kind.VARIABLE : ClojureLowering.Kind.FUNCTION);
+		if (!dynamic && !redef) {
+			ctx.settableFunctions.add(key);
+		}
 		ctx.macros.remove(key); // a definition wins over the macro it shadows
 		if (dynamic) {
 			// a dynamic var is rebindable: the value cell holds the function
@@ -442,7 +447,8 @@ final class ClojureBindingLowering {
 		fnParts.add(new LispSymbol("fn*")); // a special form: no program macro captures
 											// it
 		fnParts.addAll(items.subList(at, items.size()));
-		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || redef, ClojureLowerUtil.list(fnParts));
+		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || ctx.replaced(key, items.get(1)),
+				ClojureLowerUtil.list(fnParts));
 		// the arities an export of the var may take ({:wasm/export ...},
 		// rontolisp.wasm/export, a world's label), and the export the definition's
 		// metadata declares, its spec held quoted so the metadata stays a constant
@@ -464,6 +470,7 @@ final class ClojureBindingLowering {
 			.noteFnClass(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn), key);
 		LispVal late = ctx.late == null ? null : ctx.late.waiting(key, form, items, () -> {
 			List<LispVal> functions = functionForms(ctx, key, fn, arities, false);
+			functions.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
 			functions.add(noted);
 			return functions;
 		});
@@ -499,10 +506,12 @@ final class ClojureBindingLowering {
 			// no value cell: each definition is its own function, so the replaced
 			// root is the previous definition, still bound. The definition still
 			// validates and notifies behind the defuns, through a statement arm the
-			// strip drops.
-			forms.add(ClojureStateLowering.varDefnNotify(key,
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn), ClojureLowerUtil
-						.list(ClojureLowerUtil.sym("function"), ClojureLowering.defnSym(key, definition - 1))));
+			// strip drops. Where a store may have replaced the root since, the cell
+			// the calls name still holds it.
+			forms.add(
+					ClojureStateLowering.varDefnNotify(key, ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn),
+							ctx.repointsRoots() ? ClojureRoots.current(ctx, key) : ClojureLowerUtil
+								.list(ClojureLowerUtil.sym("function"), ClojureLowering.defnSym(key, definition - 1))));
 		}
 		else if (ctx.valuedAbove.contains(key)) {
 			// a first defn over a valued root (a def or defonce above it): the
@@ -526,9 +535,13 @@ final class ClojureBindingLowering {
 			// so is the value cell a read lowered while a def held the var reads, or
 			// one while it was only declared (a defn a macro expands to, below its
 			// calls: datascript's defn+)
-			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), ClojureLowering.varSym(key),
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn)));
+			LispSymbol cell = ClojureLowering.varSym(key);
+			LispVal newest = ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn);
+			forms.add(ctx.repointsRoots()
+					? ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"), ClojureRoots.valueOf(cell), newest)
+					: ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), cell, newest));
 		}
+		forms.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
 		forms.add(noted);
 		forms.addAll(0, metaStore); // ahead, so the definition still answers the form
 		forms.addAll(0, defined.declared());
@@ -559,7 +572,11 @@ final class ClojureBindingLowering {
 			}
 			boolean variadic = isVariadicParams(arities.get(0));
 			String worker = workerName(callName);
-			ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : callName, true);
+			// a store of the root replaces what the var's own cell holds while an older
+			// root still runs, whose recur re-enters itself
+			LispSymbol own = ctx.repointsRoots() && !variadic && fn.equals(ClojureLowering.varSym(key))
+					? new LispSymbol(callName + "%def1") : fn;
+			ClojureLowering.RecurTarget target = new ClojureLowering.RecurTarget(variadic ? worker : own.name(), true);
 			ClojureLowering.Clause clause = clause(ctx, arities.get(0), arities.subList(1, arities.size()), target);
 			ClojureVarLowering.noteFreshVarMaker(ctx, key, valued ? null : clause.body());
 			if (target.used() && clause.variadic()) {
@@ -575,8 +592,13 @@ final class ClojureBindingLowering {
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn, ClojureLowerUtil.list(clause.params()),
 								arityDeclaration(key), workerCall(worker, clause))));
 			}
-			return new ArrayList<>(List.of(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), fn,
+			LispSymbol defined = target.used() ? own : fn;
+			List<LispVal> forms = new ArrayList<>(List.of(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), defined,
 					ClojureLowerUtil.list(clause.params()), arityDeclaration(key), clause.wrapped())));
+			if (!defined.equals(fn)) {
+				forms.addAll(ctx.repointed(key, ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), defined)));
+			}
+			return forms;
 		}
 		finally {
 			ctx.fnNames.pop();
@@ -1524,11 +1546,12 @@ final class ClojureBindingLowering {
 			if (ctx.isMacro(s.name())) {
 				throw new LispReadException(s.name() + " is a macro, not a function");
 			}
+			String either = ctx.eitherCell(s.name());
+			if (either != null) {
+				return ClojureVarLowering.rootInEither(ctx, either);
+			}
 			if (ctx.isFunction(s.name())) {
 				return ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ctx.symOf(s.name()));
-			}
-			if (ctx.open && ctx.isDeclaredOnly(s.name())) {
-				return ClojureVarLowering.sessionDeclaredRoot(ctx.symOf(s.name()));
 			}
 			return ctx.symOf(s.name());
 		}

@@ -65,10 +65,11 @@ class ClojureSessionTest {
 		ClojureSession session = new ClojureSession();
 		assertThat(forms(session.read("(declare later)"))).anyMatch(form -> form
 			.contains("(UNLESS (BOUNDP '|c%later|) (SETQ |c%later| (RONTOLISP::%CLOJURE-UNBOUND \"user/later\")))"));
-		assertThat(forms(session.read("(later 1)"))).anyMatch(
-				form -> form.contains("(RONTOLISP::%CLOJURE-CALL (IF (FBOUNDP '|c%later|) #'|c%later| |c%later|)"));
-		assertThat(forms(session.read("(map later [1])")))
-			.anyMatch(form -> form.contains("(IF (FBOUNDP '|c%later|) #'|c%later| |c%later|)"));
+		String root = "(IF (FBOUNDP '|c%later|) (RONTOLISP::%CLOJURE-FUNCTION-ROOT #'|c%later|)"
+				+ " (IF (BOUNDP '|c%later|) (SYMBOL-VALUE '|c%later|) ";
+		assertThat(forms(session.read("(later 1)")))
+			.anyMatch(form -> form.contains("(RONTOLISP::%CLOJURE-CALL " + root));
+		assertThat(forms(session.read("(map later [1])"))).anyMatch(form -> form.contains(root));
 		assertThat(runSession("(declare sx-later)", "(println (try (sx-later 1) (catch Exception e (ex-message e))))",
 				"(defn sx-later [x] (inc x))", "(println (sx-later 1))"))
 			.isEqualTo("Attempting to call unbound fn: #'user/sx-later\n2\n");
@@ -197,15 +198,18 @@ class ClojureSessionTest {
 		// the oracle's calls go through the var, so a redefinition reaches every
 		// caller: a session re-points the function cell the earlier buffers' calls
 		// name (an eval'd redefinition too), a value captured before keeps the
-		// replaced function, (def p (memoize p)) captures p and memoizes its own
-		// recursive calls, and a defn replacing a def reaches the calls reading the
-		// value cell
+		// replaced function and its recur, for a macro body expanding later too,
+		// (def p (memoize p)) captures p and memoizes its own recursive calls, and a
+		// defn replacing a def reaches the calls reading the value cell
 		assertThat(runSession("(defn sg [] 1) (defn sf [] (sg))", "(def sh sg)", "(defn sg [] 2)",
 				"(println (sf) (sh))", "(eval '(defn sg [] 3))", "(println (sf))", "(def calls (atom 0))",
 				"(defn sfib [n] (swap! calls inc) (if (< n 2) n (+ (sfib (- n 1)) (sfib (- n 2)))))",
 				"(def sfib (memoize sfib))", "(println (sfib 25) @calls)", "(def sq 5) (defn suq [] (sq))",
-				"(defn sq [] :fn)", "(println (suq))"))
-			.isEqualTo("2 1\n3\n75025 26\n:fn\n");
+				"(defn sq [] :fn)", "(println (suq))", "(defn sr [n] (if (zero? n) :old (recur (dec n))))",
+				"(def sr0 sr) (def sm (comp inc sg))", "(defn sr [n] :new) (defn sg [] 20)",
+				"(defmacro sx-expanding [] [(sr0 2) (sr 2) (sm) (sg) (sfib 20)])",
+				"(println (sx-expanding) (sr0 2) (sm))"))
+			.isEqualTo("2 1\n3\n75025 26\n:fn\n[:old :new 4 20 6765] :old 4\n");
 	}
 
 	@Test
@@ -348,18 +352,22 @@ class ClojureSessionTest {
 
 	@Test
 	void aLaterBufferAltersTheRootOfAVarAnEarlierOneDefined() {
-		// a def's value cell takes the new root; a defn an earlier input lowered as a
-		// direct call cannot, so its alteration is refused naming ^:redef, which the
-		// oracle's REPL would have altered
+		// every caller an earlier input lowered reaches the new root, a defn's called by
+		// name too, whatever it is; a multimethod's calls do not go through its var, so
+		// its alteration is refused where the oracle's REPL alters it
 		assertThat(runSession("(def sx-root 1)", "(println (alter-var-root #'sx-root inc) sx-root)",
-				"(defn sx-direct [] 1)",
-				"(println (try (alter-var-root #'sx-direct (constantly 2))"
-						+ " (catch UnsupportedOperationException e (ex-message e))))",
-				"(defn ^:redef sx-redef [] 1)", "(alter-var-root #'sx-redef (constantly (fn [] 2)))",
-				"(println (sx-redef))"))
-			.isEqualTo("2 2\nalter-var-root of #'user/sx-direct is not supported: its calls do not go through"
+				"(defn sx-direct [x] [:direct x])", "(defn sx-caller [x] (sx-direct x))",
+				"(println (with-redefs [sx-direct {1 :one}] (sx-caller 1)) (sx-caller 1))",
+				"(let [v #'sx-direct] (alter-var-root v (fn [f] (fn [x] [:altered (f x)]))))",
+				"(println (sx-caller 1) (map sx-direct [2]))", "(alter-var-root #'sx-direct (constantly #{1}))",
+				"(println (sx-caller 1) sx-direct)", "(defn sx-direct [x] [:again x])", "(println (sx-caller 1))",
+				"(defmulti sx-multi identity)",
+				"(println (try (alter-var-root #'sx-multi (constantly 2))"
+						+ " (catch UnsupportedOperationException e (ex-message e))))"))
+			.isEqualTo("2 2\n:one [:direct 1]\n[:altered [:direct 1]] ([:altered [:direct 2]])\n1 #{1}\n"
+					+ "[:again 1]\nalter-var-root of #'user/sx-multi is not supported: its calls do not go through"
 					+ " the var (a defn an earlier input defined without ^:redef, a multimethod, protocol method,"
-					+ " record constructor or test)\n2\n");
+					+ " record constructor or test)\n");
 	}
 
 	@Test

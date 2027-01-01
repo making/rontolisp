@@ -307,7 +307,8 @@ final class ClojureMacroLowering {
 		if (ctx.defnCounts.containsKey(key)) {
 			// over a function definition: the replaced root is its current one
 			return ClojureStateLowering.varDefnNotify(key, expander,
-					ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ctx.currentDefnSym(key)));
+					ctx.repointsRoots() ? ClojureRoots.current(ctx, key)
+							: ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ctx.currentDefnSym(key)));
 		}
 		if (ctx.valuedAbove.contains(key)) {
 			// over a valued root: the value cell still holds it, read where bound
@@ -632,6 +633,16 @@ final class ClojureMacroLowering {
 				}
 			}
 			case "DEFUN", "DECLAIM" -> evaluator.define(form);
+			case "SETF" -> {
+				LispSymbol function = repointedCell(items, "SYMBOL-FUNCTION");
+				LispSymbol cell = function != null ? function : repointedCell(items, "SYMBOL-VALUE");
+				if (cell != null) {
+					evaluator.repoint(cell, function != null, form);
+				}
+				else if (defines) {
+					evaluator.define(form);
+				}
+			}
 			case "SETQ" -> {
 				for (int i = 1; i + 1 < items.size(); i += 2) {
 					if (items.get(i) instanceof LispSymbol var) {
@@ -666,6 +677,24 @@ final class ClojureMacroLowering {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The cell a redefinition's store ({@link ClojureLowering#repointed},
+	 * {@link ClojureRoots#valueOf}) points at a function, or null for any other
+	 * {@code setf}.
+	 * @param items the form's items
+	 * @param accessor the accessor of the cell's kind
+	 * @return the cell, or null
+	 */
+	private static @Nullable LispSymbol repointedCell(List<LispVal> items, String accessor) {
+		List<LispVal> place = items.size() == 3 ? ClojureLowerUtil.items(items.get(1)) : null;
+		if (place == null || place.size() != 2 || !(place.get(0) instanceof LispSymbol reader)
+				|| !reader.name().equals(accessor)) {
+			return null;
+		}
+		List<LispVal> cell = ClojureLowerUtil.items(place.get(1));
+		return cell != null && cell.size() == 2 && cell.get(1) instanceof LispSymbol name ? name : null;
 	}
 
 	/**
@@ -2102,6 +2131,12 @@ final class ClojureMacroLowering {
 			public LispVal macroScopeForm(LispVal namespace) {
 				String name = namespace instanceof LispString string ? string.value() : "";
 				return ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), macroScope(ctx, name));
+			}
+
+			@Override
+			public LispVal settableForm(LispVal key) {
+				return ctx.repointsRoots() && key instanceof LispString name
+						? ctx.detached(() -> ClojureRoots.settableForm(ctx, name.value())) : ClojureLowering.NIL_CONST;
 			}
 
 			@Override

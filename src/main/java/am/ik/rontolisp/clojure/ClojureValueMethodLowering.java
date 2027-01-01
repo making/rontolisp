@@ -963,7 +963,7 @@ final class ClojureValueMethodLowering {
 			clauses.add(ClojureLowerUtil.sym("cond"));
 			if (typed != null) {
 				for (InlineCall call : typed.calls()) {
-					clauses.add(inlineClause(call, method, self, locals));
+					clauses.add(inlineClause(ctx, call, method, self, locals));
 				}
 			}
 			if (!implemented.isEmpty()) {
@@ -1034,13 +1034,14 @@ final class ClojureValueMethodLowering {
 	 * too) -- an {@code extend-type} row is no method of the class, so it is not reached
 	 * here, like the oracle.
 	 */
-	private static LispVal inlineClause(InlineCall call, String method, LispSymbol self, List<LispVal> locals) {
+	private static LispVal inlineClause(ClojureLowering ctx, InlineCall call, String method, LispSymbol self,
+			List<LispVal> locals) {
 		LispVal test = ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-INLINE-METHOD-P"), self,
 				call.def().inlineTable(), ClojureCollectionLowering.keywordForm(method),
 				LispString.literal(call.protocolKey()));
 		String ns = call.protocolKey().substring(0, call.protocolKey().lastIndexOf('/'));
 		List<LispVal> invocation = new ArrayList<>();
-		invocation.add(ClojureLowering.varSym(ClojureLowering.varKey(ns, method)));
+		invocation.add(ClojureProtocolLowering.dispatcherCell(ctx, ClojureLowering.varKey(ns, method)));
 		invocation.add(self);
 		invocation.addAll(locals);
 		return ClojureLowerUtil.list(test, ClojureLowerUtil.list(invocation));
