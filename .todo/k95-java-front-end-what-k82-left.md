@@ -5,7 +5,7 @@ Difficulty: High
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.** The library is Java source embedded in every compiled program.
 
-What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and six rounds of this item
+What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and seven rounds of this item
 left, most valuable first. **Done** (each in `.kb/java-frontend.md`; the directory of the k95 artefacts
 in brackets, its README the numbers):
 
@@ -22,16 +22,23 @@ in brackets, its README the numbers):
   its iterator, or by the function it is given (`walks/`); each argument of a member evaluated once and in
   order (`fuzz/each.py`); a class initialized ahead of its constructor's arguments, an instance's constant
   variable, a static member named through an expression (`init/`, `fuzz/classes.py`).
+- 2027-01-01, the seventh: generators of programs of several files and packages, of the numbers' and the
+  dates' members composed, of a program's own collectors, gatherers and generic types, of wildcard types,
+  of annotations and reflection (the README's "The seventh round"), some 60,000 tests on the interpreter and
+  2,400 on the compiled backends, and what they told apart: a static method another one imported hides, a
+  method overridden across packages, a member type of a class not `public`, type arguments (a lambda giving a
+  lambda, a wildcard type narrowed by a pattern, a receiver left open, gatherers), a `switch` over a sealed
+  type whose type arguments leave cases out.
 - 2027-01-01, the sixth: generators of patterns, streams, strings, generics, functions and threads (the
   README's "The sixth round"), some 25,000 tests on the interpreter and a part of them on the compiled
   backends, and what they told apart: a `null`, a constant or a guard among a switch's patterns, a record's
   accessors, the type arguments a chosen value, a nested collector, a written lambda parameter or a method
   reference says, `String.transform`.
 
-**The generators find nothing more** where they reach, but the few things the README's "Left" lists, each
-rare. What they do not reach yet, the likeliest first: programs of several files and packages; the numbers'
-and the dates' members composed (`BigDecimal`, `LocalDate`); `Collector.of` and gatherers of a program's own;
-annotations and reflection. New seeds of `functions.py` are the likeliest to refuse something more.
+**The generators find nothing more** where they reach, but the few things the README's "Left" of the sixth and
+the seventh round lists, each rare. What they do not reach: files and streams of bytes (`java.io`,
+`java.nio.file`), what a locale or a `Scanner` reads, libraries' code. New seeds of `wild.py` and `functions.py`
+are the likeliest to refuse something more; a snippet of an everyday idiom in `fuzz/snippets/` found as much.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
@@ -217,8 +224,7 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   wasm on the standard output. Asking every program is a scan of each write (+1,275 B default,
   +493 `size`). A string read back to front by `charAt` gives code points.
 - **Type arguments not found** (the README's "Left" of the sixth round): what a method reference answers
-  where its function takes the same type parameter (`<T> T twice(Function<T, T>, T)`), and a type parameter
-  nothing says given to an overloaded method.
+  where its function takes the same type parameter (`<T> T twice(Function<T, T>, T)`).
 - **`getNumericValue` of a number that is no digit** (`'Ⅷ'`, `'²'`, `'½'`) is -1 where a JDK
   answers 8, 2 and -2: 1,159 code points in some 520 runs (`NumericValues.java` of the k71
   probes), 4 KB as text, which would be in every program calling `getNumericValue` -- and
@@ -257,7 +263,8 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   converts are `JavaLowering.RAISED`), `Math.powExact`,
   `Integer.parseUnsignedInt(CharSequence, int, int, int)` and `Long`'s, `new Float(double)`,
   `Character.getName`, `System.getLogger`; `Date.parse`, `Locale.getDisplayName` and its kin,
-  `Currency.getSymbol`; `Class.getPermittedSubclasses`; `SplittableRandom` and
+  `Currency.getSymbol`; `Class.getPermittedSubclasses`, `descriptorString`; `BigInteger.parallelMultiply`,
+  `Float.float16ToFloat` and `floatToFloat16`; `SplittableRandom` and
   `RandomGenerator`, `StreamTokenizer`, `PipedInputStream`, `ScopedValue`, `ObjectOutputStream`
   (`java.text`'s: `.todo/k87`). A member added costs a program that asks a class of its members
   where it runs: the 200 of 2026-12-24 +352 B (raw) in hello-mvcfn's Worker, +731 in
@@ -303,7 +310,8 @@ checked exception, and a line that differs from a JDK by decision can be in no c
   converts to the other (`BinaryOperator<StringBuilder>` against `BinaryOperator<Object>`: javac's
   `incomparable types`); an instance field read ahead of its declaration (`int a = c + 1; int c = 5;`:
   `illegal forward reference`); `(byte) anInteger`; `append(switch ..)` of an `int` and a box (`reference
-  to append is ambiguous`).
+  to append is ambiguous`); a pattern of a class the value's type arguments exclude (`BoolLiteral` of an
+  `Expr<Integer>`: `incompatible types`).
 - **The code of a library on the source path initializes a class after the arguments of its `new`**
   (`deviations.md`): the call `JavaLowering.made` adds in the program's own code would be at each site of
   a class whose initialization shows; what that costs a Worker is not measured.

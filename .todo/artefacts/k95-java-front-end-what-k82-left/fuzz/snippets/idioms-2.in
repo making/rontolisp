@@ -1,0 +1,89 @@
+    record Pair<A, B>(A a, B b) { static <A, B> Pair<A, B> of(A a, B b) { return new Pair<>(a, b); } }
+    interface Monoid<T> { T empty(); T append(T a, T b); static <T> Monoid<T> of(T e, BinaryOperator<T> f) { return new Monoid<>() { public T empty() { return e; } public T append(T a, T b) { return f.apply(a, b); } }; } default T sum(Collection<? extends T> c) { T r = empty(); for (T t : c) r = append(r, t); return r; } default <K> Monoid<Map<K, T>> map() { Monoid<T> self = this; return of(Map.of(), (x, y) -> { Map<K, T> m = new TreeMap<>(x); y.forEach((k, v) -> m.merge(k, v, self::append)); return m; }); } default <U> Monoid<Pair<T, U>> with(Monoid<U> o) { return of(new Pair<>(empty(), o.empty()), (x, y) -> new Pair<>(append(x.a(), y.a()), o.append(x.b(), y.b()))); } }
+    static final Monoid<Integer> SUM = Monoid.of(0, Integer::sum);
+    static final Monoid<String> TEXT = Monoid.of("", String::concat);
+    static final Monoid<List<Object>> LISTS = Monoid.of(List.of(), (a, b) -> Stream.concat(a.stream(), b.stream()).toList());
+    sealed interface Json permits Obj, Arr, Str, Num, Bool, Nil { }
+    record Obj(Map<String, Json> fields) implements Json { } record Arr(List<Json> items) implements Json { } record Str(String s) implements Json { } record Num(double d) implements Json { } record Bool(boolean b) implements Json { } enum Nil implements Json { NIL }
+====
+=> SUM.sum(List.of(1, 2, 3)) + TEXT.sum(List.of("a", "b")) + SUM.<String>map().sum(List.of(Map.of("a", 1), Map.of("a", 2, "b", 3))) + SUM.with(TEXT).sum(List.of(Pair.of(1, "x"), Pair.of(2, "y"))) + LISTS.sum(List.of(List.of(1), List.of("z")))
+--
+    static Json of@@(Object o) { return switch (o) { case null -> Nil.NIL; case String s -> new Str(s); case Number n -> new Num(n.doubleValue()); case Boolean b -> new Bool(b); case List<?> l -> new Arr(l.stream().map(x -> of@@(x)).toList()); case Map<?, ?> m -> { var f = new TreeMap<String, Json>(); m.forEach((k, v) -> f.put(k.toString(), of@@(v))); yield new Obj(f); } default -> throw new IllegalArgumentException("bad " + o.getClass().getSimpleName()); }; }
+    static String show@@(Json j) { return switch (j) { case Obj(var f) -> f.entrySet().stream().map(e -> "\"" + e.getKey() + "\":" + show@@(e.getValue())).collect(Collectors.joining(",", "{", "}")); case Arr(var l) -> l.stream().map(x -> show@@(x)).collect(Collectors.joining(",", "[", "]")); case Str(var s) -> '"' + s.replace("\"", "\\\"") + '"'; case Num(var d) when d == Math.rint(d) -> String.valueOf((long) d); case Num n -> "" + n.d(); case Bool(var b) -> String.valueOf(b); case Nil n -> "null"; }; }
+=> show@@(of@@(Map.of("a", List.of(1, 2.5, "q\"t", true), "b", new HashMap<>(Map.of("c", 3)))))
+--
+    static Json of@@(Object o) { return o instanceof Json j ? j : new Str("" + o); }
+=> Stream.of(1, Nil.NIL, "x").map(o -> of@@(o)).toList()
+--
+    static abstract class Parser@@<T> { abstract Optional<Pair<T, String>> run(String s); <U> Parser@@<U> map(Function<? super T, ? extends U> f) { var p = this; return new Parser@@<U>() { Optional<Pair<U, String>> run(String s) { return p.run(s).map(r -> new Pair<>(f.apply(r.a()), r.b())); } }; } <U> Parser@@<U> then(Function<? super T, Parser@@<U>> f) { var p = this; return new Parser@@<>() { Optional<Pair<U, String>> run(String s) { return p.run(s).flatMap(r -> f.apply(r.a()).run(r.b())); } }; } Parser@@<T> or(Parser@@<T> o) { var p = this; return new Parser@@<>() { Optional<Pair<T, String>> run(String s) { return p.run(s).or(() -> o.run(s)); } }; } Parser@@<List<T>> many() { var p = this; return new Parser@@<>() { Optional<Pair<List<T>, String>> run(String s) { var l = new ArrayList<T>(); for (;;) { var r = p.run(s); if (r.isEmpty()) return Optional.of(new Pair<>(l, s)); l.add(r.get().a()); s = r.get().b(); } } }; } static Parser@@<Character> one(Predicate<Character> t) { return new Parser@@<>() { Optional<Pair<Character, String>> run(String s) { return s.isEmpty() || !t.test(s.charAt(0)) ? Optional.empty() : Optional.of(new Pair<>(s.charAt(0), s.substring(1))); } }; } }
+    static Object go@@() { var digit = Parser@@.one(Character::isDigit).map(c -> c - '0'); var num = digit.then(d -> digit.many().map(l -> l.stream().reduce(d, (a, b) -> a * 10 + b))); var plus = Parser@@.one(c -> c == '+'); var sum = num.then(a -> plus.then(x -> num).many().map(l -> l.stream().mapToInt(Integer::intValue).sum() + a)); return sum.run("12+30+4z") + "" + num.run("z"); }
+=> go@@()
+--
+    static class Lru@@<K, V> extends LinkedHashMap<K, V> { final int max; Lru@@(int max) { super(16, 0.75f, true); this.max = max; } @Override protected boolean removeEldestEntry(Map.Entry<K, V> e) { return size() > max; } }
+    static Object go@@() { var c = new Lru@@<String, Integer>(2); c.put("a", 1); c.put("b", 2); c.get("a"); c.put("c", 3); return c + "" + c.containsKey("b"); }
+=> go@@()
+--
+    static class Bus@@ { private final Map<Class<?>, List<Consumer<Object>>> hs = new LinkedHashMap<>(); <E> Runnable on(Class<E> t, Consumer<? super E> h) { Consumer<Object> c = o -> h.accept(t.cast(o)); hs.computeIfAbsent(t, k -> new ArrayList<>()).add(c); return () -> hs.get(t).remove(c); } int emit(Object e) { int n = 0; for (var en : hs.entrySet()) if (en.getKey().isInstance(e)) for (var h : List.copyOf(en.getValue())) { h.accept(e); n++; } return n; } }
+    static Object go@@() { var b = new Bus@@(); var l = new ArrayList<String>(); var off = b.on(String.class, s -> l.add("s" + s.length())); b.on(CharSequence.class, s -> l.add("c" + s)); b.on(Integer.class, i -> l.add("i" + (i + 1))); int n = b.emit("ab") + b.emit(4) + b.emit(2.0); off.run(); return l + "" + n + b.emit("z"); }
+=> go@@()
+--
+    static class Graph@@<N extends Comparable<N>> { final Map<N, Map<N, Integer>> e = new TreeMap<>(); Graph@@<N> edge(N a, N b, int w) { e.computeIfAbsent(a, k -> new TreeMap<>()).put(b, w); e.computeIfAbsent(b, k -> new TreeMap<>()).put(a, w); return this; } Map<N, Integer> dist(N s) { record At<N>(N n, int d) { } var q = new PriorityQueue<At<N>>(Comparator.comparingInt(At::d)); var d = new TreeMap<N, Integer>(); q.add(new At<>(s, 0)); while (!q.isEmpty()) { var c = q.poll(); if (d.putIfAbsent(c.n(), c.d()) != null) continue; e.getOrDefault(c.n(), Map.of()).forEach((n, w) -> { if (!d.containsKey(n)) q.add(new At<>(n, c.d() + w)); }); } return d; } }
+=> new Graph@@<String>().edge("a", "b", 4).edge("a", "c", 1).edge("c", "b", 2).edge("b", "d", 5).dist("a")
+--
+    static class Builder@@<B extends Builder@@<B>> { protected final StringBuilder s = new StringBuilder(); @SuppressWarnings("unchecked") B self() { return (B) this; } B add(Object o) { s.append(o); return self(); } } static class Html@@ extends Builder@@<Html@@> { Html@@ tag(String n, Consumer<? super Html@@> body) { add("<").add(n).add(">"); body.accept(this); return add("</").add(n).add(">"); } public String toString() { return s.toString(); } }
+=> new Html@@().tag("p", h -> h.add("x").tag("b", b -> b.add(1)))
+--
+    static class Lazy@@<T> implements Supplier<T> { private Supplier<? extends T> s; private T v; Lazy@@(Supplier<? extends T> s) { this.s = s; } public T get() { if (s != null) { v = s.get(); s = null; } return v; } <R> Lazy@@<R> map(Function<? super T, ? extends R> f) { return new Lazy@@<>(() -> f.apply(get())); } }
+    static Object go@@() { int[] n = { 0 }; var l = new Lazy@@<>(() -> ++n[0]); var m = l.map(x -> x + 10).map(Integer::toBinaryString); return m.get() + m.get() + l.get() + n[0]; }
+=> go@@()
+--
+    static class Node@@<T> implements Iterable<T> { final T v; final List<Node@@<? extends T>> kids = new ArrayList<>(); Node@@(T v) { this.v = v; } @SafeVarargs final Node@@<T> kids(Node@@<? extends T>... ks) { kids.addAll(Arrays.asList(ks)); return this; } public Iterator<T> iterator() { Deque<Node@@<? extends T>> st = new ArrayDeque<>(List.of(this)); return new Iterator<>() { public boolean hasNext() { return !st.isEmpty(); } public T next() { var n = st.pop(); for (int i = n.kids.size() - 1; i >= 0; i--) st.push(n.kids.get(i)); return n.v; } }; } Stream<T> stream() { return StreamSupport.stream(spliterator(), false); } }
+=> new Node@@<Number>(1).kids(new Node@@<>(2).kids(new Node@@<>(3)), new Node@@<>(4.5)).stream().map(n -> n.intValue()).toList()
+--
+    static <T> void each@@(Iterable<? extends T> i, BiConsumer<Integer, ? super T> f) { int k = 0; for (T t : i) f.accept(k++, t); }
+    static Object go@@() { var s = new StringBuilder(); each@@(List.of("a", "b"), (i, x) -> s.append(i).append(x)); each@@(Set.of(7), (i, x) -> s.append(x + i)); return s; }
+=> go@@()
+--
+    enum Op@@ implements IntBinaryOperator { ADD("+") { public int applyAsInt(int a, int b) { return a + b; } }, MUL("*") { public int applyAsInt(int a, int b) { return a * b; } }; final String sym; static final Map<String, Op@@> BY = Arrays.stream(values()).collect(Collectors.toMap(o -> o.sym, o -> o)); Op@@(String s) { sym = s; } }
+    static int rpn@@(String s) { var st = new ArrayDeque<Integer>(); for (String t : s.split("\\s+")) { var o = Op@@.BY.get(t); if (o == null) st.push(Integer.parseInt(t)); else st.push(o.applyAsInt(st.pop(), st.pop())); } return st.pop(); }
+=> rpn@@("3 4 + 5 *") + " " + Op@@.valueOf("MUL").sym + Op@@.ADD.getClass().equals(Op@@.class) + Op@@.ADD.getDeclaringClass().getSimpleName()
+--
+    static <T, E extends Exception> Optional<T> attempt@@(Callable<? extends T> c, Class<E> t, Consumer<? super E> h) throws Exception { try { return Optional.ofNullable(c.call()); } catch (Exception e) { if (!t.isInstance(e)) throw e; h.accept(t.cast(e)); return Optional.empty(); } }
+    static Object go@@() throws Exception { var l = new ArrayList<Object>(); l.add(attempt@@(() -> Integer.parseInt("x"), NumberFormatException.class, e -> l.add(e.getMessage()))); l.add(attempt@@(() -> 5, RuntimeException.class, l::add)); try { attempt@@(() -> List.of().iterator().next(), ArithmeticException.class, l::add); } catch (NoSuchElementException e) { l.add("nse"); } return l; }
+=> go@@()
+--
+    static <S, E> UnaryOperator<S> fsm@@(Map<Pair<S, E>, S> t, E e) { return s -> t.getOrDefault(new Pair<>(s, e), s); }
+    enum St@@ { IDLE, RUN, DONE } enum Ev@@ { START, STOP }
+=> Stream.of(Ev@@.STOP, Ev@@.START, Ev@@.STOP).map(e -> fsm@@(Map.of(Pair.of(St@@.IDLE, Ev@@.START), St@@.RUN, Pair.of(St@@.RUN, Ev@@.STOP), St@@.DONE), e)).reduce(UnaryOperator.identity(), (f, g) -> x -> g.apply(f.apply(x))).apply(St@@.IDLE)
+--
+    static <T> Iterator<T> merge@@(Comparator<? super T> c, List<? extends Iterable<? extends T>> ls) { class Src implements Comparable<Src> { final Iterator<? extends T> i; T h; Src(Iterator<? extends T> i) { this.i = i; h = i.next(); } public int compareTo(Src o) { return c.compare(h, o.h); } } var q = new PriorityQueue<Src>(); for (var l : ls) { var i = l.iterator(); if (i.hasNext()) q.add(new Src(i)); } return new Iterator<T>() { public boolean hasNext() { return !q.isEmpty(); } public T next() { Src s = q.remove(); T r = s.h; if (s.i.hasNext()) { s.h = s.i.next(); q.add(s); } return r; } }; }
+    static Object go@@() { var o = new ArrayList<Integer>(); merge@@(Comparator.<Integer>naturalOrder(), List.of(List.of(1, 4, 7), List.of(2, 5), new TreeSet<>(Set.of(3)))).forEachRemaining(o::add); return o; }
+=> go@@()
+--
+    static class Matrix@@ { final double[][] d; Matrix@@(double[]... d) { this.d = d; } Matrix@@ mul(Matrix@@ o) { double[][] r = new double[d.length][o.d[0].length]; for (int i = 0; i < r.length; i++) for (int j = 0; j < r[i].length; j++) for (int k = 0; k < o.d.length; k++) r[i][j] += d[i][k] * o.d[k][j]; return new Matrix@@(r); } Matrix@@ pow(int n) { return n == 0 ? new Matrix@@(new double[] { 1, 0 }, new double[] { 0, 1 }) : n % 2 == 1 ? mul(pow(n - 1)) : mul(this).pow(n / 2); } }
+=> new Matrix@@(new double[] { 1, 1 }, new double[] { 1, 0 }).pow(10).d
+--
+    static Map<String, Integer> words@@(String t) { var m = new TreeMap<String, Integer>(Comparator.comparing(String::length).thenComparing(Comparator.reverseOrder())); for (var w : t.toLowerCase().split("\\W+")) if (!w.isBlank()) m.merge(w, 1, Integer::sum); return m; }
+=> words@@("The cat and the hat. The end!")
+--
+    static String roman@@(int n) { var s = new StringBuilder(); int[] v = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 }; String[] r = "M CM D CD C XC L XL X IX V IV I".split(" "); for (int i = 0; i < v.length; i++) while (n >= v[i]) { s.append(r[i]); n -= v[i]; } return s.toString(); }
+=> IntStream.of(4, 9, 14, 1994).mapToObj(x -> roman@@(x)).collect(Collectors.joining(" "))
+--
+    static String caesar@@(String s, int k) { return s.chars().map(c -> Character.isUpperCase(c) ? 'A' + (c - 'A' + k + 26) % 26 : Character.isLowerCase(c) ? 'a' + Math.floorMod(c - 'a' + k, 26) : c).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString(); }
+=> caesar@@("Hello, World!", 3) + caesar@@(caesar@@("Hello", 3), -3)
+--
+    static <T extends Comparable<T>> Optional<Integer> bs@@(List<? extends T> l, T k) { int lo = 0, hi = l.size() - 1; while (lo <= hi) { int m = lo + (hi - lo) / 2; int c = l.get(m).compareTo(k); if (c == 0) return Optional.of(m); if (c < 0) lo = m + 1; else hi = m - 1; } return Optional.empty(); }
+=> bs@@(List.of("a", "c", "e"), "c") + "" + bs@@(List.of(1, 3), 2)
+--
+    interface Shape@@ { double area(); default int compare(Shape@@ o) { return Double.compare(area(), o.area()); } static Shape@@ max(Shape@@... s) { return Arrays.stream(s).max(Shape@@::compare).orElseThrow(); } }
+=> Shape@@.max(() -> 2, () -> 5.5, () -> 3).area()
+--
+    static Object go@@() { var r = new Random(42); int[] a = r.ints(5, 0, 100).toArray(); var q = new PriorityQueue<Integer>(Collections.reverseOrder()); for (int x : a) q.offer(x); var s = new StringJoiner(" "); while (!q.isEmpty()) s.add("" + q.poll()); return s + "|" + r.nextInt(10) + r.nextDouble() + r.nextBoolean(); }
+=> go@@()
+--
+    static Object go@@() { try { Object o = List.of(1); @SuppressWarnings("unchecked") List<String> l = (List<String>) o; String s = l.get(0); return s; } catch (ClassCastException e) { return "cce"; } finally { Thread.currentThread().setName("main"); } }
+=> go@@()
+--
+    static <T> T[] arr@@(IntFunction<T[]> g, Collection<? extends T> c) { return c.toArray(g.apply(0)); }
+    static <T> T[] plus@@(T[] a, T x) { T[] b = Arrays.copyOf(a, a.length + 1); b[a.length] = x; return b; }
+=> arr@@(String[]::new, List.of("a", "b")).length + Arrays.toString(plus@@(arr@@(Integer[]::new, Set.of(1)), 2)) + plus@@(new Number[] { 1 }, 2.5).getClass().getSimpleName()

@@ -1,0 +1,17 @@
+    static String show(Object o) { return "o" + o; } static String show(int i) { return "i" + i; } static String show(String s) { return "s" + s; } static String show(List<?> l) { return "l" + l.size(); }
+    static <T> T boom(Object o) { if (o == null) throw new IllegalStateException("boom"); return null; }
+    static <T> T id(T t) { return t; }
+====
+=> show(Stream.of(1).map(x -> boom(x)).findFirst().isEmpty())
+--
+=> show(Optional.of(1).map(x -> boom(x)).orElseGet(() -> id("x")))
+--
+=> show(Optional.of(1).map(x -> boom(x)).orElse("x"))
+--
+=> show(Optional.of(1).map(x -> boom(x)).orElseGet(() -> "x"))
+--
+    static Object go@@() { var o = Optional.of(1).map(x -> boom(x)); return show(o.orElse("x")); }
+=> go@@()
+--
+    static Object go@@() { var o = Optional.of(1).map(x -> boom(x)).orElse("x"); return show(o); }
+=> go@@()

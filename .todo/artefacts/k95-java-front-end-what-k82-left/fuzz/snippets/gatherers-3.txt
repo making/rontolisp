@@ -1,0 +1,40 @@
+//// In3
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+public class In3 {
+    static <T, A, R> Collector<T, A, R> named(String n, Collector<T, A, R> c) { return c; }
+    @SuppressWarnings("unchecked") static <A, B> B boom(A x) { return (B) x; }
+    //<<0
+    static Object t0() { Double r = Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), TreeMap::new, Collectors.reducing(0.0, x -> x.intValue() / 2.0, Double::sum)), m -> m.firstEntry().getValue()))); return r; }
+    //>>0
+    //<<1
+    static Object t1() { Double r = Stream.of(-1.25, 2.0).collect(Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), TreeMap::new, Collectors.reducing(0.0, x -> x.intValue() / 2.0, Double::sum)), m -> m.firstEntry().getValue())); return r; }
+    //>>1
+    //<<2
+    static Object t2() { return Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), TreeMap::new, Collectors.reducing(0.0, x -> x.intValue() / 2.0, Double::sum)), m -> m.firstEntry().getValue()))); }
+    //>>2
+    //<<3
+    static Object t3() { Integer r = Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), TreeMap::new, Collectors.toList()), m -> m.firstEntry().getValue().size()))); return r; }
+    //>>3
+    //<<4
+    static Object t4() { Integer r = Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.toList(), m -> m.get(0).intValue()))); return r; }
+    //>>4
+    //<<5
+    static Object t5() { Double r = Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.reducing(0.0, x -> x.intValue() / 2.0, Double::sum), m -> m + 1))); return r; }
+    //>>5
+    //<<6
+    static Object t6() { Double r = Stream.of(-1.25, 2.0).collect(named("y", Collectors.collectingAndThen(Collectors.groupingBy(x -> boom(x), Collectors.reducing(0.0, x -> x.intValue() / 2.0, Double::sum)), m -> m.values().iterator().next()))); return r; }
+    //>>6
+    interface Body { Object get() throws Exception; }
+    static void run(int n, Body b) { String r; try { r = String.valueOf(b.get()); } catch (Exception e) { r = e.toString(); } System.out.println("t" + n + " " + r); }
+    public static void main(String[] args) {
+        run(0, In3::t0); //==0
+        run(1, In3::t1); //==1
+        run(2, In3::t2); //==2
+        run(3, In3::t3); //==3
+        run(4, In3::t4); //==4
+        run(5, In3::t5); //==5
+        run(6, In3::t6); //==6
+    }
+}
