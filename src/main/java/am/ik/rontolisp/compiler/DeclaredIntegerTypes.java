@@ -251,10 +251,16 @@ public final class DeclaredIntegerTypes {
 			}
 			return;
 		}
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return;
 		}
 		List<LispVal> parts = cons.toList();
+		if (!(cons.car() instanceof LispSymbol head)) {
+			for (LispVal part : parts) {
+				countComparisonUses(name, part, false, uses);
+			}
+			return;
+		}
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.DECLARE -> {
 			}
@@ -325,10 +331,17 @@ public final class DeclaredIntegerTypes {
 			}
 			return;
 		}
-		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return;
 		}
 		List<LispVal> parts = cons.toList();
+		if (!(cons.car() instanceof LispSymbol head)) {
+			// the bindings of a do, its end test and results, a clause
+			for (LispVal part : parts) {
+				countUses(name, part, false, subscripts, steps, uses);
+			}
+			return;
+		}
 		switch (head.name()) {
 			case LispNames.QUOTE, LispNames.DECLARE -> {
 			}

@@ -2190,6 +2190,10 @@ final class WasmArrayCompiler {
 				emitHoistedAset1(args, idxExpr, ctx, resultNeeded, subscriptCount);
 				return;
 			}
+			if (subscriptCount == 1) {
+				emitVectorSet(args, ctx, resultNeeded);
+				return;
+			}
 		}
 		WasmExprCompiler.compileExpr(args.get(1), ctx);
 		int arrSlot = setTemp(ctx);
@@ -2220,16 +2224,9 @@ final class WasmArrayCompiler {
 			WasmEmitHelper.castFloatGetF64(ctx);
 			boxFloat(ctx);
 			pBoxSlot = setTemp(ctx);
-			if (subscriptCount == 1) {
-				// the one subscript, bounded by the one dimension
-				emitFlatCheck(ctx, arrSlot, pSubs[0], ctx.simd, farrayBound(ctx, arrSlot, 0));
-				pIdxSlot = pSubs[0];
-			}
-			else {
-				emitCheckedFlatIndex(ctx, pSubs, k -> farrayBound(ctx, arrSlot, k));
-				boxI31(ctx);
-				pIdxSlot = setTemp(ctx);
-			}
+			emitCheckedFlatIndex(ctx, pSubs, k -> farrayBound(ctx, arrSlot, k));
+			boxI31(ctx);
+			pIdxSlot = setTemp(ctx);
 		}
 		else {
 			int pdimsSlot = ctx.allocTemp();
@@ -2238,7 +2235,7 @@ final class WasmArrayCompiler {
 			emitPackedFlatIndex(ctx, pdimsSlot, args, 2, subscriptCount);
 			boxI31(ctx);
 			pIdxSlot = setTemp(ctx);
-			WasmExprCompiler.compileExpr(args.get(args.size() - 1), ctx);
+			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			emitArefCheckRank(ctx, arrSlot, subscriptCount);
 			WasmEmitHelper.castFloatGetF64(ctx);
 			boxFloat(ctx);
@@ -2246,42 +2243,9 @@ final class WasmArrayCompiler {
 		}
 		emitPackedWriteF64(ctx, arrSlot, pIdxSlot, pBoxSlot);
 		ctx.writer.write(Instruction.ELSE);
-		if (subscriptCount == 1) {
-			// packed integer vector: raw mask-store (no box on the value's fast path,
-			// see emitPackedIntStore), returning the value AS STORED when needed. A
-			// rank > 1 subscript set never targets one (rank-1 by construction), so this
-			// arm's rank always matches and it checks none.
-			testIntVector(ctx, arrSlot);
-			emitIfEq(ctx);
-			ctx.wasmCtrlDepth++;
-			emitPackedIntStore(ctx, arrSlot, args.get(2), valueExpr, resultNeeded, wait);
-			ctx.writer.write(Instruction.ELSE);
-		}
 		// general: data[flat] = val, leaving val as the result -- the shared _arr_set
 		// answers the value it stored.
-		if (subscriptCount == 1) {
-			// One subscript: a simple vector stores inline, anything else through the
-			// checks and the shared store.
-			compileSubscript(args.get(2), ctx, wait);
-			int idxSlot = setTemp(ctx);
-			WasmExprCompiler.compileExpr(valueExpr, ctx);
-			int valSlot = setTemp(ctx);
-			checkWaitingSubscript(ctx, args.get(2), idxSlot, wait);
-			emitSimpleVectorAccess(ctx, arrSlot, idxSlot, valSlot, () -> {
-				emitArefCheckRank(ctx, arrSlot, subscriptCount);
-				if (checked) {
-					// the bound through its call: what reaches here is the miss
-					emitFlatCheck(ctx, arrSlot, idxSlot, false);
-				}
-				getLocal(ctx, arrSlot);
-				castCellGet0(ctx);
-				getLocal(ctx, idxSlot);
-				WasmEmitHelper.castI31GetS(ctx);
-				getLocal(ctx, valSlot);
-				callArrSet(ctx);
-			});
-		}
-		else if (checked) {
+		if (checked) {
 			int[] gSubs = compileSubscripts(ctx, subscripts, wait);
 			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			int valSlot = setTemp(ctx);
@@ -2299,16 +2263,51 @@ final class WasmArrayCompiler {
 			int headerSlot = setTemp(ctx);
 			getLocal(ctx, headerSlot);
 			emitFlatIndex(ctx, headerSlot, args, 2, subscriptCount);
-			WasmExprCompiler.compileExpr(args.get(args.size() - 1), ctx);
+			WasmExprCompiler.compileExpr(valueExpr, ctx);
 			emitArefCheckRank(ctx, arrSlot, subscriptCount);
 			callArrSet(ctx);
 		}
-		if (subscriptCount == 1) {
+		ctx.wasmCtrlDepth--;
+		ctx.writer.write(Instruction.END);
+		if (!resultNeeded) {
+			ctx.writer.write(Instruction.DROP);
+		}
+	}
+
+	// The speed levels' rank-1 store into an array of no known representation: the
+	// array, the subscript and the value evaluated once, a general vector's store in
+	// line and _vec_set for the rest. A value that is an integer operation tree is stored
+	// raw in a packed integer vector, which evaluates the two again in an arm of its own:
+	// the call would take it in a box.
+	private static void emitVectorSet(List<LispVal> args, WasmLispCompiler.Ctx ctx, boolean resultNeeded) {
+		LispVal subscript = args.get(2);
+		LispVal valueExpr = args.get(3);
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		int arrSlot = setTemp(ctx);
+		boolean wait = subscriptChecksWait(List.of(subscript), valueExpr, ctx);
+		boolean raw = WasmIntFusionCompiler.storesRaw(valueExpr, ctx);
+		if (raw) {
+			testIntVector(ctx, arrSlot);
+			emitIfEq(ctx);
+			ctx.wasmCtrlDepth++;
+			emitPackedIntStore(ctx, arrSlot, subscript, valueExpr, resultNeeded, wait);
+			ctx.writer.write(Instruction.ELSE);
+		}
+		compileSubscript(subscript, ctx, wait);
+		int idxSlot = setTemp(ctx);
+		WasmExprCompiler.compileExpr(valueExpr, ctx);
+		int valSlot = setTemp(ctx);
+		checkWaitingSubscript(ctx, subscript, idxSlot, wait);
+		emitSimpleVectorAccess(ctx, arrSlot, idxSlot, valSlot, () -> {
+			getLocal(ctx, arrSlot);
+			getLocal(ctx, idxSlot);
+			getLocal(ctx, valSlot);
+			callFixed(ctx, WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VECTOR_SET);
+		});
+		if (raw) {
 			ctx.wasmCtrlDepth--;
 			ctx.writer.write(Instruction.END);
 		}
-		ctx.wasmCtrlDepth--;
-		ctx.writer.write(Instruction.END);
 		if (!resultNeeded) {
 			ctx.writer.write(Instruction.DROP);
 		}
@@ -5073,58 +5072,39 @@ final class WasmArrayCompiler {
 		ctx.writer.write(Instruction.I64_EXTEND_U_I32);
 	}
 
-	// Unboxes the exact integer in valSlot to an i64: an i31 sign-extends, a TYPE_BIGNUM
-	// reads its i64 field, a TYPE_BIGINT reads its LOW 32 BITS (limb 0 -- enough for
-	// every packed width, matching the interpreter's low-bits masking), anything else
-	// (float, ratio, ...) traps -- the interpreter/JVM signal a type error there.
+	// Pushes the exact integer in valSlot as the i64 whose low bits a packed store keeps
+	// (_int_low), a fixnum in line at the speed levels.
 	static void emitUnboxIntForStore(WasmLispCompiler.Ctx ctx, int valSlot) {
-		emitUnboxIntForStore(ctx.writer, valSlot);
+		emitUnboxIntForStore(ctx.writer, valSlot, WasmIntFusionCompiler.speedTradesEnabled(ctx));
 	}
 
-	// The raw-WasmWriter counterpart, for the runtime builders that emit into a
-	// WasmWriter directly (the shared _arr_set body's packed-target arm).
-	static void emitUnboxIntForStore(am.ik.wasm.WasmWriter w, int valSlot) {
+	// The raw-WasmWriter counterpart, for the runtime builders.
+	static void emitUnboxIntForStore(am.ik.wasm.WasmWriter w, int valSlot, boolean inline) {
+		if (inline) {
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(valSlot);
+			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			w.writeHeapType(Type.I31);
+			w.write(Instruction.IF);
+			w.write(Type.I64);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(valSlot);
+			WasmEmitHelper.castI31GetS(w);
+			w.write(Instruction.I64_EXTEND_S_I32);
+			w.write(Instruction.ELSE);
+		}
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(valSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(Type.I31);
-		w.write(Instruction.IF);
-		w.write(Type.I64);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(valSlot);
-		WasmEmitHelper.castI31GetS(w);
-		w.write(Instruction.I64_EXTEND_S_I32);
-		w.write(Instruction.ELSE);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(valSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-		w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
-		w.write(Instruction.IF);
-		w.write(Type.I64);
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(valSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_BIGNUM);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.ELSE);
-		// TYPE_BIGINT: low limb (32 bits) via _limb_get(limbs, 0); the ref.cast traps
-		// on a non-integer, preserving the exact-or-trap boundary.
-		w.write(Instruction.GET_LOCAL);
-		w.writeUnsignedLeb128(valSlot);
-		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-		w.writeHeapType(WasmLispCompiler.TYPE_BIGINT);
-		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_BIGINT);
-		w.writeUnsignedLeb128(0);
-		w.write(Instruction.I32_CONST);
-		w.writeSignedLeb128(0);
+		emitIntLowCall(w);
+		if (inline) {
+			w.write(Instruction.END);
+		}
+	}
+
+	// [value] -> [i64]: _int_low.
+	static void emitIntLowCall(am.ik.wasm.WasmWriter w) {
 		w.write(Instruction.CALL);
-		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LIMB_GET);
-		w.write(Instruction.I64_EXTEND_U_I32);
-		w.write(Instruction.END);
-		w.write(Instruction.END);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_BULK_BASE + WasmBulkRuntimeBuilder.INT_LOW);
 	}
 
 	private static void emitIntArrSet(WasmLispCompiler.Ctx ctx, int arrSlot, int idxSlot, int valSlot, int type) {

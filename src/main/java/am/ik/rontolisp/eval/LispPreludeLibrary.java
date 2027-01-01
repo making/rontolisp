@@ -203,6 +203,7 @@ public final class LispPreludeLibrary {
 				              (do ((%eqp-i 0 (+ %eqp-i 1))
 				                   (%eqp-n (if (vectorp a) (length a) (array-total-size a))))
 				                  ((>= %eqp-i %eqp-n) t)
+				                (declare (type (signed-byte 31) %eqp-i %eqp-n))
 				                (unless (equalp (row-major-aref a %eqp-i) (row-major-aref b %eqp-i))
 				                  (return nil)))))
 				        ((and (hash-table-p a) (hash-table-p b)) (%equalp-hash-tables a b))
@@ -3838,31 +3839,32 @@ public final class LispPreludeLibrary {
 		// range test all along (Character.isValidCodePoint).
 		SOURCES.put(LispNames.OCTETS_TO_STRING_INTERNAL, """
 				(defun rontolisp::%octets-to-string (v)
+				  (declare (optimize (speed 0)))
 				  (or
 				   (rontolisp::%octets-to-string-packed v)
 				   (let ((n (length v)))
+				     (declare (type (signed-byte 31) n))
 				     (with-output-to-string (s)
 				       (let ((i 0))
+				         (declare (type (signed-byte 31) i))
 				         (while (< i n)
-				           (let ((b (aref v i))
-				                 (b1 (if (< (+ i 1) n) (aref v (+ i 1)) nil))
-				                 (b2 (if (< (+ i 2) n) (aref v (+ i 2)) nil))
-				                 (b3 (if (< (+ i 3) n) (aref v (+ i 3)) nil)))
-				             (cond ((< b #x80)
-				                    (write-char (code-char b) s)
-				                    (setq i (+ i 1)))
-				                   ((and (>= b #xC0) (< b #xE0) b1)
+				           (let* ((b (aref v i))
+				                  (high (>= b #xC0))
+				                  (b1 (if (and high (< (+ i 1) n)) (aref v (+ i 1)) nil))
+				                  (b2 (if (and b1 (< (+ i 2) n)) (aref v (+ i 2)) nil))
+				                  (b3 (if (and b2 (< (+ i 3) n)) (aref v (+ i 3)) nil)))
+				             (cond ((and b1 (< b #xE0))
 				                    (write-char
 				                     (code-char (logior (ash (logand b #x1F) 6) (logand b1 #x3F)))
 				                     s)
 				                    (setq i (+ i 2)))
-				                   ((and (>= b #xE0) (< b #xF0) b1 b2)
+				                   ((and b2 (>= b #xE0) (< b #xF0))
 				                    (write-char (code-char
 				                                 (logior (ash (logand b #x0F) 12)
 				                                         (ash (logand b1 #x3F) 6)
 				                                         (logand b2 #x3F))) s)
 				                    (setq i (+ i 3)))
-				                   ((and (>= b #xF0) (< b #xF8) b1 b2 b3)
+				                   ((and b3 (>= b #xF0) (< b #xF8))
 				                    (let ((cp (logior (ash (logand b #x07) 18)
 				                                      (ash (logand b1 #x3F) 12)
 				                                      (ash (logand b2 #x3F) 6)
@@ -4792,18 +4794,22 @@ public final class LispPreludeLibrary {
 				      (if found
 				          (if (eql found -1) nil found)
 				          (let* ((e2 (or end2 (length seq2)))
+				                 (from start1)
 				                 (w (- (or end1 (length seq1)) start1))
 				                 (h1 (if (listp seq1) (nthcdr start1 seq1) nil))
 				                 (h2 (if (listp seq2) (nthcdr start2 seq2) nil))
 				                 (result nil))
+				            (declare (type (signed-byte 31) e2 from w))
 				            (do ((pos start2 (+ pos 1)))
 				                ((or (> (+ pos w) e2) (and result (not from-end))) result)
+				              (declare (type (signed-byte 31) pos))
 				              (let ((ok t) (c1 h1) (c2 h2))
 				                (do ((i 0 (+ i 1)))
 				                    ((or (>= i w) (not ok)))
+				                  (declare (type (signed-byte 31) i))
 				                  (let ((a (if (consp c1)
 				                               (prog1 (car c1) (setq c1 (cdr c1)))
-				                               (elt seq1 (+ start1 i))))
+				                               (elt seq1 (+ from i))))
 				                        (b (if (consp c2)
 				                               (prog1 (car c2) (setq c2 (cdr c2)))
 				                               (elt seq2 (+ pos i)))))
@@ -6553,7 +6559,10 @@ public final class LispPreludeLibrary {
 		// What a load changes in *package* and *readtable* ends with it, and the file it
 		// loads is in *load-pathname*: a stream's is the one it was opened on, if any
 		// (the 4 is LispLayout.STREAM_PATH_CELL). The name of the second parameter makes
-		// its load the raw call (LispMacroExpander.isRawLoadCall).
+		// its load the raw call (LispMacroExpander.isRawLoadCall). That answers nil for
+		// a file it cannot read, t for one it evaluated, or the text from the form on it
+		// leaves to read: a syntax of read's own, a malformed datum, the whole file in a
+		// program that can change a readtable.
 		SOURCES.put(LispNames.LOAD_SOURCE_INTERNAL, """
 				(defun %load-source (source |__load_ns|)
 				  (let* ((stream (streamp source))
@@ -6561,12 +6570,16 @@ public final class LispPreludeLibrary {
 				         (*readtable* *readtable*)
 				         (*load-pathname* (cond ((not stream) |__load_ns|)
 				                                ((%obj-is source '%STREAM) (%obj-ref source 4))))
-				         (*load-truename* *load-pathname*))
+				         (*load-truename* *load-pathname*)
+				         (rest (if stream source (load |__load_ns|))))
+				    (when (stringp rest)
+				      (setq stream t)
+				      (setq rest (make-string-input-stream rest)))
 				    (if stream
-				        (do ((form (read source nil source) (read source nil source)))
-				            ((eq form source) t)
+				        (do ((form (read rest nil rest) (read rest nil rest)))
+				            ((eq form rest) t)
 				          (eval form))
-				        (load |__load_ns|))))
+				        rest)))
 				""");
 		SOURCES.put(LispNames.READ_LINE_FULL_INTERNAL, """
 				(defun %read-line-full (stream eof-error-p eof-value)
@@ -6603,22 +6616,69 @@ public final class LispPreludeLibrary {
 		// ordinal of each one's first marker), not the layout's, so a label is defined
 		// and a #. runs as the text has them. A program that holds no instance compiles
 		// %obj-p to nil.
-		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", "t", ""));
+		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, false));
 		// %rd-evaluate: %read-guarded's twin for a program that may read a #. -- the same
 		// walk, spelled apart and with the arm that evaluates, so that no other program
 		// carries eval or a funcall of a computed function (which, in a program that
 		// reads, keeps every built-in callable by name). The form runs after the scan,
 		// outside the binding of %rd-marks, so a read it makes is an ordinary one;
 		// *read-eval* false refuses it (CLHS 2.4.8.6).
-		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", ":read-eval", """
-				    ((eq (car %rdr-m) '%rd-eval)
-				     (let ((%rdr-form (%rd-unmark (car (cddr %rdr-m)) %rdr-tbl)))
-				       (if *read-eval*
-				           (eval %rdr-form)
-				           (error 'reader-error
-				                  :format-control (%text-control "can't read #. while *READ-EVAL* is NIL")
-				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
-				"""));
+		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, false));
+		// A backquote template read when the program runs. The datum is the template's
+		// with
+		// each backquote and comma a list (%rd-bq ordinal character datum), ,@ and ,.
+		// under
+		// the character @; the answer is the code the interpreter's read makes of it
+		// (LispReader.template), form for form. A template inside a template is expanded
+		// first, and its code is the template of the outer one; a vector holding either
+		// is
+		// (apply #'vector template) (CLHS 2.4.6.1).
+		SOURCES.put(LispNames.RD_TEMPLATE, """
+				(defun %rd-template (%rdt-x %rdt-s)
+				  (cond
+				    ((atom %rdt-x)
+				     (if (and %rdt-x (symbolp %rdt-x) (not (eq %rdt-x t))) (list 'quote %rdt-x) %rdt-x))
+				    ((eq (car %rdt-x) '%rd-bq)
+				     (let ((%rdt-c (car (cddr %rdt-x))) (%rdt-y (car (cdddr %rdt-x))))
+				       (cond ((char= %rdt-c #\\,) %rdt-y)
+				             ((char= %rdt-c #\\`) (%rd-template (%rd-template %rdt-y %rdt-s) %rdt-s))
+				             (t (error 'reader-error
+				                       :format-control ",@ is not inside a list in a backquote template"
+				                       :stream (if (stringp %rdt-s) (make-string-input-stream %rdt-s) %rdt-s))))))
+				    (t
+				     (let ((%rdt-segments nil) (%rdt-run nil) (%rdt-tail nil))
+				       (do ((%rdt-l %rdt-x (cdr %rdt-l)))
+				           ((or (atom %rdt-l) (eq (car %rdt-l) '%rd-bq))
+				            (when %rdt-l (setq %rdt-tail (list (%rd-template %rdt-l %rdt-s)))))
+				         (let ((%rdt-e (car %rdt-l)))
+				           (cond ((and (consp %rdt-e) (eq (car %rdt-e) '%rd-bq) (char= (car (cddr %rdt-e)) #\\@))
+				                  (when %rdt-run
+				                    (setq %rdt-segments (cons (cons 'list (nreverse %rdt-run)) %rdt-segments))
+				                    (setq %rdt-run nil))
+				                  (setq %rdt-segments (cons (car (cdddr %rdt-e)) %rdt-segments)))
+				                 (t (setq %rdt-run (cons (%rd-template %rdt-e %rdt-s) %rdt-run))))))
+				       (cond
+				         (%rdt-segments
+				          (when %rdt-run
+				            (setq %rdt-segments (cons (cons 'list (nreverse %rdt-run)) %rdt-segments)))
+				          (cons 'append
+				                (nreverse (if %rdt-tail (cons (car %rdt-tail) %rdt-segments) %rdt-segments))))
+				         (%rdt-tail
+				          (let ((%rdt-r (car %rdt-tail)))
+				            (dolist (%rdt-e %rdt-run %rdt-r) (setq %rdt-r (list 'cons %rdt-e %rdt-r)))))
+				         (t (cons 'list (nreverse %rdt-run))))))))
+				(defun %rd-template-vector (%rdt-v %rdt-level %rdt-s)
+				  (let ((%rdt-l nil))
+				    (when (and (oddp %rdt-level) (vectorp %rdt-v))
+				      (do ((%rdt-i (- (length %rdt-v) 1) (- %rdt-i 1))) ((< %rdt-i 0) nil)
+				        (setq %rdt-l (cons (aref %rdt-v %rdt-i) %rdt-l))))
+				    (if (%rd-holds-mark %rdt-l)
+				        (list '%rd-bq 0 #\\, (list 'apply '(function vector) (%rd-template %rdt-l %rdt-s)))
+				        %rdt-v)))
+				(defun %rd-holds-mark (%rdt-x)
+				  (do ((%rdt-l %rdt-x (cdr %rdt-l))) ((atom %rdt-l) nil)
+				    (when (or (eq (car %rdt-l) '%rd-bq) (%rd-holds-mark (car %rdt-l))) (return t))))
+				""");
 		// The readtable reader (.kb/readtables.md, "The run-time reader"): CLHS 2.2's
 		// reader
 		// algorithm over the readtable VALUE, in rontolisp, for every run-time read under
@@ -6824,6 +6884,30 @@ public final class LispPreludeLibrary {
 				      (cond (*read-suppress* nil)
 				            (t (%rtr-check-standard %rr-text 0 %rr-s)
 				               (%rtr-standard-text %rr-text %rr-s))))))
+				""");
+		// The backquote and the comma of a program that may read a template: the object
+		// behind either is read with the readtable, a reader macro function inside the
+		// template and its recursive reads included. %rtr-level is twice the number of
+		// templates around the object being read, and one more where it is template
+		// rather
+		// than the code behind a comma: only there do the characters stay marks for the
+		// template around them to expand.
+		SOURCES.put(LispNames.RTR_BACKQUOTE, """
+				(defvar %rtr-level 0)
+				(defun %rtr-backquote (%rr-s %rr-std)
+				  (let* ((%rr-n %rtr-level) (%rr-o (logand %rr-n 1)) (%rr-b (char= %rr-std #\\`)))
+				    (cond (%rr-b (setq %rr-n (- (+ %rr-n 3) %rr-o)))
+				          ((and (< %rr-n 2) (not *read-suppress*))
+				           (error 'reader-error :format-control "Comma not inside a backquote" :stream %rr-s))
+				          (t (setq %rr-n (- %rr-n 2 %rr-o))
+				             (let ((%rr-d (read-char %rr-s nil nil)))
+				               (cond ((null %rr-d) nil)
+				                     ((or (char= %rr-d #\\@) (char= %rr-d #\\.)) (setq %rr-std #\\@))
+				                     (t (unread-char %rr-d %rr-s))))))
+				    (let ((%rr-x (let ((%rtr-level %rr-n)) (%rtr-inner %rr-s))))
+				      (cond (*read-suppress* nil)
+				            ((and %rr-b (= %rr-o 0)) (%rd-template %rr-x %rr-s))
+				            (t (list '%rd-bq 0 %rr-std %rr-x))))))
 				""");
 		// The objects up to the closing character (%rtr-object's CLOSE), the consing dot
 		// of
@@ -7369,6 +7453,92 @@ public final class LispPreludeLibrary {
 			  (and (keywordp %un-sym) (eq (find-package %un-pkg) :keyword)))
 			""");
 
+	/**
+	 * The entries a program that may read a backquote template ({@link #readsTemplates})
+	 * gets in another form: the scanner writes each backquote and comma of a text
+	 * {@code %read-guarded} rescans as a marker list, and the walk over what it reads
+	 * expands the templates; the readtable reader builds the same lists.
+	 */
+	private static final Map<String, String> TEMPLATE_SOURCES = new LinkedHashMap<>();
+
+	static {
+		TEMPLATE_SOURCES.put(LispNames.RD_DISPATCH,
+				altered(LispNames.RD_DISPATCH, "((or (char= %rd-c #\\') (char= %rd-c #\\`))", """
+						((and %rd-marks (or (char= %rd-c #\\`) (char= %rd-c #\\,)))
+						 (write-string "(cl-user::%rd-bq " %rd-out)
+						 (write-string (%princ-to-string (setf (cdr %rd-marks) (+ (cdr %rd-marks) 1))) %rd-out)
+						 (write-string ". #\\\\" %rd-out)
+						 (when (char= %rd-c #\\,)
+						   (let ((%rd-d (read-char %rd-s nil nil)))
+						     (cond ((null %rd-d) nil)
+						           ((or (char= %rd-d #\\@) (char= %rd-d #\\.)) (setq %rd-c #\\@))
+						           (t (unread-char %rd-d %rd-s)))))
+						 (write-char %rd-c %rd-out)
+						 (write-char #\\Space %rd-out)
+						 (or (%rd-datum %rd-s %rd-out)
+						     (error 'end-of-file :stream (or %rd-s *standard-input*)))
+						 (write-char #\\) %rd-out)
+						 t)
+						((or (char= %rd-c #\\') (char= %rd-c #\\`))""", "(defun %rd-dispatch (",
+						"(defvar %rd-marks nil)\n(defun %rd-dispatch ("));
+		// A comma between two digits groups them (read-load-streams.md): it is no mark.
+		TEMPLATE_SOURCES.put(LispNames.RD_LIST, altered(LispNames.RD_LIST, "(%rd-at t))", "(%rd-at t) (%rd-q nil))",
+				"(t (write-char %rd-c %rd-out)\n", """
+						((and %rd-marks
+						      (or (char= %rd-c #\\`)
+						          (and (char= %rd-c #\\,)
+						               (not (and %rd-q (digit-char-p %rd-q)
+						                         (let ((%rd-d (read-char %rd-s nil nil)))
+						                           (when %rd-d (unread-char %rd-d %rd-s))
+						                           (and %rd-d (digit-char-p %rd-d))))))))
+						 (%rd-dispatch %rd-c %rd-s %rd-out))
+						(t (write-char %rd-c %rd-out)
+						   (setq %rd-q %rd-c)
+						""", "(defun %rd-list (", "(defvar %rd-marks nil)\n(defun %rd-list ("));
+		TEMPLATE_SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, true));
+		TEMPLATE_SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, true));
+		TEMPLATE_SOURCES.put(LispNames.RTR_STANDARD, altered(LispNames.RTR_STANDARD, "(unread-char %rr-c %rr-s)", "",
+				"(%rtr-template %rr-s %rr-std)", "(%rtr-backquote %rr-s %rr-std)"));
+		TEMPLATE_SOURCES.put(LispNames.RTR_READ,
+				altered(LispNames.RTR_READ, "(%rtr-labels nil))", "(%rtr-labels nil) (%rtr-level 0))",
+						"(defvar %rtr-labels nil)", "(defvar %rtr-labels nil)\n(defvar %rtr-level 0)"));
+		TEMPLATE_SOURCES.put(LispNames.RTR_SHARP, altered(LispNames.RTR_SHARP, "(defvar %rtr-labels nil)",
+				"(defvar %rtr-labels nil)\n(defvar %rtr-level 0)", "(%rtr-vector %rr-l %rr-arg %rr-s)",
+				"(%rd-template-vector (%rtr-vector %rr-l %rr-arg %rr-s) %rtr-level %rr-s)",
+				"(t (list (%rtr-sharp-datum %rr-s %rr-std %rr-arg %rr-back)))", """
+						(t (let ((%rr-x (%rtr-sharp-datum %rr-s %rr-std %rr-arg %rr-back)))
+						     (list (if (and (char= %rr-std #\\.) (oddp %rtr-level))
+						               (list '%rd-bq 0 #\\, (list 'quote %rr-x))
+						               %rr-x))))""", "(list %rr-n %rr-hole nil %rr-hole)",
+				"(list %rr-n %rr-hole nil %rr-hole %rtr-level)",
+				"(when (eq (cadr %rr-entry) (fourth %rr-entry)) (rplaca (cddr %rr-entry) t))",
+				"""
+						(when (eq (cadr %rr-entry) (fourth %rr-entry))
+						  (when (oddp (fifth %rr-entry))
+						    (error 'reader-error :format-control "a reader label closes a circle in a backquote template"
+						           :stream %rr-s))
+						  (rplaca (cddr %rr-entry) t))
+						(when (and (oddp %rtr-level) (not (oddp (fifth %rr-entry))))
+						  (return-from %rtr-label (list '%rd-bq 0 #\\, (list 'quote (cadr %rr-entry)))))"""));
+	}
+
+	/**
+	 * An entry of {@link #SOURCES} with parts of it written another way.
+	 * @param entry the entry
+	 * @param parts each part, and what stands in its place
+	 * @return the source
+	 */
+	private static String altered(String entry, String... parts) {
+		String source = String.valueOf(SOURCES.get(entry));
+		for (int i = 0; i < parts.length; i += 2) {
+			if (!source.contains(parts[i])) {
+				throw new IllegalStateException(entry + " lost " + parts[i]);
+			}
+			source = source.replace(parts[i], parts[i + 1]);
+		}
+		return source;
+	}
+
 	static {
 		READTABLE_ARMS.put(LispNames.READ,
 				"(%rtr-read (or stream *standard-input*) eof-error-p eof-value recursive-p nil)");
@@ -7657,32 +7827,31 @@ public final class LispPreludeLibrary {
 
 	/**
 	 * The source of a read that hands a text to {@code read}'s scanner with
-	 * {@code %rd-marks} bound and resolves the marker lists the scanner wrote: the
-	 * labels, and whatever {@code evalArm} -- a {@code cond} clause of
-	 * {@code %rd-resolve} -- adds. {@code %read-guarded} and its evaluating twin
-	 * {@code %rd-evaluate} share it, each with helpers of its own names, so neither entry
-	 * needs the other.
+	 * {@code %rd-marks} bound and resolves the marker lists the scanner wrote.
+	 * {@code %read-guarded} and its evaluating twin {@code %rd-evaluate} share it, each
+	 * with helpers of its own names, so neither entry needs the other.
 	 * @param name the defun the call site calls
-	 * @param marks what {@code %rd-marks} is bound to the car of, the marker count its
-	 * cdr
-	 * @param evalArm the {@code %rd-eval} clause, or empty
+	 * @param evaluates whether a {@code #.} is a mark too, evaluated here
+	 * @param templates whether a backquote and a comma are, in a program that may read
+	 * one ({@link #readsTemplates}): the table then ends in the level of the walk, as
+	 * {@code %rtr-level} counts it
 	 * @return the entry's source
 	 */
-	private static String guardedRead(String name, String marks, String evalArm) {
+	private static String guardedRead(String name, boolean evaluates, boolean templates) {
 		String source = """
 				(defvar %rd-marks nil)
 				(defun NAME (%rgu-text)
 				  (let ((%rgu-read (let ((%rd-marks (cons MARKS 0)))
 				                     (multiple-value-list (%read-from-string-full %rgu-text)))))
-				    (values (%rd-unmark (car %rgu-read) (list nil %rgu-text)) (cadr %rgu-read))))
+				    (values (%rd-unmark (car %rgu-read) TABLE) (cadr %rgu-read))))
 				(defun %rd-mark-p (%rdm-x)
 				  (and (consp %rdm-x)
-				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval))))
+				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval)TEMPLATE-MARK)))
 				(defun %rd-label-entry (%rdl-name %rdl-alist)
 				  (dolist (%rdl-e %rdl-alist nil)
 				    (when (string= (car %rdl-e) %rdl-name) (return %rdl-e))))
 				(defun %rd-unmark (%rdu-x %rdu-tbl)
-				  (cond
+				  LEVEL-OPEN(cond
 				    ((%rd-mark-p %rdu-x) (%rd-resolve %rdu-x %rdu-tbl))
 				    ((consp %rdu-x)
 				     (do ((%rdu-c %rdu-x (cdr %rdu-c))) ((not (consp %rdu-c)) %rdu-x)
@@ -7691,7 +7860,7 @@ public final class LispPreludeLibrary {
 				         (rplacd %rdu-c (%rd-resolve (cdr %rdu-c) %rdu-tbl))
 				         (return %rdu-x))))
 				    ((and (arrayp %rdu-x) (not (stringp %rdu-x)) (not (bit-vector-p %rdu-x)))
-				     (dotimes (%rdu-i (array-total-size %rdu-x) %rdu-x)
+				     (dotimes (%rdu-i (array-total-size %rdu-x) ARRAY)
 				       (setf (row-major-aref %rdu-x %rdu-i)
 				             (%rd-unmark (row-major-aref %rdu-x %rdu-i) %rdu-tbl))))
 				    ((%obj-p %rdu-x)
@@ -7703,7 +7872,7 @@ public final class LispPreludeLibrary {
 				         (setq %rdu-i (+ %rdu-i 1)))
 				       (dolist (%rdu-e %rdu-o %rdu-x)
 				         (%obj-set %rdu-x (cadr %rdu-e) (%rd-unmark (car (cddr %rdu-e)) %rdu-tbl)))))
-				    (t %rdu-x)))
+				    (t %rdu-x))LEVEL-CLOSE)
 				(defun %rd-first (%rdf-x)
 				  (cond
 				    ((%rd-mark-p %rdf-x) (cadr %rdf-x))
@@ -7728,13 +7897,13 @@ public final class LispPreludeLibrary {
 				    ((eq (car %rdr-m) '%rd-label#)
 				     (let ((%rdr-e (%rd-label-entry (car (cddr %rdr-m)) (car %rdr-tbl))))
 				       (if %rdr-e
-				           (cdr %rdr-e)
+				           REFERENCE
 				           (error 'reader-error
 				                  :format-control (%text-control
 				                                   (concatenate 'string "#" (car (cddr %rdr-m))
 				                                                "# references an undefined reader label"))
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
-				EVAL-ARM    (t
+				EVAL-ARMTEMPLATE-ARM    (t
 				     (let ((%rdr-names nil) (%rdr-d %rdr-m))
 				       (do () ((not (and (consp %rdr-d) (eq (car %rdr-d) '%rd-label=))))
 				         (when (or (dolist (%rdr-n %rdr-names nil) (when (string= %rdr-n (car (cddr %rdr-d))) (return t)))
@@ -7745,15 +7914,68 @@ public final class LispPreludeLibrary {
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))
 				         (setq %rdr-names (cons (car (cddr %rdr-d)) %rdr-names))
 				         (setq %rdr-d (car (cdddr %rdr-d))))
-				       (let ((%rdr-v (if (%rd-mark-p %rdr-d) (%rd-resolve %rdr-d %rdr-tbl) %rdr-d)))
-				         (dolist (%rdr-n %rdr-names)
-				           (rplaca %rdr-tbl (cons (cons %rdr-n %rdr-v) (car %rdr-tbl))))
-				         (if (%rd-mark-p %rdr-d) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))))))
+				       DEFINITION))))
 				"""
-			.replace("EVAL-ARM", evalArm.stripTrailing().isEmpty() ? "" : evalArm.stripTrailing() + "\n")
 			.replace("NAME", name)
-			.replace("MARKS", marks);
-		return evalArm.isEmpty() ? source
+			.replace("MARKS", evaluates ? ":read-eval" : "t")
+			.replace("TABLE", templates ? "(cons nil (cons %rgu-text 0))" : "(list nil %rgu-text)")
+			.replace("TEMPLATE-MARK", templates ? " (eq (car %rdm-x) '%rd-bq)" : "")
+			.replace("LEVEL-OPEN", !templates ? "" : """
+					(let ((%rdu-n (cddr %rdu-tbl)))
+					  (unless (or (consp %rdu-x) (vectorp %rdu-x)) (rplacd (cdr %rdu-tbl) 0))
+					  (prog1 """)
+			.replace("LEVEL-CLOSE", templates ? " (rplacd (cdr %rdu-tbl) %rdu-n)))" : "")
+			.replace("ARRAY)", templates ? "(%rd-template-vector %rdu-x %rdu-n (cadr %rdu-tbl)))" : "%rdu-x)")
+			.replace("REFERENCE", !templates ? "(cdr %rdr-e)" : """
+					(if (and (oddp (cddr %rdr-tbl)) (not (oddp (cadr %rdr-e))))
+					    (list '%rd-bq 0 #\\, (list 'quote (cddr %rdr-e)))
+					    (cddr %rdr-e))""")
+			.replace("EVAL-ARM", !evaluates ? "" : """
+					    ((eq (car %rdr-m) '%rd-eval)
+					     (let (LEVEL(%rdr-form (%rd-unmark (car (cddr %rdr-m)) %rdr-tbl)))
+					       (if *read-eval*
+					           VALUE
+					           (error 'reader-error
+					                  :format-control (%text-control "can't read #. while *READ-EVAL* is NIL")
+					                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
+					"""
+				.replace("let (LEVEL",
+						templates ? "let* ((%rdr-n (prog1 (cddr %rdr-tbl) (rplacd (cdr %rdr-tbl) 0)))\n            "
+								: "let (")
+				.replace("VALUE", !templates ? "(eval %rdr-form)" : """
+						(if (oddp %rdr-n)
+						    (list '%rd-bq 0 #\\, (list 'quote (eval %rdr-form)))
+						    (eval %rdr-form))"""))
+			.replace("TEMPLATE-ARM", !templates ? "" : """
+					    ((eq (car %rdr-m) '%rd-bq)
+					     (let* ((%rdr-n (cddr %rdr-tbl)) (%rdr-o (logand %rdr-n 1))
+					            (%rdr-b (char= (car (cddr %rdr-m)) #\\`)))
+					       (rplacd (cdr %rdr-tbl)
+					               (cond (%rdr-b (- (+ %rdr-n 3) %rdr-o))
+					                     ((< %rdr-n 2)
+					                      (error 'reader-error :format-control "Comma not inside a backquote"
+					                             :stream (make-string-input-stream (cadr %rdr-tbl))))
+					                     (t (- %rdr-n 2 %rdr-o))))
+					       (rplaca (cdddr %rdr-m) (%rd-unmark (car (cdddr %rdr-m)) %rdr-tbl))
+					       (if (and %rdr-b (= %rdr-o 0))
+					           (%rd-template (car (cdddr %rdr-m)) (cadr %rdr-tbl))
+					           %rdr-m)))
+					""")
+			// A label names the datum it marks before that datum's own walk -- in a
+			// template behind it, where a circle has no expansion.
+			.replace("DEFINITION", templates ? """
+					(let* ((%rdr-n (cddr %rdr-tbl))
+					       (%rdr-v (if (%rd-mark-p %rdr-d) (%rd-resolve %rdr-d %rdr-tbl) %rdr-d)))
+					  (rplacd (cdr %rdr-tbl) %rdr-n)
+					  (when (oddp %rdr-n) (setq %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))
+					  (dolist (%rdr-l %rdr-names)
+					    (rplaca %rdr-tbl (cons (cons %rdr-l (cons %rdr-n %rdr-v)) (car %rdr-tbl))))
+					  (if (or (oddp %rdr-n) (%rd-mark-p %rdr-d)) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))""" : """
+					(let ((%rdr-v (if (%rd-mark-p %rdr-d) (%rd-resolve %rdr-d %rdr-tbl) %rdr-d)))
+					  (dolist (%rdr-n %rdr-names)
+					    (rplaca %rdr-tbl (cons (cons %rdr-n %rdr-v) (car %rdr-tbl))))
+					  (if (%rd-mark-p %rdr-d) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))""");
+		return !evaluates ? source
 				: source.replace("%rd-mark-p", RD_MARK_P_EVALUATING)
 					.replace("%rd-unmark", RD_UNMARK_EVALUATING)
 					.replace("%rd-resolve", RD_RESOLVE_EVALUATING)
@@ -7978,6 +8200,7 @@ public final class LispPreludeLibrary {
 	 *
 	 * @param readtables whether it reads with a readtable it can change
 	 * ({@link #honorsReadtables})
+	 * @param templates whether it may read a backquote template ({@link #readsTemplates})
 	 * @param writesMacros whether it writes a macro function
 	 * @param writesCompilerMacros whether it writes a compiler macro
 	 * @param wide the {@link #VALUES_SOURCES} entries it can tell from their standard
@@ -7997,13 +8220,13 @@ public final class LispPreludeLibrary {
 	 * @param mergesPaths whether its file operators merge their path with
 	 * {@code *default-pathname-defaults*} ({@link PathnameDefaults})
 	 */
-	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
+	private record Variant(boolean readtables, boolean templates, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
 			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
 			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates, boolean mergesPaths) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
+		static final Variant INTERPRETER = new Variant(true, false, false, false, VALUES_SOURCES.keySet(), true, true,
+				true, true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -8012,7 +8235,8 @@ public final class LispPreludeLibrary {
 
 		static Variant of(Spellings spelled) {
 			boolean logicalPathnames = spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS);
-			return new Variant(honorsReadtables(spelled), selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
+			return new Variant(honorsReadtables(spelled), readsTemplates(spelled),
+					selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
 					selectedBy(LispNames.SET_COMPILER_MACRO_FUNCTION, spelled),
 					VALUES_SOURCES.keySet()
 						.stream()
@@ -8042,6 +8266,9 @@ public final class LispPreludeLibrary {
 			}
 			if (!this.copiesRandomStates && LispNames.MAKE_RANDOM_STATE.equals(key)) {
 				return FRESH_RANDOM_STATE_SOURCE;
+			}
+			if (this.templates && TEMPLATE_SOURCES.containsKey(key)) {
+				return TEMPLATE_SOURCES.get(key);
 			}
 			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
 			if (source == null && this.writesCompilerMacros) {
@@ -8227,7 +8454,7 @@ public final class LispPreludeLibrary {
 	 * @return whether its reads honor the readtable
 	 */
 	static boolean honorsReadtables(Spellings spelled) {
-		if (!spelled.spellsAny(READS)) {
+		if (!reads(spelled)) {
 			return false;
 		}
 		if (spelled.spellsAny(LispNames.SET_MACRO_CHARACTER, LispNames.MAKE_DISPATCH_MACRO_CHARACTER,
@@ -8239,6 +8466,55 @@ public final class LispPreludeLibrary {
 				if (storesTheReadtableCase(form, spelled.canonical)) {
 					return true;
 				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a program may read a backquote template when it runs: it evaluates the text
+	 * it reads, or it reads and a string literal of it spells the start of one.
+	 * @param spelled the names the program's symbols spell
+	 * @return whether its reader expands templates
+	 */
+	static boolean readsTemplates(Spellings spelled) {
+		return evaluatesWhatItReads(spelled) || reads(spelled) && spelled.walkedAny("read-from-string-template",
+				forms -> forms.stream().anyMatch(form -> anyString(form, LispPreludeLibrary::holdsTemplate)));
+	}
+
+	/** Whether a program reads when it runs. */
+	private static boolean reads(Spellings spelled) {
+		return spelled.spellsAny(READS) || loads(spelled);
+	}
+
+	/** Whether a {@code load} is left for the program to make when it runs. */
+	private static boolean loads(Spellings spelled) {
+		return spelled.walkedAny("load",
+				forms -> forms.stream().anyMatch(form -> callsOrTakesLoad(form, spelled.canonical)), LispNames.LOAD);
+	}
+
+	/**
+	 * Whether a program takes Lisp source when it runs, which may hold any syntax though
+	 * the program spells none of it: it loads, or it evaluates and reads a stream or a
+	 * text it computes.
+	 */
+	private static boolean evaluatesWhatItReads(Spellings spelled) {
+		return loads(spelled) || spelled.spells(LispNames.EVAL)
+				&& (spelled.spellsAny(LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE) || spelled.walkedAny(
+						"read-from-string-computed",
+						forms -> anyCall(forms,
+								(call, head) -> matches(head.name(), LispNames.READ_FROM_STRING, spelled.canonical)
+										? !(call.cdr() instanceof LispCons text && text.car() instanceof LispString)
+										: namesFunction(call, head, LispNames.READ_FROM_STRING, spelled.canonical)),
+						LispNames.READ_FROM_STRING));
+	}
+
+	// A backquote in front of what a template starts with -- prose quotes `a word' with
+	// one -- or at the end of a piece of text.
+	private static boolean holdsTemplate(String text) {
+		for (int i = text.indexOf('`'); i >= 0; i = text.indexOf('`', i + 1)) {
+			if (i + 1 == text.length() || "(#,'`".indexOf(text.charAt(i + 1)) >= 0) {
+				return true;
 			}
 		}
 		return false;
@@ -8803,8 +9079,7 @@ public final class LispPreludeLibrary {
 		// %load-source: the load lowering calls it (LispMacroExpander
 		// .expandLoadFileErrorSignal), inside the expression compilers.
 		if (LispNames.LOAD_SOURCE_INTERNAL.equals(entry)) {
-			return spelled.walkedAny("load",
-					forms -> forms.stream().anyMatch(form -> callsOrTakesLoad(form, canonical)), LispNames.LOAD);
+			return loads(spelled);
 		}
 		// The readtable reader's entries the one-argument read-from-string lowering
 		// calls from inside the expression compilers
@@ -8825,40 +9100,31 @@ public final class LispPreludeLibrary {
 		}
 		// %read-guarded: the compilers hand it a one-argument read-from-string's text
 		// that holds a feature guard; a program that names *features* or spells a guard
-		// in a string literal can read one.
+		// in a string literal can read one. read makes that call too, past the guards,
+		// which its own scanner resolves.
 		// A label is read the same way in a program that spells one in a string literal
 		// or names *print-circle* (it can print one to read back), and a #. in one that
-		// spells it in a string literal, which %rd-evaluate is selected by.
+		// spells it in a string literal, which %rd-evaluate is selected by. A template is
+		// one more (readsTemplates).
 		if (LispNames.READ_GUARDED_INTERNAL.equals(entry)) {
-			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
+			if (!reads(spelled)) {
 				return false;
 			}
-			if (spelled.spells(LispNames.FEATURES_VAR) || spelled.spells(LispNames.PRINT_CIRCLE_VAR)) {
+			if (spelled.spells(LispNames.PRINT_CIRCLE_VAR) || readsTemplates(spelled)
+					|| spelled.walkedAny("read-from-string-label",
+							forms -> forms.stream().anyMatch(form -> spellsLabel(form) || spellsSharpDot(form)))) {
 				return true;
 			}
-			return spelled.walkedAny("read-from-string-guard", forms -> {
-				for (LispVal form : forms) {
-					if (spellsFeatureGuard(form) || spellsLabel(form) || spellsSharpDot(form)) {
-						return true;
-					}
-				}
-				return false;
-			});
+			return spelled.spells(LispNames.READ_FROM_STRING)
+					&& (spelled.spells(LispNames.FEATURES_VAR) || spelled.walkedAny("read-from-string-guard",
+							forms -> forms.stream().anyMatch(LispPreludeLibrary::spellsFeatureGuard)));
 		}
 		// %rd-evaluate: the evaluator a one-argument read-from-string hands %read-guarded
-		// in a program that spells #. in a string literal; it brings eval.
+		// in a program that spells #. in a string literal, to which it brings eval, or
+		// that evaluates what it reads.
 		if (LispNames.RD_EVALUATE_INTERNAL.equals(entry)) {
-			if (!spelled.spells(LispNames.READ_FROM_STRING)) {
-				return false;
-			}
-			return spelled.walkedAny("read-from-string-sharp-dot", forms -> {
-				for (LispVal form : forms) {
-					if (spellsSharpDot(form)) {
-						return true;
-					}
-				}
-				return false;
-			});
+			return reads(spelled) && (evaluatesWhatItReads(spelled) || spelled.walkedAny("read-from-string-sharp-dot",
+					forms -> forms.stream().anyMatch(LispPreludeLibrary::spellsSharpDot)));
 		}
 		if (LispNames.WRITE_TO_STRING_KEYED_INTERNAL.equals(entry)) {
 			return spelled.walkedAny("write-to-string-arguments", forms -> {

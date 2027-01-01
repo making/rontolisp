@@ -337,7 +337,9 @@
 ;;; a string, so the column is the text since the last newline -- an empty
 ;;; accumulator counts as the start of a line.
 (defun %fmt-column (out)
+  (declare (optimize (speed 1)))
   (let ((i (length out)))
+    (declare (type (signed-byte 31) i))
     (while (and (> i 0) (not (char= (char out (- i 1)) #\Newline)))
       (setq i (- i 1)))
     (- (length out) i)))
@@ -433,7 +435,9 @@
 (defun %fmt-value-directive-p (d) (%fmt-one-of-p d "aswdxobrcfeg$p?"))
 
 (defun %fmt-one-of-p (d directives)
+  (declare (optimize (speed 1)))
   (let ((i 0) (n (length directives)))
+    (declare (type (signed-byte 31) i n))
     (while (and (< i n) (not (char= d (char directives i)))) (setq i (+ i 1)))
     (< i n)))
 
@@ -635,7 +639,9 @@
 
 ;;; Greedy over TBL, value/numeral pairs largest first.
 (defun %fmt-roman-digits (n tbl)
+  (declare (optimize (speed 1)))
   (let ((out "") (rest n) (p tbl))
+    (declare (type (signed-byte 31) rest))
     (while p
       (while (>= rest (car p))
         (setq out (%fmt-cat out (car (cdr p))))
@@ -688,13 +694,16 @@
 
 ;;; 1..999.
 (defun %fmt-below-1000 (g)
+  (declare (optimize (speed 1)) (type (signed-byte 31) g))
   (let ((h (truncate (/ g 100))) (r (mod g 100)))
+    (declare (type (signed-byte 31) h r))
     (cond ((= h 0) (%fmt-below-100 r))
      ((= r 0) (%fmt-cat (%fmt-ones h) " hundred"))
      (t (%fmt-cat (%fmt-cat (%fmt-ones h) " hundred ") (%fmt-below-100 r))))))
 
 ;;; 1..99.
 (defun %fmt-below-100 (r)
+  (declare (optimize (speed 1)) (type (signed-byte 31) r))
   (if (< r 20)
       (%fmt-ones r)
       (let ((tens

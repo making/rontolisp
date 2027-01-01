@@ -82,6 +82,7 @@
   ;; TEXT as ASCII digits in RADIX: its COUNT octets, high first, or nil for no
   ;; digits, another character or a number COUNT octets do not hold -- in octets,
   ;; so a wasm fixnum never overflows. A nil COUNT asks only whether TEXT is digits.
+  (declare (optimize (speed 0)))
   (let ((octets (make-list (or count 0) :initial-element 0))
         (ok (> (length text) 0)))
     (dotimes (i (length text))
@@ -109,6 +110,7 @@
   ;; POSIX inet_addr's forms -- a, a.b, a.b.c, a.b.c.d, each part decimal, octal
   ;; after a 0 or hexadecimal after 0x, the last filling the octets left -- as four
   ;; octets, or nil.
+  (declare (optimize (speed 0)))
   (let ((parts (usocket::%usock-split text #\.)) (octets nil))
     (if (<= (length parts) 4)
         (do ((rest parts (cdr rest)))
@@ -128,6 +130,7 @@
 (defun usocket::%usock-ipv6 (text)
   ;; RFC 4291 section 2.2's forms, then perhaps % and a scope in digits that fits
   ;; 32 bits, which the octets do not hold, as sixteen octets, or nil.
+  (declare (optimize (speed 0)))
   (let* ((cut (or (position #\% text) (length text)))
          (address (subseq text 0 cut))
          (gap
@@ -153,6 +156,7 @@
 (defun usocket::%usock-groups (text quad)
   ;; The octets of TEXT's groups between colons, one to four hexadecimal digits
   ;; each -- the last perhaps a dotted quad in decimal where QUAD -- or :bad.
+  (declare (optimize (speed 0)))
   (let ((octets nil))
     (if (> (length text) 0)
         (do ((fields (usocket::%usock-split text #\:) (cdr fields)))
@@ -170,6 +174,7 @@
 (defun usocket::%usock-quad (text)
   ;; A dotted quad in decimal, no part led by a 0 but 0 itself, as four octets, or
   ;; nil.
+  (declare (optimize (speed 0)))
   (let ((parts (usocket::%usock-split text #\.)) (octets nil))
     (if (= (length parts) 4)
         (dolist (part parts octets)

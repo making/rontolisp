@@ -326,6 +326,7 @@
   ;; jzon coerces a symbol key with (string-downcase name) unless the name
   ;; already contains a lower-case letter (matching coerce-key). ASCII only,
   ;; via char-code, so it runs identically on the byte-indexed WASM backends.
+  (declare (optimize (speed 0)))
   (let ((n (length name)) (has-lower nil))
     (do ((i 0 (+ i 1)))
         ((or (>= i n) has-lower))

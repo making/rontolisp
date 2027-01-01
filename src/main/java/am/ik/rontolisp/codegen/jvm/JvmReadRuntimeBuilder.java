@@ -318,6 +318,12 @@ final class JvmReadRuntimeBuilder {
 	private final boolean featureGuards;
 
 	/**
+	 * Whether a backquote is recorded the same way: the program may read a template
+	 * ({@code LispNames.RD_TEMPLATE}).
+	 */
+	private final boolean templates;
+
+	/**
 	 * Whether a {@code #.} is recorded the same way: the program defines the evaluator
 	 * {@code %rd-evaluate} too.
 	 */
@@ -338,16 +344,21 @@ final class JvmReadRuntimeBuilder {
 
 	private final boolean barredSlots;
 
+	/** Whether the program reads with a readtable it can change. */
+	private final boolean readtables;
+
 	private JvmReadRuntimeBuilder(ConstantPool cp, ClassEntry thisClass, ClassEntry objectClass,
 			ClassEntry objectArrayClass, ClassEntry stringClass, MethodRefEntry longValueOf,
 			MethodRefEntry doubleValueOf, MethodRefEntry stringCharAt, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
 			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
-			boolean barredSlots) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
+			boolean readtables, boolean complexReads, boolean barredSlots) {
 		this.barredSlots = barredSlots;
+		this.readtables = readtables;
 		this.featureGuards = featureGuards;
+		this.templates = templates;
 		this.readEval = readEval;
 		this.complex = complexReads ? cp.methodRef(thisClass, JvmComplexRuntimeBuilder.COMPLEX,
 				JvmComplexRuntimeBuilder.descFor(JvmComplexRuntimeBuilder.COMPLEX)) : null;
@@ -490,12 +501,12 @@ final class JvmReadRuntimeBuilder {
 			MethodRefEntry stringSubstring, MethodRefEntry objectEquals, boolean emitLoad, boolean instances,
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
 			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
-			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads,
-			boolean barredSlots) {
+			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
+			boolean readtables, boolean complexReads, boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
 				pathnameLayout, readBaseVar, readHome, reExports, clUserPristine, ownSpelling, featureGuards, readEval,
-				complexReads, barredSlots);
+				templates, readtables, complexReads, barredSlots);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -1130,7 +1141,14 @@ final class JvmReadRuntimeBuilder {
 		a.iload(1);
 		a.loadConstant('`');
 		a.if_icmpne(notBackquote);
-		err(a, ReadFailure.BACKQUOTE_MESSAGE);
+		if (this.templates) {
+			recordError(a, ReadFailure.FEATURE_GUARD);
+			a.aconst_null();
+			a.areturn();
+		}
+		else {
+			err(a, ReadFailure.BACKQUOTE_MESSAGE);
+		}
 		a.labelBinding(notBackquote);
 		a.labelBinding(aloop);
 		pos(a);
@@ -4936,10 +4954,7 @@ final class JvmReadRuntimeBuilder {
 		MethodCode a = new MethodCode();
 		MethodCode.Label loop = a.newLabel();
 		MethodCode.Label done = a.newLabel();
-		MethodCode.Label bad = a.newLabel();
-		MethodCode.Label unmatched = a.newLabel();
-		MethodCode.Label notBefore = a.newLabel();
-		MethodCode.Label stray = a.newLabel();
+		MethodCode.Label left = a.newLabel();
 		MethodRefEntry eval = java.util.Objects.requireNonNull(this.evalRef);
 		MethodRefEntry paths = java.util.Objects.requireNonNull(this.pathsGet);
 		MethodRefEntry files = java.util.Objects.requireNonNull(this.filesReadString);
@@ -4969,6 +4984,9 @@ final class JvmReadRuntimeBuilder {
 		a.astore(1); // the text
 		a.loadConstant(0);
 		a.istore(4); // where its next form begins
+		if (this.readtables) {
+			a.goto_(left);
+		}
 		a.labelBinding(loop);
 		// a form may have read or loaded itself, which left its own here
 		a.aload(1);
@@ -4978,17 +4996,15 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant(0);
 		a.putstatic(this.readFail);
 		a.invokestatic(this.readSkipWs);
-		// a form the text ends inside of (an unterminated #| included) or a ')' that
-		// closes nothing is refused before anything of it is evaluated
 		a.getstatic(this.readFail);
-		a.ifne(bad);
+		a.ifne(left);
 		pos(a);
 		srcLen(a);
 		a.if_icmpge(done);
 		a.invokestatic(this.readExpr);
 		a.astore(3);
 		a.getstatic(this.readFail);
-		a.ifne(bad);
+		a.ifne(left);
 		pos(a);
 		a.istore(4);
 		a.aload(3);
@@ -4996,45 +5012,17 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(eval);
 		a.pop();
 		a.goto_(loop);
-		a.labelBinding(bad);
-		if (this.featureGuards) {
-			MethodCode.Label noGuard = a.newLabel();
-			a.getstatic(this.readFail);
-			a.loadConstant(ReadFailure.FEATURE_GUARD);
-			a.iand();
-			a.ifeq(noGuard);
-			err(a, ReadFailure.FEATURE_GUARD_MESSAGE);
-			a.aconst_null();
-			a.areturn();
-			a.labelBinding(noGuard);
-		}
-		a.getstatic(this.readFail);
-		a.loadConstant(1);
-		a.if_icmpne(unmatched);
-		err(a, ClosRegistry.END_OF_FILE_MESSAGE);
-		a.aconst_null();
-		a.areturn();
-		a.labelBinding(unmatched);
-		a.getstatic(this.readFail);
-		a.loadConstant(ReadFailure.ERROR_MASK);
-		a.iand();
-		a.loadConstant(ReadFailure.NOTHING_BEFORE_DOT);
-		a.if_icmpne(notBefore);
-		err(a, ReadFailure.NOTHING_BEFORE_DOT_MESSAGE);
-		a.aconst_null();
-		a.areturn();
-		a.labelBinding(notBefore);
-		a.getstatic(this.readFail);
-		a.loadConstant(ReadFailure.ERROR_MASK);
-		a.iand();
-		a.loadConstant(ReadFailure.MORE_THAN_ONE_AFTER_DOT);
-		a.if_icmpne(stray);
-		err(a, ReadFailure.MORE_THAN_ONE_AFTER_DOT_MESSAGE);
-		a.aconst_null();
-		a.areturn();
-		a.labelBinding(stray);
-		err(a, ReadFailure.UNMATCHED_CLOSE_MESSAGE);
-		a.aconst_null();
+		// the text from the form this parse records a failure for, as a string: the
+		// caller reads on there
+		a.labelBinding(left);
+		ldc(a, "\"");
+		a.aload(1);
+		a.iload(4);
+		a.invokevirtual(this.cp.methodRef(this.stringClass, "substring", "(I)Ljava/lang/String;"));
+		MethodRefEntry concat = this.cp.methodRef(this.stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
+		a.invokevirtual(concat);
+		ldc(a, "\"");
+		a.invokevirtual(concat);
 		a.areturn();
 		a.labelBinding(done);
 		// t is the symbol "T" (the compiled runtime's true, like every other
