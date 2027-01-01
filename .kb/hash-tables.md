@@ -84,8 +84,9 @@ always pass it computed, and so do the prelude's `plist-hash-table`/`alist-hash-
   | `examples/clojure/demo.clj` | 65,045 / 24,681 | 53,050 / 19,641 |
   | `examples/clojure/collections.clj`, jar | 749,007 / 253,117 | 739,764 / 250,368 |
 
-  A program's own function of the shape is a computed test: alexandria's two, in a ningle Worker,
-  where the same done to them was 636 / 187 B of hello-ningle's 456,980.
+  A program's own function of the shape is a computed test, alexandria's two among them. The same done
+  to those: 11,895 / 6,953 -> 7,675 / 3,932 for a program of one `alexandria:plist-hash-table` call,
+  and 636 / 187 B less of hello-ningle's Worker.
 
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins, ci-spec `hash-table-computed-test` and
