@@ -1846,6 +1846,7 @@ cases:
     source: |
       class PlacesBox {
           int v;
+          volatile int seen;
           int[] cells = new int[3];
           PlacesBox next;
       }
@@ -1900,6 +1901,11 @@ cases:
               calls = 0;
               objects[calls] = "n" + index() + calls;
               System.out.println(Arrays.toString(held) + Arrays.toString(cells) + at + Arrays.toString(objects));
+              PlacesBox first = shared;
+              PlacesBox here = first;
+              shared.seen = (shared = new PlacesBox()).v + 3;
+              here.seen += (here = shared).v + 4;
+              System.out.println(first.seen + " " + shared.seen);
           }
       }
     expected: |
@@ -1907,6 +1913,7 @@ cases:
       8 -400 18 16 18 11
       10 aab 4 8 44
       [4, 1, 1][9, 9]1[n01, b]
+      7 0
   # throw signals one condition type holding the object; the catch clauses are one
   # handler-case clause testing its class, each with its own parameter, signalling again
   # when none takes it; finally is unwind-protect.
@@ -26990,11 +26997,13 @@ standalone:
   # passing one --, a pool closed by try-with-resources, a pool's thread keeping its
   # ThreadLocal while it waits for a task, invokeAny answering the task that ends in
   # time, a barrier's threads meeting twice, a wait ended by its limit and by a notify
-  # ahead of it, and a daemon that never ends keeping no program.
+  # ahead of it, what is read ahead of a call that waits, an exit through resources whose
+  # close throws, and a daemon that never ends keeping no program.
   - name: threads-wait-for-one-another-again-and-again
     file: Turns.java
     source: |
       import java.util.ArrayDeque;
+      import java.util.Arrays;
       import java.util.List;
       import java.util.Random;
       import java.util.concurrent.Callable;
@@ -27468,6 +27477,79 @@ standalone:
               notifier.join();
           }
 
+          // what a thread reads ahead of a call it waits in, before what the call and the
+          // call's own operands assign
+          static final class Cell implements AutoCloseable {
+              static final Cell KEPT = new Cell(0);
+              int n;
+
+              Cell(int n) {
+                  this.n = n;
+              }
+
+              String with(Object a, Object b) {
+                  return n + "(" + a + " " + b + ")";
+              }
+
+              @Override
+              public void close() {
+                  System.out.println("close " + n);
+                  if (n > 1) {
+                      throw new IllegalStateException("close " + n);
+                  }
+              }
+          }
+
+          static Cell cell;
+
+          static int late(int n) throws InterruptedException {
+              Thread.sleep(1);
+              cell = new Cell(9);
+              return n;
+          }
+
+          static void read() throws InterruptedException {
+              int i = 1;
+              System.out.println(i + (i = late(6)) * 10 + i * 100);
+              Cell c = new Cell(3);
+              System.out.println(c.with(i, (c = new Cell(late(4))).n + i) + Cell.KEPT.with(i = late(5), i));
+              cell = new Cell(2);
+              System.out.println(cell.with(cell.n, late(7)) + cell.with(cell.n, cell.n = late(8)) + cell.n);
+              int[] cells = {1, 2, 3};
+              int[] held = cells;
+              cells[i - 5] += late(10) + (i = 6) + (cells = new int[] {20, 30})[1];
+              held[i - 5] = i = late(2);
+              String s = "s" + i + (i = late(1)) + cell.n + (cell.n = late(0)) + i;
+              System.out.println(Arrays.toString(held) + cells[i] + s);
+          }
+
+          static String closed(int first, int second, int how) throws InterruptedException {
+              for (int i = 0; i < 2; i++) {
+                  try (Cell one = new Cell(first); Cell two = new Cell(second)) {
+                      Thread.sleep(1);
+                      if (how == 0) {
+                          return "returned " + one.n + two.n;
+                      }
+                      if (how == 1) {
+                          continue;
+                      }
+                      break;
+                  }
+              }
+              return "left " + how;
+          }
+
+          static void closes() throws InterruptedException {
+              for (int[] each : new int[][] {{2, 1, 0}, {3, 2, 0}, {1, 2, 1}, {2, 1, 2}, {1, 0, 1}, {1, 0, 0}}) {
+                  try {
+                      System.out.println(closed(each[0], each[1], each[2]));
+                  }
+                  catch (IllegalStateException e) {
+                      System.out.println("threw " + e.getMessage() + " " + Arrays.toString(e.getSuppressed()));
+                  }
+              }
+          }
+
           public static void main(String[] args) throws Exception {
               buffer();
               turns();
@@ -27480,6 +27562,8 @@ standalone:
               pools();
               barrier();
               limits();
+              read();
+              closes();
               // a daemon that never ends does not keep the program
               Thread spinner = new Thread(() -> {
                   while (true) {
@@ -27534,6 +27618,30 @@ standalone:
       met 2
       time up true
       notified true
+      661
+      3(6 10)0(5 5)
+      2(2 7)8(9 8)9
+      [47, 2, 3]30s21901
+      close 1
+      close 2
+      threw close 2 []
+      close 2
+      close 3
+      threw close 2 [java.lang.IllegalStateException: close 3]
+      close 2
+      close 1
+      threw close 2 []
+      close 1
+      close 2
+      threw close 2 []
+      close 0
+      close 1
+      close 0
+      close 1
+      left 1
+      close 0
+      close 1
+      returned 10
       daemon runs
   # What a thread leaves uncaught ends that thread alone: what a JDK writes of it but
   # the frames, with the thread's name and the exception's causes, and the program goes
@@ -53977,10 +54085,17 @@ standalone:
       110890
   # Hash codes by the run time, in a program that holds %hash or calls the hash code of
   # an array, a lambda, a StringBuilder or an Object: an array and a lambda by identity,
-  # a box or a text by its value, Objects.hash as Arrays.hashCode of the arguments.
+  # a box or a text by its value, Objects.hash as Arrays.hashCode of the arguments. An
+  # object keeps its number whatever it holds since; the numbers, and the order a HashMap
+  # has such keys in, are one sequence wherever the program is compiled to, in the order
+  # the objects are asked for theirs, which a JDK has one of its own for.
   - name: the-hash-code-of-an-array-a-lambda-and-an-object
     file: ArrayHashes.java
+    closed: true
     source: |
+      import java.util.Arrays;
+      import java.util.HashMap;
+      import java.util.Map;
       import java.util.Objects;
 
       public class ArrayHashes {
@@ -54018,6 +54133,27 @@ standalone:
                       + (sb.hashCode() == Objects.hashCode(sb)) + " " + (objectCode(sb) == sb.hashCode()) + " "
                       + (Objects.hashCode("abc") == "abc".hashCode()) + " " + Objects.hashCode(null) + " "
                       + Objects.hashCode((Object) null));
+              ArrayHashes plain = new ArrayHashes();
+              Object[] asked = {a, names, fn, sb, plain, b, new double[2], new Object()};
+              int[] first = new int[asked.length];
+              for (int i = 0; i < asked.length; i++) {
+                  first[i] = asked[i].hashCode();
+              }
+              a[0] = 9;
+              names[0] = "z";
+              sb.append("more");
+              boolean kept = true;
+              Map<Object, Integer> placed = new HashMap<>();
+              for (int i = asked.length - 1; i >= 0; i--) {
+                  kept &= asked[i].hashCode() == first[i];
+                  placed.put(asked[i], i);
+              }
+              System.out.println(kept + " " + placed.get(plain) + " " + placed.get(fn) + " " + placed.get(b) + " "
+                      + placed.get(new ArrayHashes()) + " "
+                      + plain.toString().equals("ArrayHashes@" + Integer.toHexString(plain.hashCode())));
+              boolean own = first[0] == 12345;
+              System.out.println("numbers: " + (own ? Arrays.toString(first) : "a sequence of its own"));
+              System.out.println("order: " + (own ? placed.values() : "by that sequence"));
           }
       }
     stdout: |
@@ -54025,6 +54161,12 @@ standalone:
       npe
       0 true
       true true true true true true true 0 0
+      true 4 2 5 null true
+      numbers: a sequence of its own
+      order: by that sequence
+    image:
+      numbers: "[12345, 1406932606, 654583775, 1449466924, 229283573, 1109335178, 1051550459, 1293799192]"
+      order: "[1, 7, 5, 6, 3, 0, 2, 4]"
   # A format whose control is known where it is called is the text of each of its pieces,
   # in a program that holds no walk of a control: a %t is read from the fields the type of
   # its argument tells, a stream or a writer held in a variable is handed the text, a

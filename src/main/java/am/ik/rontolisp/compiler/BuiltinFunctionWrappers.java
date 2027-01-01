@@ -3260,9 +3260,8 @@ public final class BuiltinFunctionWrappers {
 	 * ({@link OpenAdmission#computedKey}).
 	 */
 	private static WrapperDef openWrapper(OpenAdmission admission) {
-		LispSymbol plist = new LispSymbol(KEYWORD_TAIL_PARAM);
-		LispVal body = LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, new LispSymbol("p"),
-				LispMacroExpander.openPlistOptions(plist, admission), admission);
+		LispVal body = LispMacroExpander.openOfPlist(new LispSymbol("p"), new LispSymbol(KEYWORD_TAIL_PARAM),
+				admission);
 		return new WrapperDef(LispNames.OPEN, List.of("p", LispNames.LAMBDA_REST, KEYWORD_TAIL_PARAM), List.of(body));
 	}
 

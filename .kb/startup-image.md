@@ -326,7 +326,9 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   runs is a line too") and no table of them answered ("The fold": a table of a class's
   members) the Worker's was 239.6 M and `spring-boot-rest-client`'s 224.0 M: past it.
 - Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
-  count): frozen as they are. So are a weak or soft reference (the library's `Reference`: no
+  count): frozen as they are, the module of a start-up that gave one keeping that table
+  where another has the number in the object ([java-frontend.md](java-frontend.md), "An
+  object's identity number on wasm"). So are a weak or soft reference (the library's `Reference`: no
   collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
   again by insertion, so its wasm `_ihash` slots are assigned anew; `maphash` walks insertion
   order on all four backends.

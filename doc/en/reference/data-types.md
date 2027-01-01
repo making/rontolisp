@@ -17,16 +17,17 @@
 | Float range | `most-positive-double-float`, `least-positive-normalized-single-float`, `double-float-epsilon` | The standard float-range constants, bound as globals holding doubles like `pi`. `short-float` is `single-float` and `long-float` is `double-float`; since every float is a double here, a single-float bound answers the exact double of the binary32 number it names (see "Float types" below) |
 | Cons | `(1 2 3)`, `(a . 1)` | Linked list built from cons cells; `(a . b)` is dotted-pair notation for a single cell |
 | Function | `#'car`, `(lambda (x) x)` | Function object obtained via `#'`/`function`/`lambda` |
-| Array | `#(1 2 3)`, `#2A((1 2) (3 4))`, `#0A5` | Fixed-size array of any rank (rank 1 = vector, rank 0 = a boxed scalar); `#(...)`, `#nA(...)` and `#0A<datum>` are self-evaluating array literals |
+| Array | `#(1 2 3)`, `#4(1 2)`, `#2A((1 2) (3 4))`, `#0A5` | Fixed-size array of any rank (rank 1 = vector, rank 0 = a boxed scalar); `#(...)`, `#n(...)` (a vector of length `n`, its last element repeated to fill), `#nA(...)` and `#0A<datum>` are self-evaluating array literals |
 | Hash table | `(make-hash-table)` | Mutable key/value table; keys compare by `eql` unless `:test` names `eq`, `equal` or `equalp` |
 | Structure | `#S(POINT :X 1 :Y 2)` | An instance of a [`defstruct`](special-forms/defstruct.md) type. `#S(...)` is both how an instance prints and a self-evaluating literal that reads back into one; the `defstruct` must appear in an earlier top-level form |
 
 Numeric literals may use `,` as a grouping separator between digits in the
 integer part, so `1,000` reads as `1000` and `(+ 1,000 100)` evaluates to
-`1100`. The comma is only treated as a separator when it sits between two
-digits; it is stripped before parsing and applies to all three backends. This
-differs from Common Lisp, where `,` is the unquote character (not supported
-here).
+`1100`, in source and in `read-from-string` on every backend. The comma is only a
+separator between two digits behind nothing but an optional sign and digits, and
+only while `*read-base*` is 10. Anywhere else, and in a `read` of a stream, it ends
+the token (`1/3,000` is `1/3`), as in Common Lisp, where `1,000` is a `1` and a
+comma outside a backquote.
 
 Float literals may carry a Common Lisp exponent marker -- a mantissa followed
 by one of `e`, `s`, `f`, `d`, `l` (case-insensitive), an optional sign, and an
@@ -166,9 +167,8 @@ A push inside a function's body does not count, even when the function is called
 Either kind of push also decides the reads of every file loaded after it — the next
 `load`, the next component of an ASDF system, a system loaded later — since each file
 is read with the `*features*` the files before it left, as Common Lisp's `load` reads
-it. A `.asd` file is the exception: a push it makes holds for the files of the systems
-it defines after the push, and nothing else (see the
-[Systems guide](../guides/asdf-systems.md)).
+it. A push in a `.asd` file decides the reads of every source after it too, but never
+those of another `.asd` (see the [Systems guide](../guides/asdf-systems.md)).
 
 And **you** may declare features on the command line: `--feature NAME`
 (comma-separated, repeatable) widens the set every source of the run is read

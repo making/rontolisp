@@ -73,10 +73,11 @@ class NativeTcpTest {
 	}
 
 	/**
-	 * The loopback programs of the component's tests, in one executable: the echo round
-	 * trip (a line, a byte, nil at the peer's close), wire-transparent bytes both ways,
-	 * the sequence ops and the eof-tolerant reads in a defun and at the top level (the
-	 * sync dispatch and the promoted shape), a bare read signalling end-of-file, the
+	 * The loopback programs of the component's tests, in one executable: a listener
+	 * beside two hundred open files, whose handles are the host's descriptors, the echo
+	 * round trip (a line, a byte, nil at the peer's close), wire-transparent bytes both
+	 * ways, the sequence ops and the eof-tolerant reads in a defun and at the top level
+	 * (the sync dispatch and the promoted shape), a bare read signalling end-of-file, the
 	 * usocket shim with its typed re-signal, the address accessors, the read deadline,
 	 * and the host failures with the interpreter's texts; then the line-start and
 	 * usocket-wait fixtures the other backends run.
@@ -90,6 +91,11 @@ class NativeTcpTest {
 				    (simple-error (c) (princ-to-string c))
 				    (error (c) (list :other (princ-to-string c)))))
 				(defun prefix (got want) (if (eql 0 (search want got)) :ok got))
+				(let* ((files (loop repeat 200 collect (open "/dev/null")))
+				       (listener (rontolisp:tcp-listen 0 "127.0.0.1")))
+				  (print (every (lambda (file) (eq (read-line file nil :eof) :eof)) files))
+				  (mapc #'close files)
+				  (close listener))
 				(let* ((listener (rontolisp:tcp-listen 0 "127.0.0.1"))
 				       (port (rontolisp:tcp-local-port listener))
 				       (client (rontolisp:tcp-connect "localhost" port)))
@@ -165,7 +171,7 @@ class NativeTcpTest {
 		String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 		assertThat(process.waitFor(2, TimeUnit.MINUTES)).as("the executable ended; output: %s", output).isTrue();
 		assertThat(output.trim()).as("exit %d", process.exitValue())
-			.isEqualTo(String.join("\n", "\"hello\"", "65", "T", "T", "T", "(65 195 135 66)", "504",
+			.isEqualTo(String.join("\n", "T", "\"hello\"", "65", "T", "T", "T", "(65 195 135 66)", "504",
 					"\"read-line: Read timed out\"", "NIL", ":EOF", ":SIGNALLED", "NIL", "(1 2 250 4)", "\"yz\"",
 					":EOF", ":SIGNALLED", "\"shim\"", "\"127.0.0.1\"", ":OK", ":OK", ":OK",
 					"\"TCP-ACCEPT expects a listener handle\"", "\"TCP-PEER-PORT expects a connected socket handle\""));

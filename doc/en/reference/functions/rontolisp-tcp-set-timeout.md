@@ -43,9 +43,9 @@ behind the usocket shim's
   timer; a read past the deadline signals `read-line: Read timed out` (the
   interpreter's text), and the socket can be read again afterwards, as on the
   interpreter and the JVM; an accept races a timer the same way. `0` clears the
-  deadline like `nil`. A value that is not an open socket or listener answers
-  `nil` there (the component's error convention), and `milliseconds` that is not
-  `nil` or a non-negative integer signals a `simple-error`. Call-time error in
+  deadline like `nil`. A value that is not an open socket or listener handle
+  signals the same `simple-error`, and so, with a text of its own, does
+  `milliseconds` that is not `nil` or a non-negative integer. Call-time error in
   Preview 1 (core-module) mode, like every tcp built-in.
 - **Native executable** (`--native`): a real read and accept deadline, as on the
   interpreter and the JVM; a read past it signals `read-line: Read timed out`
