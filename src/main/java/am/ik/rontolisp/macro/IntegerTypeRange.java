@@ -17,8 +17,9 @@ import org.jspecify.annotations.Nullable;
  * {@code unsigned-byte}, {@code signed-byte}, {@code integer} and the compounds
  * {@code (unsigned-byte n)}, {@code (signed-byte n)}, {@code (integer lo hi)},
  * {@code (mod n)} and an {@code (and ...)} of any of these. A null bound is unbounded on
- * that side. Shared by {@code subtypep}'s interval rule and the stream element-type
- * classification ({@link StreamElementType}), so the two read one table.
+ * that side. What a declaration pins a variable to and the stream element-type
+ * classification ({@link StreamElementType}) read; {@code subtypep} compares a
+ * {@link RealTypeRange}.
  *
  * @param lo the least member, or null when unbounded below
  * @param hi the greatest member, or null when unbounded above
@@ -100,8 +101,7 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	/**
 	 * An interval COVERING the specifier: {@link #of}, plus an {@code (or ...)} of
 	 * integer types folded to the hull of its branches. Sound only where a larger
-	 * interval is safe -- the SUB side of a containment test, or the widest element a
-	 * stream must hold -- never as the super.
+	 * interval is safe, the widest element a stream must hold.
 	 * @param spec the unquoted type specifier
 	 * @return the covering interval, or null
 	 */
@@ -128,20 +128,6 @@ public record IntegerTypeRange(@Nullable BigInteger lo, @Nullable BigInteger hi)
 	 */
 	public boolean isEmpty() {
 		return this.lo != null && this.hi != null && this.lo.compareTo(this.hi) > 0;
-	}
-
-	/**
-	 * Whether every member of {@code other} is a member of this interval.
-	 * @param other the candidate sub-interval
-	 * @return true when {@code other} is contained
-	 */
-	public boolean contains(IntegerTypeRange other) {
-		if (other.isEmpty()) {
-			return true;
-		}
-		boolean loOk = this.lo == null || (other.lo != null && this.lo.compareTo(other.lo) <= 0);
-		boolean hiOk = this.hi == null || (other.hi != null && this.hi.compareTo(other.hi) >= 0);
-		return loOk && hiOk;
 	}
 
 	/**

@@ -81,9 +81,11 @@ A condition is a CLOS-subset instance ([instance-syntax.md](instance-syntax.md))
   `arithmetic-error`, `program-error`, `parse-error` (so `reader-error`), `package-error`,
   `file-error` and the two `cell-error` leaves -- because that pair is how a BUILT-IN error carries
   its message. A report-less user subclass prints it: `#<MY-PE :FORMAT-CONTROL NIL
-  :FORMAT-ARGUMENTS NIL :POS 1>`. Second ancestors on seeds (lite multiple parents): `reader-error`
+  :FORMAT-ARGUMENTS NIL :POS 1>`. Second superclasses of seeds (`SECOND_SUPERCLASSES`): `reader-error`
   -> `stream-error` (CLHS 9.1.2), `simple-type-error` / `simple-error` / `simple-warning` ->
-  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure).
+  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure), in the precedence
+  list too, where CLHS has them: a method on `simple-condition` runs ahead of one on `error`. ci-spec
+  `standard-type-names-answer-literal-and-computed`.
 - **Trap**: a seeded class's hand-built factory instance (`newEndOfFileCondition`,
   `newReaderErrorCondition`) must mirror its seed's slot order exactly; the report partition groups
   by slot position, so a drift reads the wrong slots silently instead of failing.
@@ -331,7 +333,7 @@ is IMPOSSIBILITY-based.
   never a lost signal.
 - **Passing over the quoted tables that keep it off would buy nothing** (2026-12-25, `--optimize=size`,
   raw): a program over `closer-mop:class-slots`, a jzon one, hello-clack and hello-ningle bail at
-  several forms each (`%typep-tag-table%`, `%subtypep-ancestor-table%`, `%class-meta-table%`,
+  several forms each (`%typep-tag-table%`, `%subtypep-names%`, `%class-meta-table%`,
   the chunks of `allocate-instance` and `%class-direct-subclasses`, `closer-mop:ensure-class`'s
   `eval`, `%fdefinition`, `#'error`), and
   narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and

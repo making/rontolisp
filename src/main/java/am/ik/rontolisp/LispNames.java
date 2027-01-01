@@ -7852,8 +7852,8 @@ public final class LispNames {
 
 	/**
 	 * The {@code upgraded-complex-part-type} built-in function (the upgraded part type
-	 * for a complex type specifier: a real-subtype name answers itself, a compound real
-	 * specifier answers its head's name; anything else signals an error, like SBCL).
+	 * for a complex type specifier: a subtype of {@code real} answers itself, anything
+	 * else signals an error, like SBCL).
 	 */
 	public static final String UPGRADED_COMPLEX_PART_TYPE = "UPGRADED-COMPLEX-PART-TYPE";
 
@@ -11712,12 +11712,12 @@ public final class LispNames {
 	public static final String SUBTYPEP_RUNTIME = "%SUBTYPEP-RUNTIME";
 
 	/**
-	 * The ancestor-set table backing {@link #SUBTYPEP_RUNTIME}: an alist-like constant,
-	 * each entry {@code ((sub-name...) ancestor-name...)} grouping the type universe's
-	 * names by ancestor set. Emitted as a top-level {@code defvar} of pure quoted data so
-	 * the dispatch defun stays small regardless of how many classes a program registers.
+	 * The order of the type names {@link #SUBTYPEP_RUNTIME} knows: an alist-like
+	 * constant, each entry {@code (name name-below-it...)}. Emitted as a top-level
+	 * {@code defvar} of pure quoted data so the dispatch stays small regardless of how
+	 * many classes a program registers.
 	 */
-	public static final String SUBTYPEP_ANCESTOR_TABLE = "%SUBTYPEP-ANCESTOR-TABLE";
+	public static final String SUBTYPEP_NAME_TABLE = "%SUBTYPEP-NAMES%";
 
 	/**
 	 * The {@code subtypep} VALID-P companion: CL's SECOND value, {@code t} when the

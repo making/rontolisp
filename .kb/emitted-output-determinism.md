@@ -10,8 +10,8 @@ backend. Byte-identity is how changes are shown to leave unrelated programs alon
 for `contains`/`get`; a live bug the moment ITERATION order reaches emitted output. Two
 occurrences, both fixed:
 
-- `LispMacroExpander.SUBTYPEP_PARENTS` -> `subtypepUniverse` -> `subtypepAncestorTableForms`,
-  emitted as `%SUBTYPEP-ANCESTOR-TABLE`. Now `LispMacroExpander.orderedMap`; pinned by
+- `LispMacroExpander.SUBTYPEP_PARENTS` -> `subtypepUniverse` -> `subtypepTableForms`,
+  emitted as `%SUBTYPEP-NAMES%`. Now `LispMacroExpander.orderedMap`; pinned by
   `LispMacroExpanderTest#theRuntimeSubtypepTableIsEmittedInLatticeDeclarationOrder`.
 - `SpecialVarCollector`'s three standard-stream specials passed as a `Set.of` to
   `collectDynamicallyBound`, whose `progv` over-collection arm is the order both backends mint

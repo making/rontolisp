@@ -1,6 +1,7 @@
 package am.ik.rontolisp.macro;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import am.ik.rontolisp.ArrayElementTypes;
@@ -135,12 +136,8 @@ record ArrayTypeShape(int element, @Nullable List<Integer> dimensions, boolean s
 	 * else.
 	 */
 	private static @Nullable List<Integer> dimensions(LispVal spec) {
-		if (spec instanceof LispInteger rank && rank.value() >= 0 && rank.value() <= 7) {
-			List<Integer> any = new ArrayList<>();
-			for (long i = 0; i < rank.value(); i++) {
-				any.add(ANY);
-			}
-			return any;
+		if (spec instanceof LispInteger rank && rank.value() >= 0 && rank.value() <= Integer.MAX_VALUE) {
+			return Collections.nCopies((int) rank.value(), ANY);
 		}
 		if (spec instanceof LispNil) {
 			return List.of();

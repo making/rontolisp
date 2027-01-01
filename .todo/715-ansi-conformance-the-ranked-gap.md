@@ -15,7 +15,7 @@ at load ~80: 10 minutes for the interpreter, 11 for wasm and 6 for the JVM). Ran
 
 | backend | before | after |
 |---|---|---|
-| interpreter | 19,527 / 21,894 (89.2%) | not run again as a whole; `objects` 644 -> 803 (2027-01-01; JVM and wasm 719 -> 773), `structures` 1,141 -> 1,344, `data-and-control-flow` 1,350 -> 1,378, `eval-and-compile` 263 -> 282 |
+| interpreter | 19,527 / 21,894 (89.2%) | not run again as a whole; `objects` 644 -> 803 (2027-01-01; JVM and wasm 719 -> 773), `types-and-classes` 493 -> 607 (2027-01-01; JVM 497 -> 595, wasm 496 -> 594), `structures` 1,141 -> 1,344, `data-and-control-flow` 1,350 -> 1,378, `eval-and-compile` 263 -> 282 |
 | wasm (Preview 1) | 19,256 / 21,920 (87.8%, the report of 2026-12-23) | 20,410 / 21,923 (93.1%) |
 | JVM | 19,269 / 21,920 (87.9%, the report of 2026-12-23) | 20,442 / 21,922 (93.2%) |
 
@@ -54,7 +54,7 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 | # | family | rows | owner |
 |---|---|---:|---|
 | 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84` |
-| 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
+| 4 | types: `deftype` under a compiled `eval` (12), a class without a name (3), a class object as the type of `coerce` (1); the other 17 of the chapter are decided (2027-01-01) | 16 | `.todo/035` |
 | 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
 | 6 | conditions: `ecase` signals no `type-error` (13 rows of `data-and-control-flow`), restarts of a condition, `assert`'s `continue` | ~70 | `.todo/039` |
 | 7 | the printer: the printer variables inside an array (47), `*print-circle*` (13), `readtable-case`, a symbol that reads back as a number; and a list the ordinary operators lay out on one line | ~130 | `.todo/041` |

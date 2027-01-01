@@ -3197,38 +3197,15 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalSubtypepOverCircularDeftypes() {
-		// postmodern's s-sql declares (deftype tsvector () 'tsvector); a circular name
-		// is an unknown type, not an endless expansion.
-		String defs = """
-				(deftype sc-self () 'sc-self)
-				(deftype sc-ping () '(or sc-pong integer))
-				(deftype sc-pong () '(or sc-ping string))
-				""";
-		assertThat(evalMulti(defs + "(subtypep 'fixnum 'sc-self)")).isSameAs(LispNil.INSTANCE);
-		assertThat(evalMulti(defs + "(subtypep 'sc-self 'integer)")).isSameAs(LispNil.INSTANCE);
-		assertThat(evalMulti(defs + "(subtypep 'sc-self 'sc-self)")).isSameAs(LispTrue.INSTANCE);
-		assertThat(evalMulti(defs + "(subtypep 'fixnum 'sc-ping)")).isSameAs(LispTrue.INSTANCE);
-		assertThat(evalMulti(defs + "(subtypep 'character 'sc-ping)")).isSameAs(LispNil.INSTANCE);
-	}
-
-	@Test
 	void evalUpgradedComplexPartType() {
-		// SBCL parity (host 2.2.9): a real-subtype name answers itself, a
-		// compound real specifier answers its head's name, anything else signals.
-		assertThat(eval("(upgraded-complex-part-type 'integer)")).isEqualTo(new LispSymbol("INTEGER"));
-		assertThat(eval("(upgraded-complex-part-type 'single-float)")).isEqualTo(new LispSymbol("SINGLE-FLOAT"));
-		assertThat(eval("(upgraded-complex-part-type 'float)")).isEqualTo(new LispSymbol("FLOAT"));
-		assertThat(eval("(upgraded-complex-part-type 'real)")).isEqualTo(new LispSymbol("REAL"));
-		assertThat(eval("(upgraded-complex-part-type 'ratio)")).isEqualTo(new LispSymbol("RATIO"));
-		assertThat(eval("(upgraded-complex-part-type '(integer 0 10))")).isEqualTo(new LispSymbol("INTEGER"));
-		assertThat(eval("(funcall #'upgraded-complex-part-type 'integer)")).isEqualTo(new LispSymbol("INTEGER"));
-		assertThatThrownBy(() -> eval("(upgraded-complex-part-type 'string)")).isInstanceOf(LispEvalException.class);
-		assertThatThrownBy(() -> eval("(upgraded-complex-part-type 'complex)")).isInstanceOf(LispEvalException.class);
-		assertThatThrownBy(() -> eval("(upgraded-complex-part-type 'number)")).isInstanceOf(LispEvalException.class);
-		assertThat(evalMulti("""
-				(handler-case (upgraded-complex-part-type 'string) (error (e) :caught))
-				""")).isEqualTo(new LispSymbol(":CAUGHT"));
+		// A subtype of real answers itself, anything else signals.
+		assertThat(evalPrinted(
+				"""
+						(print (append (mapcar #'upgraded-complex-part-type '(single-float real ratio (integer 0 10) (mod 5)))
+						               (mapcar (lambda (type) (handler-case (upgraded-complex-part-type type) (error () :caught)))
+						                       '(string complex number))))
+						"""))
+			.isEqualTo("(SINGLE-FLOAT REAL RATIO (INTEGER 0 10) (MOD 5) :CAUGHT :CAUGHT :CAUGHT)");
 	}
 
 	@Test
@@ -7325,125 +7302,6 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void evalComputedCompoundSubtypepSpecifiers() {
-		// subtypep takes a COMPOUND specifier on either side, computed or quoted. A
-		// restricting compound as the SUB reduces to its head ((integer 0 10) <=
-		// integer); as the SUPER it may not, because the compound is the smaller type
-		// ((subtypep 'integer '(integer 0 10)) is nil). Every answer here is SBCL
-		// 2.2.9's on this very program EXCEPT the last two, where the lite single-value
-		// subtypep answers its "unknown" nil and SBCL answers T. Pinned identically by
-		// JvmLispCompilerTest#compileComputedCompoundSubtypepSpecifiers,
-		// WasmLispCompilerIntegrationTest#computedCompoundSubtypepSpecifiers and the
-		// computed-compound-subtypep-specifier ci-spec case.
-		assertThat(evalMulti("""
-				(defstruct stc-pt x y)
-				(deftype stc-num () '(or integer float))
-				(defun stp (a b) (subtypep a b))
-				(list
-				  (list (stp '(or fixnum ratio) 'number)
-				        (stp '(integer 0 10) 'integer)
-				        (stp '(integer 0 10) 'number)
-				        (stp 'integer '(integer 0 10))
-				        (stp '(unsigned-byte 8) 'integer)
-				        (stp '(and integer ratio) 'number)
-				        (stp 'fixnum '(and integer real))
-				        (stp 'fixnum '(and integer string))
-				        (stp '(vector t 3) '(or array hash-table))
-				        (stp 'nil '(integer 0 10))
-				        (stp '(integer 0 10) t))
-				  (list (stp '(simple-array t (2 2)) 'array)
-				        (stp '(simple-vector 4) 'vector)
-				        (stp '(simple-vector 4) 'sequence)
-				        (stp '(string 2) 'string)
-				        (stp (type-of (make-array 4)) 'vector)
-				        (stp (type-of (make-array '(2 3))) 'array)
-				        (stp (type-of "abc") 'sequence)
-				        (stp (type-of (make-hash-table)) 'hash-table)
-				        (stp (type-of (make-stc-pt)) 'structure-object)
-				        (stp (type-of (make-array 4)) (type-of (make-array 4))))
-				  (list (stp 'stc-num 'number)
-				        (stp 'fixnum '(and))
-				        (stp '(not integer) 'number)
-				        (stp '(satisfies oddp) 'number)
-				        (stp '(and) 'number)
-				        (stp '(member 1 2) 'number)
-				        (stp '(eql 1) 'number)))
-				""").print())
-			.isEqualTo("((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL))");
-	}
-
-	@Test
-	void evalSimpleTypeNameSubtypepLattice() {
-		// simple-vector/simple-array/simple-string are lattice EDGES, not aliases of
-		// vector/array/string: rontolisp has non-simple arrays and strings (a fill
-		// pointer, :adjustable t, a displacement), so the reverse direction is nil.
-		// Every answer is SBCL 2.2.9's on this very program EXCEPT the two marked
-		// below, where base-string/simple-base-string stay aliases because there is one
-		// character type here (the base-char collapse, same argument as the float
-		// family). Pinned identically on the compiled backends by the
-		// simple-type-name-subtypep-lattice ci-spec case.
-		assertThat(evalMulti("""
-				(defun sts (a b) (subtypep a b))
-				(list
-				  (list (subtypep 'simple-vector 'vector)
-				        (subtypep 'vector 'simple-vector)
-				        (subtypep 'simple-array 'array)
-				        (subtypep 'array 'simple-array)
-				        (subtypep 'simple-string 'string)
-				        (subtypep 'string 'simple-string))
-				  (list (subtypep 'simple-vector 'simple-array)
-				        (subtypep 'simple-string 'simple-array)
-				        (subtypep 'simple-vector 'sequence)
-				        (subtypep 'simple-array 'sequence)
-				        (subtypep 'string 'simple-vector)
-				        (subtypep 'simple-string 'simple-vector))
-				  (list (subtypep 'simple-base-string 'simple-string)
-				        (subtypep 'simple-string 'simple-base-string)
-				        (subtypep 'base-string 'string)
-				        (subtypep 'string 'base-string))
-				  (list (sts 'simple-vector 'vector)
-				        (sts 'vector 'simple-vector)
-				        (sts 'simple-string 'string)
-				        (sts 'string 'simple-string)
-				        (sts '(simple-vector 4) 'vector)
-				        (sts 'vector '(simple-vector 4))))
-				""").print())
-			// group 3's 2nd and 4th are the base-string alias; SBCL answers NIL for both
-			.isEqualTo("((T NIL T NIL T NIL) (T T T NIL NIL NIL) (T T T T) (T NIL T NIL T NIL))");
-	}
-
-	@Test
-	void evalBitTypeLattice() {
-		// bit is (integer 0 1): a lattice edge below integer with a matching typep
-		// test, so the literal fold and the computed/runtime dispatch agree. The
-		// lattice is edges only, so bit is NOT below unsigned-byte here (CL would
-		// answer T); that range reasoning is out of scope. Pinned identically on the
-		// compiled backends by the bit-type-lattice ci-spec case.
-		assertThat(evalMulti("""
-				(defun bts (a b) (subtypep a b))
-				(defun btt (v s) (typep v s))
-				(list
-				  (list (subtypep 'bit 'integer)
-				        (subtypep 'bit 'bit)
-				        (subtypep 'integer 'bit)
-				        (subtypep 'bit 'number))
-				  (list (bts 'bit 'integer)
-				        (bts 'bit 'bit)
-				        (bts 'integer 'bit)
-				        (bts 'bit 'number))
-				  (list (typep 0 'bit)
-				        (typep 1 'bit)
-				        (typep 2 'bit)
-				        (typep -1 'bit)
-				        (typep 1.0 'bit))
-				  (list (btt 0 'bit)
-				        (btt 1 'bit)
-				        (btt 2 'bit)
-				        (btt (car (list 1)) (car (list 'bit)))))
-				""").print()).isEqualTo("((T T NIL T) (T T NIL T) (T T NIL NIL NIL) (T T NIL T))");
-	}
-
-	@Test
 	void evalArrayPredicatesAndInBounds() {
 		// The array predicate trio and the bounds check without signaling: each
 		// predicate answers exactly what its typep specifier does, and
@@ -8078,9 +7936,6 @@ class LispEvaluatorTest {
 		assertThat(
 				eval("(typecase '(function bar) ((cons (eql function) (cons symbol null)) \"f\") (t \"?\"))").print())
 			.isEqualTo("\"f\"");
-		// A compound spelling of a non-numeric atomic type carries no range bounds: the
-		// base predicate alone.
-		assertThat(eval("(typep #'car '(function (t) t))").print()).isEqualTo("T");
 	}
 
 	@Test
@@ -8302,8 +8157,10 @@ class LispEvaluatorTest {
 				(list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				      (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				      (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				      (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals)))
-				""").print()).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
+				      (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))
+				      (handler-case (tp #'car '(function (t) t)) (error () :signals))
+				      (handler-case (typep 3 '(integer n)) (error () :signals)))
+				""").print()).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS :SIGNALS :SIGNALS)");
 		// A compound specifier headed by a PARAMETERIZED deftype is what the body
 		// computes for its arguments, literal or held in a value, through a chain
 		// (alist -> a plist instance); the typecase head used to be refused. The
@@ -23615,60 +23472,9 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void subtypepDecidesIntegerIntervals() {
-		// subtypep decides INTEGER INTERVALS: (unsigned-byte n), (signed-byte n),
-		// (integer lo hi), (mod n), bit and the unsized byte names each denote an
-		// interval, and one interval is a subtype of another exactly when it is
-		// contained -- literal or computed, identical on all four backends.
-		assertThat(
-				capture("""
-						(defun probe (a b) (subtypep a b))
-						(print (list (subtypep '(unsigned-byte 1) '(unsigned-byte 8)) (subtypep '(unsigned-byte 9) '(unsigned-byte 8))
-						             (subtypep '(signed-byte 5) '(signed-byte 8)) (subtypep '(integer 0 5) '(unsigned-byte 8))
-						             (subtypep 'bit '(unsigned-byte 8)) (subtypep '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						             (subtypep '(integer -1 5) '(unsigned-byte 8)) (subtypep '(mod 256) '(unsigned-byte 8))
-						             (subtypep '(unsigned-byte 8) '(integer 0 (256)))))
-						(print (list (probe '(unsigned-byte 1) '(unsigned-byte 8)) (probe '(unsigned-byte 9) '(unsigned-byte 8))
-						             (probe '(integer 0 5) '(signed-byte 8)) (probe 'bit '(integer 0 1))
-						             (probe '(signed-byte 8) 'unsigned-byte)
-						           (probe '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						           (probe '(integer 2 99) '(or (integer 0 1) (integer 100 200)))))
-						""")
-					.lines()
-					.map(String::strip)
-					.filter(l -> !l.isEmpty())
-					.collect(joining("\n")))
-			.isEqualTo("(T NIL T T T T NIL T T)\n(T NIL T T NIL T NIL)");
-	}
-
-	@Test
-	void subtypepAnswersCommonLispValidP() {
-		// subtypep's SECOND value: whether the answer is a DECISION. A t primary always
-		// is; a nil primary is only between two plain type NAMES, which the name lattice
-		// settles completely. A nil with a COMPOUND specifier on either side is "cannot
-		// tell" -- every compound rule here is sound but not complete, and claiming
-		// otherwise made 82 of the ANSI suite's SUBTYPEP.* tests red (they check the
-		// equivalence a pairwise nil cannot see). Identical on all four backends:
-		// JvmLispCompilerTest / WasmLispCompilerIntegrationTest carry the twins.
-		assertThat(evalMulti("(multiple-value-list (subtypep 'integer 'number))").print()).isEqualTo("(T T)");
-		assertThat(evalMulti("(multiple-value-list (subtypep 'number 'integer))").print()).isEqualTo("(NIL T)");
-		assertThat(evalMulti("(multiple-value-list (subtypep '(integer 0 10) 'integer))").print()).isEqualTo("(T T)");
-		// Undecided: the pairwise rules answer nil and the truth is t.
-		assertThat(evalMulti("(multiple-value-list (subtypep '(satisfies foo) 'integer))").print())
-			.isEqualTo("(NIL NIL)");
-		assertThat(evalMulti(
-				"(multiple-value-list (subtypep '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol)))")
-			.print()).isEqualTo("(NIL NIL)");
-		// COMPUTED specifiers take the same route.
-		assertThat(evalMulti("""
-				(defun probe (a b) (multiple-value-list (subtypep a b)))
-				(list (probe 'string 'sequence) (probe 'number 'integer) (probe '(member 1 2) 'integer))
-				""").print()).isEqualTo("((T T) (NIL T) (NIL NIL))");
-		// And it escapes a function return through %mv-spill like the other producers.
-		assertThat(evalMulti("""
-				(defun st (a b) (subtypep a b))
-				(multiple-value-list (st 'cons 'list))
-				""").print()).isEqualTo("(T T)");
+	void subtypepAnswersLiteralAndComputedSpecifiersAlike() {
+		assertThat(evalPrinted(am.ik.rontolisp.SubtypepFixture.PROGRAM))
+			.isEqualTo(am.ik.rontolisp.SubtypepFixture.EXPECTED);
 	}
 
 	@Test

@@ -10958,7 +10958,9 @@ public final class NoGcWasmCompiler implements LispCompiler {
 			case LispNames.ROTATEF -> LispMacroExpander.expandRotatef(cons);
 			case LispNames.DESTRUCTURING_BIND -> LispMacroExpander.expandDestructuringBind(cons);
 			case LispNames.PUSHNEW -> LispMacroExpander.expandPushnew(cons);
-			case LispNames.DEFTYPE -> LispMacroExpander.expandDeftype(cons);
+			// Nil for the name of the type, which no scalar is.
+			case LispNames.DEFTYPE ->
+				Objects.requireNonNullElse(LispMacroExpander.standardTypeRefusal(cons), LispNil.INSTANCE);
 			case LispNames.DEFINE_CONDITION -> LispMacroExpander.expandDefineCondition(cons);
 			case LispNames.DEFINE_SETF_EXPANDER -> LispMacroExpander.expandDefineSetfExpander(cons);
 			case LispNames.DEFINE_COMPILER_MACRO -> LispMacroExpander.expandDefineCompilerMacro(cons);

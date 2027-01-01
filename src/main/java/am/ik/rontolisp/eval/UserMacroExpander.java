@@ -3210,7 +3210,7 @@ public final class UserMacroExpander {
 				// Left for the walk, which answers the signal of its condition.
 				return definition;
 			}
-			LispCons replay = inside(this.binders, definition);
+			LispCons replay = inside(this.binders, definition, this.macroEval);
 			try {
 				this.macroEval.evalResolved(replay);
 			}
@@ -3255,7 +3255,7 @@ public final class UserMacroExpander {
 	 */
 	static LispCons inside(LispCons definition, LispEvaluator macroEval) {
 		CompiledAheadForms ahead = macroEval.compiledAheadForms();
-		return ahead == null ? definition : inside(ahead.binders(), definition);
+		return ahead == null ? definition : inside(ahead.binders(), definition, macroEval);
 	}
 
 	/**
@@ -3267,9 +3267,10 @@ public final class UserMacroExpander {
 	 * them.
 	 * @param binders the binding forms, outermost first
 	 * @param definition the definition
+	 * @param macroEval the macro-time evaluator, which expands what the body calls
 	 * @return the form to evaluate, the definition itself with nothing around it
 	 */
-	private static LispCons inside(List<LispCons> binders, LispCons definition) {
+	private static LispCons inside(List<LispCons> binders, LispCons definition, LispEvaluator macroEval) {
 		Set<String> hidden = new java.util.HashSet<>();
 		LispCons form = definition;
 		for (LispCons binder : binders.reversed()) {
@@ -3287,8 +3288,12 @@ public final class UserMacroExpander {
 				Set<String> dropped = new java.util.HashSet<>(hidden);
 				if (!symbolMacros) {
 					head = new LispSymbol(LispNames.LET_STAR);
-					assignedNames(LispMacroExpander.substituteSymbolMacrolets(
-							new LispCons(new LispSymbol(LispNames.PROGN), bindings.cdr())), dropped);
+					if (bindsConstant(bound)) {
+						assignedNames(
+								LispMacroExpander.substituteSymbolMacrolets(
+										new LispCons(new LispSymbol(LispNames.PROGN), bindings.cdr())),
+								macroEval, dropped);
+					}
 				}
 				List<LispVal> kept = new ArrayList<>();
 				for (LispVal node = bound; node instanceof LispCons cell; node = cell.cdr()) {
@@ -3309,6 +3314,15 @@ public final class UserMacroExpander {
 		return form;
 	}
 
+	private static boolean bindsConstant(LispVal bindings) {
+		for (LispVal node = bindings; node instanceof LispCons cell; node = cell.cdr()) {
+			if (isConstantBinding(cell.car())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// Whether the init of a let's binding is a constant: a self-evaluating atom, a quoted
 	// datum, or none.
 	private static boolean isConstantBinding(LispVal binding) {
@@ -3316,9 +3330,11 @@ public final class UserMacroExpander {
 				&& (!(pair.cdr() instanceof LispCons init) || isConstantInit(init.car()));
 	}
 
-	// Every variable an assignment form of the form stores into, scope-blind. What is
-	// quoted, a macro's template among it, assigns nothing here.
-	private static void assignedNames(LispVal form, Set<String> out) {
+	// Every variable an assignment form of the form stores into, scope-blind. A macro
+	// call is read by its expansion. What is quoted, a macro's template among it, assigns
+	// nothing, but a macrolet's macros are not the walk's yet: every name their
+	// definitions hold counts.
+	private static void assignedNames(LispVal form, LispEvaluator macroEval, Set<String> out) {
 		if (!(form instanceof LispCons cons)) {
 			return;
 		}
@@ -3326,13 +3342,42 @@ public final class UserMacroExpander {
 			if (LispNames.isQuote(head.name())) {
 				return;
 			}
+			if (cons.isProperList() && isMacroInWalk(head.name(), macroEval)) {
+				assignedNames(expansionToRead(cons, macroEval), macroEval, out);
+				return;
+			}
+			if (isOperator(cons, LispNames.MACROLET) && cons.cdr() instanceof LispCons definitions) {
+				symbolNames(definitions.car(), out);
+			}
 			if (cons.isProperList() && AssignedVariables.writes(head.name(), false)) {
 				AssignedVariables.places(head.name(), cons.toList())
 					.forEach(place -> AssignedVariables.collectPlace(place, out));
 			}
 		}
 		for (LispVal node = cons; node instanceof LispCons cell; node = cell.cdr()) {
-			assignedNames(cell.car(), out);
+			assignedNames(cell.car(), macroEval, out);
+		}
+	}
+
+	// The expansion of a call the walk has yet to come to, which is where a failure is
+	// reported: here the arguments stand for an expansion that fails.
+	private static LispVal expansionToRead(LispCons call, LispEvaluator macroEval) {
+		try {
+			return expandUserMacro(call, macroEval);
+		}
+		catch (RuntimeException ex) {
+			return call.cdr();
+		}
+	}
+
+	private static void symbolNames(LispVal form, Set<String> out) {
+		for (LispVal node = form; node instanceof LispCons cell; node = cell.cdr()) {
+			if (cell.car() instanceof LispSymbol symbol) {
+				out.add(symbol.name());
+			}
+			else {
+				symbolNames(cell.car(), out);
+			}
 		}
 	}
 

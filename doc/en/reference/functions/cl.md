@@ -351,7 +351,7 @@ page.
 | `imagpart` | `(imagpart #c(1 2))`, `(imagpart 5.5)` | `2`, `0.0` (a real answers zero, float zero for a float) |
 | `conjugate` | `(conjugate #c(1 2))` | `#C(1 -2)` (a real answers itself) |
 | `phase` | `(phase 5)`, `(phase -5)` | `0.0`, pi (the angle in the complex plane, always a float) |
-| `upgraded-complex-part-type` | `(upgraded-complex-part-type 'integer)` | `INTEGER` (a real-subtype name answers itself; a compound real specifier answers its head) |
+| `upgraded-complex-part-type` | `(upgraded-complex-part-type 'integer)` | `INTEGER` (a subtype of `real` answers itself) |
 | `logand` | `(logand 12 10)`, `(logand 12 10 6)` | `8`, `0` (variadic bitwise AND; `(logand)` is `-1`) |
 | `logior` | `(logior 12 10)`, `(logior 1 2 4 8)` | `14`, `15` (variadic bitwise inclusive OR; `(logior)` is `0`) |
 | `logxor` | `(logxor 12 10)` | `6` (variadic bitwise exclusive OR; `(logxor)` is `0`) |
@@ -415,7 +415,7 @@ page.
 | `vector-push` | `(vector-push x v)` | Store `x` at the fill pointer and return the index, or `nil` when full |
 | `vector-pop` | `(vector-pop v)` | Decrement the fill pointer and return the element it passed |
 | `vector-push-extend` | `(vector-push-extend x v &optional ext)` | Like `vector-push` but grows the vector when full |
-| `subtypep` | `(subtypep 'integer 'number)` | `t` -- the built-in type lattice plus `defclass`/condition hierarchies; a single value, unknown pairs answer `nil`; the compilers fold literal specifiers at compile time |
+| `subtypep` | `(subtypep 'integer 'number)` | `t` -- the built-in type lattice plus `defclass`/condition hierarchies; the second value tells whether the first is a decision; the compilers fold literal specifiers at compile time |
 | `mask-field` | `(mask-field (byte 4 4) 255)` | `240` -- the `ldb` field left in its original position |
 | `deposit-field` | `(deposit-field 0 (byte 4 0) 255)`, `(deposit-field 5 (byte 4 4) 0)` | `240`, `0` -- replace the byte field with `newbyte`'s bits at that field (unlike `dpb`'s low bits) |
 | `ldb-test` | `(ldb-test (byte 4 4) 255)`, `(ldb-test (byte 4 4) 15)` | `T`, `NIL` -- whether any bit of the byte field is set |

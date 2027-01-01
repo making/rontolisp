@@ -35,7 +35,7 @@
 *mode* ; => :HTML5
 ```
 
-標準のアクセサにも、新しい値を先頭の引数に取る `(setf name)` 関数があります: `car` をはじめとするすべての `c...r`、`first` から `tenth`、`rest`、`nth`、`elt`、`aref`、`svref`、`row-major-aref`、`char`、`schar`、`bit`、`sbit`、`fill-pointer`、`gethash`、`get`、`slot-value`、`symbol-value`、`symbol-plist`、`symbol-function`、`fdefinition`、`macro-function`、`compiler-macro-function`、`find-class`、`class-name`、`documentation`、`readtable-case`、`logical-pathname-translations`。
+標準のアクセサにも、新しい値を先頭の引数に取る `(setf name)` 関数があります: `car` をはじめとするすべての `c...r`、`first` から `tenth`、`rest`、`nth`、`elt`、`aref`、`svref`、`row-major-aref`、`char`、`schar`、`bit`、`sbit`、`fill-pointer`、`gethash`、`get`、`slot-value`、`symbol-value`、`symbol-plist`、`symbol-function`、`fdefinition`、`macro-function`、`compiler-macro-function`、`find-class`、`class-name`、`documentation`、`readtable-case`、`logical-pathname-translations`。このうち `class-name` と `documentation` のものは総称関数です: プログラムが `(setf class-name)` や `(setf documentation)` に定義したメソッドは、その場所への `setf` でも動きます。
 
 ```lisp
 (let ((v (vector 1 2 3)))
