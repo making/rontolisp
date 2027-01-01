@@ -1,8 +1,10 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
@@ -15,6 +17,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.SymbolCensus;
 
 import org.jspecify.annotations.Nullable;
 
@@ -93,6 +96,8 @@ public final class NestedDefunRedefinition {
 		rejectVariableCollision(program, variableHeld);
 		rejectExportCollision(program, redefined, "redefined by a nested defun");
 		Set<String> forwarders = LispMacroExpander.symbolFunctionForwarderNames(program);
+		Set<String> traced = TracedFunctions.names(SymbolCensus.of(program));
+		Map<String, Integer> ordinals = new HashMap<>();
 		List<LispVal> rewritten = new ArrayList<>(program.size() + redefined.size());
 		for (LispVal expr : program) {
 			String name = topLevelDefunName(expr);
@@ -104,12 +109,13 @@ public final class NestedDefunRedefinition {
 			if (inNamespace && forwarders.contains(name)) {
 				continue;
 			}
+			int ordinal = ordinals.merge(name, 1, Integer::sum);
 			if (inNamespace) {
-				renameAndInstall((LispCons) expr, name, 1, rewritten, false);
+				renameAndInstall((LispCons) expr, name, ordinal, rewritten, false, traced.contains(name));
 				continue;
 			}
 			LispCons defun = (LispCons) expr;
-			String internal = MintedName.DEFINITION.of(name, 1);
+			String internal = MintedName.DEFINITION.of(name, ordinal);
 			rewritten.add(renamed(defun, internal));
 			rewritten.add(SourceProvenance.inherit(defun, assignFunctionValue(name, internal)));
 		}
@@ -127,10 +133,12 @@ public final class NestedDefunRedefinition {
 	 * @param out the program being built
 	 * @param metaobject whether the name can hold a generic function metaobject, which
 	 * the installation then leaves there ({@link #unlessMetaobject})
+	 * @param traced whether the program traces the name
 	 */
-	static void renameAndInstall(LispCons defun, String name, int ordinal, List<LispVal> out, boolean metaobject) {
+	static void renameAndInstall(LispCons defun, String name, int ordinal, List<LispVal> out, boolean metaobject,
+			boolean traced) {
 		out.add(renamed(defun, MintedName.DEFINITION.of(name, ordinal)));
-		out.add(install(defun, name, ordinal, metaobject));
+		out.add(install(defun, name, ordinal, metaobject, traced));
 	}
 
 	/**
@@ -140,11 +148,19 @@ public final class NestedDefunRedefinition {
 	 * @param name the function's name
 	 * @param ordinal which top-level definition of the name it installs, from 1
 	 * @param metaobject whether the name can hold a generic function metaobject
+	 * @param traced whether the program traces the name
 	 * @return the form
 	 */
-	static LispVal install(LispCons at, String name, int ordinal, boolean metaobject) {
-		return SourceProvenance.inherit(at, unlessMetaobject(name,
-				installFunctionValue(name, MintedName.DEFINITION.of(name, ordinal)), metaobject));
+	static LispVal install(LispCons at, String name, int ordinal, boolean metaobject, boolean traced) {
+		LispVal function = new LispCons(new LispSymbol(LispNames.FUNCTION),
+				new LispCons(new LispSymbol(MintedName.DEFINITION.of(name, ordinal)), LispNil.INSTANCE));
+		if (traced && metaobject) {
+			// The metaobject stays behind the wrapper, which is the name's function.
+			LispVal held = call(LispNames.GF_METAOBJECT_INTERNAL, quoted(name));
+			return SourceProvenance.inherit(at, TracedFunctions.define(name, call(LispNames.OR, held, function), true));
+		}
+		return SourceProvenance.inherit(at,
+				unlessMetaobject(name, TracedFunctions.define(name, function, traced), metaobject));
 	}
 
 	/**
@@ -160,11 +176,7 @@ public final class NestedDefunRedefinition {
 		if (!metaobject) {
 			return form;
 		}
-		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
-		LispVal installed = new LispCons(new LispSymbol(LispNames.GF_INSTALLED_P_INTERNAL),
-				new LispCons(quotedName, LispNil.INSTANCE));
-		return new LispCons(new LispSymbol(LispNames.IF),
-				new LispCons(installed, new LispCons(LispNil.INSTANCE, new LispCons(form, LispNil.INSTANCE))));
+		return call(LispNames.IF, call(LispNames.GF_INSTALLED_P_INTERNAL, quoted(name)), LispNil.INSTANCE, form);
 	}
 
 	private static LispVal renamed(LispCons defun, String internal) {
@@ -229,13 +241,16 @@ public final class NestedDefunRedefinition {
 		}
 	}
 
-	/** {@code (%set-symbol-function 'name (function internal))}. */
-	private static LispCons installFunctionValue(String name, String internal) {
-		LispVal functionForm = new LispCons(new LispSymbol(LispNames.FUNCTION),
-				new LispCons(new LispSymbol(internal), LispNil.INSTANCE));
-		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
-		return new LispCons(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL),
-				new LispCons(quotedName, new LispCons(functionForm, LispNil.INSTANCE)));
+	private static LispVal quoted(String name) {
+		return new LispCons(ReaderSymbols.QUOTE, new LispCons(new LispSymbol(name), LispNil.INSTANCE));
+	}
+
+	private static LispCons call(String operator, LispVal... arguments) {
+		LispVal rest = LispNil.INSTANCE;
+		for (int i = arguments.length - 1; i >= 0; i--) {
+			rest = new LispCons(arguments[i], rest);
+		}
+		return new LispCons(new LispSymbol(operator), rest);
 	}
 
 	/** {@code (setq name (function internal))}. */

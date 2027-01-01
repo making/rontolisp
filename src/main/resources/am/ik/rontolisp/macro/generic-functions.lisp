@@ -32,6 +32,17 @@
 ;; generic, and (METHOD . t) for one added where there may be such a compiled method.
 (defvar %gf-runtime-method-table% nil)
 
+;; What the run-time dispatch answered (%gf-effective-method): a tree whose cells are
+;; (key . cells), the generic function's key under the root and each required argument's
+;; %gf-argument-key under the one before it, and of the last (key . function). A change of
+;; what a dispatch depends on leaves the tree behind (%gf-forget), so a call that read
+;; something before the change stores what it computed from it where no later call looks.
+(defvar %gf-effective-methods% nil)
+
+;; A new object for every test that tells two arguments of one %gf-argument-key apart: what
+;; was computed meanwhile is not remembered.
+(defvar %gf-by-value% nil)
+
 ;; Generic function key -> (class method-class lambda-list name) of a defgeneric
 ;; that named its metaobject classes.
 (defvar %gf-declarations% nil)
@@ -52,18 +63,17 @@
           (setq out (cons parameter out))))
     (reverse out)))
 
+(defun %gf-row (key table) (assoc key table :test #'equal))
+
 (defun %gf-key (name)
   (if (consp name) (%setf-function-symbol (car (cdr name))) name))
 
 (defun %gf-runtime-methods (key)
   ;; What every dispatcher asks first, the generic's row (key element...): nil keeps
   ;; the compiled dispatch.
-  (if %gf-runtime-method-table%
-      (assoc key %gf-runtime-method-table% :test #'equal)
-      nil))
+  (if %gf-runtime-method-table% (%gf-row key %gf-runtime-method-table%) nil))
 
-(defun %gf-metaobject (name)
-  (cdr (assoc (%gf-key name) %gf-metaobjects% :test #'equal)))
+(defun %gf-metaobject (name) (cdr (%gf-row (%gf-key name) %gf-metaobjects%)))
 
 (defun %gf-installed-p (name)
   ;; Whether the name's function is its metaobject: a definition of the generic
@@ -82,20 +92,24 @@
 (defun %gf-class-designator (designator)
   (if (symbolp designator) (find-class designator) designator))
 
-(defun %gf-invoke (gf args)
-  ;; The function of a generic function metaobject: the compiled dispatcher of a
-  ;; generic the program defines (which consults the run-time methods itself),
-  ;; else the run-time methods alone.
-  (let ((static (slot-value gf '%static)))
-    (if static
-        (apply static args)
-        (let ((entries
-               (%gf-applicable nil
-                (%gf-runtime-methods (%gf-key (slot-value gf 'name))) args
-                (%gf-precedence-indexes gf))))
-          (if entries
-              (%dynamic-dispatch entries args)
-              (%gf-no-applicable-method (slot-value gf 'name) args))))))
+(defun %gf-invoke (gf key args)
+  ;; The function of the metaobject of a generic made at run time, over its run-time
+  ;; methods alone.
+  (let* ((method (car (cdr (%gf-runtime-methods key))))
+         (found
+          (if method
+              ;; A method has a specializer per required parameter.
+              (%gf-remembered key args
+               (nthcdr (length (slot-value method 'specializers)) args))
+              nil))
+         (function
+          (if (consp found)
+              (%gf-effective-method found key args nil
+                                    (%gf-precedence-indexes gf))
+              found)))
+    (if function
+        (apply (the rontolisp::%function function) args)
+        (%gf-no-applicable-method (slot-value gf 'name) args))))
 
 (defun %gf-no-applicable-method (name args)
   (error "There is no applicable method for the generic function ~S when called with arguments ~S."
@@ -118,8 +132,9 @@
         nil
         (setf (slot-value gf 'method-class) (find-class 'standard-method)))
     (setf (slot-value gf '%static) static)
-    ;; The funcallable instance's function (LispLayout.FUNCALLABLE_CELL).
-    (%obj-set gf -2 (lambda (&rest args) (%gf-invoke gf args)))
+    ;; The funcallable instance's function (LispLayout.FUNCALLABLE_CELL). The compiled
+    ;; dispatcher of a generic the program defines consults the run-time methods itself.
+    (%obj-set gf -2 (or static (lambda (&rest args) (%gf-invoke gf key args))))
     (setq %gf-metaobjects% (cons (cons key gf) %gf-metaobjects%))
     (setf (fdefinition key) gf)
     gf))
@@ -207,14 +222,16 @@
 ;; the compiled chain, called on the arguments.
 (defun %gf-call-method (method args next-methods)
   (if (functionp method)
-      (apply method args)
-      (funcall (slot-value method 'function) args next-methods)))
+      (apply (the rontolisp::%function method) args)
+      (funcall (the rontolisp::%function (slot-value method 'function)) args
+               next-methods)))
 
 (defun %gf-next-method (next)
   ;; The rest of the effective method as a method metaobject, the next methods'
   ;; element type a method function may take apart (method-function).
   (make-instance 'standard-method
-                 :function (lambda (args next-methods) (apply next args))))
+                 :function (lambda (args next-methods)
+                             (apply (the rontolisp::%function next) args))))
 
 (defun %gf-call-next (next-methods args cnm-args)
   (if next-methods
@@ -255,7 +272,7 @@
   ;; The method function of a method a defmethod defined: its compiled body
   ;; takes its next method first.
   (lambda (args next-methods)
-    (apply function
+    (apply (the rontolisp::%function function)
            (if next-methods
                (lambda (&rest next-args)
                  (%gf-call-method (car next-methods) next-args
@@ -269,8 +286,46 @@
 (defun %gf-specializer-key (specializer arg)
   (if (typep specializer 'closer-mop:eql-specializer)
       (let ((object (slot-value specializer 'object)))
+        (setq %gf-by-value% (list nil))
         (if (if (symbolp object) (equal arg object) (eql arg object)) 0 nil))
       (%class-key arg specializer)))
+
+;; Built-in class name -> its static rank (LispMacroExpander.specializerRank),
+;; set by the generic-function protocol, whose run-time methods may name one.
+(defvar %class-key-ranks% nil)
+
+(defun %instance-cpl (x)
+  ;; The class precedence list of an instance's class, computed over the class
+  ;; metaobjects; nil for a value that is no instance.
+  (if (%obj-is x '|%class-%DYNAMIC-OBJECT%|)
+      (%obj-ref x 1)
+      (if (%obj-p x)
+          (let ((class (class-of x)))
+            (if (%obj-p class) (%dynamic-cpl class) nil))
+          nil)))
+
+(defun %class-key (instance class)
+  ;; The precedence key of a class specializer for any argument, on the scale of
+  ;; %dynamic-class-key: 10000 plus the class's position in the argument's class
+  ;; precedence list, the static rank times 1000 for a built-in class the
+  ;; argument is of (t: 1000000), nil when the class does not apply.
+  (let* ((name (slot-value class 'name))
+         (position
+          (if (member name '(t standard-object structure-object))
+              nil
+              (let ((cpl (%instance-cpl instance)))
+                (if cpl (position class cpl :test #'eq) nil)))))
+    (cond (position (+ 10000 position))
+          ((eq name t) 1000000)
+          (t
+           ;; A vector is an array to %class-designator, a fixnum an integer.
+           (if (typep class 'built-in-class)
+               (setq %gf-by-value% (list nil))
+               nil)
+           (if (typep instance class)
+               (let ((rank (%gf-row name %class-key-ranks%)))
+                 (* 1000 (if rank (cdr rank) 220)))
+               nil)))))
 
 (defun %gf-precedence-indexes (gf)
   ;; The required parameters' indexes in the generic's argument precedence order,
@@ -291,9 +346,10 @@
           nil))
     (if applicable
         (cons (car (slot-value method 'qualifiers))
-              (cons (lambda (next &rest call-args)
-                      (funcall (slot-value method 'function) call-args
-                               (if next (list (%gf-next-method next)) nil)))
+              (cons (let ((function (slot-value method 'function)))
+                      (lambda (next &rest call-args)
+                        (funcall (the rontolisp::%function function) call-args
+                                 (if next (list (%gf-next-method next)) nil))))
                     (let ((keys (reverse keys)))
                       ;; The order %dynamic-dispatch compares the keys in.
                       (if order
@@ -333,48 +389,103 @@
     (or (%dynamic-applicable (cdr found))
         ;; The compiled dispatch would still call what is out.
         (if (car found)
-            (list
-             (list nil
-                   (lambda (next &rest call-args)
-                     (%gf-no-applicable-method (car row) call-args))))
+            (progn
+              (setq %gf-by-value% (list nil))
+              (list
+               (list nil
+                     (lambda (next &rest call-args)
+                       (%gf-no-applicable-method (car row) call-args)))))
             nil))))
+
+(defun %gf-argument-key (argument)
+  ;; What the class specializers ask of an argument: the precedence list of a run-time
+  ;; class's instance, as it was allocated with it, else the designator of its class.
+  (if (%obj-is argument '|%class-%DYNAMIC-OBJECT%|)
+      (%obj-ref argument 1)
+      (%class-designator argument)))
+
+(defun %gf-forget ()
+  ;; After every change of what a dispatch depends on: the run-time methods, the methods a
+  ;; program defines while it runs, a class's precedence list.
+  (setq %gf-effective-methods% (list nil)))
+
+#+rontolisp-reinitializes-instances
+(defmethod reinitialize-instance :after
+    ((gf standard-generic-function) &rest initargs)
+  ;; A generic made at run time has its argument precedence order from here.
+  (%gf-forget))
+
+(defun %gf-remembered (key args rest)
+  ;; The function %gf-effective-method answered for a call of the generic KEY whose
+  ;; required arguments, those ahead of REST, are like those of ARGS, or the cell for it
+  ;; where there is none. Another thread may store beside this one: a cell is lost at
+  ;; most.
+  (let ((cell (or %gf-effective-methods% (%gf-forget))))
+    (loop
+      (let ((next (%gf-row key (cdr cell))))
+        (if next
+            nil
+            (progn
+              (setq next (list key))
+              (setf (cdr cell) (cons next (cdr cell)))))
+        (setq cell next))
+      (if (eq args rest) (return (or (cdr cell) cell)) nil)
+      (setq key (%gf-argument-key (car args)))
+      (setq args (cdr args)))))
+
+(defun %gf-effective-method (cell key args entries order)
+  ;; The function a call of the generic KEY applies to ARGS, over the compiled methods'
+  ;; ENTRIES and the run-time methods, nil where the compiled dispatch answers. CELL is
+  ;; what %gf-remembered answered ahead of ENTRIES, nil for a generic whose compiled
+  ;; methods ask more of an argument than its %gf-argument-key.
+  (let* ((by-value %gf-by-value%)
+         (applicable
+          (%gf-applicable entries (%gf-runtime-methods key) args order))
+         (function (%dynamic-effective-method applicable nil)))
+    (if (and cell (eq by-value %gf-by-value%)) (setf (cdr cell) function) nil)
+    function))
 
 (defun %gf-combine (name function methods args)
   ;; The operator of a short-form method combination over the METHODS' values:
   ;; FUNCTION takes them all, while and, or and progn (NAME, no FUNCTION) take one
   ;; after the other and answer all the values of the last.
-  (cond (function (apply function
-                   (mapcar (lambda (method) (apply method nil args)) methods)))
+  (cond (function (apply (the rontolisp::%function function)
+                         (mapcar (lambda (method)
+                                   (apply (the rontolisp::%function method) nil
+                                          args)) methods)))
         ((cdr methods)
-         (let ((value (apply (car methods) nil args)))
+         (let ((value
+                (apply (the rontolisp::%function (car methods)) nil args)))
            (if (if value (eq name 'or) (eq name 'and))
                value
                (%gf-combine name nil (cdr methods) args))))
-        (t (apply (car methods) nil args))))
+        (t (apply (the rontolisp::%function (car methods)) nil args))))
 
 (defun %gf-short-form-dispatch
     (entries row args order key name function most-specific-last)
   ;; A call of the generic KEY, whose method combination is the short form NAME: the
   ;; operator over every applicable method NAME qualifies, inside the :around methods.
-  (let ((arounds nil) (methods nil))
-    ;; Both collect least specific first.
-    (dolist (entry
-             (stable-sort
-              (remove nil (cdr (%gf-entries entries row args order)))
-              #'%dynamic-more-specific-p))
-      (cond
-       ((eq (car entry) :around)
-        (setq arounds (cons (car (cdr entry)) arounds)))
-       ((eq (car entry) name) (setq methods (cons (car (cdr entry)) methods)))
-       (t (error "~S: a method of the ~S method combination has the qualifier ~S or :AROUND, not ~S."
-                 key name name (car entry)))))
+  (let ((sorted (%dynamic-sorted (cdr (%gf-entries entries row args order))))
+        (methods nil))
+    (loop while (and sorted (not (eq (car (car sorted)) :around)))
+          do
+            (let ((entry (car sorted)))
+              (if (eq (car entry) name)
+                  (setq methods (cons (car (cdr entry)) methods))
+                  (error "~S: a method of the ~S method combination has the qualifier ~S or :AROUND, not ~S."
+                         key name name (car entry)))
+              (setq sorted (cdr sorted))))
     (cond (methods
-           (let ((methods (if most-specific-last methods (reverse methods))))
-             (apply (%dynamic-chain (reverse arounds)
-                                    (lambda (&rest call-args)
-                                      (%gf-combine name function methods
-                                                   call-args))) args)))
-          (arounds (error "No applicable primary method: ~S" key))
+           ;; Most specific first so far.
+           (if most-specific-last (setq methods (reverse methods)) nil)
+           (apply (the rontolisp::%function
+                       (%dynamic-effective-method sorted
+                                                  (lambda (&rest call-args)
+                                                    (%gf-combine name function
+                                                                 methods
+                                                                 call-args))))
+                  args))
+          (sorted (error "No applicable primary method: ~S" key))
           (t (%gf-no-applicable-method key args)))))
 
 (defun %gf-same-specializers-p (a b)
@@ -410,7 +521,8 @@
   (setq %gf-runtime-method-table%
         (append (if elements (list (cons key elements)) nil)
                 (remove (%gf-runtime-methods key) %gf-runtime-method-table%
-                        :test #'eq))))
+                        :test #'eq)))
+  (%gf-forget))
 
 (defun %gf-row-without (key qualifiers specializers)
   ;; The elements of the row but for what it says of the qualifiers and specializers.
@@ -690,13 +802,14 @@
           (if (car (cdr static))
               (car (cdr static))
               (if generic (%gf-precedence-indexes generic) nil)))
-         (entries nil))
-    (dolist (method (%gf-methods generic static))
-      (let ((entry (%gf-runtime-entry method arguments order)))
-        (if entry (setq entries (cons (cons method entry) entries)) nil)))
-    (mapcar #'car
-            (stable-sort (reverse entries)
-             (lambda (a b) (%dynamic-more-specific-p (cdr a) (cdr b)))))))
+         (sorted
+          (%dynamic-sorted
+           (mapcar (lambda (method)
+                     (let ((entry (%gf-runtime-entry method arguments order)))
+                       ;; The method is for its qualifier, which orders nothing here.
+                       (if entry (cons method (cdr entry)) nil)))
+                   (%gf-methods generic static)))))
+    (reverse (mapcar #'car sorted))))
 
 (defun closer-mop:ensure-method (gf lambda-expression &key method-class
                                     (qualifiers nil)

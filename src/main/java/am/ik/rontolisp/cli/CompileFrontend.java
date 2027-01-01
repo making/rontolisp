@@ -1246,7 +1246,7 @@ final class CompileFrontend {
 		UserMacroRows[] macros = { UserMacroRows.NONE };
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
-		expanded = ImplementationNameRead.read(expanded);
+		expanded = ImplementationNameRead.read(EvalReferences.placed(expanded, macros[0]));
 		if (wasm && noWasi && !noGc) {
 			// A module without WASI opens no file: what the body of a with-open-file
 			// alone
@@ -1396,7 +1396,8 @@ final class CompileFrontend {
 		List<LispVal> spliced = terminal.resolve(PrettyPrinterLibrary
 			.process(LispPreludeLibrary.process(terminal.seed(zoned), features, preludeFunctions)));
 		List<LispVal> program = UnreadCharLibrary.process(
-				WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary.process(spliced, input.linked()))),
+				WitLibrary
+					.process(UsocketLibrary.process(GrayStreamsLibrary.process(spliced, input.linked()), features)),
 				input.linked());
 		// uiop:getenv on the --component path is environment.lisp over a wit-imported
 		// wasi:cli/environment@0.3.0 -- bound FROM the fixed import block on the base /

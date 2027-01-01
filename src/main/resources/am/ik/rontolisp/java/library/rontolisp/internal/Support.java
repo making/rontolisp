@@ -571,10 +571,10 @@ public final class Support {
         return value;
     }
 
-    public static String join(String delimiter, Iterable<?> elements) {
+    public static String join(String delimiter, Iterable<? extends CharSequence> elements) {
         StringBuilder text = new StringBuilder();
         boolean first = true;
-        for (Object element : elements) {
+        for (CharSequence element : elements) {
             if (!first) {
                 text.append(delimiter);
             }

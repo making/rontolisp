@@ -202,7 +202,8 @@ Caused by: " (%substring line 27 (length line)))
 ;; outside an array, a structure's accessor, an array's element or a string's character
 ;; read on NIL, which is null, a value of another class used or called -- else nil. A
 ;; call of what is no function names neither a datum nor a type; one of a Boolean, which
-;; is a symbol, is of an undefined function.
+;; is a symbol, is of an undefined function; one of a function that takes another number
+;; of arguments, a lambda of another interface, is a program error by its text.
 (defun rontolisp::%java-host-text (condition)
   (cond ((typep condition 'division-by-zero)
          "java.lang.ArithmeticException: / by zero")
@@ -214,12 +215,23 @@ Caused by: " (%substring line 27 (length line)))
                        (type-error-expected-type condition))
                   "java.lang.NullPointerException")
                  (t "java.lang.ClassCastException"))))
-        ;; the condition named, a module of Java alone would hold it
+        ;; the conditions named, a module of Java alone would hold them
         #-rontolisp-java-alone
         ((and (typep condition 'undefined-function)
               (rontolisp::%java-boolean-p (cell-error-name condition)))
          "java.lang.ClassCastException")
+        #-rontolisp-java-alone
+        ((and (typep condition 'program-error)
+              (rontolisp::%java-count-report-p
+               (rontolisp::%java-condition-text condition)))
+         "java.lang.ClassCastException")
         (t nil)))
+
+;; Whether the text of an error is the host's of a function called with a number of
+;; arguments it does not take (ClosRegistry.ARITY_MESSAGE_PREFIX).
+#-rontolisp-java-alone
+(defun rontolisp::%java-count-report-p (text)
+  (eql (rontolisp::%java-text-at "Function expects " text) 0))
 
 ;; The same failures of a module whose program is Java alone, which signals them itself
 ;; where its code meets them (LispNames.RAW_FAILURE_INTERNAL): no condition is built and
@@ -300,7 +312,8 @@ Caused by: " (%substring line 27 (length line)))
                (eql
                 (rontolisp::%java-text-at "The function T is undefined" text) 0)
                (eql (rontolisp::%java-text-at "The function :FALSE is undefined"
-                                              text) 0))
+                                              text) 0)
+               (rontolisp::%java-count-report-p text))
            "java.lang.ClassCastException")
           (t nil))))
 
@@ -551,6 +564,14 @@ Caused by: " (%substring line 27 (length line)))
               (car (cdr (rontolisp::%java-array-class x nil))))))
         (t (rontolisp::%java-identity-string x
             (rontolisp::%java-structure-name x)))))
+
+;; A String as a text it is joined to takes it.
+(defun rontolisp::%java-string-text (x) (if x x "null"))
+
+;; The text of a value that is a String or a StringBuilder: of a type whose other values
+;; are instances of classes of Java source.
+(defun rontolisp::%java-sequence-string (x)
+  (if (simple-string-p x) x (rontolisp::%java-sb-string x)))
 
 ;; The class name of a value no class of the program answers for.
 (defun rontolisp::%java-class-name (x qualified)
@@ -1946,7 +1967,7 @@ Caused by: " (%substring line 27 (length line)))
                (t (rontolisp::%java-unicode-digit code)))))
     (if (and value (>= radix 2) (<= radix 36) (< value radix)) value -1)))
 
-;; An ASCII digit's value, or nil: what a number's text and a format's control read.
+;; An ASCII digit's value, or nil: what a number's text reads.
 (defun rontolisp::%java-ascii-digit (c)
   (let ((code (char-code c)))
     (if (and (>= code 48) (<= code 57)) (- code 48) nil)))
@@ -3260,13 +3281,17 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; %x, %X and %o of the DIGITS of a number.
 (defun rontolisp::%java-format-radix (digits conversion flags width)
+  (declare (type (signed-byte 32) width))
   (let ((octal (char= conversion #\o))
         (zeros (rontolisp::%java-find-char #\0 flags 0)))
     (if (rontolisp::%java-find-char #\# flags 0)
         (progn
           ;; the zeros of a width stand after the 0x
           (if (and zeros (not octal))
-              (setq digits (rontolisp::%java-pad digits (- width 2) nil "0")))
+              (setq digits
+                    (rontolisp::%java-pad digits
+                                          (%mask-signed-field 32 (- width 2))
+                                          nil "0")))
           (setq digits
                 (%string-concat
                  (cond (octal "0") ((char= conversion #\X) "0X") (t "0x"))
@@ -3617,25 +3642,30 @@ Caused by: " (%substring line 27 (length line)))
             (setq j k)
             (if (and (char= (char ended j) #\.)
                      (or (not checked)
-                         (rontolisp::%java-ascii-digit (char ended (+ j 1)))))
+                         (char<= #\0
+                                 (char ended (%mask-signed-field 32 (+ j 1)))
+                                 #\9)))
                 (progn
-                  (setq k (rontolisp::%java-format-digits ended (+ j 1)))
-                  (setq precision
-                        (rontolisp::%java-format-number ended (+ j 1) k))
+                  (setq j (%mask-signed-field 32 (+ j 1)))
+                  (setq k (rontolisp::%java-format-digits ended j))
+                  (setq precision (rontolisp::%java-format-number ended j k))
                   (setq j k)))
             (if (and (or (char= (char ended j) #\t) (char= (char ended j) #\T))
                      (or (not checked)
-                         (rontolisp::%java-format-letter (char ended (+ j 1)))))
+                         (rontolisp::%java-format-letter
+                          (char ended (%mask-signed-field 32 (+ j 1))))))
                 (progn
-                  (setq suffix (char ended (+ j 1)))
-                  (setq j (%mask-signed-field 32 (+ j 1)))))
+                  (setq j (%mask-signed-field 32 (+ j 1)))
+                  (setq suffix (char ended j))))
             (if (and checked (not writing))
                 (progn
                   (if (not (rontolisp::%java-format-letter (char ended j)))
                       (rontolisp::%java-format-unknown
                        (rontolisp::%java-char-string
                         (char-code
-                         (char ended (+ (the (signed-byte 32) at) 1))))))
+                         (char ended
+                               (%mask-signed-field 32
+                                (+ (the (signed-byte 32) at) 1)))))))
                   (if (= index -2)
                       (rontolisp::%java-raise
                        "java.util.IllegalFormatArgumentIndexException"
@@ -3658,7 +3688,8 @@ Caused by: " (%substring line 27 (length line)))
                        "java.util.IllegalFormatPrecisionException"
                        "-2147483648"))))
             (if (rontolisp::%java-find-char #\< flags 0) (setq index 0))
-            (let ((conversion (char ended (if suffix (- j 1) j))))
+            (let ((conversion
+                   (char ended (if suffix (%mask-signed-field 32 (- j 1)) j))))
               (setq j (%mask-signed-field 32 (+ j 1)))
               (if (or (not checked) writing)
                   (let ((piece nil))
@@ -3678,7 +3709,8 @@ Caused by: " (%substring line 27 (length line)))
                           (t
                            (if (/= index 0)
                                (if (> index 0)
-                                   (setq place (- index 1))
+                                   (setq place
+                                         (%mask-signed-field 32 (- index 1)))
                                    (progn
                                      (setq place next)
                                      (setq next
@@ -3713,12 +3745,12 @@ Caused by: " (%substring line 27 (length line)))
                                        conversion suffix))
                                      (%string-concat "Format specifier '%"
                                                      (%substring control
-                                                                 (if (= index 0)
-                                                                     from
-                                                                     (+ (the (signed-byte
-                                                                              32)
-                                                                             at)
-                                                                        1)) j)))
+                                                      (if (= index 0)
+                                                          from
+                                                          (%mask-signed-field 32
+                                                           (+ (the
+                                                               (signed-byte 32)
+                                                               at) 1))) j)))
                                  "'")))))
                     (if sink
                         (funcall sink out piece 0 -1)
@@ -3970,7 +4002,7 @@ Caused by: " (%substring line 27 (length line)))
   (declare (type (signed-byte 32) start))
   (let ((i start))
     (declare (type (signed-byte 32) i))
-    (while (rontolisp::%java-ascii-digit (char text i))
+    (while (char<= #\0 (char text i) #\9)
       (setq i (%mask-signed-field 32 (+ i 1))))
     i))
 

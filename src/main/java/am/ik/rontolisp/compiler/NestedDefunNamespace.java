@@ -3,17 +3,17 @@ package am.ik.rontolisp.compiler;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
-import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
-import am.ik.rontolisp.ReaderSymbols;
+import am.ik.rontolisp.macro.SymbolCensus;
 
 /**
  * The functions a {@code defun} below the top level defines whose home is the run-time
@@ -75,7 +75,14 @@ public final class NestedDefunNamespace {
 		if (RuntimeNameProducers.anyNameResolvable(program)) {
 			return nested;
 		}
-		return spelledAsValues(program, nested);
+		Set<String> held = spelledAsValues(program, nested);
+		// trace puts its wrapper there.
+		for (String traced : TracedFunctions.names(SymbolCensus.of(program))) {
+			if (nested.contains(traced)) {
+				held.add(traced);
+			}
+		}
+		return held;
 	}
 
 	/**
@@ -106,13 +113,13 @@ public final class NestedDefunNamespace {
 	 * global: {@code (%set-symbol-function 'name (lambda ...))}, the same lambda (the
 	 * uncaught report keys its name on it).
 	 * @param nested the lowered definition
+	 * @param functions the functions of the program: with {@code %trace-defined} among
+	 * them it traces names, and the definition keeps the wrapper of one
 	 * @return the installation form
 	 */
-	public static LispVal install(UncaughtReport.NestedDefun nested) {
-		LispVal quotedName = new LispCons(ReaderSymbols.QUOTE,
-				new LispCons(new LispSymbol(nested.name()), LispNil.INSTANCE));
-		return new LispCons(new LispSymbol(LispNames.SET_SYMBOL_FUNCTION_INTERNAL),
-				new LispCons(quotedName, new LispCons(nested.lambda(), LispNil.INSTANCE)));
+	public static LispVal install(UncaughtReport.NestedDefun nested, Map<String, ?> functions) {
+		return TracedFunctions.define(nested.name(), nested.lambda(),
+				functions.containsKey(LispNames.TRACE_DEFINED_INTERNAL));
 	}
 
 	/**

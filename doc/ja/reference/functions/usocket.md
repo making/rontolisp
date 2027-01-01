@@ -8,10 +8,9 @@ cl-postgres ソケット層のような既存の Common Lisp ネットワーク�
 そのものなので、`socket-stream` は恒等関数で、標準のストリーム関数が
 ソケットにそのまま使えます。パッケージは最初の使用時にロードされ、組み込み
 ASDF システム `"usocket"` でもあります(`asdf:load-system`、`ql:quickload`、
-`:depends-on ("usocket")` をダウンロードなしで充足)。対応は TCP のみ --
-UDP(`socket-send` / `socket-receive`)、`wait-for-input`、`socket-server`、
-コンディション階層(`handler-case` での `usocket:socket-error`)は
-非対応です。変数 `usocket:*wildcard-host*`(`"0.0.0.0"`)と
+`:depends-on ("usocket")` をダウンロードなしで充足)。対応は TCP のみで、
+UDP(`socket-send` / `socket-receive`)は非対応です。変数
+`usocket:*wildcard-host*`(`"0.0.0.0"`)と
 `usocket:*auto-port*`(`0`)が提供されます。全体像と制限の一覧は
 [TCPソケットガイド](../../guides/tcp-sockets.md#the-usocket-compatible-shim)を参照して
 ください。
@@ -21,6 +20,7 @@ UDP(`socket-send` / `socket-receive`)、`wait-for-input`、`socket-server`、
 | `usocket:socket-connect` | `(usocket:socket-connect "localhost" 5432 :element-type '(unsigned-byte 8))` | ブロッキングTCP接続を開く。`:protocol :datagram` はエラー、他のオプションは受理して無視 |
 | `usocket:socket-listen` | `(usocket:socket-listen usocket:*wildcard-host* usocket:*auto-port*)` | リスニングTCPソケットをバインド(usocket流にホストが先) |
 | `usocket:socket-accept` | `(usocket:socket-accept listener)` | クライアント接続を待つ(ブロッキング) |
+| `usocket:socket-server` | `(usocket:socket-server "127.0.0.1" 7777 #'usocket:echo-tcp-handler nil :in-new-thread t)` | TCP 接続をハンドラで処理する。呼び出したスレッドでも、専用のスレッドでも動く |
 | `usocket:socket-stream` | `(read-line (usocket:socket-stream sock))` | ソケットのストリーム(このシムでは恒等関数) |
 | `usocket:socket-close` | `(usocket:socket-close sock)` | ソケットまたはリスナーを閉じる |
 | `usocket:get-local-port` | `(usocket:get-local-port listener)` | ローカルにバインドされたポート(エフェメラルポートの読み戻し) |
@@ -36,7 +36,6 @@ UDP(`socket-send` / `socket-receive`)、`wait-for-input`、`socket-server`、
 `with-server-socket` / `with-socket-listener`)は
 [マクロページ](../macros.md)に一覧があり、
 [リファレンスページ](../macros/usocket-with-macros.md)で説明しています。
-インタープリタと JVM ではあらゆる脱出時にソケットを閉じます
+あらゆる脱出時にソケットを閉じます
 ([`unwind-protect`](../special-forms/unwind-protect.md) に展開されます)。
-WASM コンポーネントバックエンドでは正常終了時のみ閉じます。
 

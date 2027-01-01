@@ -6,52 +6,41 @@ Difficulty: Medium
 PostgreSQL's protocol documentation, the RFCs and the JDBC specification; pgjdbc's source is
 not its model, pgjdbc run beside it is the oracle (`PostgresDriverTest`). It knows nothing
 of rontolisp, and every item below has to keep compiling from source on the four targets.
-Each is refused by name today.
+Each is refused by name today unless it says otherwise.
 
-Done on 2026-11-24: every fact of `DatabaseMetaData`, the catalog's tables, columns, keys,
-indexes, schemas and catalogs, `ResultSetMetaData`'s table, schema, nullability and
-numbering, `PostgresDataSource` (`.kb/jdbc-postgresql.md`, "Decisions" and the table beside
-pgjdbc). Done on 2026-11-29: TLS through `javax.net.ssl` for every `sslmode`, `sslrootcert`,
-channel binding (SCRAM-SHA-256-PLUS); on the subset `prefer` / `allow` in the clear and
-`require` on refused until `.todo/l15` (`.kb/jdbc-postgresql.md`, "Decisions", TLS). Left,
-in the order programs are likely to meet them:
+Done: every fact of `DatabaseMetaData`, `ResultSetMetaData`, `PostgresDataSource`
+(2026-11-24); TLS through `javax.net.ssl`, `sslrootcert`, channel binding (2026-11-29);
+arrays (in `jdbc-spin-postgres` too), a large result in pieces under `setFetchSize`, every
+question of the catalog, `infinity` and `24:00:00`, the members with a `Calendar`, the
+escapes of JDBC after `setEscapeProcessing(true)` (2027-01-01). What each decided, costs and
+answers beside pgjdbc is in `.kb/jdbc-postgresql.md`.
+
+**The limit of every item: a program that does not use it stays as it is.** A component that
+logs in and runs one query (the artefacts' `driver/Hello`, `--optimize=size`) was 151,641 B
+on 2027-01-01 before the items of that day and 151,717 after them; a hook a program sets by the
+call that asks for the feature (`Pieces`, `Escapes`) is how they stayed out of it.
+
+Left, in the order programs are likely to meet them:
 
 - **A client certificate** (`sslcert`, `sslkey`, `sslpassword`: PEM / DER PKCS-8 and
   PKCS-12 by the file's extension, pgjdbc's documentation; a `KeyManager` in `Tls`), refused
   by name today, as are `sslfactory` and `sslhostnameverifier`. On the subset it waits with
   the rest of TLS on `.todo/l15`.
-- **A cursor that fetches in pieces** (`setFetchSize` inside a transaction: Execute with a
-  row limit and PortalSuspended), so a large result is not held whole. Measure with
-  `driver/Bulk.java` first: since l13 the read of its 1.2 MB is 15-115 ms on rontolisp's
-  four targets (`.kb/tcp-sockets.md`, "What has come, in one read"), so the case is the
-  memory a result holds, not its time.
-- **The rest of the catalog**: `getTypeInfo` (check what Hibernate's start does when it is
-  refused), `getProcedures` / `getFunctions` and their columns, the privileges,
-  `getBestRowIdentifier`, `getVersionColumns`, the UDTs, super types and tables,
-  attributes, pseudo columns. Same way as the others: a query of `pg_catalog` each, beside
-  pgjdbc in `theMetadataBesidePgjdbc`.
 - **A server-side prepared statement after n runs** (a named statement, Close; what a
-  pooler in front of the server and a changed table do to it decides the default).
-- **Arrays** (`getArray`, `setArray`, `createArrayOf`: the text form in braces), `SQLXML`,
-  large objects, `Blob` / `Clob` over `bytea` / `text`. `getColumns`' `DATA_TYPE` of an
-  array changes with them (`OTHER` -> `ARRAY`, as `getColumnType`). `jdbc-spin-postgres` answers the
-  three since m26 and left `getObject` (the text) and the constant (`OTHER`) as this driver
-  answers them: change those in both drivers together (its `SpinPostgresDriverTest`
-  compares the two).
+  pooler in front of the server and a changed table do to it decides the default). Measure a
+  statement run many times first: each run sends its text and is parsed again.
+- **`CallableStatement`** (`prepareCall`, `{call ..}`, `{? = call ..}`), which Spring's
+  `SimpleJdbcCall` needs; `getProcedures` and the parameters' questions answer already.
+- **`SQLXML`, large objects, `Blob` / `Clob`** over `bytea` / `text`.
 - **COPY** (`COPY FROM STDIN` / `TO STDOUT` have no JDBC surface: an API of the driver's
   own), LISTEN / NOTIFY (notifications are dropped today).
-- **JDBC escapes** (`{fn ..}`, `{d ..}`, `{ts ..}`, `{oj ..}`, `{call ..}` and
-  `CallableStatement`; `getNumericFunctions` and the others answer none until then), more
-  than one host in a URL, the GSS and SSPI logins, binary transfer (measure whether text
-  costs anything first).
-- **Values the text reader refuses**: `infinity` dates and timestamps, the time
-  `24:00:00`, a `DateStyle` the program changed.
-- **`getDate(int, Calendar)` and its kind on rontolisp** (the `get`/`set` of a `Date`,
-  `Time` or `Timestamp` with a `Calendar`): the subset has the calendar, its zones and
-  `TimeZone.toZoneId()`, which the driver reads. Run beside pgjdbc in `PostgresDriverTest`,
-  and on the four targets through `driver/Tour.java`.
 - **`getParentLogger`** (the driver's and the data source's) and the JDBC log: the subset's
   `java.util.logging` is there since l78 (`.kb/java-frontend.md`, "java.util.logging").
+- **More than one host in a URL, the GSS and SSPI logins, binary transfer** (measure whether
+  text costs anything first).
+- **`jdbc-spin-postgres` lacks** what this driver has since 2027-01-01 but the arrays: the
+  catalog past the tables' questions, the escapes, `infinity` (the host itself fails on it:
+  `.kb/jdbc-spin-postgres.md`). Only if a program there asks.
 - **The move to a repository of its own** (user decision), its release to Maven Central
   (SNAPSHOTs are deployed already: `.kb/session-workflow.md`, "The deploy job"), and the
   version `PostgresDriver` answers.

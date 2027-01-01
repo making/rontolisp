@@ -3,11 +3,13 @@ package am.ik.rontolisp.eval;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.UsocketServerFixture;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.testsupport.CliStack;
@@ -192,6 +194,27 @@ class ThreadTest {
 				am.ik.rontolisp.HandleOperandFixture.HOST_FAILURE_PROGRAM);
 		assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8).trim())
 			.isEqualTo(am.ik.rontolisp.HandleOperandFixture.HOST_FAILURE_EXPECTED);
+	}
+
+	@SocketTest
+	void aUsocketServerServesInTheCallingThreadAndInThreadsOfItsOwn() {
+		// Pinned identically on the JVM (JvmThreadTest).
+		UsocketServerFixture client = UsocketServerFixture.start();
+		ByteArrayOutputStream calling = new ByteArrayOutputStream();
+		evalAll(new LispEvaluator(new PrintStream(calling, true, StandardCharsets.UTF_8)), client.program());
+		assertThat(calling.toString(StandardCharsets.UTF_8).trim()).isEqualTo(UsocketServerFixture.EXPECTED);
+		assertThat(client.transcript()).isEqualTo(UsocketServerFixture.EXPECTED_TRANSCRIPT);
+		ByteArrayOutputStream threads = new ByteArrayOutputStream();
+		evalAll(new LispEvaluator(new PrintStream(threads, true, StandardCharsets.UTF_8)),
+				UsocketServerFixture.THREADS_PROGRAM);
+		assertThat(threads.toString(StandardCharsets.UTF_8).trim()).isEqualTo(UsocketServerFixture.THREADS_EXPECTED);
+		// A program's end in process ends the server it leaves waiting.
+		LispEvaluator left = evaluator();
+		evalAll(left, "(usocket:socket-server \"127.0.0.1\" 0 #'usocket:echo-tcp-handler nil :in-new-thread t)");
+		assertThat(left.stopThreads()).hasSize(1).allSatisfy(thread -> {
+			thread.join(Duration.ofMinutes(1));
+			assertThat(thread.isAlive()).isFalse();
+		});
 	}
 
 	@Test

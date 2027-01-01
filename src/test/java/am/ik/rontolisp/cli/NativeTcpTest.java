@@ -173,8 +173,10 @@ class NativeTcpTest {
 		// The fixtures the other backends share, on the runner's provider: the same line
 		// start, the read deadline, listen and wait-for-input -- the kernel's receive
 		// buffer asked, so a quiet socket waits its timeout -- the reads of several
-		// octets, and usocket's names over the runner's resolver.
+		// octets, usocket's names over the runner's resolver, and its server.
+		am.ik.rontolisp.UsocketServerFixture client = am.ik.rontolisp.UsocketServerFixture.start();
 		String[][] fixtures = {
+				{ "usocket-server", client.program(), am.ik.rontolisp.UsocketServerFixture.WASM_EXPECTED },
 				{ "line-starts", am.ik.rontolisp.LineStartFixture.SOCKET_PROGRAM,
 						am.ik.rontolisp.LineStartFixture.SOCKET_EXPECTED },
 				{ "usocket-wait", am.ik.rontolisp.UsocketWaitFixture.PROGRAM,
@@ -198,6 +200,7 @@ class NativeTcpTest {
 			assertThat(fixtureProcess.waitFor(2, TimeUnit.MINUTES)).as("%s: %s", fixture[0], fixtureOutput).isTrue();
 			assertThat(fixtureOutput.trim()).as(fixture[0]).isEqualTo(fixture[2]);
 		}
+		assertThat(client.transcript()).isEqualTo(am.ik.rontolisp.UsocketServerFixture.EXPECTED_TRANSCRIPT);
 		// The output buffer against a counting peer; what the program never flushes goes
 		// out at its end (the runner's flush_all).
 		try (am.ik.rontolisp.TcpOutputBufferFixture peer = am.ik.rontolisp.TcpOutputBufferFixture.start()) {

@@ -1,0 +1,110 @@
+== plain platform
+  STILL BLOCKED after interrupt
+  listener closed=false
+  [platform] accept/close threw java.net.SocketException: Socket closed interrupted=false
+  [platform] accept/timeout threw java.net.SocketTimeoutException: Accept timed out interrupted=false
+  accepted channel=false client channel=false
+  STILL BLOCKED after interrupt
+  socket closed=false
+  [platform] read/close threw java.net.SocketException: Socket closed interrupted=false
+  [platform] read/timeout threw java.net.SocketTimeoutException: Read timed out interrupted=false
+  [platform] read/after-timeout answered 65 interrupted=false
+  [platform] write/while-other-reads answered wrote interrupted=false
+  peer read 66
+  [platform] read/concurrent answered 67 interrupted=false
+  [platform] read/reset threw java.net.SocketException: Connection reset interrupted=false
+  [platform] write/reset threw java.net.SocketException: Broken pipe interrupted=false
+  [platform] write/already-interrupted answered wrote interrupted=true
+  s5 closed=false peer reads 65
+  STILL BLOCKED after interrupt write
+  getInputStream closed java.net.SocketException: Socket is closed
+  [platform] write/interrupt threw java.net.SocketException: Socket closed interrupted=true
+  read closed java.net.SocketException: Socket closed
+  available closed java.net.SocketException: Socket closed
+  peer after close -1
+  accept closed java.net.SocketException: Socket is closed
+  connect refused java.net.ConnectException: Connection refused
+  bind busy java.net.BindException: Address already in use
+  l3 port after close 39781 addr /127.0.0.1
+== plain virtual
+  [virtual] accept/interrupt threw java.net.SocketException: Closed by interrupt interrupted=true
+  listener closed=true
+  [virtual] accept/close threw java.net.SocketException: Socket closed interrupted=false
+  [virtual] accept/timeout threw java.net.SocketTimeoutException: Accept timed out interrupted=false
+  accepted channel=false client channel=false
+  [virtual] read/interrupt threw java.net.SocketException: Closed by interrupt interrupted=true
+  socket closed=true
+  [virtual] read/close threw java.net.SocketException: Socket closed interrupted=false
+  [virtual] read/timeout threw java.net.SocketTimeoutException: Read timed out interrupted=false
+  [virtual] read/after-timeout answered 65 interrupted=false
+  [virtual] write/while-other-reads answered wrote interrupted=false
+  peer read 66
+  [virtual] read/concurrent answered 67 interrupted=false
+  [virtual] read/reset threw java.net.SocketException: Connection reset interrupted=false
+  [virtual] write/reset threw java.net.SocketException: Broken pipe interrupted=false
+  [virtual] write/already-interrupted answered wrote interrupted=true
+  s5 closed=false peer reads 65
+  [virtual] write/interrupt threw java.net.SocketException: Closed by interrupt interrupted=true
+  getInputStream closed java.net.SocketException: Socket is closed
+  read closed java.net.SocketException: Socket closed
+  available closed java.net.SocketException: Socket closed
+  peer after close -1
+  accept closed java.net.SocketException: Socket is closed
+  connect refused java.net.ConnectException: Connection refused
+  bind busy java.net.BindException: Address already in use
+  l3 port after close 42777 addr /127.0.0.1
+== channel platform
+  [platform] read/interrupt answered -1 interrupted=true
+  [platform] accept/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  listener closed=true
+  [platform] accept/close threw java.nio.channels.AsynchronousCloseException: null interrupted=false
+  [platform] accept/timeout threw java.net.SocketTimeoutException: Accept timed out interrupted=false
+  accepted channel=true client channel=true
+  [platform] read/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  socket closed=true
+  [platform] read/close threw java.nio.channels.AsynchronousCloseException: null interrupted=false
+  [platform] read/timeout threw java.net.SocketTimeoutException: Read timed out interrupted=false
+  [platform] read/after-timeout answered 65 interrupted=false
+  [platform] write/while-other-reads answered wrote interrupted=false
+  peer read 66
+  [platform] read/concurrent answered 67 interrupted=false
+  [platform] read/reset threw java.net.SocketException: Connection reset interrupted=false
+  [platform] write/reset threw java.io.IOException: Broken pipe interrupted=false
+  [platform] write/already-interrupted threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  s5 closed=true peer reads -1
+  [platform] write/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  getInputStream closed java.net.SocketException: Socket is closed
+  read closed java.nio.channels.ClosedChannelException: null
+  available closed java.nio.channels.ClosedChannelException: null
+  peer after close -1
+  accept closed java.nio.channels.ClosedChannelException: null
+  connect refused java.net.ConnectException: Connection refused
+  bind busy java.net.BindException: Address already in use
+  l3 port after close 40319 addr /127.0.0.1
+== channel virtual
+  [virtual] accept/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  listener closed=true
+  [virtual] accept/close threw java.nio.channels.AsynchronousCloseException: null interrupted=false
+  [virtual] accept/timeout threw java.net.SocketTimeoutException: Accept timed out interrupted=false
+  accepted channel=true client channel=true
+  [virtual] read/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  socket closed=true
+  [virtual] read/close threw java.nio.channels.AsynchronousCloseException: null interrupted=false
+  [virtual] read/timeout threw java.net.SocketTimeoutException: Read timed out interrupted=false
+  [virtual] read/after-timeout answered 65 interrupted=false
+  [virtual] write/while-other-reads answered wrote interrupted=false
+  peer read 66
+  [virtual] read/concurrent answered 67 interrupted=false
+  [virtual] read/reset threw java.net.SocketException: Connection reset interrupted=false
+  [virtual] write/reset threw java.io.IOException: Broken pipe interrupted=false
+  [virtual] write/already-interrupted threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  s5 closed=true peer reads -1
+  [virtual] write/interrupt threw java.nio.channels.ClosedByInterruptException: null interrupted=true
+  getInputStream closed java.net.SocketException: Socket is closed
+  read closed java.nio.channels.ClosedChannelException: null
+  available closed java.nio.channels.ClosedChannelException: null
+  peer after close -1
+  accept closed java.nio.channels.ClosedChannelException: null
+  connect refused java.net.ConnectException: Connection refused
+  bind busy java.net.BindException: Address already in use
+  l3 port after close 38547 addr /127.0.0.1

@@ -144,6 +144,10 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	public void addBatch() throws SQLException {
 		open();
 		complete();
+		if (this.sql.command.equals("COPY")) {
+			// The server takes what the batch writes behind it for the COPY's rows.
+			throw Failures.unsupported("COPY in a batch");
+		}
 		this.batchValues.add(this.values.clone());
 		this.batchTypes.add(this.types.clone());
 	}

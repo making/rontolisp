@@ -4759,6 +4759,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// reader-only program's GLOBAL_FENV stays empty.
 		boolean writesFunctionNamespace = programUsesEval(program) || usesLoad || this.dynamic
 				|| programUsesSymbol(program, LispNames.FMAKUNBOUND) || settled.symbolFunctionWritten.get()
+				|| programUsesSymbol(program, LispNames.SET_SYMBOL_FUNCTION_INTERNAL)
 				|| !namespaceNestedDefuns.isEmpty() || !redefinedDefuns.isEmpty() || computedFunctionWrites
 				|| !celledDefuns.isEmpty();
 		// Of those writers, the ones that can bind a name no definition in the program
@@ -7976,10 +7977,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (unbackedId >= 0) {
 			unbackedArityOperators.put(unbackedId, LispNames.EVAL);
 		}
+		// Nor does a program that signals its raw failures itself report one: a wrong
+		// count is such a failure.
 		WasmRuntimeBuilder.ArityReport arityReport = arityReport(
-				ehMode && (hasLandingPad && this.usesInstances || padAsksNothing)
+				ehMode && !signalsRawFailures && (hasLandingPad && this.usesInstances || padAsksNothing)
 						&& (!indirectCallArities.isEmpty() || appliesAtRunTime || this.emitsArityChk),
-				signalsRawFailures, closRegistry, stringTable, layoutAddresses, arityNamedFuncIds, arityDeclaredFuncIds,
+				closRegistry, stringTable, layoutAddresses, arityNamedFuncIds, arityDeclaredFuncIds,
 				unbackedArityOperators);
 		// The report made and thrown in one function the dispatchers and _arity_chk call,
 		// where that is fewer bytes than each assembling it: appended in front of the
@@ -8020,7 +8023,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// name it; a module with no program-error to throw gets the body that traps on a
 		// wrong count.
 		byte[] arityChkBody = this.emitsArityChk || appliesAtRunTime
-				? WasmRuntimeBuilder.buildArityChkBody(arityReport, this.emitsArityMessage) : new byte[0];
+				? WasmRuntimeBuilder.buildArityChkBody(arityReport, this.emitsArityMessage, rawFailures) : new byte[0];
 		// The shared opening a report reads a built-in operator's name through; a stub
 		// where no report is built, since then nothing calls it.
 		byte[] arityMessageBody = this.emitsArityMessage
@@ -13630,8 +13633,6 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * and strings nothing reads cost it a split data segment (see
 	 * {@code WasmRuntimeBuilder.ArityReport}).
 	 * @param on whether this module reports a wrong argument count at all
-	 * @param textOnly whether the text is all of it a handler reads: no instance is made,
-	 * and the handler's is the error a raw failure becomes
 	 * @param closRegistry the class registry, for the program-error slot layout
 	 * @param stringTable the module's string table
 	 * @param layoutAddresses the baked instance layout records
@@ -13640,18 +13641,17 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @param unbackedOperators the operators named by an id no callee has
 	 * @return the report, or null
 	 */
-	private WasmRuntimeBuilder.@Nullable ArityReport arityReport(boolean on, boolean textOnly,
-			ClosRegistry closRegistry, StringTable stringTable, Map<String, Integer> layoutAddresses,
+	private WasmRuntimeBuilder.@Nullable ArityReport arityReport(boolean on, ClosRegistry closRegistry,
+			StringTable stringTable, Map<String, Integer> layoutAddresses,
 			SortedMap<Integer, String> arityOperatorFuncIds, SortedMap<Integer, DeclaredArityReport> declaredFuncIds,
 			SortedMap<Integer, String> unbackedOperators) {
-		WasmRuntimeBuilder.ConditionInstance instance = on && !this.handlersReadNoClass && !textOnly
+		WasmRuntimeBuilder.ConditionInstance instance = on && !this.handlersReadNoClass
 				? conditionInstance(ClosRegistry.PROGRAM_ERROR_CLASS_NAME, closRegistry, layoutAddresses) : null;
-		if (on && (this.handlersReadNoClass || textOnly)) {
+		if (on && this.handlersReadNoClass) {
 			// No landing asks the class, and a wrong count still has to reach the
 			// landing.
 			return new WasmRuntimeBuilder.ArityReport(stringTable, -1, -1, 0, 0, this.usesIdentityHashTables,
-					arityOperatorFuncIds, declaredFuncIds, unbackedOperators, arityMessageFuncIndex(),
-					this.handlersReadNoClass || this.unreadReports);
+					arityOperatorFuncIds, declaredFuncIds, unbackedOperators, arityMessageFuncIndex(), true);
 		}
 		if (instance == null) {
 			return null;

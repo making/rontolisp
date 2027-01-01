@@ -227,10 +227,12 @@ interface JavaEmitter {
 		LispSymbol temporary();
 
 		/**
-		 * The function answering any value's {@code toString()}: what a member taking
-		 * values of any class makes their text with.
+		 * The function answering the text of each element of an array of
+		 * {@code CharSequence}s, {@code "null"} for a null, as the types of the elements
+		 * tell it.
+		 * @param array the array a member is given of its elements
 		 */
-		LispVal stringFunction();
+		LispVal stringFunction(Typed array);
 
 		/**
 		 * The function answering the conversions of a format its walk leaves out: those
@@ -544,7 +546,8 @@ interface JavaEmitter {
 		 * known here, each a {@code String}, and whole numbers no wider than an
 		 * {@code int}, each a {@code Typed}: a concatenation, or a local declared with
 		 * one nothing assigns, of which {@link #readsJoined} is told; {@code null} for
-		 * any other expression.
+		 * any other expression. In a program that does not hold the walk of a format a
+		 * concatenation can have other values among them, whose texts hold no {@code %}.
 		 */
 		@Nullable List<Object> joinedTexts(Typed text);
 

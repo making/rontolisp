@@ -5,8 +5,12 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -28,23 +32,28 @@ import org.jspecify.annotations.Nullable;
  * not library defuns. Its name service ({@code get-host-by-name} and the {@code ns-}
  * conditions) is {@code usocket-names.lisp}, apart: it asks the host's resolver, so the
  * compile path splices it only into a program that names one of them
- * ({@link #nameForms()}).
+ * ({@link #nameForms()}). Its server ({@code socket-server} and what a handler reads) is
+ * {@code usocket-server.lisp}, apart for the threads it may start
+ * ({@link #serverForms(Features, boolean)}).
  *
  * <p>
  * Consumers:
  * <ul>
  * <li>the interpreter lazily evaluates {@link #forms()} and {@link #nameForms()} into the
  * global environment the first time a {@code usocket:}-qualified function or variable is
- * resolved (see {@code LispEvaluator});</li>
+ * resolved, and {@link #serverForms(Features, boolean)} the first time one of the
+ * server's is (see {@code LispEvaluator});</li>
  * <li>the compile path ({@code RontoLispCli}, the web playground, and tests that drive
- * the compilers directly) calls {@link #process(List)} after user-macro expansion: when
- * the program references the {@code usocket} package (qualified anywhere, or bare
- * exported names while {@code (in-package usocket)} is in effect), the library
+ * the compilers directly) calls {@link #process(List, Features)} after user-macro
+ * expansion: when the program references the {@code usocket} package (qualified anywhere,
+ * or bare exported names while {@code (in-package usocket)} is in effect), the library
  * definitions are prepended;</li>
  * <li>the built-in ASDF system {@code "usocket"} ({@code BuiltinSystems}) splices
  * {@link #forms()} for {@code asdf:load-system}/{@code ql:quickload}/{@code :depends-on}
- * requests; {@link #process(List)} skips a program that already carries the definitions
- * (the dedup guard).</li>
+ * requests; {@link #process(List, Features)} skips a program that already carries the
+ * definitions (the dedup guard). The system {@code "usocket-server"} is its two
+ * dependencies: the server comes from the two consumers above, which see what the whole
+ * program names.</li>
  * </ul>
  */
 public final class UsocketLibrary {
@@ -60,6 +69,33 @@ public final class UsocketLibrary {
 	 */
 	private static final Set<String> NAME_MEMBERS = Set.of(LispNames.USOCKET_GET_HOST_BY_NAME,
 			LispNames.USOCKET_HOST_OR_IP, "NS-CONDITION", "NS-ERROR", "NS-HOST-NOT-FOUND-ERROR");
+
+	/**
+	 * The members {@code usocket-server.lisp} defines: a program naming one is spliced
+	 * the server, and no other is, since a server may start threads.
+	 */
+	private static final Set<String> SERVER_MEMBERS = Set.of(LispNames.USOCKET_SOCKET_SERVER,
+			LispNames.USOCKET_REMOTE_HOST, LispNames.USOCKET_REMOTE_PORT, "*SERVER*",
+			LispNames.USOCKET_DEFAULT_TCP_HANDLER, LispNames.USOCKET_ECHO_TCP_HANDLER);
+
+	/**
+	 * The features {@code usocket-server.lisp} is read with beside the target's. They are
+	 * the library read's alone: no target has one and no program's {@code *features*}
+	 * lists it. This one is for a program that carries the {@code bordeaux-threads} shim,
+	 * whose threads its server's then are.
+	 */
+	private static final String BORDEAUX_THREADS = "rontolisp-bordeaux-threads";
+
+	/**
+	 * For a program that names {@code usocket:*remote-host*}: no other server asks for a
+	 * connection's address, whose text and octets are 10 KB of wasm.
+	 */
+	private static final String REMOTE_HOST = "rontolisp-remote-host";
+
+	/** For a program that names {@code usocket:*remote-port*}. */
+	private static final String REMOTE_PORT = "rontolisp-remote-port";
+
+	private static final Map<String, List<LispVal>> SERVER_FORMS = new ConcurrentHashMap<>();
 
 	private UsocketLibrary() {
 	}
@@ -109,6 +145,36 @@ public final class UsocketLibrary {
 		return cached;
 	}
 
+	/**
+	 * Returns the server ({@code usocket-server.lisp}): {@code socket-server}, the
+	 * variables its handlers read and the example handlers. Parsed once per feature set.
+	 * @param features the target's reader features: a wasm module's server starts no
+	 * thread
+	 * @param bordeauxThreads whether the server's threads are those of the
+	 * {@code bordeaux-threads} shim, which the program then carries, else of the built-in
+	 * {@code rontolisp:make-thread}
+	 * @return the server's forms
+	 */
+	public static List<LispVal> serverForms(Features features, boolean bordeauxThreads) {
+		return serverForms(features, bordeauxThreads, SERVER_MEMBERS);
+	}
+
+	private static List<LispVal> serverForms(Features features, boolean bordeauxThreads, Set<String> named) {
+		List<String> extra = new ArrayList<>();
+		if (bordeauxThreads) {
+			extra.add(BORDEAUX_THREADS);
+		}
+		if (named.contains(LispNames.USOCKET_REMOTE_HOST)) {
+			extra.add(REMOTE_HOST);
+		}
+		if (named.contains(LispNames.USOCKET_REMOTE_PORT)) {
+			extra.add(REMOTE_PORT);
+		}
+		Features read = features.with(extra);
+		return SERVER_FORMS.computeIfAbsent(String.join(",", read.names()),
+				ignored -> List.copyOf(LispReader.readAllFromString(readSource("usocket-server.lisp"), read)));
+	}
+
 	private static String readSource(String name) {
 		try (InputStream in = UsocketLibrary.class.getResourceAsStream(name)) {
 			if (in == null) {
@@ -133,6 +199,16 @@ public final class UsocketLibrary {
 	}
 
 	/**
+	 * Returns whether {@code usocket-server.lisp} defines the given name.
+	 * @param symbolName the symbol name as written
+	 * @return {@code true} for a {@code usocket}-qualified name of the server's
+	 */
+	static boolean isServerName(String symbolName) {
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		return qn != null && LispNames.USOCKET_PKG.equals(qn.pkg()) && SERVER_MEMBERS.contains(qn.member());
+	}
+
+	/**
 	 * The compile-path pre-pass: when the program references the {@code usocket} package
 	 * (a {@code usocket:}/{@code usocket::} qualified symbol anywhere, or a bare exported
 	 * name while {@code (in-package usocket)} is in effect), prepends the library
@@ -140,9 +216,10 @@ public final class UsocketLibrary {
 	 * definitions because the {@code LoadInliner} satisfied a built-in-system request for
 	 * {@code "usocket"} -- is returned unchanged.
 	 * @param program the top-level forms (after load inlining and user-macro expansion)
+	 * @param features the target's reader features, which the server is read with
 	 * @return the program with the usocket library spliced in when used
 	 */
-	public static List<LispVal> process(List<LispVal> program) {
+	public static List<LispVal> process(List<LispVal> program, Features features) {
 		if (!PackageReferences.possible(program, LispNames.USOCKET_PKG)) {
 			return program;
 		}
@@ -151,16 +228,23 @@ public final class UsocketLibrary {
 			walker.trackTopLevelInPackage(form);
 			walker.detect(form);
 		}
-		boolean library = walker.found
+		boolean library = !walker.members.isEmpty()
 				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_CONNECT));
-		boolean names = walker.names && !defines(program,
+		boolean names = !Collections.disjoint(walker.members, NAME_MEMBERS) && !defines(program,
 				PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_GET_HOST_BY_NAME));
-		if (!library && !names) {
+		boolean server = !Collections.disjoint(walker.members, SERVER_MEMBERS)
+				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_SERVER));
+		if (!library && !names && !server) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(library ? forms() : List.of());
 		if (names) {
 			out.addAll(nameForms());
+		}
+		if (server) {
+			out.addAll(serverForms(features,
+					defines(program, PackageRegistry.qualify(LispNames.BT2_PKG, LispNames.MAKE_THREAD)),
+					walker.members));
 		}
 		out.addAll(program);
 		return out;
@@ -170,8 +254,9 @@ public final class UsocketLibrary {
 	 * Returns whether the program already contains a top-level {@code (defun NAME ...)}
 	 * -- for {@code usocket:socket-connect}, the marker that the library was already
 	 * spliced (by the {@code LoadInliner} built-in-system hook), so
-	 * {@link #process(List)} must not prepend a second copy; for
-	 * {@code usocket:get-host-by-name}, the name service's.
+	 * {@link #process(List, Features)} must not prepend a second copy; for
+	 * {@code usocket:get-host-by-name} and {@code usocket:socket-server}, that the
+	 * program brings the name service or the server itself.
 	 */
 	private static boolean defines(List<LispVal> program, String qualified) {
 		for (LispVal form : program) {
@@ -186,9 +271,8 @@ public final class UsocketLibrary {
 
 	private static final class Walker {
 
-		private boolean found;
-
-		private boolean names;
+		/** The usocket members the program names. */
+		private final Set<String> members = new HashSet<>();
 
 		private String currentPackage = LispNames.CL_USER_PKG;
 
@@ -206,22 +290,17 @@ public final class UsocketLibrary {
 
 		private void detect(LispVal form) {
 			while (true) {
-				if (this.found && this.names) {
-					return;
-				}
 				switch (form) {
 					case LispSymbol sym -> {
 						PackageRegistry.QualifiedName qn = sym.qualifiedName();
 						if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())) {
-							this.found = true;
-							this.names |= NAME_MEMBERS.contains(qn.member());
+							this.members.add(qn.member());
 						}
 						else if (LispNames.USOCKET_PKG.equals(this.currentPackage)) {
 							// a bare name, upcased only where usocket is the package
 							String bare = sym.name().toUpperCase(java.util.Locale.ROOT);
 							if (PackageRegistry.usocketExportedNames().contains(bare)) {
-								this.found = true;
-								this.names |= NAME_MEMBERS.contains(bare);
+								this.members.add(bare);
 							}
 						}
 					}

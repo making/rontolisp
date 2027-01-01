@@ -13256,18 +13256,18 @@ cases:
       (CI-SCOPED-F (:LOCAL 1))
       (6 (:LOCAL 2))
       (1 2)
-  # gensym + macroexpand/macroexpand-1. Runtime gensym names print identically on
-  # all four backends only while no earlier form runs gensym at macro-expansion
-  # time: the interpreter shares one counter between expansion time and run time,
-  # the compile path does not. Keep the runtime prints BEFORE the gensym-using
-  # macro below, and never print a name generated inside a macro body.
+  # gensym + macroexpand/macroexpand-1. The number in a gensym's name depends on the
+  # backend and on the cases before: an expansion, the interpreter's or the compiled
+  # eval's, takes its temporaries from the counter too. Print what does not hold it.
   # ci-my-when / ci-outer come from the defmacro-user-macros case above (cases
   # share global state and run in order).
   - name: gensym-and-macroexpand
     sbcl: 'extension: the rontolisp package'
     source: |
-      (print (gensym))
-      (print (gensym "ci"))
+      (let* ((unnamed (gensym)) (named (gensym "ci"))
+             (n (parse-integer (symbol-name unnamed) :start 1)))
+        (print (list (string= (prin1-to-string unnamed) (format nil "#:G~D" n))
+                     (string= (prin1-to-string named) (format nil "#:|ci~D|" (+ n 1))))))
       (print (eq (gensym) (gensym)))
       (print (symbolp (gensym)))
       (defmacro ci-swap-safe (a b)
@@ -13304,8 +13304,7 @@ cases:
                    (ci-mxa-vars (list j i) i j) (ci-mxa-vars (mapcar (lambda (x) (+ x i)) j) i j)
                    (ci-mxa-vars (flet ((i (x) x)) (i j)) i j)))
     expected: |
-      #:G1
-      #:|ci2|
+      (T T)
       NIL
       T
       (9 90)
@@ -17817,6 +17816,28 @@ cases:
                        (rotatef (ci-half c) (car c))
                        (incf (ci-half c))
                        (uiop:latest-timestamp-f (ci-half c) 9)))
+      ;; An expander's lambda list is a macro's: the whole place, a pattern.
+      (define-setf-expander ci-whole-half (&whole place x)
+        (let ((v (gensym)) (s (gensym)))
+          (values (list v) (list x) (list s) `(progn (setf (car ,v) ,s) (list ',place ,s)) `(car ,v))))
+      (define-setf-expander ci-sum-nth ((a b) l &optional (c 0))
+        (let ((v (gensym)) (s (gensym)))
+          (values (list v) (list l) (list s) `(setf (nth ,(+ a b c) ,v) ,s) `(nth ,(+ a b c) ,v))))
+      (defvar *ci-cells* (list 1 2 3))
+      (print (list (setf (ci-whole-half *ci-cells*) 4) (incf (ci-sum-nth (0 1) *ci-cells*) 5)
+                   (setf (ci-sum-nth (0 1) *ci-cells* 1) 6) *ci-cells*))
+      ;; A form built when the program runs stores through what it defines too, in the scope
+      ;; of a binding form and, once the definition has run, in a function.
+      (defun ci-nested-place () (defsetf ci-nested-head (l) (v) (list 'setf (list 'car l) (list 'list :nested v))))
+      (print (list (ci-nested-place)
+                   (mapcar (lambda (place) (eval (list 'setf place 7)))
+                           '((ci-whole-half *ci-cells*) (ci-sum-nth (1 0) *ci-cells*) (ci-ref-let (cdr *ci-cells*))
+                             (ci-nested-head (cddr *ci-cells*))))
+                   *ci-cells*))
+      ;; A package's own car is another accessor than cl:car.
+      (defpackage :ci-own-car (:use :cl) (:shadow #:car))
+      (defsetf ci-own-car::car (x) (v) `(list :own ,x ,v))
+      (print (let ((l (list 1))) (list (setf (car l) 3) (setf (ci-own-car::car l) 2))))
     expected: |
       (105 2)
       (9)
@@ -17854,6 +17875,9 @@ cases:
       ((:A 6) 2)
       ((9) (5 . 9) NIL)
       ((9) (5 . 9) NIL)
+      (((CI-WHOLE-HALF *CI-CELLS*) 4) 7 6 (4 7 6))
+      (CI-NESTED-HEAD (((CI-WHOLE-HALF *CI-CELLS*) 7) 7 7 (:NESTED 7)) (7 7 (:NESTED 7)))
+      (3 (:OWN (3) 2))
   - name: flet-and-labels-local-functions
     source: |
       (flet ((ci-sq (x) (* x x))
@@ -18932,10 +18956,80 @@ cases:
         (pushnew :a (ci-usp-first (cdr c)))
         (let ((popped (pop (ci-usp-first (cdr c))))) (list popped c)))
       (print (ci-usp-modify (list 1 (list 2))))
+      ;; What reads and stores a place of the program -- a symbol macro's, a setf function's,
+      ;; a defsetf's of either form, an expander's -- runs its subforms once and in order,
+      ;; alone, inside another place and behind a macro call or a the: in compiled code, and
+      ;; in a form built when the program runs, where the place is the one defined by then.
+      (defvar *ci-usp-cells* nil)
+      (defvar *ci-usp-runs* nil)
+      (defun ci-usp-run (tag value) (push tag *ci-usp-runs*) value)
+      (defun ci-usp-cell (i) (svref *ci-usp-cells* i))
+      (defun (setf ci-usp-cell) (value i) (setf (svref *ci-usp-cells* i) value))
+      (defun ci-usp-long (i) (svref *ci-usp-cells* i))
+      (defsetf ci-usp-long (i) (value) (list 'setf (list 'svref '*ci-usp-cells* i) value))
+      (defun ci-usp-short (i) (svref *ci-usp-cells* i))
+      (defun ci-usp-set-short (i value) (setf (svref *ci-usp-cells* i) value))
+      (defsetf ci-usp-short ci-usp-set-short)
+      (defmacro ci-usp-through (place) place)
+      (define-setf-expander ci-usp-through (place &environment env)
+        (multiple-value-bind (temporaries forms stores store access) (get-setf-expansion place env)
+          (values temporaries forms stores `(progn (ci-usp-run :through nil) ,store) access)))
+      (define-symbol-macro ci-usp-zero (ci-usp-cell (ci-usp-run :i 0)))
+      (define-symbol-macro ci-usp-the (the list (ci-usp-long (ci-usp-run :i 0))))
+      (defun ci-usp-ran (cell thunk)
+        (setq *ci-usp-cells* (vector (copy-tree cell) 7) *ci-usp-runs* nil)
+        (let ((value (funcall thunk))) (list value (reverse *ci-usp-runs*) (coerce *ci-usp-cells* 'list))))
+      (defmacro ci-usp-rows (&rest rows)
+        `(progn
+           ,@(mapcar (lambda (row)
+                       `(let ((compiled (ci-usp-ran ',(car row) (lambda () ,(cadr row))))
+                              (evaluated (ci-usp-ran ',(car row) (lambda () (eval (copy-tree ',(cadr row)))))))
+                          (print (if (equal compiled evaluated) compiled (list compiled evaluated)))))
+                     rows)))
+      (ci-usp-rows (1 (incf ci-usp-zero (ci-usp-run :x 5)))
+                   ((1 2) (list (pop ci-usp-zero) (push 3 ci-usp-zero)))
+                   ((1 2) (pushnew (ci-usp-run :x 3) (ci-usp-through ci-usp-zero)))
+                   ((:a 1 :b 2)
+                    (progn (setf (getf ci-usp-the (ci-usp-run :n :b)) (ci-usp-run :x 3))
+                           (remf ci-usp-the (ci-usp-run :m :a))))
+                   (5 (rotatef ci-usp-zero (ci-usp-short (ci-usp-run :j 1))))
+                   (5 (rotatef (ci-usp-long (ci-usp-run :i 0))))
+                   (5
+                    (shiftf (ci-usp-long (ci-usp-run :i 0))
+                            (ci-usp-through (ci-usp-short (ci-usp-run :j 1)))
+                            (ci-usp-run :x 6)))
+                   (5 (psetf ci-usp-zero (ci-usp-short (ci-usp-run :j 1)) (ci-usp-long 1) (ci-usp-run :x 6)))
+                   (5
+                    (setf (values ci-usp-zero (ci-usp-through (ci-usp-short (ci-usp-run :j 1))))
+                            (floor (ci-usp-run :x 9) 2)))
+                   (5 (multiple-value-setq (ci-usp-zero) (floor (ci-usp-run :x 9) 2)))
+                   (5
+                    (setf (ldb (byte 2 (ci-usp-run :n 0)) (ci-usp-through (ci-usp-long (ci-usp-run :i 0))))
+                            (ci-usp-run :x 2)))
+                   (5 (let ((ci-usp-zero 1)) (setq ci-usp-zero 2) (incf ci-usp-zero))))
+      (defun ci-usp-again () (ci-usp-ran 5 (lambda () (eval (list 'setf '(ci-usp-short 0) 8 'ci-usp-zero 9)))))
+      (print (ci-usp-again))
+      (eval (list 'define-symbol-macro 'ci-usp-zero '(ci-usp-short (ci-usp-run :other 1))))
+      (eval (list 'defsetf 'ci-usp-short '(i) '(value) '(list 'ci-usp-run :new (list 'ci-usp-set-short i value))))
+      (print (ci-usp-again))
     expected: |
       (5 22 3)
       (22 4)
       (:A (4 (2)))
+      (6 (:I :X) (6 7))
+      ((1 (3 2)) (:I :I) ((3 2) 7))
+      ((3 1 2) (:X :I :THROUGH) ((3 1 2) 7))
+      (T (:I :N :X :I :M) ((:B 3) 7))
+      (NIL (:I :J) (7 5))
+      (NIL (:I) (5 7))
+      (5 (:I :J :X :THROUGH) (7 6))
+      (NIL (:I :J :X) (7 6))
+      (4 (:I :J :X :THROUGH) (4 1))
+      (4 (:I :X) (4 7))
+      (2 (:N :I :X :THROUGH) (6 7))
+      (3 NIL (5 7))
+      (9 (:I) (9 7))
+      (9 (:NEW :OTHER :NEW) (8 9))
   # define-symbol-macro is the GLOBAL sibling: the definition is dropped on the
   # compile paths and every later top-level form substituted, while the interpreter
   # consults its table at the reference. Reads, setq/setf/incf write-through, a
@@ -24837,6 +24931,16 @@ cases:
                (list (get-output-stream-string *terminal-io*)
                      (handler-case (read-char t) (type-error (c) (type-error-expected-type c)))
                      (mapcar #'output-stream-p (list kept *query-io* *trace-output*)))))
+      ;; The questions ask there; yes-or-no-p takes no letter for the word, and may beep.
+      (print (list (car (eo-terminal (format nil "y~%Yes~%no~%") (lambda () (list (yes-or-no-p "Sure?") (yes-or-no-p)))))
+                   (remove (code-char 7)
+                           (substitute #\/ #\Newline
+                                       (cadr (eo-terminal (format nil "Yes~%no~%")
+                                                          (lambda ()
+                                                            (princ "Hm" *query-io*)
+                                                            (yes-or-no-p "Sure ~a?" 1)
+                                                            (yes-or-no-p))))))
+                   (eo-terminal "n" (lambda () (y-or-n-p "Go?")))))
     expected: |
       (T T T)
       (NIL T NIL NIL)
@@ -24850,6 +24954,113 @@ cases:
       1#<\"g\">hNIL")
       kept
       ("" (SATISFIES INPUT-STREAM-P) (T T T))
+      ((T NIL) "Hm/Sure 1? (yes or no) /(yes or no) " (NIL "Go? (y or n) "))
+
+  - name: trace-wraps-the-function-a-name-has
+    source: |
+      (defmacro ci-tr (&body body)
+        `(let* ((lines (make-string-output-stream))
+                (values (let ((*trace-output* lines))
+                          (handler-bind ((warning (lambda (c) (write-line "warned" lines) (muffle-warning c))))
+                            (multiple-value-list (progn ,@body))))))
+           (format t "~s~%~a" values (get-output-stream-string lines))))
+      (defun ci-tr-two (x) (values x (* x 2)))
+      (defun ci-tr-out (x) (throw 'ci-tr x))
+      (defun ci-tr-down (n)
+        (declare (notinline ci-tr-down))
+        (if (= n 0) "end" (progn (ci-tr-two n) (ci-tr-down (- n 1)))))
+      (defun (setf ci-tr-head) (head list) (setf (car list) head))
+      (defgeneric ci-tr-g (x))
+      (ci-tr (trace ci-tr-two ci-tr-down))
+      (ci-tr (trace))
+      (ci-tr (ci-tr-down 1))
+      (ci-tr (mapcar #'ci-tr-two '(1)) (funcall 'ci-tr-two 2))
+      ;; Traced again, a name is untraced first.
+      (ci-tr (trace ci-tr-two))
+      (ci-tr (ci-tr-two 3))
+      (ci-tr (untrace ci-tr-down) (ci-tr-down 1))
+      (ci-tr (trace (setf ci-tr-head) ci-tr-out))
+      (ci-tr (setf (ci-tr-head (list 1 2)) '|a b|))
+      (ci-tr (catch 'ci-tr (ci-tr-out #\a)))
+      (ci-tr (handler-case (ci-tr-out) (error () :error)))
+      ;; A definition keeps the trace, at the top level or below it; a written function
+      ;; goes untraced, and untrace leaves it.
+      (defun ci-tr-two (x) (list :again x))
+      (ci-tr (ci-tr-two 4))
+      (defun ci-tr-define () (defun ci-tr-two (x) (list :nested x)))
+      (ci-tr-define)
+      (ci-tr (ci-tr-two 5))
+      (setf (symbol-function 'ci-tr-two) (lambda (x) (list :written x)))
+      (ci-tr (ci-tr-two 6))
+      (ci-tr (untrace ci-tr-two) (ci-tr-two 7))
+      (ci-tr (trace ci-tr-g))
+      (defmethod ci-tr-g ((x t)) :t)
+      (defmethod ci-tr-g ((x integer)) :integer)
+      (ci-tr (ci-tr-g 8))
+      (ci-tr (untrace))
+      (ci-tr (ci-tr-g "8") (setf (ci-tr-head (list 1)) 2))
+      (ci-tr (trace))
+      ;; What has no function: a warning, and nothing traced.
+      (fmakunbound 'ci-tr-out)
+      (ci-tr (trace ci-tr-out if 3))
+      (ci-tr (untrace ci-tr-out if 3 ci-tr-two))
+    expected: |
+      ((CI-TR-TWO CI-TR-DOWN))
+      ((CI-TR-TWO CI-TR-DOWN))
+      ("end")
+        0: (CI-TR-DOWN 1)
+          1: (CI-TR-TWO 1)
+          1: CI-TR-TWO returned 1 2
+          1: (CI-TR-DOWN 0)
+          1: CI-TR-DOWN returned "end"
+        0: CI-TR-DOWN returned "end"
+      (2 4)
+        0: (CI-TR-TWO 1)
+        0: CI-TR-TWO returned 1 2
+        0: (CI-TR-TWO 2)
+        0: CI-TR-TWO returned 2 4
+      ((CI-TR-TWO))
+      warned
+      (3 6)
+        0: (CI-TR-TWO 3)
+        0: CI-TR-TWO returned 3 6
+      ("end")
+        0: (CI-TR-TWO 1)
+        0: CI-TR-TWO returned 1 2
+      (((SETF CI-TR-HEAD) CI-TR-OUT))
+      (|a b|)
+        0: ((SETF CI-TR-HEAD) |a b| (1 2))
+        0: (SETF CI-TR-HEAD) returned |a b|
+      (#\a)
+        0: (CI-TR-OUT #\a)
+        0: CI-TR-OUT exited non-locally
+      (:ERROR)
+        0: (CI-TR-OUT)
+        0: CI-TR-OUT exited non-locally
+      ((:AGAIN 4))
+        0: (CI-TR-TWO 4)
+        0: CI-TR-TWO returned (:AGAIN 4)
+      ((:NESTED 5))
+        0: (CI-TR-TWO 5)
+        0: CI-TR-TWO returned (:NESTED 5)
+      ((:WRITTEN 6))
+      ((:WRITTEN 7))
+      ((CI-TR-G))
+      (:INTEGER)
+        0: (CI-TR-G 8)
+        0: CI-TR-G returned :INTEGER
+      (T)
+      (2)
+      (NIL)
+      (NIL)
+      warned
+      warned
+      warned
+      (T)
+      warned
+      warned
+      warned
+      warned
 
   - name: binary-standard-output
     sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'
@@ -39368,12 +39579,15 @@ cases:
       (let ((i 0) (v (list 1 2 3 4)))
         (rotatef (values (nth (incf i) v) (nth (incf i) v)) (values (nth (incf i) v) (car v)))
         (print (list i v)))
+      ;; A single place runs its subforms too.
+      (let ((i 0) (v (list 1 2))) (print (list (rotatef (nth (incf i) v)) (rotatef) i v)))
     expected: |
       (2 1)
       (2 3 1)
       (2 . 1)
       (3 NIL 4 1 2)
       (3 (3 4 1 2))
+      (NIL NIL 1 (1 2))
   - name: shiftf
     source: |
       (let ((x 1) (y 2) (z 3)) (print (shiftf x y z 4)) (print (list x y z)))
@@ -40964,6 +41178,10 @@ cases:
                (eval '(funcall (lambda (&optional (a *lfa-x*) (b lfa-global)) (list a b))))))
       (defun lfa-define-nested () (defstruct lfa-nested (n 4)))
       (print (list (lfa-define-nested) (lfa-nested-n (make-lfa-nested))))
+      ;; So is a form naming a symbol macro of the program.
+      (defvar *lfa-cell* (list 1 2))
+      (define-symbol-macro lfa-head (car *lfa-cell*))
+      (print (list (eval '(incf lfa-head 4)) (eval 'lfa-head) (eval '(let ((lfa-head 3)) lfa-head)) *lfa-cell*))
     expected: |
       LFA-POINT
       (2 T)
@@ -40986,6 +41204,7 @@ cases:
       3
       (5 10)
       (LFA-NESTED 4)
+      (5 5 3 (5 2))
   - name: eval-and-compile-run-the-macros-of-the-program
     source: |
       ;; A form built or read at run time names a macro of the program: the compiled eval
@@ -50420,6 +50639,221 @@ standalone:
       (:SET 2 1)
       (110 10)
       10
+  # Alone, like the protocol's other cases. %gf-remembered is asked by each generic but
+  # rtd-loop, rtd-key and rtd-vector.
+  - name: a-run-time-dispatch-answers-anew-after-every-change
+    source: |
+      ;; A dispatch over run-time methods remembers its answer: each call is made twice,
+      ;; before and after every change of what it follows from. SBCL 2.2.9 agrees.
+      (asdf:load-system "closer-mop")
+      #+thread-support (asdf:load-system "bordeaux-threads")
+      (defmacro rtd-twice (&rest forms)
+        `(list ,@(mapcar (lambda (form)
+                           `(let ((first ,form) (second ,form))
+                              (if (equal first second) first (list :differ first second))))
+                         forms)))
+      (defun rtd-method (value specializers &key (lambda-list '(x)) qualifiers)
+        (make-instance 'standard-method :lambda-list lambda-list :qualifiers qualifiers
+                       :specializers (mapcar (lambda (s) (if (symbolp s) (find-class s) s)) specializers)
+                       :function (lambda (args next)
+                                   (cons value (if next (funcall (closer-mop:method-function (car next)) args (cdr next)) nil)))))
+      (defclass rtd-a () ())
+      (defclass rtd-b (rtd-a) ())
+      (defclass rtd-c (rtd-b) ())
+      (defvar *a* (make-instance 'rtd-a))
+      (defvar *b* (make-instance 'rtd-b))
+      (defvar *c* (make-instance 'rtd-c))
+      (defvar *log* nil)
+      ;; add-method, remove-method, a defmethod's method out of the generic and in again.
+      (defgeneric rtd-who (x))
+      (defmethod rtd-who ((x rtd-a)) (list :a))
+      (defmethod rtd-who ((x rtd-b)) (cons :b (call-next-method)))
+      (defun rtd-who-all () (rtd-twice (rtd-who *a*) (rtd-who *b*) (rtd-who *c*)))
+      (print (rtd-who-all))
+      (let ((c (rtd-method :c '(rtd-c))) (b (find-method #'rtd-who nil '(rtd-b))))
+        (add-method #'rtd-who c)
+        (print (rtd-who-all))
+        (remove-method #'rtd-who b)
+        (print (rtd-who-all))
+        (remove-method #'rtd-who c)
+        (print (rtd-who-all))
+        (add-method #'rtd-who b)
+        (print (rtd-who-all)))
+      ;; A defmethod where there is a method of its specializers, and where there is none.
+      (defmethod rtd-who ((x rtd-b)) (list :b-again))
+      (print (rtd-who-all))
+      (defmethod rtd-who :before ((x rtd-c)) (push :before *log*))
+      (print (list (rtd-who-all) *log*))
+      ;; A change of an instance's class.
+      (let ((x (make-instance 'rtd-a)))
+        (print (list (rtd-twice (rtd-who x))
+                     (progn (change-class x 'rtd-b) (rtd-twice (rtd-who x)))
+                     (progn (change-class x 'rtd-a) (rtd-twice (rtd-who x))))))
+      ;; (setf find-class) changes no specializer.
+      (let ((name 'rtd-b))
+        (setf (find-class name) (find-class 'rtd-a))
+        (add-method #'rtd-who (rtd-method :c '(rtd-c)))
+        (print (rtd-who-all))
+        (setf (find-class name) (class-of *b*)))
+      ;; A defgeneric again: the methods it was written with go, those made at run time stay.
+      (defgeneric rtd-again (x) (:method ((x rtd-a)) (list :one)) (:method :after ((x rtd-b)) (push :after *log*)))
+      (add-method #'rtd-again (rtd-method :c '(rtd-c)))
+      (print (rtd-twice (rtd-again *b*) (rtd-again *c*)))
+      (defgeneric rtd-again (x) (:method ((x rtd-a)) (list :two)))
+      (setq *log* nil)
+      (print (list (rtd-twice (rtd-again *b*) (rtd-again *c*)) *log*))
+      (defgeneric rtd-again (x))
+      (print (rtd-twice (handler-case (rtd-again *b*) (error () :none)) (rtd-again *c*)))
+      ;; A defmethod below the top level closes over another value each time it runs.
+      (defgeneric rtd-loop (x))
+      (defmethod rtd-loop ((x rtd-a)) (list :a))
+      (add-method #'rtd-loop (rtd-method :c '(rtd-c)))
+      (dolist (value '(:first :second))
+        (defmethod rtd-loop ((x rtd-b)) (cons value (call-next-method)))
+        (print (rtd-twice (rtd-loop *b*) (rtd-loop *c*))))
+      ;; What no class decides: eql specializers and the types below a built-in class, those of
+      ;; defmethods and those of methods made at run time.
+      (defgeneric rtd-eql (x))
+      (defmethod rtd-eql ((x rtd-a)) (list :a))
+      (defmethod rtd-eql ((x symbol)) (list :symbol))
+      (print (rtd-twice (rtd-eql *b*) (rtd-eql :k)))
+      (add-method #'rtd-eql (rtd-method :eql (list (closer-mop:intern-eql-specializer *b*))))
+      (print (rtd-twice (rtd-eql *b*) (rtd-eql (make-instance 'rtd-b)) (rtd-eql *b*)))
+      (add-method #'rtd-eql (rtd-method :k (list (closer-mop:intern-eql-specializer :k))))
+      (print (rtd-twice (rtd-eql :j) (rtd-eql :k) (rtd-eql :j)))
+      (defgeneric rtd-key (x))
+      (defmethod rtd-key (x) (list :t))
+      (defmethod rtd-key ((x (eql :k))) (cons :k (call-next-method)))
+      (add-method #'rtd-key (rtd-method :a '(rtd-a)))
+      (defgeneric rtd-vector (x))
+      (defmethod rtd-vector (x) (list :t))
+      (defmethod rtd-vector ((x vector)) (cons :vector (call-next-method)))
+      (add-method #'rtd-vector (rtd-method :a '(rtd-a)))
+      (defgeneric rtd-array (x))
+      (defmethod rtd-array (x) (list :t))
+      (add-method #'rtd-array (rtd-method :vector '(vector)))
+      (add-method #'rtd-array (rtd-method :array '(array)))
+      (print (mapcar (lambda (x) (rtd-twice (rtd-key x) (rtd-vector x) (rtd-array x)))
+                     (list :j :k :j (make-array '(1 1)) (vector 1) (make-array '(1 1)) *a* 1)))
+      ;; More than one specialized argument, of calls with and without further ones.
+      (defgeneric rtd-two (x y &rest more))
+      (defmethod rtd-two ((x rtd-a) y &rest more) (list :a more))
+      (defmethod rtd-two ((x rtd-a) (y rtd-b) &rest more) (list :ab more (call-next-method)))
+      (add-method #'rtd-two (rtd-method :ba '(rtd-b rtd-a) :lambda-list '(x y &rest more)))
+      (print (rtd-twice (rtd-two *a* *a*) (rtd-two *a* *b*) (rtd-two *b* *a*) (rtd-two *a* *b* 1 2) (rtd-two *b* *b* 3)
+                        (rtd-two *a* 1 4)))
+      ;; The auxiliary methods' order, and every value of the primary one.
+      (defgeneric rtd-values (x))
+      (defmethod rtd-values ((x rtd-a)) (push :a *log*) (values 1 2))
+      (defmethod rtd-values :before ((x rtd-a)) (push :before-a *log*))
+      (defmethod rtd-values :after ((x rtd-b)) (push :after-b *log*))
+      (flet ((add (value class-name qualifier)
+               (add-method #'rtd-values
+                           (make-instance 'standard-method :lambda-list '(x) :qualifiers (list qualifier)
+                                          :specializers (list (find-class class-name))
+                                          :function (lambda (args next) (declare (ignore args next)) (push value *log*)))))
+             (call (x) (setq *log* nil) (list (multiple-value-list (rtd-values x)) (reverse *log*))))
+        (add :before-b 'rtd-b :before)
+        (add :after-a 'rtd-a :after)
+        (print (rtd-twice (call *a*) (call *b*))))
+      ;; A generic made at run time, and the argument precedence order it is given.
+      (let ((gf (ensure-generic-function 'rtd-only :lambda-list '(x y))))
+        (flet ((call (x y) (handler-case (funcall gf x y) (error () :none))))
+          (print (rtd-twice (call *b* *b*)))
+          (add-method gf (rtd-method :ab '(rtd-a rtd-b) :lambda-list '(x y)))
+          (add-method gf (rtd-method :ba '(rtd-b rtd-a) :lambda-list '(x y)))
+          (print (rtd-twice (call *b* *b*) (call *a* *b*) (call *a* *a*)))
+          (reinitialize-instance gf :lambda-list '(x y) :argument-precedence-order '(y x))
+          (print (rtd-twice (call *b* *b*) (call *a* *b*) (call *a* *a*)))
+          (remove-method gf (find-method gf nil (list (find-class 'rtd-a) (find-class 'rtd-b))))
+          (print (rtd-twice (call *b* *b*) (call *a* *b*) (call *a* *a*)))))
+      ;; A method that takes itself out while it runs, and calls its generic.
+      (defgeneric rtd-once (x))
+      (defmethod rtd-once ((x rtd-a)) (list :a))
+      (let (once)
+        (setq once (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
+                                  :specializers (list (find-class 'rtd-b))
+                                  :function (lambda (args next)
+                                              (remove-method #'rtd-once once)
+                                              (list :once (rtd-once (car args))
+                                                    (funcall (closer-mop:method-function (car next)) args (cdr next))))))
+        (add-method #'rtd-once once)
+        (print (list (rtd-once *b*) (rtd-once *b*)))
+        (add-method #'rtd-once once)
+        (print (list (rtd-once *b*) (rtd-once *b*))))
+      ;; Classes of a metaclass: those made at run time, one defined again and one given other
+      ;; superclasses.
+      (defclass rtd-meta (standard-class) ())
+      (defmethod closer-mop:validate-superclass ((class rtd-meta) (super standard-class)) t)
+      (defclass rtd-m () () (:metaclass rtd-meta))
+      (defclass rtd-n () () (:metaclass rtd-meta))
+      (defgeneric rtd-which (x))
+      (defmethod rtd-which (x) (list :t))
+      (defmethod rtd-which ((x rtd-m)) (cons :m (call-next-method)))
+      (defmethod rtd-which ((x rtd-n)) (cons :n (call-next-method)))
+      (flet ((prototype (&rest supers)
+               (closer-mop:class-prototype
+                (closer-mop:ensure-finalized (make-instance 'rtd-meta :direct-superclasses supers)))))
+        (let ((mn (prototype (find-class 'rtd-m) (find-class 'rtd-n))) (nm (prototype (find-class 'rtd-n) (find-class 'rtd-m))))
+          (print (rtd-twice (rtd-which mn) (rtd-which nm) (rtd-which 1)))
+          (add-method #'rtd-which (rtd-method :nm (list (class-of nm))))
+          (print (rtd-twice (rtd-which mn) (rtd-which nm) (rtd-which (prototype (class-of nm)))))))
+      (defclass rtd-leaf (rtd-m) () (:metaclass rtd-meta))
+      (defvar *leaf* (make-instance 'rtd-leaf))
+      (rtd-which *leaf*)
+      (defclass rtd-leaf (rtd-n) () (:metaclass rtd-meta))
+      (print (rtd-twice (rtd-which *leaf*) (rtd-which (make-instance 'rtd-leaf))))
+      ;; Callers beside a thread that changes the methods: each answer is one there was, and the
+      ;; changing thread sees its changes.
+      (defgeneric rtd-shared (x))
+      (defmethod rtd-shared ((x rtd-a)) (list :a))
+      (let ((b (rtd-method :b '(rtd-b))))
+        (flet ((calls ()
+                 (dotimes (i 1000 :right)
+                   (if (and (equal (rtd-shared *a*) '(:a)) (member (rtd-shared *b*) '((:a) (:b :a)) :test #'equal))
+                       nil
+                       (return :wrong))))
+               (changes ()
+                 (dotimes (i 100 :right)
+                   (add-method #'rtd-shared b)
+                   (if (equal (rtd-shared *b*) '(:b :a)) nil (return :wrong))
+                   (remove-method #'rtd-shared b)
+                   (if (equal (rtd-shared *b*) '(:a)) nil (return :wrong)))))
+          (let ((callers (loop repeat 3 collect (progn #+thread-support (bt:make-thread #'calls)
+                                                       #-thread-support (calls)))))
+            (print (cons (changes) #+thread-support (mapcar #'bt:join-thread callers)
+                                   #-thread-support callers)))))
+    stdout: |
+      ((:A) (:B :A) (:B :A))
+      ((:A) (:B :A) (:C :B :A))
+      ((:A) (:A) (:C :A))
+      ((:A) (:A) (:A))
+      ((:A) (:B :A) (:B :A))
+      ((:A) (:B-AGAIN) (:B-AGAIN))
+      (((:A) (:B-AGAIN) (:B-AGAIN)) (:BEFORE :BEFORE))
+      (((:A)) ((:B-AGAIN)) ((:A)))
+      ((:A) (:B-AGAIN) (:C :B-AGAIN))
+      ((:ONE) (:C :ONE))
+      (((:TWO) (:C :TWO)) NIL)
+      (:NONE (:C))
+      ((:FIRST :A) (:C :FIRST :A))
+      ((:SECOND :A) (:C :SECOND :A))
+      ((:A) (:SYMBOL))
+      ((:EQL :A) (:A) (:EQL :A))
+      ((:SYMBOL) (:K :SYMBOL) (:SYMBOL))
+      (((:T) (:T) (:T)) ((:K :T) (:T) (:T)) ((:T) (:T) (:T)) ((:T) (:T) (:ARRAY :T)) ((:T) (:VECTOR :T) (:VECTOR :ARRAY :T)) ((:T) (:T) (:ARRAY :T)) ((:A :T) (:A :T) (:T)) ((:T) (:T) (:T)))
+      ((:A NIL) (:AB NIL (:A NIL)) (:BA :A NIL) (:AB (1 2) (:A (1 2))) (:BA :AB (3) (:A (3))) (:A (4)))
+      (((1 2) (:BEFORE-A :A :AFTER-A)) ((1 2) (:BEFORE-B :BEFORE-A :A :AFTER-A :AFTER-B)))
+      (:NONE)
+      ((:BA :AB) (:AB) :NONE)
+      ((:AB :BA) (:AB) :NONE)
+      ((:BA) :NONE :NONE)
+      ((:ONCE (:A) (:A)) (:A))
+      ((:ONCE (:A) (:A)) (:A))
+      ((:M :N :T) (:N :M :T) (:T))
+      ((:M :N :T) (:NM :N :M :T) (:NM :N :M :T))
+      ((:N :T) (:N :T))
+      (:RIGHT :RIGHT :RIGHT :RIGHT)
   # Alone: what cl-user reaches is one answer for the whole compile, and the corpus keeps
   # it pristine. A program that never leaves cl-user reads through it all the same.
   - name: a-run-time-read-in-a-cl-user-that-uses-a-package

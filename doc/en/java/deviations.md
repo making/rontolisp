@@ -61,9 +61,11 @@ A JDK prints `false false true`.
 through a type argument where it is used; rontolisp trusts the type. A value of another
 class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
 is then used as it is, where the language throws `ClassCastException`. An operation the value
-cannot serve, as `length()` of an `Integer` or a call of it as a lambda, does throw one. A call
-of a lambda taking another number of arguments is a `RuntimeException` instead, a value read as
-a `boolean` a `NullPointerException`, and a `.wasm` module may stop with a trap. In a module
+cannot serve, as `length()` of an `Integer` or a call of it as a lambda, does throw one. So
+does a call of a lambda of another interface that takes another number of arguments, but once
+the arguments are evaluated: a JDK throws where the lambda is read, before them. One that takes
+as many is called. A value read as a `boolean` is a `NullPointerException` instead, and a
+`.wasm` module may stop with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
 a method given such a value may stop with an error instead. A cast to a type variable tests
 its bound, a cast to a parameterized type its class. A method taking a narrower type than the
@@ -392,7 +394,8 @@ characters gives the tokens before another read than a JDK's does.
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
 before it writes anything, as a JDK does. The compiler writes a format conversion by
 conversion where its control is a constant, constants joined to `int`s
-(`"%" + width + "d"`), or one of a few constants: a choice between them, or those the whole
+(`"%" + width + "d"`) or to values whose text the program gives no `%`
+(`"  ".repeat(depth) + "%s"`), or one of a few constants: a choice between them, or those the whole
 program gives a parameter, a field, a local or a method's answer. So the format of a method
 or a constructor that hands on the control and the arguments it is given
 (`log(String control, Object... args)`) is written so if every call in the program gives it

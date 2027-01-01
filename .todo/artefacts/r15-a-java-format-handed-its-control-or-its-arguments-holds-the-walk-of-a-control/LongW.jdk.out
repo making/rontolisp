@@ -1,0 +1,188 @@
+%5d| -> '   42|'
+%1d| -> '42|'
+%0d| -> java.util.MissingFormatWidthException: %0d
+%-5d| -> '42   |'
+%-1d| -> '42|'
+%2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647d| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649d| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808d| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807d| -> java.util.IllegalFormatWidthException: -2147483648
+%nulld| -> '\nulld|'
+%-5d| -> '42   |'
+%-1d| -> '42|'
+%-0d| -> java.util.MissingFormatWidthException: %-0d
+%--5d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--1d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%--2147483647d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--2147483648d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--2147483649d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%--99999999999d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--9223372036854775808d| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-9223372036854775807d| -> java.util.IllegalFormatWidthException: -2147483648
+%-nulld| -> java.util.IllegalFormatFlagsException: Flags = '-'
+%05d| -> '00042|'
+%01d| -> '42|'
+%00d| -> java.util.DuplicateFormatFlagsException: Flags = '0'
+%0-5d| -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%0-1d| -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%02147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%0-2147483647d| -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%0-2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%0-2147483649d| -> java.util.IllegalFormatWidthException: -2147483648
+%099999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%0-99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%0-9223372036854775808d| -> java.util.IllegalFormatWidthException: -2147483648
+%09223372036854775807d| -> java.util.IllegalFormatWidthException: -2147483648
+%0nulld| -> java.util.IllegalFormatFlagsException: Flags = '0'
+%+5d| -> '  +42|'
+%+1d| -> '+42|'
+%+0d| -> java.util.MissingFormatWidthException: %+0d
+%+-5d| -> '+42  |'
+%+-1d| -> '+42|'
+%+2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%+-2147483647d| -> java.lang.OutOfMemoryError: Java heap space
+%+-2147483648d| -> java.util.IllegalFormatWidthException: -2147483648
+%+-2147483649d| -> java.util.IllegalFormatWidthException: -2147483648
+%+99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%+-99999999999d| -> java.util.IllegalFormatWidthException: -2147483648
+%+-9223372036854775808d| -> java.util.IllegalFormatWidthException: -2147483648
+%+9223372036854775807d| -> java.util.IllegalFormatWidthException: -2147483648
+%+nulld| -> java.util.IllegalFormatFlagsException: Flags = '+'
+%5s| -> 'abcdefgh|'
+%1s| -> 'abcdefgh|'
+%0s| -> java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = 0
+%-5s| -> 'abcdefgh|'
+%-1s| -> 'abcdefgh|'
+%2147483648s| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647s| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648s| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649s| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999s| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999s| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808s| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807s| -> java.util.IllegalFormatWidthException: -2147483648
+%nulls| -> '\nulls|'
+%-5s| -> 'abcdefgh|'
+%-1s| -> 'abcdefgh|'
+%-0s| -> java.util.MissingFormatWidthException: %-0s
+%--5s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--1s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-2147483648s| -> java.util.IllegalFormatWidthException: -2147483648
+%--2147483647s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--2147483648s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--2147483649s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-99999999999s| -> java.util.IllegalFormatWidthException: -2147483648
+%--99999999999s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%--9223372036854775808s| -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%-9223372036854775807s| -> java.util.IllegalFormatWidthException: -2147483648
+%-nulls| -> java.util.IllegalFormatFlagsException: Flags = '-'
+%.5s| -> 'abcde|'
+%.1s| -> 'a|'
+%.0s| -> '|'
+%.-5s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-1s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.2147483648s| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.-2147483647s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-2147483648s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-2147483649s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.99999999999s| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.-99999999999s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-9223372036854775808s| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.9223372036854775807s| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.nulls| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.5f| -> '1.50000|'
+%.1f| -> '1.5|'
+%.0f| -> '2|'
+%.-5f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-1f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.2147483648f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.-2147483647f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-2147483648f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-2147483649f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.99999999999f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.-99999999999f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.-9223372036854775808f| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%.9223372036854775807f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%.nullf| -> java.util.UnknownFormatConversionException: Conversion = '.'
+%-8.5f| -> '1.50000 |'
+%-8.1f| -> '1.5     |'
+%-8.0f| -> '2       |'
+%-8.-5f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.-1f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.2147483648f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%-8.-2147483647f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.-2147483648f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.-2147483649f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.99999999999f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%-8.-99999999999f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.-9223372036854775808f| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%-8.9223372036854775807f| -> java.util.IllegalFormatPrecisionException: -2147483648
+%-8.nullf| -> java.util.UnknownFormatConversionException: Conversion = '-'
+%5.2f| -> ' 1.50|'
+%1.2f| -> '1.50|'
+%0.2f| -> java.util.MissingFormatWidthException: %0.2f
+%-5.2f| -> '1.50 |'
+%-1.2f| -> '1.50|'
+%2147483648.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647.2f| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807.2f| -> java.util.IllegalFormatWidthException: -2147483648
+%null.2f| -> '\null.2f|'
+%5x| -> '   2a|'
+%1x| -> '2a|'
+%0x| -> java.util.MissingFormatWidthException: %0x
+%-5x| -> '2a   |'
+%-1x| -> '2a|'
+%2147483648x| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647x| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648x| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649x| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999x| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999x| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808x| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807x| -> java.util.IllegalFormatWidthException: -2147483648
+%nullx| -> '\nullx|'
+%5c| -> '    c|'
+%1c| -> 'c|'
+%0c| -> java.util.FormatFlagsConversionMismatchException: Conversion = c, Flags = 0
+%-5c| -> 'c    |'
+%-1c| -> 'c|'
+%2147483648c| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647c| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648c| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649c| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999c| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999c| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808c| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807c| -> java.util.IllegalFormatWidthException: -2147483648
+%nullc| -> '\nullc|'
+%5b| -> ' true|'
+%1b| -> 'true|'
+%0b| -> java.util.FormatFlagsConversionMismatchException: Conversion = b, Flags = 0
+%-5b| -> 'true |'
+%-1b| -> 'true|'
+%2147483648b| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483647b| -> java.lang.OutOfMemoryError: Java heap space
+%-2147483648b| -> java.util.IllegalFormatWidthException: -2147483648
+%-2147483649b| -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999b| -> java.util.IllegalFormatWidthException: -2147483648
+%-99999999999b| -> java.util.IllegalFormatWidthException: -2147483648
+%-9223372036854775808b| -> java.util.IllegalFormatWidthException: -2147483648
+%9223372036854775807b| -> java.util.IllegalFormatWidthException: -2147483648
+%nullb| -> '\nullb|'
+%5h| -> '4b151884|'
+%1h| -> '4b151884|'
+%0h| -> java.util.FormatFlagsConversionMismatchException: Conversion = h, Flags = 0
+%-5h| -> '4b151884|'
+%-1h| -> '4b151884|'
+%2147483648h| -> java.util.IllegalFormatWidthException: -2147483648
