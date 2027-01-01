@@ -19141,6 +19141,48 @@ cases:
     expected: |
       :hit :hit2 :dflt
       :both :dflt
+  - name: a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells
+    # A dispatch function made outside its defmulti, a helper it calls, an argument and a
+    # computed method key hand the dispatch a class value, which finds the row a method's
+    # class spelling stores and the other way round, in nested vectors too. A program
+    # walking no class chain: ClojureLoneProgramE2eTest. Oracle-identical (clj 1.12.6,
+    # 2027-01-02).
+    source: |
+      (defrecord DvcR [a])
+      (deftype DvcT [a])
+      (def dvc-outside (let [n 3] (fn [x] [(class x) n])))
+      (defmulti dvc-m dvc-outside)
+      (defmethod dvc-m [String 3] [x] :string)
+      (defmethod dvc-m [clojure.lang.Keyword 3] [x] :keyword)
+      (defmethod dvc-m [DvcR 3] [x] :record)
+      (defmethod dvc-m [DvcT 3] [x] :type)
+      (defmethod dvc-m [nil 3] [x] :nil)
+      (defmethod dvc-m :default [x] :default)
+      (println (map dvc-m ["a" :a (->DvcR 1) (->DvcT 1) nil 1]))
+      (defn dvc-kind [x] (let [c (class x)] c))
+      (defmulti dvc-pair (let [k class] (fn [x y] [[(k x)] (dvc-kind y)])))
+      (defmethod dvc-pair [[String] String] [x y] :strings)
+      (defmethod dvc-pair [[Long] String] [x y] :long-string)
+      (defmethod dvc-pair :default [x y] :default)
+      (println (dvc-pair "a" "b") (dvc-pair 1 "b") (dvc-pair "a" 1))
+      (defmulti dvc-convert (fn [from to] [(class from) to]))
+      (defmethod dvc-convert [clojure.lang.Keyword String] [x _] (name x))
+      (defmethod dvc-convert [String clojure.lang.Keyword] [x _] (keyword x))
+      (println (dvc-convert :a String) (dvc-convert "b" clojure.lang.Keyword))
+      (def dvc-key [String 3])
+      (defmulti dvc-computed (fn [x] [(class x) 3]))
+      (defmethod dvc-computed dvc-key [x] :string)
+      (defmethod dvc-computed [(class :a) 3] [x] :keyword)
+      (defmethod dvc-computed :default [x] :default)
+      (println (map dvc-computed ["a" :a 1]))
+      (println (= (get-method dvc-m [(class "a") 3]) (get-method dvc-m [String 3]))
+               (= (get-method dvc-m [(class :a) 3]) (get-method dvc-m [String 3])))
+    expected: |
+      (:string :keyword :record :type :nil :default)
+      :strings :long-string :default
+      a :b
+      (:string :keyword :default)
+      true false
   - name: a-runtime-exceptions-class-walks-to-the-classes-a-program-asks-about
     # The class of an exception the run-time library throws walks to the classes a
     # program asks about -- isa?, instance?, supers, bases, ancestors, parents and a

@@ -193,9 +193,11 @@ final class ClojureDispatchLowering {
 	 * registry holds no tables for -- anything but a defined multimethod's dispatch
 	 * function -- refuses at run time, like before. The count is checked first, in the
 	 * call's words.
+	 * @param ctx the hub
 	 * @return the value form
 	 */
-	static LispVal getMethodValue() {
+	static LispVal getMethodValue(ClojureLowering ctx) {
+		ctx.anyClassValueVector = true;
 		LispSymbol args = new LispSymbol(ClojureLowering.mangle("get-method-args"));
 		LispVal count = ClojureLowerUtil.list(ClojureLowerUtil.sym("length"), args);
 		LispSymbol multi = new LispSymbol(ClojureLowering.mangle("get-method-multi"));
@@ -1088,6 +1090,105 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
+	 * Notes what the row of a {@code defmethod} may hold that a dispatch value spells
+	 * otherwise ({@link ClojureLowering#meetsClassValues}): a kind's class in a vector,
+	 * as its tag, or what a computed dispatch value answers.
+	 * @param ctx the hub
+	 * @param key the multimethod's var key
+	 * @param datum the dispatch value
+	 */
+	private static void noteRow(ClojureLowering ctx, String key, LispVal datum) {
+		if (isComputedKey(ctx, datum)) {
+			ctx.computedRows = true;
+		}
+		if (isVector(datum) && holdsClassSpelling(ctx, datum)) {
+			ctx.kindElementRows.add(key);
+		}
+	}
+
+	private static boolean holdsClassSpelling(ClojureLowering ctx, LispVal datum) {
+		if (isVector(datum)) {
+			return ClojureLowerUtil.items(datum, List.of())
+				.stream()
+				.skip(1)
+				.anyMatch(element -> holdsClassSpelling(ctx, element));
+		}
+		return datum instanceof LispSymbol s && ctx.typeDefOf(s.name()) == null && !isVariable(ctx, s.name())
+				&& ClojureNamespaceLowering.isClasslike(ctx, s.name());
+	}
+
+	private static boolean isVariable(ClojureLowering ctx, String name) {
+		return ctx.isLocal(name) || ctx.varNamed(name) != null;
+	}
+
+	/**
+	 * Whether a dispatch value, or an element of its literal vector, is read when the
+	 * program runs: a local, a var, a call.
+	 */
+	private static boolean isComputedKey(ClojureLowering ctx, LispVal datum) {
+		LispVal bare = ClojureLowerUtil.stripMeta(datum);
+		if (bare instanceof LispSymbol s) {
+			return !isConstant(s) && ctx.typeDefOf(s.name()) == null
+					&& (isVariable(ctx, s.name()) || !ClojureNamespaceLowering.isClasslike(ctx, s.name()));
+		}
+		List<LispVal> parts = ClojureLowerUtil.items(bare, List.of());
+		if (isVector(bare)) {
+			return parts.stream().skip(1).anyMatch(element -> isComputedKey(ctx, element));
+		}
+		return !parts.isEmpty() && !(parts.get(0) instanceof LispSymbol head
+				&& (LITERAL_HEADS.contains(head.name()) || head.name().equals("quote")));
+	}
+
+	/** Whether a symbol spells a literal: a keyword, {@code nil} or a boolean. */
+	private static boolean isConstant(LispSymbol symbol) {
+		return symbol.name().startsWith(":") || isNilDatum(symbol) || symbol.name().equals("true")
+				|| symbol.name().equals("false");
+	}
+
+	private static boolean isVector(LispVal datum) {
+		List<LispVal> parts = ClojureLowerUtil.items(datum);
+		return parts != null && !parts.isEmpty() && parts.get(0) == ClojureReader.VECTOR;
+	}
+
+	/**
+	 * Whether every class in a dispatch function's answer is a tag, as the dispatch
+	 * lowering makes a {@code class} call's: each body of the {@code fn} ends in a
+	 * literal, a {@code class} or {@code type} call, or a vector of those.
+	 */
+	private static boolean handsTags(ClojureLowering ctx, LispVal datum) {
+		List<LispVal> parts = ClojureLowerUtil.items(datum, List.of());
+		if (parts.isEmpty() || !isFnHead(ctx, parts.get(0))) {
+			return false;
+		}
+		int at = parts.size() > 1 && parts.get(1) instanceof LispSymbol ? 2 : 1;
+		if (at < parts.size() && isVector(parts.get(at))) {
+			return isTags(ctx, parts.get(parts.size() - 1));
+		}
+		return parts.stream().skip(at).allMatch(clause -> {
+			List<LispVal> body = ClojureLowerUtil.items(clause, List.of());
+			return !body.isEmpty() && isTags(ctx, body.get(body.size() - 1));
+		});
+	}
+
+	private static boolean isTags(ClojureLowering ctx, LispVal answer) {
+		if (answer instanceof LispSymbol s) {
+			return isConstant(s);
+		}
+		List<LispVal> parts = ClojureLowerUtil.items(answer, List.of());
+		if (parts.isEmpty()) {
+			return true;
+		}
+		if (isVector(answer)) {
+			return parts.stream().skip(1).allMatch(element -> isTags(ctx, element));
+		}
+		return parts.get(0) instanceof LispSymbol head && switch (head.name()) {
+			case "quote" -> true;
+			case "class", "type" -> !isVariable(ctx, head.name());
+			default -> false;
+		};
+	}
+
+	/**
 	 * Whether the datum holds a {@code class} call: any list headed by the symbol
 	 * {@code class}. Quoted data is skipped (a call there never evaluates); anything else
 	 * over-approximates, which is harmless -- a definition whose only {@code class}
@@ -1340,6 +1441,9 @@ final class ClojureDispatchLowering {
 		LispSymbol prefers = tableGlobal(key, "%prefers");
 		LispSymbol object = tableGlobal(key, "%object");
 		LispVal dispatched = dispatchFnValue(ctx, dispatchDatum);
+		if (!handsTags(ctx, dispatchDatumFor(ctx, dispatchDatum))) {
+			ctx.classValueVectors.add(key);
+		}
 		LispVal dispatchFn = ClojureLowering.realFun(dispatched);
 		List<LispVal> forms = new ArrayList<>(metaStore);
 		LispSymbol held = evaluatesInPlace(ctx, dispatchDatum, dispatched) ? null : tableGlobal(key, "%dispatchfn");
@@ -1787,6 +1891,7 @@ final class ClojureDispatchLowering {
 											lambda)));
 		}
 		LispVal keyForm = dispatchKeyForm(ctx, keyDatum);
+		noteRow(ctx, key, keyDatum);
 		LispVal put = ClojureCollectionLowering.tablePut(methods, keyForm, lambda);
 		if (keyDatum instanceof LispSymbol s && !s.name().startsWith(":") && ctx.typeDefOf(s.name()) == null
 				&& dispatchClassKey(ctx, s.name()) != null) {
@@ -1894,8 +1999,12 @@ final class ClojureDispatchLowering {
 			return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-PRINT-METHOD-GET"),
 					printMethodKeyForm(ctx, items.get(2)));
 		}
-		return ClojureLowerUtil.list(new LispSymbol(MULTI_GET_METHOD), ClojureLowerUtil
-			.list(ClojureLowerUtil.sym("function"), ClojureLowering.varSym(multimethodKey(ctx, name))),
+		String key = multimethodKey(ctx, name);
+		if (isComputedKey(ctx, items.get(2))) {
+			ctx.classValueVectors.add(key);
+		}
+		return ClojureLowerUtil.list(new LispSymbol(MULTI_GET_METHOD),
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ClojureLowering.varSym(key)),
 				dispatchKeyForm(ctx, items.get(2)));
 	}
 
