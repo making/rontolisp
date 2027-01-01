@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispHashTable;
@@ -563,7 +564,15 @@ final class ClojureNamespaceLowering {
 				// the oracle loaded it before the program
 				loadMapped(ctx, ns);
 			}
-			loadNamespace(ctx, ns);
+			try {
+				loadNamespace(ctx, ns);
+			}
+			catch (NeedsJvm ex) {
+				if (!ctx.defersMissingLibraries) {
+					throw ex;
+				}
+				return ClojureRefusals.refusal(ClojureRefusals.UNSUPPORTED_OPERATION, LispString.literal(ex.reason()));
+			}
 			if ((alias != null || refer) && !ctx.createdNamespaces.contains(ns)) {
 				// the file defined no such namespace (its forms went into the
 				// requiring one, like the oracle's load)
@@ -699,6 +708,42 @@ final class ClojureNamespaceLowering {
 			.literal("Could not locate " + base + "__init.class, " + base + ".clj or " + base + ".cljc on classpath."));
 	}
 
+	/**
+	 * What analyzes a form as the program lowers, for the macros that rewrite one
+	 * ({@code clojure.core.async}'s {@code go}): it makes a class of its own and calls
+	 * classes of the jars it depends on, neither of which a native image does
+	 * ({@link ClojureFiles#loadsClasses()}).
+	 */
+	private static final String ANALYZER = "clojure.tools.analyzer.jvm";
+
+	/**
+	 * A load that reached {@link #ANALYZER} in a process that cannot run it: the failure
+	 * of the {@code require} outside every library, whose position it takes
+	 * ({@link ClojureLowering#positioned}), not of the library's form it came through.
+	 */
+	static final class NeedsJvm extends LispReadException {
+
+		private final List<String> chain;
+
+		/**
+		 * A load refused.
+		 * @param chain the namespaces, each loading the next, down to the analyzer
+		 */
+		private NeedsJvm(List<String> chain) {
+			super(chain.get(0) + " needs java -jar rontolisp-exec.jar, not the native binary: it "
+					+ chain.stream().skip(1).map(ns -> "requires " + ns + ", which ").collect(Collectors.joining())
+					+ "loads and defines Java classes while the program lowers");
+			this.chain = chain;
+		}
+
+		private NeedsJvm requiredBy(String ns) {
+			List<String> longer = new ArrayList<>(this.chain);
+			longer.add(0, ns);
+			return new NeedsJvm(longer);
+		}
+
+	}
+
 	/** The oracle's root resource of a namespace: {@code /demo/cyc_a}. */
 	static String rootResource(String ns) {
 		return "/" + ClojureSourcePath.scriptBaseOf(ns);
@@ -752,7 +797,17 @@ final class ClojureNamespaceLowering {
 			// read http: and https: URLs through its fetch
 			ctx.readsHttpUrls |= ns.equals(ClojureIoLowering.HTTP_URLS);
 		}
-		ctx.loadFile(ns, found);
+		if (ns.equals(ANALYZER) && !ctx.files.loadsClasses()) {
+			throw new NeedsJvm(List.of(ns));
+		}
+		try {
+			ctx.loadFile(ns, found);
+		}
+		catch (NeedsJvm ex) {
+			// its ns form marked it loaded, which would answer the next require of it
+			ctx.loadedNamespaces.remove(ns);
+			throw ex.requiredBy(ns);
+		}
 		ctx.emitNamespaceInit(ns);
 	}
 
