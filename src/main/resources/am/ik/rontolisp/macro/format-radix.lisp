@@ -7,6 +7,7 @@
 ;;; minus sign; a ratio is its numerator, a slash and its denominator. Anything
 ;;; else prints as if by ~A (CLHS 22.3.2).
 (defun %fmt-radix-text (n base)
+  (declare (optimize (speed 1)))
   (cond ((integerp n)
          (let ((m (abs n)) (s ""))
            (while (> m 0)

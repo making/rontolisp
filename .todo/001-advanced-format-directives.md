@@ -28,6 +28,10 @@ No ANSI test, most useful first:
 - `~,dF`/`~$` of an infinity prints a saturated number (`~,2F`: `92233720368547758.07`), where `~F`
   and `~E` print it as `~A` does, as SBCL's `~,dF` does (its `~$` signals).
 - `~b`/`~o`/`~x`/`~nR` of a complex prints its parts in decimal: `~b` of `#c(1 2)`, SBCL `#C(1 10)`.
+- `~nR` of a radix outside 2 to 36: `~1r` never ends, `~37r` prints characters past `Z`; SBCL signals the `type-error`
+  of `digit-char-p`, datum the radix, expected type `(INTEGER 2 36)`. `(digit-char-p #\0 base)` in `%fmt-radix-text`
+  is that error on all four backends and 47 B of hello-clack at the size level (2027-01-01). And `~vr` of a literal
+  control whose `v` reads `nil` is a `type-error`, where a control known at run time alone, and SBCL, spell the number.
 - Size: the undeclared integer arithmetic of `format-float.lisp` brings the bignum and ratio runtime
   (`FUNC_LIMB_*`, `FUNC_RAT_*`) into a program that spells only `~f` or `~e`, about 0.5 of 12.3 KB and
   2.0 of 14.7 KB P1 (2026-12-28). Declaring one argument a double took 1.7 KB off the `~f` one.

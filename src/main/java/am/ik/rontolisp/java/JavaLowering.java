@@ -27751,12 +27751,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> calls = jdkArms(number, this.jdkArms.calls, 0);
 		List<LispVal> reads = jdkArms(number, this.jdkArms.uses, 0);
 		List<LispVal> writes = jdkArms(number, this.jdkArms.uses, 1);
+		// An arm is run once a reflective call, and the number read by every test before
+		// it. %jdk-methods goes without: its shape is what jdkSuspending reads.
+		LispVal once = list(cl("declare"), list(cl("optimize"), list(cl("speed"), integer(0))),
+				list(cl("type"), list(cl("signed-byte"), integer(31)), number));
 		return List.of(
-				list(cl("defun"), new LispSymbol("%jdk-tests"), list(number, JDK_VALUE),
+				list(cl("defun"), new LispSymbol("%jdk-tests"), list(number, JDK_VALUE), once,
 						tests.size() == 1 ? NIL : list(tests)),
 				list(cl("defun"), new LispSymbol("%jdk-methods"), list(number, JDK_VALUE, JDK_GIVEN),
 						calls.size() == 1 ? NIL : list(calls)),
-				list(cl("defun"), new LispSymbol("%jdk-fields"), list(number, JDK_VALUE, JDK_GIVEN),
+				list(cl("defun"), new LispSymbol("%jdk-fields"), list(number, JDK_VALUE, JDK_GIVEN), once,
 						call("if", call("consp", JDK_GIVEN),
 								call("progn", writes.size() == 1 ? NIL : list(writes), NIL),
 								reads.size() == 1 ? NIL : list(reads))));

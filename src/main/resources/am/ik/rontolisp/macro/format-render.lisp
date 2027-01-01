@@ -338,7 +338,9 @@
 ;;; a string, so the column is the text since the last newline -- an empty
 ;;; accumulator counts as the start of a line.
 (defun %fmt-column (out)
+  (declare (optimize (speed 1)))
   (let ((i (length out)) (col 0) (done nil))
+    (declare (type (signed-byte 31) i col))
     (while (and (> i 0) (not done))
       (if (char= (char out (- i 1)) #\Newline)
           (setq done t)
@@ -637,7 +639,9 @@
 
 ;;; Greedy over TBL, value/numeral pairs largest first.
 (defun %fmt-roman-digits (n tbl)
+  (declare (optimize (speed 1)))
   (let ((out "") (rest n) (p tbl))
+    (declare (type (signed-byte 31) rest))
     (while p
       (while (>= rest (car p))
         (setq out (%fmt-cat out (car (cdr p))))
@@ -690,13 +694,16 @@
 
 ;;; 1..999.
 (defun %fmt-below-1000 (g)
+  (declare (optimize (speed 1)) (type (signed-byte 31) g))
   (let ((h (truncate (/ g 100))) (r (mod g 100)))
+    (declare (type (signed-byte 31) h r))
     (cond ((= h 0) (%fmt-below-100 r))
      ((= r 0) (%fmt-cat (%fmt-ones h) " hundred"))
      (t (%fmt-cat (%fmt-cat (%fmt-ones h) " hundred ") (%fmt-below-100 r))))))
 
 ;;; 1..99.
 (defun %fmt-below-100 (r)
+  (declare (optimize (speed 1)) (type (signed-byte 31) r))
   (if (< r 20)
       (%fmt-ones r)
       (let ((tens

@@ -1247,10 +1247,11 @@ class WasmLispCompilerTest {
 			.isLessThanOrEqualTo(14);
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
-		// them, where the declaration changes nothing.
+		// them, where the declaration changes nothing. The head is the function's own
+		// whatever its parameters: a keyword's stands behind the let* that binds it.
 		String hot = """
 				(defun rol32d (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
-				(defun mixd (a b)
+				(defun mixd (a %s)
 				  %s
 				  (let ((acc 0) (i 0))
 				    (tagbody top
@@ -1258,14 +1259,31 @@ class WasmLispCompilerTest {
 				      (setq i (+ i 1))
 				      (if (< i 64) (go top)))
 				    acc))
-				(print (mixd 12345 6789))
+				(print (mixd 12345 %s 6789))
 				""";
-		String speedZero = hot.formatted("(declare (optimize (speed 0)))");
-		String noDeclaration = hot.formatted("");
-		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.NONE)) {
-			assertThat(compile(speedZero, level).length).isLessThan(compile(noDeclaration, level).length);
+		for (List<String> second : List.of(List.of("b", ""), List.of("&key (b 3)", ":b"))) {
+			String speedZero = hot.formatted(second.get(0), "(declare (optimize (speed 0)))", second.get(1));
+			String noDeclaration = hot.formatted(second.get(0), "", second.get(1));
+			for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.NONE)) {
+				assertThat(compile(speedZero, level).length).isLessThan(compile(noDeclaration, level).length);
+			}
+			assertThat(compile(speedZero, OptimizeLevel.SIZE)).isEqualTo(compile(noDeclaration, OptimizeLevel.SIZE));
 		}
-		assertThat(compile(speedZero, OptimizeLevel.SIZE)).isEqualTo(compile(noDeclaration, OptimizeLevel.SIZE));
+		// A declared variable is read as a number in a do's end test too: the loop is the
+		// while it stands for, where it had a second copy for a limit of any type.
+		String counted = """
+				(defun told (x) (print x))
+				(defun count-to (a)
+				  (let ((n (length (read-line *standard-input* nil a))))
+				    (declare (type (signed-byte 31) n))
+				    %s))
+				(count-to "ab")
+				""";
+		assertThat(compile(counted.formatted("(do ((k 0 (+ k 1))) ((>= k n) nil) (told k))")))
+			.isEqualTo(compile(counted.formatted("""
+					(let ((k 0))
+					  (while (not (>= k n)) (told k) (setq k (+ k 1)))
+					  nil)""")));
 	}
 
 	@Test

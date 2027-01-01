@@ -1,7 +1,9 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.List;
+import java.util.Set;
 
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
@@ -25,41 +27,50 @@ import am.ik.rontolisp.SpecialDeclarations;
  */
 public final class DeclaredOptimize {
 
+	private static final Set<String> WRAPPERS = Set.of(LispNames.FN_BLOCK_INTERNAL, LispNames.BLOCK, LispNames.LET,
+			LispNames.LET_STAR);
+
 	private DeclaredOptimize() {
 	}
 
 	/**
-	 * {@link #declared} of a function body's head, and of the head of the sole
-	 * {@code %fn-block}/{@code block} the body's last form wraps around the rest, the
-	 * shape a {@code defun}'s body is lowered to.
+	 * {@link #declared} of a function body's head, and of the head of what its last form
+	 * wraps: the {@code %fn-block}/{@code block} a {@code defun}'s body is lowered to and
+	 * the {@code let*} that binds the parameters past the required ones, whose body a
+	 * check of the keywords comes before ({@link LambdaLists}).
 	 * @param bodyExprs the function body forms as lowered
 	 * @return whether the leading declarations make the speed 0
 	 */
 	public static boolean functionBodyDeclaresSpeedZero(List<LispVal> bodyExprs) {
-		if (declared(bodyExprs)) {
-			return true;
-		}
-		for (int i = 0; i < bodyExprs.size(); i++) {
-			LispVal form = bodyExprs.get(i);
-			if (form instanceof LispString || SpecialDeclarations.isDeclaration(form)) {
-				continue;
+		List<LispVal> forms = bodyExprs;
+		while (!declared(forms)) {
+			int first = 0;
+			while (first < forms.size() && isHead(forms.get(first))) {
+				first++;
 			}
-			return i == bodyExprs.size() - 1 && form instanceof LispCons wrapper && wrapper.isProperList()
-					&& wrapper.car() instanceof LispSymbol head
-					&& (LispNames.FN_BLOCK_INTERNAL.equals(head.name()) || LispNames.BLOCK.equals(head.name()))
-					&& wrapper.toList().size() >= 3 && declared(wrapper.toList().subList(2, wrapper.toList().size()));
+			if (first != forms.size() - 1 || !(forms.get(first) instanceof LispCons wrapper) || !wrapper.isProperList()
+					|| !(wrapper.car() instanceof LispSymbol head) || !WRAPPERS.contains(head.name())) {
+				return false;
+			}
+			List<LispVal> parts = wrapper.toList();
+			forms = parts.subList(Math.min(2, parts.size()), parts.size());
 		}
-		return false;
+		return true;
+	}
+
+	private static boolean isHead(LispVal form) {
+		return form instanceof LispString || SpecialDeclarations.isDeclaration(form) || form instanceof LispCons call
+				&& call.car() instanceof LispSymbol head && LambdaLists.isRuntimeHelper(head.name());
 	}
 
 	private static boolean declared(List<LispVal> bodyExprs) {
 		LispInteger speed = null;
 		for (LispVal form : bodyExprs) {
-			if (form instanceof LispString) {
-				continue;
+			if (!isHead(form)) {
+				break;
 			}
 			if (!SpecialDeclarations.isDeclaration(form)) {
-				break;
+				continue;
 			}
 			for (LispVal spec : ((LispCons) form).cdr() instanceof LispCons specs ? specs.toList()
 					: List.<LispVal>of()) {
