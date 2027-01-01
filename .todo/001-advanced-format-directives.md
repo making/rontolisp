@@ -11,10 +11,10 @@ the same on all four backends:
 | shape | ANSI tests |
 |---|---|
 | the name of a control character: `(char-name (code-char 1))` is `U+0001`, SBCL `Soh`; `~:c`, `~@c` and `prin1` write the character itself. `char-name` also differs past 127 (SBCL `C80`, Unicode names) | `format.c.4a`/`.6`/`.6a` |
-| `~C`, `~A`, `~S` over every code below #x10000 stop at a lone surrogate (`.kb/error-handling.md`, "What still traps in EH mode") | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
+| a text a `formatter` writes that holds one of the layout's own markers, U+FDD0 to U+FDDF (`%pp-mark`) (`.todo/041`) | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
 | `*print-circle*` in a logical block (`.todo/041`) | `format.logical-block.circle.1`/`.2` |
 
-`format.f.5`/`.8`/`.45`/`.46` are no gap: SBCL answers `1.` for `~2f` of 1 too.
+`format.f.5`/`.8`/`.45`/`.46`/`.46b` are no gap: SBCL answers `1.` for `~2f` of 1 and `.` for `~0,0f` of 0.01 too.
 
 No ANSI test, most useful first:
 

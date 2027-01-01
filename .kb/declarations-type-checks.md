@@ -533,9 +533,8 @@ twin over every pair of names and of a list of compounds. Pins: ci-spec
 - **Over-claiming is a wrong answer, under-claiming is conforming.** The ANSI suite's `check-equivalence`
   fails a false "no": `(and (cons symbol *) (cons * symbol))` really is `(cons symbol symbol)`. So a "no"
   is given only where both sides are read exactly: names, ranges of reals, arrays, enumerations, the parts
-  of `cons` and `complex`, and a sub whose head is not below the super's. `(not ...)`/`(satisfies ...)`, an
-  enumeration against another kind, and an `(or ...)` super or `(and ...)` sub of which no part holds
-  alone are "unknown". Of the `types-and-classes` chapter (627), 607 pass on the interpreter, 595 on the JVM
+  of `cons` and `complex`, and a sub whose head is not below the super's. `(not ...)`/`(satisfies ...)`, and
+  an `(or ...)` super or `(and ...)` sub of which no part holds alone are "unknown". Of the `types-and-classes` chapter (627), 607 pass on the interpreter, 595 on the JVM
   and 594 on wasm since 2027-01-01 (493-497 before).
 - **A deftype is its expansion, on either side, ahead of every rule** (`expandedType`), a compound headed
   by one too: its bare head may be no type. **One whose expansion never ends is an unknown type NAME**
@@ -546,6 +545,11 @@ twin over every pair of names and of a list of compounds. Pins: ci-spec
   The bounds are exact values, `-0.0` is 0, and only the integer kinds close an open one. An empty range is
   below everything. `bignum` is a kind of its own, and a range beyond 2^30 is "unknown" under it:
   `most-positive-fixnum` is 2^30-1 on wasm, the type `fixnum` 63 bits everywhere.
+- **An enumeration is below a type when each element is of it** (`typeOfValue`, `%subtypep-value`), a
+  `(not ...)` super included, **and a type of finitely many objects is below an enumeration when each of
+  them is**: an integer range is listed (`RealTypeRange.among`, `%subtypep-listed`), `null` and `boolean`
+  read as `(eql nil)` and `(member nil t)`. Only symbols, characters and reals are judged: an element of any
+  other kind is "unknown" under a type of another kind, where SBCL decides.
 - **Array specifiers decide by their parts** (`macro/ArrayTypeShape`: upgraded element type, dimensions,
   simplicity). **Deviations**: a string IS `(array character (*))` here, one character type, where SBCL has
   base strings besides, and `make-array` upgrades `short-float` and `long-float` to `t`.
@@ -577,7 +581,8 @@ without one carries nothing.
   calls -842 B raw, -261 gzip, one over intervals -2523/-1019, `examples/db/bbs-api.lisp` -7089/-2563,
   `postmodern-crud` -7841/-3296, `postmodern-dao` -8356/-2726.
 - **The parts are reader features** (`runtimeSubtypepDefuns`, `compoundTypeParts`): intervals, arrays, `cons`
-  and `complex` parts, compound deftypes, metaobjects, run-time classes, the second value. A specifier the
+  and `complex` parts, an enumeration's elements, compound deftypes, metaobjects, run-time classes, the second
+  value. A specifier the
   program builds counts where `list`, `list*`, `cons` or a backquote names its head; one built otherwise is
   decided by its head alone, which tells less and nothing false (the test's lesser twin).
 - **Trap:** without a compound deftype, nothing the twin reads out of a CONS may reach `%subtypep-decide`

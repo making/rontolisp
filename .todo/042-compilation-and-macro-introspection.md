@@ -56,5 +56,5 @@ interpreter stores at each definition.
 - `(apply #'format *query-io* ...)` on the compile paths writes to standard output where `*query-io*`
   holds `t` and `*terminal-io*` is bound (`.kb/time-environment-builtins.md`).
 
-Out of scope: `inspect`, `dribble`, `ed`, `step`, `break` and `*break-on-signals*` (interactive);
+Out of scope: `inspect`, `dribble`, `ed`, `break` and `*break-on-signals*` (interactive);
 `compile-file` and `compile-file-pathname` (a program is compiled whole).

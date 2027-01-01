@@ -6,9 +6,9 @@ X.out`). Every behaviour of the library's `DecimalFormat`, `NumberFormat`,
 from one of these outputs; nothing from OpenJDK's source or from the documentation's prose.
 Each probe but `Digits`, `Strict`, `Currencies` and `Hashes` prints the same lines under
 rontolisp on the four backends, but for what the library refuses by name (a locale whose data
-it does not carry, `compact_short`, the date and time types), the count of available locales
-(a JDK's 1,158, the library's five), two `NullPointerException` messages naming a JDK's
-fields (`Setters`) and the older digits of `1e23` and `2e23` (`Rounding`).
+it does not carry, `compact_short`), the count of available locales (a JDK's 1,158, the
+library's five), the `NullPointerException` messages naming a JDK's own variables (two of
+`Setters`, one of `MessageDates`) and the older digits of `1e23` and `2e23` (`Rounding`).
 
 | Probe | What it settles |
 |---|---|

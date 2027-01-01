@@ -21,6 +21,7 @@ description and a runnable example you can evaluate in your browser.
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | Like `prog1` but returns ALL values of the first form |
 | `prog2` | `(prog2 first second body...)` | Evaluate all forms in order, return the value of `second` |
 | `time` | `(time form)` | Evaluate `form`, print the elapsed real time to `*trace-output*` (`; Elapsed real time: N ms`), and return the form's values. `N` is an integer of milliseconds on the interpreter/JVM and a float of milliseconds on WASM |
+| `step` | `(step form)` | Evaluate `form` and return its values. There is no stepper, so nothing stops between its parts |
 | [`trace`](macros/trace.md) | `(trace name...)` | Print the calls and the returns of each function named (`f` or `(setf f)`) on `*trace-output*`. `(trace)` with no arguments answers the traced names, oldest first |
 | [`untrace`](macros/untrace.md) | `(untrace name...)` | End the trace of each function named; `(untrace)` ends every one. Returns `t` |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | Parallel assignment: every right-hand side is evaluated before any variable is assigned. Returns nil |

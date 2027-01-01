@@ -999,6 +999,9 @@ final class JavaIntrinsics {
 	 */
 	static final char TWO_DIGITS = '2';
 
+	/** In a date pattern of the program's own source, the letter z. */
+	static final char OWN_ZONE = '@';
+
 	/**
 	 * The letters of a pattern each question of Patterns asks for, with {@link #WORDS},
 	 * {@link #TWO_DIGITS} and the {@code [} that opens an optional section.
@@ -1074,7 +1077,23 @@ final class JavaIntrinsics {
 
 	/** Whether a question of a date format asks for a letter of its pattern. */
 	static boolean asksDateLetter(char letter) {
-		return DATE_LETTERS.values().stream().anyMatch(asked -> asked.letters().indexOf(letter) >= 0);
+		return letter == OWN_ZONE
+				|| DATE_LETTERS.values().stream().anyMatch(asked -> asked.letters().indexOf(letter) >= 0);
+	}
+
+	/**
+	 * Whether a date format writes the names of regions for the letter z: where the
+	 * program's own source gives a pattern that may name it, or the names are there for
+	 * another class. A pattern a library the program uses gives is refused by name where
+	 * it meets a region: the names are 12 KB of a module, and Spring and Jackson read RFC
+	 * 1123's GMT by such patterns.
+	 */
+	private static final String DATE_REGIONS = "java.text.SimpleDateFormat.regions()";
+
+	private static final String ZONE_NAMED = "java.time.format.ZoneNames.name";
+
+	private static boolean dateRegions(Context lowering) {
+		return lowering.datesNameZones() || lowering.reaches(ZONE_NAMED);
 	}
 
 	/**
@@ -1187,7 +1206,7 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(OFFSET_READ) || FIELDS_SET.contains(member) || member.equals(DATE_READ)
-				|| MESSAGE_FORMATS_SET.contains(member)
+				|| MESSAGE_FORMATS_SET.contains(member) || member.equals(ZONE_NAMED)
 				|| DATE_LETTERS.values().stream().anyMatch(asked -> asked.members().contains(member))
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
 				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS)
@@ -1320,6 +1339,7 @@ final class JavaIntrinsics {
 			case MESSAGE_DATES -> messageDates(lowering);
 			case MESSAGE_MOMENTS -> lowering.handsDates();
 			case OFFSETS_SET -> offsetsSet(lowering);
+			case DATE_REGIONS -> dateRegions(lowering);
 			case FIELDS_PENDING -> fieldsPending(lowering);
 			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
 			default -> OTHERS.containsKey(member)
@@ -4510,6 +4530,11 @@ final class JavaIntrinsics {
 		natives.put(GIVEN_CALENDARS, (lowering, call) -> lowering.formatsCalendars() ? JavaForms.T : JavaForms.NIL);
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
 		natives.put("java.util.Calendar.zone0(String,int,boolean,int)", library("java.time.format.ZoneNames", "name"));
+		natives.put("java.util.Calendar.daylight0(boolean,String,long)",
+				library("java.time.format.ZoneNames", "daylight"));
+		natives.put(DATE_REGIONS, (lowering, call) -> dateRegions(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put("java.text.SimpleDateFormat.region0(java.util.Calendar,int,boolean)",
+				library("java.util.Calendar", "zoneWritten"));
 		natives.put("java.util.Calendar.fixed0(String,int,boolean)", library("java.time.format.ZoneNames", "fixed"));
 		natives.put(CONVERSIONS + ".written0(String,int,String,int,int)",
 				(lowering, call) -> runtimeCall("format-text", call.argument(0), call("code-char", call.argument(1)),

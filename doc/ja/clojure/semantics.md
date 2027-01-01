@@ -158,6 +158,11 @@ oracle と同じく無視します。oracle の spec が拒否する値、どの
 - クラスを含む依存の jar は、プログラムの Java クラスパスにも加わります。インタプリタと JVM は
   そのクラスを呼べ、`-o app.jar` はその jar を出力の横にコピーします。WebAssembly は呼び出し時に
   Java を拒否するままです。
+- GraalVM ネイティブバイナリは jar のクラスを読み込めず、クラスを定義することもできません。
+  そのため、プログラムの lower 中にどちらかを行うライブラリは、プログラムが require した時点で拒否します。
+  `go` を `clojure.tools.analyzer.jvm` で展開する `clojure.core.async` には、jar
+  （`java -jar rontolisp-exec.jar`）が必要です。フォームの中の `require` は、実行した時点で
+  `UnsupportedOperationException` を投げます。
 - プロジェクトはプログラムの実行前に解決するため、取得できない依存があるとプログラムは止まります。
   2 回目の実行はローカルリポジトリと git のキャッシュだけを読み、ネットワークを使いません。
   取得するのはコマンドラインです。組み込み側（`JvmSourceCompiler`）とブラウザのプレイグラウンドは

@@ -1648,6 +1648,7 @@ class JavaLoweringTest {
 				.anyMatch(form::contains));
 		for (String[] named : new String[][] { { " f.applyPattern(\"Y 'w'\");", "GregorianCalendar.setWeekDate(" },
 				{ " f.applyPattern(\"XXX\");", "SimpleDateFormat.zone(" },
+				{ " f.applyPattern(\"z\");", "java.time.format.ZoneNames.name(" },
 				{ " f.applyPattern(\"MMM\");", "DateFormatSymbols.new(" },
 				{ " new java.text.SimpleDateFormat(\"yy\") { };", "SimpleDateFormat.century(" },
 				{ " java.text.SimpleDateFormat.class.getConstructor(String.class).newInstance(\"d\");",
@@ -4166,7 +4167,8 @@ class JavaLoweringTest {
 						package lib;
 						import static lib.gone.Nowhere.thing;
 						public class Base { public static Sub made() { return null; } }
-						""", "lib/Sub.java", "package lib; public class Sub extends Base { }", "lib/Walk.java", """
+						""", "lib/Sub.java", "package lib; public class Sub extends Base { }", "lib/Walk.java",
+				"""
 						package lib;
 						public class Walk {
 						    public static String run(Object o) { return o instanceof Base ? "base" : "none"; }
@@ -4183,6 +4185,7 @@ class JavaLoweringTest {
 						        if (Math.random() > 2) { throw new Thrown(); }
 						        return new Late();
 						    }
+						    public static String dated() { return new java.text.SimpleDateFormat("zzz").format(new java.util.Date(0)); }
 						    static class Unmade { }
 						    static class Late { }
 						    static class Unthrown extends RuntimeException { }
@@ -4289,6 +4292,17 @@ class JavaLoweringTest {
 		assertThat(String.join("\n", forms)).contains("(|lib.Walk.Late?| |o|)", "\"thrown\"")
 			.doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today", "lib.Walk.Unmade", "lib.Walk.Unthrown",
 					"ZipException");
+		// A date pattern of a library naming z brings no name of a region, one of the
+		// program's own all of them.
+		for (String own : new String[] { "", " new java.text.SimpleDateFormat(\"HH 'z' z\");" }) {
+			assertThat(Java.read(
+					"package app; public class Main { public static void main(String[] a) { IO.println(lib.Walk.dated());"
+							+ own + " } }",
+					"app/Main.java", files)
+				.stream()
+				.anyMatch(form -> form.print().startsWith("(DEFUN |java.time.format.ZoneNames.name(")))
+				.isEqualTo(!own.isEmpty());
+		}
 		// what the program reaches is found in one pass, which the next confirms: the
 		// body each class implements a call over its interface with, the class made by
 		// the body before it; a lookup by the names a method's parameters give, which its

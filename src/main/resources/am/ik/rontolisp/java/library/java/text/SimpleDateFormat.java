@@ -11,9 +11,10 @@
 // (CalTrace: a calendar noting each call), what a text is read as and where a failed
 // reading says it failed, the century of a year of two digits, equality, the hash code,
 // toString.
-// What is not here is refused by name: the name in words of a zone other than UTC, GMT and
-// the ids of an offset (z), a number format set. A zone's name is read where it is UTC's
-// or GMT's. The numbers are written and read as the format's own number format does (an
+// What is not here is refused by name: a number format set, and the name in words (z) of a
+// zone other than UTC, GMT and the ids of an offset where only a library the program uses
+// gives a pattern naming it (regions). A zone's name is read where it is UTC's or GMT's.
+// The numbers are written and read as the format's own number format does (an
 // integer format of no grouping), which is made only in a program that asks for it; one
 // changed after it was got is not followed. The words are the symbols', never the
 // calendar's (a JDK asks the calendar's getDisplayName where the symbols are the locale's
@@ -131,6 +132,16 @@ public class SimpleDateFormat extends DateFormat {
 
     /** Whether one can name a zone or an offset (z, Z, X): answered by the compiler. */
     private static native boolean zones();
+
+    /**
+     * Whether the names of the regions are there for the letter z: where the program's own
+     * source gives a pattern that may name it, or another class holds them (answered by the
+     * compiler).
+     */
+    private static native boolean regions();
+
+    /** The name of a calendar's zone in its time, short or in full (Calendar.zoneWritten). */
+    private static native String region0(Calendar calendar, int kind, boolean full);
 
     /**
      * Whether one can name a word (G, E, a, three or more of M or L) or the program makes
@@ -348,7 +359,8 @@ public class SimpleDateFormat extends DateFormat {
         }
         if (zones()) {
             if (letter == 'z') {
-                out.append(Zones.name(calendar.getTimeZone().getID(), kind, count > 3));
+                out.append(regions() ? region0(calendar, kind, count > 3)
+                        : Zones.name(calendar.getTimeZone().getID(), kind, count > 3));
                 return;
             }
             if (letter == 'Z' || letter == 'X') {
@@ -879,7 +891,7 @@ public class SimpleDateFormat extends DateFormat {
                 return id;
             }
             throw new UnsupportedOperationException("the name in words of the time zone " + id
-                    + " (the pattern letter z) is not supported by the experimental Java subset yet");
+                    + " (z in a library's pattern) is not supported by the experimental Java subset yet");
         }
 
         /**

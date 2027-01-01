@@ -398,24 +398,23 @@ sits ABOVE `reader` in the dependency order. Many small defuns on purpose
 `resource-config.json` entry to survive native-image (`NativeImageResourceConfigTest`).
 
 ## The argument list is a materialized VECTOR
-**Invariant: inside the renderer `all` is not the argument list — it is the pair
-`(list <the list as given> <a vector of it, or nil>)` that `%fmt-args` builds once per rendering
-LEVEL, and every read goes through `%fmt-arg` / `%fmt-count`.** A read the vector cannot serve
-falls back to the very `(nth i list)` / `(length list)` the renderer used to make, so no answer
-moves; before it, `(format nil "~{~a~}" <n-element list>)` was quadratic in `n`. A monotone cons
+**Invariant: inside the renderer `all` is not the argument list — it is
+`(list <the list as given> <a vector of it, or nil> <how many arguments>)`, which `%fmt-args` builds once
+per rendering LEVEL, and every read goes through `%fmt-arg` / `%fmt-count`.** A read the vector cannot
+serve is `(nth i list)`; before it, `(format nil "~{~a~}" <n-element list>)` was quadratic in `n`. A monotone cons
 cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the access RANDOM.
 
-- Only a PROPER list is materialized, and only at 8+ elements; a dotted list, a non-sequence, a
-  string, a vector and a short list get `(list x nil)`.
+- Only a PROPER list is materialized, and only at 8+ elements.
 - `(%fmt-arg all i d)` reads index `i` for directive `d` and SIGNALS past either end
-  (`%fmt-no-arg`, below); a non-list keeps `(nth i x)`'s answer. `%fmt-count` of a non-list is 1
-  (the argument is never inspected), so `(format nil "~{~a~}" 5)` is `(nth 0 5)`'s type-error on
-  the body's first read, while `(format nil "~v{ ~}" 2 0)` is `"  "` (SBCL 2.2.9, 2026-12-06: a
-  body reading nothing runs to the count over any argument but nil). A pass that consumes nothing
+  (`%fmt-no-arg`, below). **An atom that ends the list, the whole argument or a dotted tail, counts as one
+  argument more**, whose read is the type-error of its `car` (datum the atom, expected `LIST`, as SBCL
+  2.2.9), while `(format nil "~v{ ~}" 2 0)` is `"  "` and `(format nil "~2{~a~}" '(x y . z))` `"XY"`: what
+  no pass reads is never inspected. The literal path's loops test the rest of the list for nil alone, so
+  the pass over such an atom is their first `car` too. A pass that consumes nothing
   ends the loop only without a count (SBCL would not end). ci-spec `format-runtime-control-string`;
   the static path declines such a body, so only the renderer implements it. `%fmt-shape` scans with a nil `all`, so `%fmt-param` reads a `v`
   only when `all` is non-nil.
-- The pair is rebuilt per NESTED level: `~{`'s list argument, `~:{`/`~:@{`'s per-pass sublist, a
+- It is rebuilt per NESTED level: `~{`'s list argument, `~:{`/`~:@{`'s per-pass sublist, a
   logical block's list argument, `~?`'s list through `%fmt-render`.
 - The iteration directives collect their pieces and join once: `%fmt-join` halves the piece list
   until one string is left, O(n log n) characters copied, no mutable buffer.
@@ -501,7 +500,8 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   renderer's `%fmt-nth` treats nil and absent alike. A sign may be `+`.
 - **`~^` takes up to three parameters** (`~n^` zero, `~n,m^` equal, `~n,m,k^` non-decreasing). `~:^`
   ends the `~:{`/`~:@{` around its pass (`%fmt-escape` answers `:all`), and without a parameter fires in
-  the last pass: `%fmt-sublist` hands a pass the count of the sublists after it behind `%fmt-args`' pair.
+  the last pass: `%fmt-sublist` hands a pass the count of the sublists after it behind what
+  `%fmt-args` builds.
   `~{` over a list and over the arguments share one loop, `%fmt-passes`.
 - `~x`/`~o`/`~b`/`~r` answer UPPERCASE digits on both paths (`ClWhoE2eTest`); `~&` measures the
   column from the text rendered so far, the literal path's `t` destination using the real one and
