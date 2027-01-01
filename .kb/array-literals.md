@@ -27,6 +27,10 @@ BARE `(array (mut i8|i16|i32))` and every emitted type is `sub final`,
   site on all four backends; the two rules meet exactly at the `'`. `evalQuote` hands the
   datum back as is because `(quote <value>)` is also the interpreter's live-value splice
   (`LispEvaluator.quoteValue`); both compile backends memoize (`.kb/quoted-data.md`).
+- **An array in a form `eval` or `compile` is handed is no literal**: it is an object of the
+  program and evaluates to itself, `(eq v (eval v))` (`eval-answers-a-value-that-is-no-form` in
+  ci-spec). The compiled `eval` answers it by nature; the interpreter's evaluator, which cannot
+  tell it from the reader's, holds those arrays weakly (`LispEvaluator.heldArrays`).
 - **A bare `#P"..."` / `#S(...)` in code position is a CONSTANT too** — the `LispInstance`
   eval arm also carries live instances spliced back through `(quote <value>)` and cannot
   tell the two apart, so the compile side meets it instead.

@@ -750,7 +750,7 @@ public final class MacroCallShapes {
 	private static Map<String, Shape> buildShapes() {
 		Map<String, Shape> shapes = new HashMap<>();
 		range(shapes, 1, 1, LispNames.FORMATTER, LispNames.FUNCTION, LispNames.GO, LispNames.IN_PACKAGE,
-				LispNames.MULTIPLE_VALUE_LIST, LispNames.POP, LispNames.TIME);
+				LispNames.MULTIPLE_VALUE_LIST, LispNames.POP, LispNames.STEP, LispNames.TIME);
 		range(shapes, 1, 2, LispNames.DECF, LispNames.INCF, LispNames.LOAD_TIME_VALUE, LispNames.RETURN_FROM,
 				LispNames.THROW);
 		range(shapes, 1, 3, LispNames.DEFVAR);

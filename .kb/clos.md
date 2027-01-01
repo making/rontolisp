@@ -1061,7 +1061,9 @@ four backends, `eq` to each other.
 - **`typep`/`subtypep` take a class METAOBJECT wherever a type specifier is expected**: ONE rule
   ("an instance tagged as a `class` descendant continues as its slot-0 name"), three emission sites
   (`classMetaobjectDesignator`, AHEAD of the `t`/`nil` constant edges; `metaobjectNameNormalization`
-  in `%typep-runtime` / `%subtypep-runtime`).
+  in `%typep-runtime` / `%subtypep-runtime`). A sequence result type reads one alike: `followedType` on
+  the interpreter, the head of `%deftype-alias` compiled (emitted for a program that has class metaobjects
+  and reads a sequence type at run time, a deftype or none; hello-ningle +19 B).
 - `class` is a SEEDED class (`ClosRegistry.CLASS_NAME`), superclass of `standard-class`,
   `built-in-class` and `forward-referenced-class`, holding the five slots of every class
   metaobject. Never instantiated.

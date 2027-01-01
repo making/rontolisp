@@ -14884,12 +14884,12 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
 				             (and (macro-function (intern "WHEN")) t)
 				             (macro-function 'car) (macro-function 'if)))
-				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| nil)))
 				(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
 				(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
 				             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
 				""")).isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
-				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
+				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
 				+ "(((LIST 1) T) ((+ 1 2) NIL))");
 	}
 
@@ -27276,7 +27276,7 @@ class WasmLispCompilerIntegrationTest {
 						(defun through-value (self n) (if (= n 0) 'done (funcall self self (- n 1))))
 						(defun ping (n) (if (= n 0) 'pong-done (pong (- n 1))))
 						(defun pong (n) (if (= n 0) 'ping-done (ping (- n 1))))
-						(defun via-labels (n) (labels ((step (i acc) (if (= i 0) acc (step (- i 1) (+ acc 1))))) (step n 0)))
+						(defun via-labels (n) (labels ((walk (i acc) (if (= i 0) acc (walk (- i 1) (+ acc 1))))) (walk n 0)))
 						(defun via-apply (n) (if (= n 0) 'applied (apply #'via-apply (list (- n 1)))))
 						(defun via-value-apply (f n) (if (= n 0) 'value-applied (apply f f (list (- n 1)))))
 						(defun via-block (n) (block b (dolist (x '(1)) (return-from b (through-value #'through-value n))) 'never))

@@ -13,7 +13,7 @@
 ;;;
 ;;; The argument cursor is an (all . index) pair rather than a shrinking list, so
 ;;; `~*` can move backwards and `~n@*` can jump absolutely -- and `all` is itself
-;;; the pair %fmt-args builds, read only through %fmt-arg / %fmt-count (see "the
+;;; what %fmt-args builds, read only through %fmt-arg / %fmt-count (see "the
 ;;; argument set" below). Renderers return a state LIST rather than multiple
 ;;; values: multiple values do not cross a function boundary on every backend
 ;;; (.kb/multiple-values.md).
@@ -40,9 +40,10 @@
     r))
 
 ;;; ---------------------------------------------------------- the argument set
-;;; `all` is not the argument LIST any more: it is the pair
-;;; (list <the list as given> <a vector of it, or nil>), built once per rendering
-;;; level by %fmt-args, and every read goes through %fmt-arg / %fmt-count.
+;;; `all` is not the argument LIST: it is
+;;; (list <the list as given> <a vector of it, or nil> <how many arguments>), built
+;;; once per rendering level by %fmt-args, and every read goes through %fmt-arg /
+;;; %fmt-count.
 ;;;
 ;;; Why a vector and not a cursor. The argument pointer moves in four directions
 ;;; -- ~* forward, ~:* backward, ~n@* absolutely, and ~? / ~{ recurse with their
@@ -58,31 +59,29 @@
 ;;;
 ;;; A read past either end of the list signals, as CLHS 22.3 requires and the
 ;;; literal expansion does: `d` names the directive that wanted the argument.
-;;; A non-list counts as one argument that the first read answers by (nth 0 x)'s
-;;; type error: a body that reads nothing never inspects it, so ~v{ ~} over a
-;;; dummy argument is a repeat. A pass that consumes nothing ends the iteration
-;;; only when no count bounds it (SBCL would not end).
+;;; An atom that ends the list, the whole argument or a dotted tail, counts as one
+;;; argument more, whose read is the type error of its car: a body that reads
+;;; nothing never inspects it, so ~v{ ~} over a dummy argument is a repeat. A pass
+;;; that consumes nothing ends the iteration only when no count bounds it (SBCL
+;;; would not end).
 
 (defun %fmt-args (x)
   (let ((c x) (n 0))
     (while (consp c)
       (setq n (+ n 1))
       (setq c (cdr c)))
-    (if (and (null c) (>= n 8)) (list x (coerce x 'vector)) (list x nil))))
+    (list x (if (or c (< n 8)) nil (coerce x 'vector)) (if c (+ n 1) n))))
 
 (defun %fmt-arg (all i d)
-  (let ((v (nth 1 all)) (x (nth 0 all)))
-    (cond (v (if (and (>= i 0) (< i (length v))) (aref v i) (%fmt-no-arg d)))
-          ((not (listp x)) (nth i x))
-          (t (let ((tail (if (< i 0) nil (nthcdr i x))))
-               (if (consp tail) (car tail) (%fmt-no-arg d)))))))
+  (let ((v (nth 1 all)))
+    (cond ((or (< i 0) (>= i (nth 2 all))) (%fmt-no-arg d))
+          (v (aref v i))
+          (t (nth i (nth 0 all))))))
 
 (defun %fmt-no-arg (d)
   (error "format: not enough arguments for directive ~~~a" d))
 
-(defun %fmt-count (all)
-  (let ((v (nth 1 all)))
-    (cond (v (length v)) ((listp (nth 0 all)) (length (nth 0 all))) (t 1))))
+(defun %fmt-count (all) (nth 2 all))
 
 ;;; ------------------------------------------------------- joining the output
 ;;; The iteration directives used to grow one accumulator with (%fmt-cat acc
@@ -158,7 +157,7 @@
                  i))
           ((or (char= c #\v) (char= c #\V))
            (list (if all (%fmt-arg all i #\v) nil) (+ pos 1) (+ i 1)))
-          ((char= c #\#) (list (- (%fmt-count all) i) (+ pos 1) i))
+          ((char= c #\#) (list (if all (- (%fmt-count all) i) nil) (+ pos 1) i))
           ((%fmt-number-start-p c)
            (let ((start pos) (p (+ pos 1)))
              (while (and (< p end) (%fmt-digitp (char ctrl p)))
@@ -526,7 +525,7 @@
   (let ((a (%fmt-nth params 0))
         (b (%fmt-nth params 1))
         (c (%fmt-nth params 2))
-        (following (if colon (nth 2 all) nil)))
+        (following (if colon (nth 3 all) nil)))
     (if (cond (c (<= a b c))
               (b (eql a b))
               (a (eql a 0))
@@ -899,7 +898,7 @@
     (subseq out (- (length out) (if (> col 99) 99 col)))))
 
 ;;; A ~:{ / ~:@{ pass's argument set, with the number of the sublists after it
-;;; (what ~:^ asks) behind the pair; the forced pass of ~:} over none runs against
+;;; (what ~:^ asks) behind it; the forced pass of ~:} over none runs against
 ;;; an empty one, so its first read is the one that signals, as SBCL's does.
 (defun %fmt-sublist (all cur n)
   (append (%fmt-args (if (< cur n) (%fmt-arg all cur #\{) nil))

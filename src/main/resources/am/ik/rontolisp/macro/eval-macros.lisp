@@ -2109,6 +2109,18 @@
 
 (defun %eval-scoped-locally (args env) (cons 'let (cons nil args)))
 
+;; A name that is a constant or special variable, or that the body declares special, has
+;; no symbol macro: a program-error (CLHS symbol-macrolet).
+(defun %eval-scoped-symbol-macrolet (args env)
+  (let ((declared (%eval-declared-specials (cdr args))))
+    (dolist (binding (car args))
+      (let ((name (car binding)))
+        (if (or (not (%eval-variable-p name)) (%eval-special-p name declared))
+            (%program-error
+             (format nil "No symbol macro can be the special or constant ~S"
+                     name)))))
+    (%eval-row-symbol-macrolet args env)))
+
 ;; The variable of a dolist's result form is bound as that of its body.
 (defun %eval-scoped-dolist (args env)
   (let ((spec (car args)))
@@ -3302,6 +3314,8 @@
 (defun %eval-row-time (args env)
   `(let ((%eval-start (get-internal-real-time)))
      (multiple-value-prog1 ,(car args) (%eval-report-time %eval-start))))
+
+(defun %eval-row-step (args env) (car args))
 
 (defun %eval-report-time (start)
   (princ "; Elapsed real time: " *trace-output*)

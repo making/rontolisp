@@ -117,8 +117,9 @@ class FormatRendererTest {
 			"~{~a~^~&~}|'(1 2 3)|1\n2\n3", "~@{~&~a~}|1 2|1\n2", "~:{~&~a=~a~}|'((1 2) (3 4))|1=2\n3=4",
 			"~:@{~&~a~}|'(1) '(2)|1\n2", "~{~{~&~a~}~}|'((1 2) (3))|1\n2\n3",
 			"a~{~:{~&~a~}~a~}|'(((1) (2)) 3)|a\n1\n23", "~{~a~%~}~&x|'(1 2)|1\n2\nx", "a~2%~{~&~a~}|'(1)|a\n\n1",
-			"a~%~{~2&~a~}|'(1 2)|a\n\n1\n\n2", "~{~a~}~&~a|nil 1|1", "abc~@[~&~a~]x|1|abc\n1x",
-			"abc~@[~&~a~]~&x|nil|abc\nx", "a~[~&b~;c~]~&d|0|a\nb\nd", "a~:[~;~&~]~&b|t|a\nb", "abc~(~&D~)x||abc\ndx" })
+			"a~%~{~2&~a~}|'(1 2)|a\n\n1\n\n2", "~{~a~}~&~a|nil 1|1", "~2{~a~}~0{~a~}|'(x y . z) 'a|XY",
+			"abc~@[~&~a~]x|1|abc\n1x", "abc~@[~&~a~]~&x|nil|abc\nx", "a~[~&b~;c~]~&d|0|a\nb\nd", "a~:[~;~&~]~&b|t|a\nb",
+			"abc~(~&D~)x||abc\ndx" })
 	void directiveAnswersMatchTheSbclProbes(String testCase) {
 		int second = testCase.lastIndexOf('|');
 		int first = testCase.lastIndexOf('|', second - 1);

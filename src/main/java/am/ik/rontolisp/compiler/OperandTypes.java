@@ -217,6 +217,13 @@ public final class OperandTypes {
 			List.of("SATISFIES", "ARRAY-HAS-FILL-POINTER-P"));
 
 	/**
+	 * The type of what can be called, {@code (OR FUNCTION SYMBOL)}: the expected type of
+	 * the {@code type-error} that calling any other value signals
+	 * ({@code ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX} words its report).
+	 */
+	public static final List<Object> FUNCTION_DESIGNATOR_TYPE = List.of("OR", "FUNCTION", "SYMBOL");
+
+	/**
 	 * What {@code vector-pop} of a vector whose fill pointer is 0 signals: a
 	 * {@code simple-error} (CLHS: "an error of type error"), not a {@code type-error} --
 	 * the vector is of the type the operator requires. One text for every backend.
