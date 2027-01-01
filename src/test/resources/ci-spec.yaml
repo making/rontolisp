@@ -25450,12 +25450,26 @@ cases:
       (print (with-open-file (i "rwse.dat" :element-type '(unsigned-byte 8))
                (let ((v (make-array 3 :initial-element 0)) (l (make-list 2)))
                  (list (read-sequence v i :end 1) v (read-sequence l i) l))))
+      ;; A character of a general vector or a list is written as one on any other stream.
+      (fresh-line)
+      (write-sequence (list #\a #\b) *standard-output*)
+      (write-sequence (vector #\c #\d #\e) *standard-output* :start 1)
+      (terpri)
+      (with-open-file (o "rwse.txt" :direction :output :if-exists :supersede)
+        (write-sequence (list #\q #\r) o)
+        (write-sequence (vector #\s #\Newline) o))
+      (print (with-open-file (i "rwse.txt") (read-line i)))
+      (delete-file "rwse.txt")
+      (print (handler-case (with-output-to-string (o) (write-sequence '(65) o)) (type-error () :type-error)))
     expected: |
       (4 #(NIL #\a #\b #\c NIL))
       (4 (NIL #\a #\b #\c NIL))
       (3 #(#\x #\y #\z))
       "bcde"
       (1 #(1 0 0) 2 (2 3))
+      abde
+      "qrs"
+      :TYPE-ERROR
 
   - name: read-and-write-sequence-signal-type-error-for-a-bad-sequence-or-bound
     # A dotted-list buffer, a negative, non-integer or symbolic bound, and a range

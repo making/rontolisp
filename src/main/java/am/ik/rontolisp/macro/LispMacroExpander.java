@@ -16714,24 +16714,24 @@ public final class LispMacroExpander {
 	 *   (let ((__wseq_i 0) (__wseq_end nil))     ; nil = the whole buffer
 	 *     (or (%write-sequence-packed __wseq_seq __wseq_st __wseq_i __wseq_end)
 	 *         (if (stringp __wseq_seq)
-	 *             (progn (write-string (subseq __wseq_seq __wseq_i
-	 *                                          (if __wseq_end __wseq_end (length __wseq_seq)))
-	 *                                  __wseq_st)
+	 *             (progn (write-string (subseq __wseq_seq __wseq_i __wseq_end) __wseq_st)
 	 *                    __wseq_seq)
-	 *             (let ((__wseq_end (if __wseq_end __wseq_end (length __wseq_seq)))
+	 *             (let ((__wseq_end (length (%check-sequence __wseq_seq 'write-sequence)))
 	 *                   (__wseq_ch (%character-stream-p __wseq_st)))
 	 *               (while (&lt; __wseq_i __wseq_end)
 	 *                 (let ((__wseq_x (if (consp __wseq_seq) (nth __wseq_i __wseq_seq)
 	 *                                     (aref __wseq_seq __wseq_i))))
-	 *                   (if __wseq_ch (write-char __wseq_x __wseq_st) (write-byte __wseq_x __wseq_st)))
+	 *                   (if (if __wseq_ch t (characterp __wseq_x))
+	 *                       (write-char __wseq_x __wseq_st)
+	 *                       (write-byte __wseq_x __wseq_st)))
 	 *                 (setq __wseq_i (+ __wseq_i 1)))
 	 *               __wseq_seq)))))
 	 * </pre>
 	 *
-	 * A string buffer is written as characters to any stream; any other buffer writes
-	 * characters to a CHARACTER stream ({@link #characterStreamTest}) and bytes to the
-	 * rest. Without {@code characterStreams} the {@code __wseq_ch} binding and the
-	 * {@code write-char} arm are absent.
+	 * A string buffer is written as characters to any stream; of any other buffer a
+	 * character is written as one, and the rest as bytes, save to a CHARACTER stream
+	 * ({@link #characterStreamTest}), which takes characters alone. Without
+	 * {@code characterStreams} the {@code __wseq_ch} binding is absent.
 	 * @param cons the write-sequence expression
 	 * @return the expanded expression
 	 */
@@ -16744,8 +16744,9 @@ public final class LispMacroExpander {
 	 * reach the site at all, and optionally with the sequence proven to be a byte buffer
 	 * ({@code compiler.SequenceIoNarrowing}): then the runtime tests and the whole
 	 * {@code write-string} / {@code write-char} arms are gone, so the write-byte loop
-	 * runs unconditionally. The packed fast path stays. Both shapes run
-	 * {@link #sequenceBoundsCheck} before the packed / string / element arms, so a bad
+	 * runs unconditionally. The packed fast path stays. A call that gives a bound runs
+	 * {@link #sequenceBoundsCheck} before the packed / string / element arms, and one
+	 * that gives none has the sequence checked where its length is asked, so a bad
 	 * sequence or bound signals {@code type-error} on every backend.
 	 * @param cons the write-sequence expression
 	 * @param byteOnly whether the sequence is certainly a byte buffer
@@ -16778,8 +16779,9 @@ public final class LispMacroExpander {
 		LispSymbol end = new LispSymbol("__wseq_end");
 		LispVal wholeEnd = makeIf(end, end, callOf(LispNames.LENGTH, seq));
 		// String branch: write the (start,end) slice as one write-string, yielding seq.
+		// An absent end is the whole rest to subseq too.
 		LispVal writeStr = listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING),
-				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), seq, i, wholeEnd)), st));
+				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), seq, i, end)), st));
 		LispVal stringBranch = makeProgn(List.of(writeStr, seq));
 		// Array branch: the write-byte loop over the (start,end) range.
 		LispVal test = listToCons(List.of(new LispSymbol(LispNames.LT), i, end));
@@ -16793,26 +16795,29 @@ public final class LispMacroExpander {
 		else {
 			// A LIST is a sequence too; a byte-only site is a proven vector.
 			LispVal element = makeIf(callOf(LispNames.CONSP, seq), fmtCall(LispNames.NTH, i, seq), arrayElement);
-			if (characterStream == null) {
-				writeElement = fmtCall(LispNames.WRITE_BYTE, element, st);
+			LispSymbol x = new LispSymbol("__wseq_x");
+			LispVal asCharacter = callOf(LispNames.CHARACTERP, x);
+			if (characterStream != null) {
+				asCharacter = makeIf(chars, LispTrue.INSTANCE, asCharacter);
 			}
-			else {
-				LispSymbol x = new LispSymbol("__wseq_x");
-				writeElement = makeLet(x.name(), element,
-						makeIf(chars, fmtCall(LispNames.WRITE_CHAR, x, st), fmtCall(LispNames.WRITE_BYTE, x, st)));
-			}
+			writeElement = makeLet(x.name(), element,
+					makeIf(asCharacter, fmtCall(LispNames.WRITE_CHAR, x, st), fmtCall(LispNames.WRITE_BYTE, x, st)));
 		}
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.SETQ), i,
 				listToCons(List.of(new LispSymbol(LispNames.ADD), i, new LispInteger(1)))));
 		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.WHILE), test, writeElement, step));
-		List<LispVal> loopBindingList = new java.util.ArrayList<>(List.of(listToCons(List.of(end, wholeEnd))));
+		// The sequence is checked where its length is asked, or ahead of a given end.
+		LispVal checked = byteOnly ? seq : checkedSequenceOf(seq, LispNames.WRITE_SEQUENCE);
+		boolean wholeRest = isLiteralNil(args.end());
+		List<LispVal> loopBindingList = new java.util.ArrayList<>(
+				List.of(listToCons(List.of(end, wholeRest ? callOf(LispNames.LENGTH, checked) : wholeEnd))));
 		if (characterStream != null) {
 			loopBindingList.add(listToCons(List.of(chars, characterStream)));
 		}
 		LispVal loopBindings = listToCons(loopBindingList);
 		LispVal arrayBranch = listToCons(List.of(new LispSymbol(LispNames.LET), loopBindings, loop, seq));
-		if (!byteOnly) {
-			arrayBranch = makeProgn(List.of(checkedSequenceOf(seq, LispNames.WRITE_SEQUENCE), arrayBranch));
+		if (!byteOnly && !wholeRest) {
+			arrayBranch = makeProgn(List.of(checked, arrayBranch));
 		}
 		LispVal dispatch = byteOnly ? arrayBranch : makeIf(callOf(LispNames.STRINGP, seq), stringBranch, arrayBranch);
 		LispVal packed = listToCons(List.of(new LispSymbol(LispNames.WRITE_SEQUENCE_PACKED), seq, st, i, end));
@@ -16820,7 +16825,10 @@ public final class LispMacroExpander {
 		LispVal innerBindings = listToCons(
 				List.of(listToCons(List.of(i, args.start())), listToCons(List.of(end, args.end()))));
 		LispVal orBody = listToCons(List.of(new LispSymbol(LispNames.OR), packed, dispatch));
-		LispVal checkedBody = boundsCheck
+		// Without a bound there is none to check, and length signals for what is no
+		// proper sequence.
+		boolean bounded = !wholeRest || !(args.start() instanceof LispInteger from && from.value() == 0);
+		LispVal checkedBody = boundsCheck && bounded
 				? listToCons(List.of(new LispSymbol(LispNames.LET),
 						listToCons(List.of(listToCons(List.of(wchk, sequenceBoundsCheck(seq, i, end))))), orBody))
 				: orBody;
