@@ -474,8 +474,8 @@ twin over every pair of names and of a list of compounds. Pins: ci-spec
   is given only where both sides are read exactly: names, ranges of reals, arrays, enumerations, the parts
   of `cons` and `complex`, and a sub whose head is not below the super's. `(not ...)`/`(satisfies ...)`, an
   enumeration against another kind, and an `(or ...)` super or `(and ...)` sub of which no part holds
-  alone are "unknown". Of the `types-and-classes` chapter (626), 589-590 pass since 2027-01-01 (493-497
-  before).
+  alone are "unknown". Of the `types-and-classes` chapter (627), 607 pass on the interpreter, 595 on the JVM
+  and 594 on wasm since 2027-01-01 (493-497 before).
 - **A deftype is its expansion, on either side, ahead of every rule** (`expandedType`), a compound headed
   by one too: its bare head may be no type. **One whose expansion never ends is an unknown type NAME**
   (`expandsForever`), on both sides: postmodern's `(deftype tsvector () 'tsvector)`; SBCL hangs there.
@@ -513,7 +513,8 @@ without one carries nothing.
 - **`%subtypep-names%` is the order of the names as rows of CHILDREN**, the transitive reduction of what
   the fold answers about the pairs; `%subtypep-deftypes%` what stands for another type, a synonym or a
   deftype. Against the ancestor sets it replaced (2027-01-01, `--optimize=size`): a program of two computed
-  calls -874 B raw, -189 gzip, one over intervals -4374/-1197.
+  calls -842 B raw, -261 gzip, one over intervals -2523/-1019, `examples/db/bbs-api.lisp` -7089/-2563,
+  `postmodern-crud` -7841/-3296, `postmodern-dao` -8356/-2726.
 - **The parts are reader features** (`runtimeSubtypepDefuns`, `compoundTypeParts`): intervals, arrays, `cons`
   and `complex` parts, compound deftypes, metaobjects, run-time classes, the second value. A specifier the
   program builds counts where `list`, `list*`, `cons` or a backquote names its head; one built otherwise is
