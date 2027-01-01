@@ -6443,7 +6443,7 @@ class LispEvaluatorTest {
 		// compared with eq, so the throw only has to be in the catch's DYNAMIC extent.
 		assertThat(eval("(catch 'done (+ 1 2))").print()).isEqualTo("3");
 		assertThat(eval("(catch 'done (throw 'done :thrown) :not-reached)").print()).isEqualTo(":THROWN");
-		assertThat(eval("(catch 'outer (catch 'inner (throw 'outer :to-outer)) :not-reached)").print())
+		assertThat(eval("(catch 'outer (catch 'inner (eval '(throw 'outer :to-outer))) :not-reached)").print())
 			.isEqualTo(":TO-OUTER");
 		assertThat(evalMulti("""
 				(defun probe (xs)

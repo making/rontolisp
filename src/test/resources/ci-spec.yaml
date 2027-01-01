@@ -43486,6 +43486,8 @@ cases:
       (print (eval '(prog* ((a 1) (b a)) (return b))))
       (print (em-values '(catch 'a (throw 'a (values 1 2)))))
       (print (eval '(catch 'a (catch 'b (throw 'a 1)) 2)))
+      (print (list (catch 'a (eval '(throw 'a 1)) 2)
+                   (restart-case (funcall #'eval '(invoke-restart 'em-r 1)) (em-r (x) (list :left x)))))
       (print (em-values '(unwind-protect (values 1 2) 3)))
       (print (eval '(let ((x 0)) (catch 'a (unwind-protect (throw 'a 1) (setq x 2))) x)))
       (print (eval '(handler-case (error "boom") (string () 1) (error (e) (princ-to-string e)))))
@@ -43682,6 +43684,7 @@ cases:
       1
       (1 2)
       1
+      (1 (:LEFT 1))
       (1 2)
       2
       "boom"

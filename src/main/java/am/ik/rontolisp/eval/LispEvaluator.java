@@ -9038,7 +9038,7 @@ public final class LispEvaluator {
 			throw new LispEvalException(LispNames.GO + ": no enclosing tagbody holds the tag " + signal.tag);
 		}
 		catch (ThrowSignal signal) {
-			if (nestedInDebugger() || caughtOutside(signal)) {
+			if (nestedInDebugger() || catchHolds(signal.tag())) {
 				throw signal;
 			}
 			throw new LispEvalException(unmatchedThrowMessage(signal));
@@ -10236,7 +10236,7 @@ public final class LispEvaluator {
 			throw new LispEvalException(LispNames.GO + ": no enclosing tagbody holds the tag " + signal.tag);
 		}
 		catch (ThrowSignal signal) {
-			if (nestedInDebugger() || caughtOutside(signal)) {
+			if (nestedInDebugger() || catchHolds(signal.tag())) {
 				throw signal;
 			}
 			throw new LispEvalException(unmatchedThrowMessage(signal));

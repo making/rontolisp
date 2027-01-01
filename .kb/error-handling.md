@@ -2130,7 +2130,8 @@ same condition with the same text** (wasm-GC: in EH mode).
   builds after the pass (`restart-case`'s) is neither registered nor checked. Interpreter: a
   dynamic binding of `%CATCH-TAGS` (`LispEvaluator.heldCatchTags`; **trap: a per-thread list missed
   the catch around an async body's eager part**, which runs on another thread starting from the
-  caller's stacks, `%CATCH-TAGS` among them: `runAsync`), plus a debugger's `outerCatches`. The
+  caller's stacks, `%CATCH-TAGS` among them: `runAsync`), plus a debugger's `outerCatches`. **Trap: a nested
+  evaluation (`eval`, `load`) ends at the top-level entry too**, which lets a throw pass that an outer catch takes. The
   JVM's async body starts from the caller's `%catch-tags` the same way
   (`JvmLispCompiler.THREAD_OWN_STACKS`); ci-spec `an-async-bodys-eager-part-is-a-call` throws from
   a handler in an eager part.
