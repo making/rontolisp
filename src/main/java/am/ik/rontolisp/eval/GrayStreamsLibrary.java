@@ -366,8 +366,10 @@ public final class GrayStreamsLibrary {
 		final List<LispVal> scanned = program;
 		Object[] bound = hostProtocol ? new Object[] { true, true } : am.ik.rontolisp.compiler.ParallelScans
 			.run(scanned.size(), () -> binds(scanned, STANDARD_OUTPUT), () -> binds(scanned, STANDARD_INPUT));
+		boolean traceOutput = (Boolean) bound[0]
+				|| am.ik.rontolisp.macro.SymbolCensus.of(program).holdsMember(LispNames.TRACE_OUTPUT_VAR);
 		RewriteContext ctx = new RewriteContext(new java.util.LinkedHashSet<>(), owned, (Boolean) bound[0],
-				(Boolean) bound[1], StreamOperandChecks.formatTakesStrings(program));
+				(Boolean) bound[1], traceOutput, StreamOperandChecks.formatTakesStrings(program));
 		program = takeOverClearInput(program, ctx);
 		java.util.List<LispVal> rewritten = new java.util.ArrayList<>();
 		for (LispVal form : program) {
@@ -820,10 +822,12 @@ public final class GrayStreamsLibrary {
 	 * are those calls routed through the dispatch helpers
 	 * @param standardInput the same for {@code *standard-input*} and the stream-less
 	 * character reads
+	 * @param traceOutput whether the program can give {@code *trace-output*}, which
+	 * starts as the standard output, a stream
 	 * @param formatTakesStrings {@link StreamOperandChecks#formatTakesStrings}
 	 */
 	private record RewriteContext(java.util.Set<String> used, java.util.Set<String> owned, boolean standardOutput,
-			boolean standardInput, boolean formatTakesStrings) implements CallSiteWalk.Rewriter {
+			boolean standardInput, boolean traceOutput, boolean formatTakesStrings) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @Nullable LispVal call(am.ik.rontolisp.LispCons form, am.ik.rontolisp.LispSymbol head) {
@@ -990,9 +994,9 @@ public final class GrayStreamsLibrary {
 		if (writesTextMadeLater(opName, parts, ctx)) {
 			dispatchSymbol(WRITE_STRING_DISPATCH, ctx);
 		}
-		// time's report is four stream-less writes its expansion spells: expanded here in
-		// a program that binds the stream they go to, as (format t ...) below.
-		if (LispNames.TIME.equals(opName) && parts.size() == 2 && ctx.standardOutput()) {
+		// time's report is four writes its expansion spells: expanded here in a program
+		// that can give the stream they go to, as (format t ...) below.
+		if (LispNames.TIME.equals(opName) && parts.size() == 2 && ctx.traceOutput()) {
 			return rewrite(am.ik.rontolisp.macro.LispMacroExpander.expandTimeAnsweringEveryValue(cons), ctx);
 		}
 		// with-open-stream closes its stream with a close call no source ever spelled,

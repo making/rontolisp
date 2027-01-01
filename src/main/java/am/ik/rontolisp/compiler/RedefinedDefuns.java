@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.WrittenPlaces;
@@ -72,10 +73,7 @@ public final class RedefinedDefuns {
 	public static Set<String> names(SymbolCensus program) {
 		List<LispVal> writing = program.formsHolding(0, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
 				LispNames.FMAKUNBOUND, LispNames.COMPILE);
-		Set<String> traced = new LinkedHashSet<>();
-		for (LispVal form : program.forms()) {
-			collectTraceNames(form, traced);
-		}
+		Set<String> traced = tracedNames(program);
 		if (writing.isEmpty() && traced.isEmpty()) {
 			return new LinkedHashSet<>();
 		}
@@ -98,31 +96,25 @@ public final class RedefinedDefuns {
 	}
 
 	/**
-	 * Collects the literal function names of {@code (trace ...)} and
-	 * {@code (untrace ...)} forms: the trace macro replaces a name's function binding at
-	 * run time, so its definition has to read the run-time function namespace.
+	 * The names the {@code trace} forms of a program hold, each of which has a wrapper
+	 * for its function while it is traced.
 	 */
-	private static void collectTraceNames(LispVal form, Set<String> names) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head) {
-				String op = head.unqualifiedName();
-				if (LispNames.isQuote(head)) {
-					return;
-				}
-				if (LispNames.TRACE.equals(op) || LispNames.UNTRACE.equals(op)) {
-					LispVal arg = cons.cdr();
-					while (arg instanceof LispCons cell) {
+	private static Set<String> tracedNames(SymbolCensus program) {
+		Set<String> names = new LinkedHashSet<>();
+		for (LispVal form : program.formsHolding(0, LispNames.TRACE)) {
+			CallSiteWalk.anyCall(form, (call, head) -> {
+				if (LispNames.TRACE.equals(head.unqualifiedName())) {
+					for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
 						String name = functionName(cell.car());
 						if (name != null) {
 							names.add(name);
 						}
-						arg = cell.cdr();
 					}
 				}
-			}
-			collectTraceNames(cons.car(), names);
-			form = cons.cdr();
+				return false;
+			});
 		}
+		return names;
 	}
 
 	/**

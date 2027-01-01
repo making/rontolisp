@@ -20453,7 +20453,7 @@ cases:
       (1 NIL NIL T NIL T 9 3)
       (:ERR :ERR)
   - name: runtime-package-symbol-ops
-    sbcl: 'deviation: find-package answers a keyword (find-package.md)'
+    sbcl: 'deviation: find-package answers a keyword; documentation not stored (find-package.md, documentation.md)'
     source: |
       ;; the postmodern shapes: computed find-package / find-symbol, fmakunbound,
       ;; a string package designator for intern, symbol-package comparison
@@ -20501,7 +20501,7 @@ cases:
       NIL
       NIL
       RPS-NEVER-DEFINED
-      "discarded"
+      NIL
       NIL
   - name: runtime-intern-funcall
     source: |
@@ -20541,6 +20541,7 @@ cases:
       7
       "run:sc"
   - name: split-sequence-residue-features
+    sbcl: 'deviation: docstrings are not stored (macros/documentation.md)'
     source: |
       (defun res-two () (values 40 40))
       (multiple-value-bind (a b) (res-two) (print (+ a b)))
@@ -20564,11 +20565,6 @@ cases:
       (print (etypecase "abc" (list 'res-lst-tag) (vector 'res-vec-tag)))
       (setf (documentation 'res-two 'function) "doc")
       (print (documentation 'res-two 'function))
-      (defun res-docfn () "res doc fn" nil)
-      (defvar *res-docv* 1 "res doc v")
-      (defclass res-docc () () (:documentation "res doc c"))
-      (print (list (documentation 'res-docfn 'function) (documentation '*res-docv* 'variable)
-                   (documentation 'res-docc 'type) (documentation 'res-docfn 'variable)))
     expected: |
       80
       (2 4)
@@ -20584,8 +20580,7 @@ cases:
       (2 1)
       3
       RES-VEC-TAG
-      "doc"
-      ("res doc fn" "res doc v" "res doc c" NIL)
+      NIL
   - name: parse-number-residue-features
     sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
@@ -28295,8 +28290,8 @@ cases:
       ;; the operation -- never "undefined function", and the same on all four.
       ;; (uiop:chdir is no longer one of them: it is a real definition that
       ;; signals with a REASON -- see the uiop-os-host-identity case -- and
-      ;; uiop:run-program runs a program on the JVM family.)
-      (print (handler-case (uiop:launch-program "ls")
+      ;; uiop:run-program and uiop:launch-program run a program on the JVM family.)
+      (print (handler-case (uiop:get-folder-path :appdata)
                (uiop:not-implemented-error (c) (princ-to-string c))))
       ;; An unimplemented MACRO drops its argument forms rather than evaluating
       ;; them: ci-uiop-probe must NOT be defined by the time the handler runs.
@@ -28314,7 +28309,7 @@ cases:
       #P"src/"
       (#P"/tmp/x" NIL)
       (#P"/a/b.lisp" #P"/a/b.lisp" #P"a/b.lisp" NIL)
-      "Not (currently) implemented on rontolisp: UIOP/LAUNCH-PROGRAM:LAUNCH-PROGRAM"
+      "Not (currently) implemented on rontolisp: UIOP/CONFIGURATION:GET-FOLDER-PATH"
       :SIGNALLED
       NIL
       "compile failed while 1/2"

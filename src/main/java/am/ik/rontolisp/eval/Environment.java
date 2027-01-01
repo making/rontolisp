@@ -655,8 +655,8 @@ public final class Environment implements Scope {
 	}
 
 	/**
-	 * Opens a stream over a Java {@code Writer} or {@code Reader} and answers its
-	 * stream-table handle.
+	 * Opens a stream over a Java {@code Writer} or {@code Reader}, or over an octet
+	 * stream, and answers its stream-table handle.
 	 * @param entry the sink or source
 	 * @return the stream handle
 	 */
@@ -3500,30 +3500,57 @@ public final class Environment implements Scope {
 		}));
 	}
 
-	/** {@code %run-program}: the exit code of the program it started and waited for. */
-	// RontoProcess.spawn takes null for "none"; the runtime package cannot import the
+	/**
+	 * The subprocess primitives {@code uiop:launch-program} and its process-info family
+	 * stand on (uiop-launch-program.lisp), over the class the JVM backend's compiled
+	 * output carries ({@code runtime/RontoProcess}).
+	 */
+	private static void registerProcesses(Environment env) {
+		defineProcessPrimitive(env, LispNames.LAUNCH_PROGRAM_INTERNAL, 6, Environment::launchProgram);
+		defineProcessPrimitive(env, LispNames.PROCESS_STREAM_INTERNAL, 3, args -> {
+			RontoProcess process = requireProcess(LispNames.PROCESS_STREAM_INTERNAL, args.get(0));
+			int index = requireIndex(LispNames.PROCESS_STREAM_INTERNAL, args.get(1));
+			return new LispInteger(env.openJavaStream(process.stream(index, !(args.get(2) instanceof LispNil))));
+		});
+		defineProcessPrimitive(env, LispNames.PROCESS_WAIT_INTERNAL, 1,
+				args -> awaitProcess(env, requireProcess(LispNames.PROCESS_WAIT_INTERNAL, args.get(0))));
+		defineProcessPrimitive(env, LispNames.PROCESS_ALIVE_P_INTERNAL, 1,
+				args -> requireProcess(LispNames.PROCESS_ALIVE_P_INTERNAL, args.get(0)).alive() ? LispTrue.INSTANCE
+						: LispNil.INSTANCE);
+		defineProcessPrimitive(env, LispNames.PROCESS_PID_INTERNAL, 1,
+				args -> new LispInteger(requireProcess(LispNames.PROCESS_PID_INTERNAL, args.get(0)).pid()));
+		defineProcessPrimitive(env, LispNames.PROCESS_TERMINATE_INTERNAL, 2,
+				args -> requireProcess(LispNames.PROCESS_TERMINATE_INTERNAL, args.get(0))
+					.terminate(!(args.get(1) instanceof LispNil)) ? LispTrue.INSTANCE : LispNil.INSTANCE);
+	}
+
+	private static void defineProcessPrimitive(Environment env, String member, int arity,
+			java.util.function.Function<List<LispVal>, LispVal> body) {
+		String name = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, member);
+		env.defineFunction(name, new LispFunction(name, args -> {
+			requireArgCount(member, args, arity);
+			return body.apply(args);
+		}));
+	}
+
+	// RontoProcess.start takes null for "none"; the runtime package cannot import the
 	// annotation that would say so (it would travel with the class).
 	@SuppressWarnings("NullAway")
-	private static LispVal runProgram(List<LispVal> args) {
-		requireArgCount(LispNames.RUN_PROGRAM_INTERNAL, args, 6);
+	private static LispVal launchProgram(List<LispVal> args) {
 		if (!(args.get(0) instanceof LispString argv) || !(args.get(5) instanceof LispInteger modes)) {
 			throw new LispEvalException(
-					LispNames.RUN_PROGRAM_INTERNAL + " expects the joined arguments and a mode word");
+					LispNames.LAUNCH_PROGRAM_INTERNAL + " expects the joined arguments and a mode word");
 		}
 		try {
-			return new LispInteger(RontoProcess.spawn(argv.value(), processPath(args.get(1)), processPath(args.get(2)),
-					processPath(args.get(3)), processPath(args.get(4)), (int) modes.value()));
+			return new LispJavaObject(RontoProcess.start(argv.value(), processPath(args.get(1)),
+					processPath(args.get(2)), processPath(args.get(3)), processPath(args.get(4)), (int) modes.value()));
 		}
-		catch (java.io.IOException ex) {
+		catch (IOException ex) {
 			throw new LispEvalException(RontoProcess.failure(ex));
-		}
-		catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			throw new LispEvalException(RontoProcess.interrupted());
 		}
 	}
 
-	/** A {@code %run-program} path argument: a string, or nil for none. */
+	/** A {@code %launch-program} path argument: a string, or nil for none. */
 	private static @Nullable String processPath(LispVal value) {
 		if (value instanceof LispString path) {
 			return path.value();
@@ -3532,7 +3559,33 @@ public final class Environment implements Scope {
 			return null;
 		}
 		throw new LispEvalException(
-				LispNames.RUN_PROGRAM_INTERNAL + " expects a path string or nil, got " + value.print());
+				LispNames.LAUNCH_PROGRAM_INTERNAL + " expects a path string or nil, got " + value.print());
+	}
+
+	/**
+	 * The exit code of a program once it has exited, or nil when the wait was
+	 * interrupted: an interrupt the evaluator's debugger went on from waits on.
+	 */
+	private static LispVal awaitProcess(Environment env, RontoProcess process) {
+		while (true) {
+			try {
+				return new LispInteger(process.await());
+			}
+			catch (InterruptedException ex) {
+				BooleanSupplier resumed = env.globals.interruptResumed;
+				if (resumed == null || !resumed.getAsBoolean()) {
+					Thread.currentThread().interrupt();
+					return LispNil.INSTANCE;
+				}
+			}
+		}
+	}
+
+	private static RontoProcess requireProcess(String fn, LispVal handle) {
+		if (handle instanceof LispJavaObject object && object.ref() instanceof RontoProcess process) {
+			return process;
+		}
+		throw new LispEvalException(fn + " expects a process, got " + handle.print());
 	}
 
 	private static RontoConditionVariable requireConditionVariable(String fn, LispVal handle) {
@@ -4457,12 +4510,7 @@ public final class Environment implements Scope {
 			}
 			return LispNil.INSTANCE;
 		}));
-		// %run-program: start a program, wait for it, answer its exit code -- the one
-		// spawn uiop:run-program (uiop-run-program.lisp) stands on, the JVM backend's
-		// shared with it (runtime/RontoProcess). Every stream is the null device, this
-		// process's own or a file; the Lisp side turns the rest into files.
-		String runProgramName = LispNames.RUN_PROGRAM_INTERNAL_QUALIFIED;
-		env.defineFunction(runProgramName, new LispFunction(runProgramName, Environment::runProgram));
+		registerProcesses(env);
 		// %target-machine-type: the ABI the running artifact targets, which is what
 		// machine-type answers (a per-backend CONSTANT, no host is consulted -- see
 		// .kb/time-environment-builtins.md). The interpreter runs on the JVM, so it
@@ -6807,6 +6855,9 @@ public final class Environment implements Scope {
 		env.globals.javaStreamOpener = entry -> {
 			long handle = nextStreamHandle.getAndIncrement();
 			streams.put(handle, entry);
+			if (entry instanceof InputStream || entry instanceof OutputStream) {
+				streamElementTypes.put(handle, StreamElementType.OCTET);
+			}
 			return handle;
 		};
 		env.globals.openStreamFlusher = () -> {
