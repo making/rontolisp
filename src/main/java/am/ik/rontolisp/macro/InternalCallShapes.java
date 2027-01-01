@@ -81,9 +81,6 @@ public final class InternalCallShapes {
 				LispNames.RANDOM_LONG_INTERNAL }) {
 			add(rows, internal(name), 0, 0);
 		}
-		add(rows, LispNames.DOCUMENTATION_LOOKUP_INTERNAL, 2, 2);
-		add(rows, LispNames.DOCUMENTATION_STORE_INTERNAL, 3, 3);
-		add(rows, LispNames.DOCUMENTATION_INIT_INTERNAL, 1, 1);
 		add(rows, LispNames.READ_LINE_PAIR_INTERNAL, 0, 1);
 		add(rows, internal(LispNames.MAKE_VIRTUAL_THREAD_INTERNAL), 1, 3);
 		add(rows, LispNames.OBJ_TAG, 1, 2);

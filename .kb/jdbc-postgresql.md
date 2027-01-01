@@ -179,9 +179,12 @@ Java library: `.kb/java-frontend-provenance.md`).
   round trip, as pgjdbc's does (`getObject` asks only of a text that starts as an array's),
   and so does the first `getColumnTypeName` (`typeName`: SQL most programs do without).
   An array is a type another names as its `typarray`: `int2vector` and `oidvector` are not.
-  `getArray()` is a Java array of
-  `getObject`'s class for the element, `Short[]` for an `int2[]` (pgjdbc's), `Integer[][]` for
-  two dimensions. `createArrayOf`'s name is the server's, SQL's, or anything `to_regtype`
+  **`getObject(i, Class)` asks the server nothing**: a member that may wait is a resumable
+  body in a served component, and so is every row mapper that calls it (the Java shiori
+  845,616 B with the question there, 841,561 without). So an unknown type is an array where
+  `Array.class` says so (`getArray()` finds out) and its text as `Object.class`, which
+  pgjdbc refuses. `getArray()` is a Java array of `getObject`'s class for the element,
+  `Short[]` for an `int2[]` (pgjdbc's), `Integer[][]` for two dimensions. `createArrayOf`'s name is the server's, SQL's, or anything `to_regtype`
   reads. `setObject` takes a Java array by its elements' class (pgjdbc's rule). **Trap**: an
   interface call keeps every implementation: `setObject` calling `Array.getArray()` for an
   `Array` of another class kept the reader of arrays in each program of `setObject` (`Tour`
@@ -286,14 +289,17 @@ sequence, an enum and a composite type, functions, a procedure, grants). They ag
 Not in the tables because they are no reading of a value: an exception is of the class of
 its SQLSTATE (`SQLSyntaxErrorException`, `SQLIntegrityConstraintViolationException`, ..)
 where pgjdbc throws its `PSQLException` (a refused certificate: 08001 here, 08006 there); a
-prepared statement is never server-side.
+prepared statement is never server-side; under a `DateStyle` other than `ISO` a date is
+refused where it is read (22000, its text in the message), where pgjdbc ends the connection
+at the `SET` (08006).
 
 ## Not there (each refused where it is asked for)
 
 A client certificate, `sslfactory`, GSS and SSPI logins, more than one host,
 `CallableStatement`, COPY (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused
 after its rows are dropped; a prepared one goes as a simple query, since the server passes
-over the Sync an extended query sent before its CopyFail and the driver waited for ever),
+over the Sync an extended query sent before its CopyFail and the driver waited for ever, and
+is refused in a batch),
 LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer:
 `.todo/l23`.
 
@@ -304,7 +310,15 @@ second root holds the services file), or the module's `-sources.jar`, which pack
 **Nothing was refused and nothing in the front end changed**: the driver was written in one
 piece and its first run printed the JDK's lines on the four targets.
 
-- **Sizes** (bytes; `probes/Ladder.java` of the l01 artefacts: the four logins, CRUD, a
+- **Sizes at `--optimize=size`** (2027-01-01, raw / `gzip -9`, B): a component of `Hello`
+  151,717 / 88,923, `Ladder` 161,445 / 96,249, the example `Notes` 199,818 / 117,156,
+  `driver/Tour.java` 204,205 / 119,289, `driver/Fetch.java` (rows in pieces) 160,017 /
+  95,678; a Worker of `Hello` 131,737 / 78,527, `examples/cloudflare-workers/hello-jdbc`
+  191,824 / 111,495. **A feature a program asks for by a call is an object that call alone
+  makes** (`Pieces`, `Escapes`): a call of an interface's method keeps every implementation
+  and all it reaches, a method of a final class nothing makes goes; what the call is handed
+  is kept, so it takes the text and parses it itself.
+- **Sizes before that flag** (bytes; `probes/Ladder.java` of the l01 artefacts: the four logins, CRUD, a
   prepared statement run twice, non-ASCII text; `probes/Hello.java`: a login and a query):
 
   | | component | Preview 1 | `--native` | JVM class | compiled in |

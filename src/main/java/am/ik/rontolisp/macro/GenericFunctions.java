@@ -4,8 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispSymbol;
@@ -13,7 +16,6 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The generic-function protocol runtime ({@code generic-functions.lisp}): generic
@@ -25,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Lisp source read with the real {@link LispReader}, like {@link MopProtocol}: the
- * compile paths prepend {@link #forms(boolean)} from
+ * compile paths prepend {@link #forms(boolean, boolean)} from
  * {@code LispMacroExpander.expandTopLevelDefinitions} when a program names the protocol
  * ({@code LispMacroExpander.usesGenericFunctionProtocol}); the interpreter evaluates the
  * same forms at the first use.
@@ -63,6 +65,12 @@ public final class GenericFunctions {
 	 */
 	private static final String ADDS_METHODS = "rontolisp-adds-methods";
 
+	/**
+	 * The feature it is read with for a program that names {@code reinitialize-instance},
+	 * with which it can change what the run-time dispatch asks of a generic function.
+	 */
+	private static final String REINITIALIZES_INSTANCES = "rontolisp-reinitializes-instances";
+
 	/** The {@code closer-mop} package. */
 	private static final String CLOSER_MOP = "CLOSER-MOP";
 
@@ -73,15 +81,14 @@ public final class GenericFunctions {
 	 */
 	public static final List<String> ENTRY_NAMES = entryNames();
 
-	@Nullable private static volatile List<LispVal> forms;
-
-	@Nullable private static volatile List<LispVal> addingForms;
+	/** The forms, by the features they were read with. */
+	private static final Map<List<String>, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 	private GenericFunctions() {
 	}
 
 	private static List<String> entryNames() {
-		List<String> names = new java.util.ArrayList<>(CL_NAMES);
+		List<String> names = new ArrayList<>(CL_NAMES);
 		for (String member : CLOSER_MOP_NAMES) {
 			names.add(CLOSER_MOP + ":" + member);
 		}
@@ -120,21 +127,20 @@ public final class GenericFunctions {
 	 * The runtime's definition forms, in definition order. Parsed once and cached; the
 	 * list is immutable.
 	 * @param addsMethods whether the program names one of {@link #METHOD_ADDERS}
+	 * @param reinitializesInstances whether the program names
+	 * {@code reinitialize-instance}
 	 * @return the definitions
 	 */
-	public static List<LispVal> forms(boolean addsMethods) {
-		List<LispVal> cached = addsMethods ? addingForms : forms;
-		if (cached == null) {
-			cached = List.copyOf(LispReader.readAllFromString(readSource(),
-					addsMethods ? Features.INTERPRETER.with(List.of(ADDS_METHODS)) : Features.INTERPRETER));
-			if (addsMethods) {
-				addingForms = cached;
-			}
-			else {
-				forms = cached;
-			}
+	public static List<LispVal> forms(boolean addsMethods, boolean reinitializesInstances) {
+		List<String> features = new ArrayList<>();
+		if (addsMethods) {
+			features.add(ADDS_METHODS);
 		}
-		return cached;
+		if (reinitializesInstances) {
+			features.add(REINITIALIZES_INSTANCES);
+		}
+		return FORMS.computeIfAbsent(List.copyOf(features),
+				named -> List.copyOf(LispReader.readAllFromString(readSource(), Features.INTERPRETER.with(named))));
 	}
 
 	private static String readSource() {

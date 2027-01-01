@@ -447,17 +447,16 @@ class PostgresResultSet extends UnsupportedResultSet {
 			return null;
 		}
 		int type = this.columns[index].type;
-		if (type == TypeId.BYTEA) {
-			return getBytes(column);
-		}
-		Class<?> natural = Values.natural(type);
-		String text = text(index);
 		// Only what could be an array's text costs the question what its type is.
-		if (natural == String.class && (text.startsWith("{") || text.startsWith("["))
-				&& this.connection.element(type) != 0) {
-			return new PostgresArray(this.connection, type, text);
+		if (TypeId.element(type) < 0 && braces(text(index)) && this.connection.element(type) != 0) {
+			return getObject(column, Array.class);
 		}
-		return Values.as(natural, text, type);
+		return getObject(column, Object.class);
+	}
+
+	// Whether a text could be an array's: the bounds of its dimensions are in brackets.
+	private static boolean braces(String text) {
+		return text.startsWith("{") || text.startsWith("[");
 	}
 
 	@Override
@@ -481,6 +480,11 @@ class PostgresResultSet extends UnsupportedResultSet {
 		return getObject(column);
 	}
 
+	/**
+	 * A value as a class, with no question to the server: a program that reads its rows
+	 * so waits for nothing between them. The text of a type the driver does not know is
+	 * an {@link Array} where the program says so, and a String as an {@link Object}.
+	 */
 	@Override
 	public <T> @Nullable T getObject(int column, Class<T> asked) throws SQLException {
 		if (asked == null) {
@@ -490,16 +494,19 @@ class PostgresResultSet extends UnsupportedResultSet {
 		if (index < 0) {
 			return null;
 		}
-		if (asked == Object.class) {
-			return asked.cast(getObject(column));
-		}
-		if (asked == byte[].class) {
+		int type = this.columns[index].type;
+		if (asked == byte[].class || asked == Object.class && type == TypeId.BYTEA) {
 			return asked.cast(getBytes(column));
 		}
-		if (asked == Array.class) {
-			return asked.cast(getArray(column));
+		String text = text(index);
+		int element = asked == Array.class || asked == Object.class ? TypeId.element(type) : 0;
+		if (element > 0 || element < 0 && asked == Array.class && braces(text)) {
+			return asked.cast(new PostgresArray(this.connection, type, text));
 		}
-		return asked.cast(Values.as(asked, text(index), this.columns[index].type));
+		if (asked == Array.class) {
+			throw Failures.data("The value is no array: " + text);
+		}
+		return asked.cast(Values.as(asked == Object.class ? Values.natural(type) : asked, text, type));
 	}
 
 	@Override

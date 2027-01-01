@@ -200,6 +200,16 @@ final class PostgresArray implements Array {
 		return items;
 	}
 
+	// The type of its elements. What the program alone called an array, by the class it
+	// asked for, is found to be one here.
+	private int element() throws SQLException {
+		int element = this.connection.element(this.type);
+		if (element == 0) {
+			throw Failures.data("The value is no array: " + text());
+		}
+		return element;
+	}
+
 	// Whether an array's elements are arrays: an element's own brace is in quotes.
 	private static boolean isNested(String text) {
 		return text.startsWith("{{", text.indexOf('{'));
@@ -208,7 +218,7 @@ final class PostgresArray implements Array {
 	// The elements of an array's text, of the class each is read as: count of them at
 	// most, from the one at an index counted from 1.
 	private Object[] read(String text, long index, int count) throws SQLException {
-		int element = this.connection.element(this.type);
+		int element = element();
 		Class<?> read = element == TypeId.BYTEA ? byte[].class
 				: element == TypeId.INT2 ? Short.class : Values.natural(element);
 		List<@Nullable String> items = items(text);
@@ -246,13 +256,13 @@ final class PostgresArray implements Array {
 	@Override
 	public String getBaseTypeName() throws SQLException {
 		text();
-		return this.connection.typeName(this.connection.element(this.type));
+		return this.connection.typeName(element());
 	}
 
 	@Override
 	public int getBaseType() throws SQLException {
 		text();
-		return this.connection.jdbc(this.connection.element(this.type));
+		return this.connection.jdbc(element());
 	}
 
 	@Override
@@ -302,7 +312,7 @@ final class PostgresArray implements Array {
 		List<@Nullable String> items = items(text);
 		int from = from(items, index, count);
 		Rows rows = new Rows(new String[] { "INDEX", "VALUE" },
-				new int[] { TypeId.INT4, isNested(text) ? this.type : this.connection.element(this.type) });
+				new int[] { TypeId.INT4, isNested(text) ? this.type : element() });
 		for (int i = from; i < items.size() && i - from < count; i++) {
 			rows.add(i + 1, items.get(i));
 		}

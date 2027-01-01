@@ -467,12 +467,8 @@ byte-identical.
   cell (`.kb/symbol-runtime-api.md`, "A write through a computed name").
 - **The writers**: `setf` of a `documentation` or `class-name` place calls the program's method
   ([symbol-runtime-api.md](symbol-runtime-api.md), "A `(setf name)` function name"); pinned by
-  `MethodedBuiltinFixture`. So does a call of `documentation`, whose default method is
-  `LispMacroExpander.systemMethod`'s, as `change-class`'s. Without a method the call expands to
-  `%documentation-lookup` over the runtime table `%docstrings%` (prelude entries each selected
-  when the program names documentation or can build that name; `DocumentationPass` collects the
-  program's own docstrings and prepends `%documentation-init`, the interpreter's evaluator keeps
-  its own map with the same answers). Left: the read a macro makes of the place
+  `MethodedBuiltinFixture`. So does a call of `documentation`, which is no lowered built-in (a call folds to nil): its
+  default method is `LispMacroExpander.systemMethod`'s, as `change-class`'s. Left: the read a macro makes of the place
   (`(push x (documentation o t))`) is the built-in's on the compile paths, 2027-01-01.
 - **A generic has one function object on the interpreter** (`LispEvaluator.functionValue`), so
   `(eq #'g #'g)` is T as on the compile paths and SBCL.
@@ -1283,9 +1279,13 @@ has no tag, layout or ancestor set. Works on all four backends:
   (`ensureDynamicClassesLoaded`). Every other program is byte-identical. It uses no prelude defun (a
   prelude splice ran before the prepend).
 - **Dispatch** (`withDynamicDispatchArm`, standard combination only): with a dynamic argument each
-  method's entry is computed at run time (`dynamicMethodEntry`) and `%dynamic-dispatch` combines.
-  The entry's `(find-class 'C)` names the REGISTERED spelling (`registeredClassSpelling`): the
-  normalized `PKG::NAME` is absent from the compile paths' table for an exported name.
+  method's entry is computed at run time (`dynamicMethodEntry`) and `%dynamic-dispatch` combines:
+  one insertion sort (`%dynamic-sorted`), one fold into a function (`%dynamic-effective-method`).
+  The entry's `(%find-class 'C t)` names the REGISTERED spelling (`registeredClassSpelling`): the
+  normalized `PKG::NAME` is absent from the compile paths' table for an exported name. Not the public
+  `find-class`: `(setf find-class)` changes no specializer. The interpreter has `%find-class` from
+  the load of this runtime on only: a row in `InternalCallShapes` would cost every compiled program
+  that function's tail calls.
 - **class-of** reads slot 0; class tests and both runtime typep shapes consult the CPL;
   **subtypep** goes to `%dynamic-subtypep`; **print-object** routes the dynamic tag when a method has
   a class specializer (`ClosRegistry.printObjectTags`).
@@ -1344,14 +1344,52 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   unbound before that, or `add-method`'s dispatcher would stash a stub as its built-in
   default and recurse.
 - **A generic function metaobject** is a funcallable instance memoized by name (`%gf-metaobjects%`);
-  `%STATIC` holds the compiled dispatcher. `ensure-generic-function` installs it as the name's
+  `%STATIC` holds the compiled dispatcher, and so does its function cell: a call through it costs the
+  dispatcher's (interpreter, 2.7 vs 2.6 us; through a closure reading the slot 21). Interpreter:
+  `defineDispatcher` puts each later dispatcher there, but where `set-funcallable-instance-function`
+  installed another function (`metaobjectDispatchers`); SBCL's next method definition replaces that
+  one too. `ensure-generic-function` installs it as the name's
   function, so a COMPUTED `fdefinition` answers it; the compile paths' direct calls, `#'g` and a
   literal `fdefinition` keep the compiled function.
 - **Dispatch** (`withDynamicDispatchArm`): every dispatcher reads `(%gf-runtime-methods 'G)` first;
   nil keeps the compiled body. Otherwise entries are computed (`%class-key`, `%gf-runtime-entry`,
   `BUILT_IN_TYPE_RANKS` via `classKeyRanksForm`), `%gf-applicable` applies the row and
-  `%dynamic-dispatch` combines. A run-time method's function is AMOP's `(args next-methods)` with
-  method metaobjects as next methods (`%gf-next-method`).
+  `%dynamic-effective-method` combines. A run-time method's function is AMOP's `(args next-methods)`
+  with method metaobjects as next methods (`%gf-next-method`).
+- **The effective-method memo** (`%gf-effective-methods%`, `%gf-remembered`, `%gf-effective-method`):
+  the function a call applies, in a tree by the generic and then each required argument's
+  `%gf-argument-key`: the tag or type `%class-designator` names, or a `%DYNAMIC-OBJECT%`'s precedence
+  list.
+  - **Never remembered** (`LispMacroExpander.remembersEffectiveMethods`): a generic with a specializer
+    that key does not decide (`eql`; `fixnum`, `vector`, `array`, `package`, the floats' subtypes: all
+    outside `ARGUMENT_KEY_TYPES`), with a method below the top level or with a method combination, and
+    every generic of a program defining a class twice. An `eql` specializer or a built-in class of a
+    RUN-TIME method is met while the entries are computed: it makes a new `%gf-by-value%`, and what
+    was computed meanwhile is not stored.
+  - **What drops it**, whole (`%gf-forget`): `add-method`, `remove-method` and a `defmethod` after
+    either (`%gf-table-set`); a `defmethod` or `defgeneric` at its place in the program (compile
+    paths: behind the flags of `MethodGenerations.placeFlags`; interpreter: `defineDispatcher`); a
+    class defined, defined again or finalized (`%mop-class-finalized`; interpreter: also after every
+    `defclass`, `define-condition` and `defstruct`, `forgetClassPrecedenceLists`);
+    `reinitialize-instance` of a generic, whose argument precedence order a generic made at run time
+    asks for (a program naming it, `GenericFunctions.forms`). `change-class` drops nothing: the key is
+    the instance's class of the moment.
+  - **Order** is what keeps it right under re-entry and threads: a call reads the tree, THEN the row,
+    then computes; a change writes the row, then leaves the tree behind. A call that began before the
+    change stores where no later call looks; two that store at once lose a cell, never an answer.
+  - Trap: the variable starts as nil, not as `(list nil)`. A top-level form that is not quiet
+    (`compiler/RedefinedDefuns`) ahead of the definitions makes each later generic test whether its
+    name still holds it, 2.3-2.9 KB of wasm.
+  - Measured on contextl's figure editor, CPU per run (200 updates) of each half, 2027-01-01: JVM
+    130-150 -> 10-11 ms, wasm 174-196 -> 27, interpreter 1060-1440 -> 184-260; 1000 runs of a half take
+    10, 27 and 250 s. Sorting was not the cost: 85% of the JVM's time was `%find-class` under the
+    runtime's own `slot-value`s of metaobjects, which the slot-access protocol routes. So no dispatch
+    reads a metaobject by name on the way to the memo, and `%slot-protocol-instance-p` asks the
+    metaclass's tag (2.7 times on its own). What is left is the program's slot access, `class-of`'s scan
+    of the class table first.
+  - Wasm got smaller with it (default level, raw): `fe` 584,886 -> 567,797 (gzip 179,838 -> 178,482),
+    ci-spec `generic-function-protocol` 230,454 -> 222,979, `classes-made-at-run-time` 171,958 ->
+    168,782.
 - **Method combinations** (`hasDynamicDispatchArm`): under a short form the arm answers the whole call
   (`%gf-short-form-dispatch`), errors included, so nothing falls through to the compiled body;
   `and`/`or`/`progn` run one method after the other, any other operator is the function the entries'
@@ -1437,18 +1475,18 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
   `#'name` (`expandNestedDefgeneric`; one top-level form 1,663 -> 1,571 raw, the quoted name kept the
   function table). Only a value that can be used is emitted, as with `defmethod`'s, so other programs
   are byte-identical. Interpreter (`definedGenericFunction`): of a top-level form `#'name` even with the
-  protocol loaded, since a call through a metaobject takes ten times a call of the dispatcher (13 vs
-  1.3 us) and only a REPL reads that value.
+  protocol loaded, since only a REPL reads that value.
 - Residuals: a `defgeneric`'s value taken outside the protocol is no `(typep v 'generic-function)`, and
   the interpreter's taken before the protocol is loaded is not the later metaobject (`eq`; every
   operator takes it); a standard
   generic's `generic-function-methods` lists only run-time methods; a method on a type `find-class` has no class for
   (`unsigned-byte`, `atom`) has no metaobject, and asking a generic with one for its methods signals.
-  A generic with a row computes every entry on every call (no effective-method cache): the figure
-  editor's 1000 runs do not finish in minutes.
-- Pinned by ci-spec standalone `generic-function-protocol` and
-  `methods-added-and-removed-without-a-method-table` (SBCL 2.2.9 + closer-mop agrees) and
-  `ContextlE2eTest` (contextl's `test/layer-gc.lisp`).
+- Pinned by ci-spec standalone `generic-function-protocol`,
+  `methods-added-and-removed-without-a-method-table` and, for the memo,
+  `a-run-time-dispatch-answers-anew-after-every-change` (SBCL 2.2.9 + closer-mop agrees),
+  `LispMacroExpanderTest#theRunTimeDispatchIsRememberedWhereTheArgumentsClassesDecideIt`,
+  `LispEvaluatorTest#aClassDefinedAgainOrdersTheMethodsOfARunTimeDispatchAnew` and `ContextlE2eTest`
+  (contextl's `test/layer-gc.lisp`).
 
 ### Layered classes (contextl's `define-layered-class`)
 On all four backends: layered accessors, partial classes, special slots a later definition adds.
@@ -1472,7 +1510,7 @@ On all four backends: layered accessors, partial classes, special slots a later 
   as a VALUE is a closure; it, `funcall` and `apply` of it pass the original arguments when given
   none, as in SBCL.
 - Residuals: a layered class defined inside a function or an `eval` (no static side on the compile
-  paths); `fe`'s full run time (above).
+  paths).
 - Pinned by `ContextlE2eTest` (demo3's classes, a special slot added to an existing instance,
   `slot-value-using-layer`, the figure editors' `call-next-method`).
 
@@ -1514,7 +1552,8 @@ On all four backends: layered accessors, partial classes, special slots a later 
   every instance, for good if it never does.
 - **The last definition holds from the start**, its accessors too (`holdsFromTheStart`), for a
   condition, a `:metaclass` class (below), a class that waited for a superclass, a funcallable one and
-  a class below any of them; the metaobject and `subtypep` answer it for every class.
+  a class below any of them; the metaobject and `subtypep` answer it for every class, and so does the
+  run-time dispatch, whose keys are positions in the metaobject's precedence list.
 - **SBCL 2.2.9 differs from CLHS 4.3.6.1, which this follows**: it fills an unbound slot both
   definitions have and lists it as added, and leaves an unbound dropped slot out of the discarded ones;
   and it removes the accessor's method even where a `defmethod` of the program replaced it.
@@ -1581,9 +1620,8 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
   `(push :cx-disable-layer-gc *features*)` in the program reaches only that program's own `#+`
   (`.kb/reader-features.md`), never a loaded system's files. Its `test/` passes whole on the
   interpreter (figure editors `fe`/`fe2` at 3 runs instead of 1000) and on the three compile backends
-  but for `special-slots-1/2/3` ("Instance updating"). The full 1000-run `fe` is a benchmark: on the
-  JVM the non-layered halves took 172 s each and the layered half did not finish in 500 s (no
-  effective-method cache). `dynenv` on the compile paths needs `assert`'s default message to double
+  but for `special-slots-1/2/3` ("Instance updating"). The full 1000-run `fe` is a benchmark ("The
+  effective-method memo"). `dynenv` on the compile paths needs `assert`'s default message to double
   the tildes of the test it quotes (`.kb/pure-builtin-fold.md`).
 - **lisp-binary**: loads on all four backends, the WASM pair with `--feature lisp-binary/no-cffi`
   (cffi needs `ffi:`, which no `.wasm` has).

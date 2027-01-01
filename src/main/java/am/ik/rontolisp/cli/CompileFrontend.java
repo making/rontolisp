@@ -1244,7 +1244,6 @@ final class CompileFrontend {
 		// quoted data, can reach, ahead of the splices: a wrapper's body reaches the
 		// prelude. Not on --no-gc, which has no eval runtime.
 		UserMacroRows[] macros = { UserMacroRows.NONE };
-		loaded = am.ik.rontolisp.compiler.DocumentationPass.expand(loaded, programHead);
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
 		expanded = UsocketLibrary.expandMappedConditions(ImplementationNameRead.read(expanded));
