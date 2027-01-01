@@ -40,6 +40,12 @@ public final class ReadFailure {
 	 */
 	public static final int FEATURE_GUARD = 8;
 
+	/**
+	 * The bits a {@code #} character's decimal argument may take, a label's excepted: a
+	 * length past them is refused on every backend rather than allocated.
+	 */
+	public static final int ARGUMENT_BITS = 24;
+
 	/** The report of a {@link #FEATURE_GUARD} where nothing reads it ({@code load}). */
 	public static final String FEATURE_GUARD_MESSAGE = "#+/#- feature conditionals are not supported by the compiled runtime reader";
 

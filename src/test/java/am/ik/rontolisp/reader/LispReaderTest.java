@@ -1230,6 +1230,28 @@ class LispReaderTest {
 	}
 
 	@Test
+	void readSharpNOpenRepeatsTheLastElementToFill() {
+		// CLHS 2.4.8.3, and SBCL for the template: the last element's form is repeated,
+		// so
+		// a splice splices again. More than n elements, none to repeat, a dot and a
+		// length
+		// past the readers' limit are no end of input.
+		assertThat(LispReader.readFromString("#5(a b)").print()).isEqualTo("#(A B B B B)");
+		assertThat(LispReader.readFromString("#0()").print()).isEqualTo("#()");
+		LispArray shared = (LispArray) LispReader.readFromString("#3((a))");
+		assertThat(shared.aref(2)).isSameAs(shared.aref(0));
+		assertThat(LispReader.readFromString("`#4(1 ,@l)").print())
+			.isEqualTo(LispReader.readFromString("`#(1 ,@l ,@l ,@l)").print());
+		assertThat(LispReader.readFromString("`#2(1 ,@l)").print())
+			.isEqualTo(LispReader.readFromString("`#(1 ,@l)").print());
+		for (String bad : new String[] { "#1(a b)", "#0(a)", "#1()", "#3(1 . 2)", "#3 (a b c)", "#16777216(a)",
+				"#16777216*0", "`#1(,a b)", "`#1(,@a ,b)", "`#(a . ,l)" }) {
+			LispReadException ex = catchThrowableOfType(() -> LispReader.readFromString(bad), LispReadException.class);
+			assertThat(ex.isEndOfFile()).as(bad).isFalse();
+		}
+	}
+
+	@Test
 	void readSharpNStarRepeatsTheLastBitToFill() {
 		// CLHS 2.4.8.4: fewer bits than n repeat the LAST bit (#2*1 is 1 1, not 1
 		// 0); #0* is the empty vector.
@@ -1287,7 +1309,7 @@ class LispReaderTest {
 	void readFailuresDistinguishEndOfInputFromBadTokens() {
 		// Input that ran out mid-datum (an unterminated string or list, a prefix
 		// with nothing behind it) is end of file; a bad token is not.
-		for (String eof : new String[] { "\"abc", "(a b", "#(", "#'", "\\", "|", "#\\" }) {
+		for (String eof : new String[] { "\"abc", "(a b", "#(", "#3(a", "#'", "\\", "|", "#\\" }) {
 			LispReadException ex = catchThrowableOfType(() -> LispReader.readAllFromString(eof),
 					LispReadException.class);
 			assertThat(ex.isEndOfFile()).as("eof: %s", eof).isTrue();

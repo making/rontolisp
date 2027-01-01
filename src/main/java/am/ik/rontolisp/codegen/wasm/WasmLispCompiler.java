@@ -8615,7 +8615,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				rdArrayNBody = WasmReadRuntimeBuilder.buildRdArrayNBody(readCtx);
 				rdPackedBody = WasmReadRuntimeBuilder.buildRdPackedBody(readCtx);
 				rdStructBody = WasmReadRuntimeBuilder.buildRdStructBody(readCtx);
-				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody();
+				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody(readCtx);
 				rdLenBody = WasmReadRuntimeBuilder.buildRdLenBody(readCtx);
 				rdLevelBody = WasmReadRuntimeBuilder.buildRdLevelBody(readCtx);
 				rdDimsBody = WasmReadRuntimeBuilder.buildRdDimsBody(readCtx);

@@ -6216,8 +6216,12 @@ public final class LispPreludeLibrary {
 		// (%rd-label= k "n" datum), (%rd-label# k "n"), (%rd-eval k datum), k the
 		// marker's ordinal in the text, which orders a structure's slots by their text.
 		// The label is a string, and the ordinal a decimal integer with a trailing dot,
-		// whatever *read-base* says. A local function taking arguments here would make
-		// every program that reads keep each built-in callable by name on the JVM.
+		// whatever *read-base* says. A list or a string directly behind the sub-character
+		// is the syntax's own; behind a token (#x1f, #*101, #:g) it is the next datum,
+		// but
+		// for #bf16( . A local function taking arguments here would make every program
+		// that
+		// reads keep each built-in callable by name on the JVM.
 		SOURCES.put(LispNames.RD_SHARP, """
 				(defvar %rd-marks nil)
 				(defun %rd-sharp (%rd-s %rd-out)
@@ -6254,8 +6258,8 @@ public final class LispPreludeLibrary {
 				           (write-char #\\) %rd-out))
 				         t)
 				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)
-				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))
-				                  (dolist (%rd-z %rd-arg t) (unless (char= %rd-z #\\0) (return nil)))))
+				             (char= %rd-d #\\c) (char= %rd-d #\\C) (char= %rd-d #\\p) (char= %rd-d #\\P)
+				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))))
 				         (%rd-head)
 				         (or (%rd-datum %rd-s %rd-out)
 				             (error 'end-of-file :stream (or %rd-s *standard-input*))))
@@ -6268,14 +6272,17 @@ public final class LispPreludeLibrary {
 				             (%rd-datum %rd-s %rd-out)))
 				        (t
 				         (%rd-head)
-				         (%rd-token-rest %rd-s %rd-out)
 				         (let ((%rd-e (read-char %rd-s nil nil)))
 				           (cond ((null %rd-e) t)
-				                 ((char= %rd-e #\\()
-				                  (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
-				                 ((char= %rd-e #\\")
-				                  (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
-				                 (t (unread-char %rd-e %rd-s) t))))))))
+				                 ((or (char= %rd-d #\\*) (char= %rd-d #\\:)
+				                      (not (or (char= %rd-e #\\() (char= %rd-e #\\"))))
+				                  (unread-char %rd-e %rd-s)
+				                  (%rd-token-rest %rd-s %rd-out)
+				                  (when (and (or (char= %rd-d #\\b) (char= %rd-d #\\B))
+				                             (or (char= %rd-e #\\f) (char= %rd-e #\\F)))
+				                    (%rd-datum %rd-s %rd-out))
+				                  t)
+				                 (t (%rd-dispatch %rd-e %rd-s %rd-out)))))))))
 				""");
 		// #+ / #- resolved by the scanner itself, against the live *features*: a guard
 		// that fails skips the form behind it and the scan goes on to the next datum
