@@ -3761,6 +3761,17 @@ The ci-spec corpus (17,573 functions) at the default level by the native binary,
   program's long functions stand together, and of eight contiguous ranges the one that held them took
   most of a step's wall (`WasmParallelTest#aThreadThatIsDoneTakesTheItemsBehindALongOne`). What gathers
   in the order of the functions has a range each (`forRanges`).
+- **On a JVM a step starts with one thread and takes another every 50 ms, up to 8** (`WasmParallel`, 2027-01-01).
+  Code that is not compiled yet counts its branches in one place for all threads: eight at once over cold passes cost
+  four times one thread's CPU for a fifth of its time (the 30 passes of spring-di's default level in a fresh JVM: one
+  thread 24.0 s own, 24.5 by the clock; eight 89.3 and 19.9; one more every 50 ms 47 to 53 and 17.5 to 18.7). With
+  C1 alone, which counts nothing, one and eight are 37.5 and 42.6. A native image has no such counters and starts all
+  eight at once. Whole compiles of spring-di in turn, user s: 596, 581, 505 -> 497, 481, 449.
+- **A pass that walks a module until nothing changes keeps a worklist** (2027-01-01): `WasmDeadEnds.never` (what never
+  returns) walked every function a round. With that, `WasmLocalFlow.unset` asked only for the locals whose first
+  access could be a read, `WasmBoxedReads` its cheapest question first, `WasmRawIntegers`'s worklists and the threads
+  above, spring-di's default compile (load 35 to 77 of 64 threads, in turn, the same bytes): the passes' own 101 -> 61
+  s, the process while they ran 243 -> 188, the whole compile's user 518, 518, 459, 518 -> 440, 401, 421, 507.
 - **Kept though dear for what it saves**: what every call of a function does, 6.4 KB a CPU second where a
   value a frame takes saves 12.5, the ends of the frames 36, the outliner 117 and what is computed once
   126. The module's bytes come before the compile's time.

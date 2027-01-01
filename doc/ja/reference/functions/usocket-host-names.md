@@ -1,12 +1,14 @@
-# usocket:host-to-hostname usocket:get-host-by-name
+# usocket:host-to-hostname usocket:vector-quad-to-dotted-quad usocket:get-host-by-name
 
-`(usocket:host-to-hostname host)` -- `(usocket:get-host-by-name name)`
+`(usocket:host-to-hostname host)` -- `(usocket:vector-quad-to-dotted-quad quad)`
+-- `(usocket:get-host-by-name name)`
 
-usocket のホスト指定子を扱う 2 つの関数で、SBCL 上の上流 usocket と同じ答えを返します。
+usocket のホスト指定子を扱う関数で、SBCL 上の上流 usocket と同じ答えを返します。
 `host-to-hostname` は上流が受け付ける指定子をすべて文字列として描画します: `nil` は
 ワイルドカードホスト `"0.0.0.0"`、文字列はそのまま、4 要素のベクタ（またはオクテット
 4 個のリスト）とホストバイトオーダの 32 ビット整数はドット区切り表記、16 オクテットは
 上流の表記（大文字の 16 進数で、最初のゼログループの並びを `::` と書く）になります。
+`vector-quad-to-dotted-quad` は 4 オクテットに対するその答えを返します。
 
 ```lisp
 (list (usocket:host-to-hostname nil)
@@ -44,8 +46,8 @@ allow-ip-name-lookup=y` が必要）です。アドレスのない名前は
 
 ## バックエンドサポート
 
-`host-to-hostname` は純粋な Lisp で、WASM Preview 1 を含むどのバックエンドでも同じ答えを
-返します。`get-host-by-name` はインタプリタ、JVM、WASM コンポーネント、ネイティブ実行
+`host-to-hostname` と `vector-quad-to-dotted-quad` は純粋な Lisp で、WASM Preview 1 を
+含むどのバックエンドでも同じ答えを返します。`get-host-by-name` はインタプリタ、JVM、WASM コンポーネント、ネイティブ実行
 ファイルで同じ答えを返します。名前解決の許可のない WASM コンポーネントでも数値のアドレスと
 `localhost` は読め、名前は見つかりません。素の Preview 1 モジュールにはリゾルバがなく、
 数値のアドレスと `localhost` は答えますが、名前を問い合わせると呼び出し時エラーになります。

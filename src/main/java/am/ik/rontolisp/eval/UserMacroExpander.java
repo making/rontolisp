@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -191,12 +192,13 @@ public final class UserMacroExpander {
 		}
 		// What the last forms' code did to the packages, for the baked tables.
 		session.emitPackages();
-		if (asksWhatWasRead) {
-			expanded.add(session.macroEval.wholeReadSymbolsMarker());
-		}
 		// The code that ran here may have changed a form in place, which what was read of
 		// it before does not show.
 		SymbolCensus.forget();
+		if (asksWhatWasRead) {
+			SymbolCensus census = SymbolCensus.of(expanded);
+			expanded.add(session.macroEval.wholeReadSymbolsMarker(census::holdsMember));
+		}
 		return expanded;
 	}
 
@@ -1108,16 +1110,18 @@ public final class UserMacroExpander {
 			// pass at all because it is the last one holding an evaluator to ask -- the
 			// quote compilers see only the creation form. See LoadFormSubstituter and
 			// .kb/make-load-form.md.
+			// What a form left that emitted nothing: its calls went with it.
+			if (this.aheadForms != null) {
+				this.aheadForms.drain();
+			}
 			for (int i = 0; i < result.size(); i++) {
 				// The failing position is the form being dumped: a method that signals,
 				// or an object whose creation form reaches itself, has no source of its
 				// own.
 				SourceProvenance.enterTopLevelForm(result.get(i));
-				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval, this.resultPackages.get(i)));
-			}
-			// What a form left that emitted nothing: its calls went with it.
-			if (this.aheadForms != null) {
-				this.aheadForms.drain();
+				String packageName = this.resultPackages.get(i);
+				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval, packageName));
+				i += emitDumpedAhead(i, packageName);
 			}
 			emitPackages();
 			emitConsumed();
@@ -1133,6 +1137,29 @@ public final class UserMacroExpander {
 			}
 			result.replaceAll(this::settled);
 			return result;
+		}
+
+		/**
+		 * Adds the functions of the literal forms the load forms of a form's objects hand
+		 * {@code eval} (cl-yacc's actions), ahead of it and in its package.
+		 * @return how many there are
+		 */
+		private int emitDumpedAhead(int index, String packageName) {
+			List<LispVal> definitions = this.aheadForms == null ? List.of() : this.aheadForms.drain();
+			if (!definitions.isEmpty()) {
+				PackageResolver resolver = this.macroEval.packageResolver();
+				String current = resolver.currentPackageName();
+				resolver.setCurrentPackage(packageName);
+				try {
+					this.canonicalForms.addAll(definitions);
+					this.result.addAll(index, definitions.stream().map(this::emitted).toList());
+					this.resultPackages.addAll(index, Collections.nCopies(definitions.size(), packageName));
+				}
+				finally {
+					resolver.setCurrentPackage(current);
+				}
+			}
+			return definitions.size();
 		}
 
 		/**
@@ -2659,7 +2686,10 @@ public final class UserMacroExpander {
 	 * <p>
 	 * A definition that is NOT top level (inside a {@code let}, a {@code defun} body) is
 	 * an error rather than a silent no-op: the reference it means to serve is elsewhere
-	 * in the program, and nothing here could scope the substitution to its body.
+	 * in the program, and nothing here could scope the substitution to its body. One that
+	 * repeats the definition in force changes nothing and answers its name (global-vars
+	 * defines the symbol macro at top level, for the compiler, and again where it binds
+	 * the variable).
 	 * @param form the expanded top-level form
 	 * @param into the definitions, by resolved name, to add to
 	 * @param macroEval the macro-time evaluator
@@ -2669,6 +2699,9 @@ public final class UserMacroExpander {
 	@Nullable private static LispVal harvestSymbolMacros(LispVal form, java.util.Map<String, LispVal> into,
 			LispEvaluator macroEval) {
 		LispVal stripped = stripSymbolMacroDefinitions(form, into, macroEval);
+		if (stripped != null && usesDefineSymbolMacro(stripped)) {
+			stripped = withoutRepeatedSymbolMacros(stripped, into);
+		}
 		if (nestedDefineSymbolMacro(stripped)) {
 			throw new IllegalArgumentException(
 					LispNames.DEFINE_SYMBOL_MACRO + " must be a top-level form: " + form.print());
@@ -3059,6 +3092,25 @@ public final class UserMacroExpander {
 			}
 		}
 		return changed ? properList(kept) : form;
+	}
+
+	/**
+	 * A form in which every {@code define-symbol-macro} that says again what its name is
+	 * known to stand for is the name it answers.
+	 */
+	private static LispVal withoutRepeatedSymbolMacros(LispVal form, java.util.Map<String, LispVal> known) {
+		return CallSiteWalk.walk(form, (call, head) -> {
+			if (LispNames.MACROLET.equals(head.unqualifiedName())) {
+				return call;
+			}
+			if (!LispNames.DEFINE_SYMBOL_MACRO.equals(head.unqualifiedName())) {
+				return null;
+			}
+			LispSymbol defined = LispMacroExpander.defineSymbolMacroName(call);
+			LispVal expansion = known.get(defined.name());
+			return expansion != null && expansion.print().equals(call.toList().get(2).print())
+					? properList(List.of(new LispSymbol(LispNames.QUOTE), defined)) : call;
+		});
 	}
 
 	/**
@@ -4076,6 +4128,7 @@ public final class UserMacroExpander {
 					}
 					// Otherwise walk the subforms first: a place that only BECOMES a user
 					// setf-expander place through a compiler macro is caught below.
+					markPlaces(cons, macroEval);
 					LispVal walked = rebuild(cons, parts, 1, macroEval);
 					if (walked instanceof LispCons wc && hasUserPlace(wc, macroEval)) {
 						return expandAll(macroEval.expandSetf(wc, userPlaces(macroEval)), macroEval);
@@ -4094,7 +4147,11 @@ public final class UserMacroExpander {
 					// expansion, which reads it by the access form (the compilers have no
 					// expander to ask); an ordinary place is left for the compiler's own.
 					LispVal userPlace = userPlaces(macroEval).expansion(cons);
-					return userPlace != null ? expandAll(userPlace, macroEval) : rebuild(cons, parts, 1, macroEval);
+					if (userPlace != null) {
+						return expandAll(userPlace, macroEval);
+					}
+					markPlaces(cons, macroEval);
+					return rebuild(cons, parts, 1, macroEval);
 				}
 				case LispNames.MODIFY_INTERNAL: {
 					LispVal userPlace = userPlaces(macroEval).expansion(cons);
@@ -4120,6 +4177,30 @@ public final class UserMacroExpander {
 		requireProperCallForm(cons);
 		LispVal malformed = malformedForm(cons);
 		return malformed != null ? malformed : expandParts(cons, macroEval);
+	}
+
+	/**
+	 * Keeps the compiler macros out of the places a form writes
+	 * ({@link LispEvaluator#markPlace}), a call in a place's own operands aside. One that
+	 * makes a user setf-expander place of its call is that place's (cffi's
+	 * {@code mem-aref}).
+	 */
+	private static void markPlaces(LispCons form, LispEvaluator macroEval) {
+		if (macroEval.hasCompilerMacros()) {
+			UserPlaces.writtenPlaces(form).forEach(place -> markPlace(place, macroEval));
+		}
+	}
+
+	private static void markPlace(LispVal place, LispEvaluator macroEval) {
+		if (!(place instanceof LispCons call) || !(call.car() instanceof LispSymbol op) || !call.isProperList()) {
+			return;
+		}
+		if (!macroEval.hasCompilerMacro(op.name())) {
+			LispMacroExpander.subplaces(call).forEach(subplace -> markPlace(subplace, macroEval));
+		}
+		else if (!userPlaces(macroEval).isUserPlace(macroEval.expandCompilerMacro(call))) {
+			macroEval.markPlace(call);
+		}
 	}
 
 	/** A walked place with the symbol macros in scope it names replaced. */

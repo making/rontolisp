@@ -544,14 +544,31 @@ public final class LispNames {
 	/** The {@code random} built-in function. */
 	public static final String RANDOM = "RANDOM";
 
+	/**
+	 * {@code (%random-in limit state)}: {@code random} from a random-state, which it
+	 * advances ({@code .kb/random.md}). Prelude Lisp over {@link #RANDOM_FROM_INTERNAL}.
+	 */
+	public static final String RANDOM_IN_INTERNAL = "%RANDOM-IN";
+
+	/**
+	 * {@code (%random-from limit seed)}: the draw a seed gives, consed onto the seed of
+	 * the next one. A nil seed is a fresh one.
+	 */
+	public static final String RANDOM_FROM_INTERNAL = "%RANDOM-FROM";
+
+	/**
+	 * {@code (%random limit)}: a draw from the backend's own generator, where
+	 * {@code random} is one from {@code *random-state*}.
+	 */
+	public static final String RANDOM_NATIVE_INTERNAL = "%RANDOM";
+
 	/** The {@code random-state-p} standard function, a prelude defun. */
 	public static final String RANDOM_STATE_P = "RANDOM-STATE-P";
 
 	/**
-	 * The {@code make-random-state} standard function, a prelude defun answering a fresh
-	 * random-state ({@link #RANDOM} ignores its optional state argument and draws from
-	 * the backend's own entropy), and nil is what a caller stores and later passes back
-	 * (uuid's {@code *uuid-random-state*} seeding).
+	 * The {@code make-random-state} standard function, a prelude defun: a random-state
+	 * with a seed of its own for {@code t}, else a copy, which repeats its original's
+	 * draws.
 	 */
 	public static final String MAKE_RANDOM_STATE = "MAKE-RANDOM-STATE";
 
@@ -740,8 +757,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code user-homedir-pathname} prelude function: the {@code HOME} the process
-	 * was started with, as a DIRECTORY pathname; nil when the variable is unset, which
-	 * CLHS allows and is the honest answer on a component given no environment.
+	 * was started with, as a DIRECTORY pathname; the root when the variable is unset.
 	 */
 	public static final String USER_HOMEDIR_PATHNAME = "USER-HOMEDIR-PATHNAME";
 
@@ -9943,6 +9959,19 @@ public final class LispNames {
 	 */
 	public static final String USOCKET_WITH_SOCKET_LISTENER_QUALIFIED = USOCKET_PKG + ":"
 			+ USOCKET_WITH_SOCKET_LISTENER;
+
+	/**
+	 * The {@code usocket:with-mapped-conditions} macro:
+	 * {@code (with-mapped-conditions (&optional socket host) body...)} runs the body with
+	 * the implementation's own socket conditions signalled as usocket's.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS = "WITH-MAPPED-CONDITIONS";
+
+	/**
+	 * The canonical package-qualified spelling of {@code usocket:with-mapped-conditions}.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED = USOCKET_PKG + ":"
+			+ USOCKET_WITH_MAPPED_CONDITIONS;
 
 	/**
 	 * The {@code wasm-export} directive provided by the {@code rontolisp} package. Used

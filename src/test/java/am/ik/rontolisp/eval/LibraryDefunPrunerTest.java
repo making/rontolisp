@@ -499,6 +499,16 @@ class LibraryDefunPrunerTest {
 						"DEFUN small", "DEFUN LIVE")
 				.hasSize(alwaysThere.length + 10);
 		}
+		// What the program's compiler-macro-function reads stays where the one form that
+		// could have written it is dead.
+		assertThat(survivingHeads(CompileFrontendAccess.withSystemPath("""
+				(defun cm (x) (list x))
+				(define-compiler-macro cm (x) (list 'list x))
+				(defun dead (name) (setf (compiler-macro-function name) (lambda (form env) form)))
+				(print (if (funcall #'compiler-macro-function 'cm) 1 2))
+				""", List.of(), true, false).forms()))
+			.contains("DEFUN COMPILER-MACRO-FUNCTION", "DEFVAR %COMPILER-MACRO-FUNCTION-WRITES%")
+			.doesNotContain("DEFUN DEAD", "DEFUN %SET-COMPILER-MACRO-FUNCTION");
 	}
 
 	@Test

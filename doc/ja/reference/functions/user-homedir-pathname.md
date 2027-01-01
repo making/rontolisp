@@ -6,8 +6,8 @@
 必ず区切り文字で終わり、name と type の要素は nil です。値は環境変数 `HOME` から
 得られます。ホストは 1 つしかないため、`host` 引数は受け付けたうえで無視されます。
 
-`HOME` が設定されていなければ `nil` です。これは Common Lisp が許容する値であり、
-環境をまったく渡されなかった WASI ゲストにとって正直な答えでもあります。
+`HOME` が設定されていなければ `#P"/"` です。環境を渡されなかった WASI ゲストがこれに
+あたります。Common Lisp では `nil` が返ることはありません。
 
 ```console
 $ rontolisp -e '(print (user-homedir-pathname))'

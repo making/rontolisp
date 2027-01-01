@@ -12,6 +12,7 @@ import java.util.Set;
 import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInstance;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
@@ -80,6 +81,7 @@ final class LoadFormSubstituter {
 	// Java-recursive walk would spend one frame per cons of a long literal table.
 	private static boolean containsInstance(LispVal form) {
 		java.util.ArrayDeque<LispVal> pending = new java.util.ArrayDeque<>();
+		Set<LispArray> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		pending.push(form);
 		while (!pending.isEmpty()) {
 			LispVal current = pending.pop();
@@ -89,6 +91,13 @@ final class LoadFormSubstituter {
 			if (current instanceof LispCons cons) {
 				pending.push(cons.car());
 				pending.push(cons.cdr());
+			}
+			else if (current instanceof LispArray array && seen.add(array)) {
+				for (LispVal element : array.data()) {
+					if (element != null) {
+						pending.push(element);
+					}
+				}
 			}
 		}
 		return false;
@@ -100,6 +109,9 @@ final class LoadFormSubstituter {
 	private static final class Walk {
 
 		private final LispEvaluator macroEval;
+
+		/** The arrays being rebuilt, for the same report. */
+		private final Set<LispArray> arrays = Collections.newSetFromMap(new IdentityHashMap<>());
 
 		/** The objects whose creation form is being built, for the cycle report. */
 		private final Map<LispInstance, Boolean> inProgress = new IdentityHashMap<>();
@@ -138,6 +150,10 @@ final class LoadFormSubstituter {
 				LispVal replacement = loadForm(instance);
 				return replacement == null ? form : replacement;
 			}
+			if (form instanceof LispArray array) {
+				LispVal rebuilt = quotedConstant(array);
+				return rebuilt == null ? form : rebuilt;
+			}
 			if (!(form instanceof LispCons cons)) {
 				return form;
 			}
@@ -166,6 +182,9 @@ final class LoadFormSubstituter {
 			if (datum instanceof LispInstance instance) {
 				return loadForm(instance);
 			}
+			if (datum instanceof LispArray array) {
+				return rebuildArray(array);
+			}
 			if (!(datum instanceof LispCons cons)) {
 				return null;
 			}
@@ -179,7 +198,7 @@ final class LoadFormSubstituter {
 				cars.add(rebuild(cell.car()));
 				rest = cell.cdr();
 			}
-			LispVal cdr = rest instanceof LispInstance instance ? loadForm(instance) : null;
+			LispVal cdr = rebuild(rest);
 			for (int i = cells.size() - 1; i >= 0; i--) {
 				LispCons cell = cells.get(i);
 				LispVal car = cars.get(i);
@@ -189,6 +208,50 @@ final class LoadFormSubstituter {
 				}
 			}
 			return cdr;
+		}
+
+		/**
+		 * The expression rebuilding an array that holds a dumpable object (a cl-yacc
+		 * parser's table of actions): a new one, filled element by element. Null when it
+		 * holds none.
+		 */
+		@Nullable private LispVal rebuildArray(LispArray array) {
+			if (!this.arrays.add(array)) {
+				throw new IllegalStateException("a literal array that holds itself cannot be dumped");
+			}
+			LispVal[] elements = array.data();
+			@Nullable LispVal[] built = new LispVal[elements.length];
+			boolean any = false;
+			for (int i = 0; i < elements.length; i++) {
+				built[i] = elements[i] == null ? null : rebuild(elements[i]);
+				any = any || built[i] != null;
+			}
+			this.arrays.remove(array);
+			if (!any) {
+				return null;
+			}
+			LispVal dimensions = LispNil.INSTANCE;
+			for (int i = array.dimensions().length - 1; i >= 0; i--) {
+				dimensions = new LispCons(new LispInteger(array.dimensions()[i]), dimensions);
+			}
+			LispSymbol name = new LispSymbol(LispNames.LOAD_FORM_OBJECT_PREFIX + (++this.counter));
+			List<LispVal> form = new ArrayList<>();
+			form.add(ReaderSymbols.LET);
+			form.add(listOf(listOf(name, listOf(requalified(new LispSymbol(LispNames.MAKE_ARRAY)), quoted(dimensions),
+					new LispSymbol(":INITIAL-ELEMENT"), LispNil.INSTANCE))));
+			for (int i = 0; i < elements.length; i++) {
+				LispVal value = built[i];
+				if (value == null && elements[i] != null && !(elements[i] instanceof LispNil)) {
+					value = quoted(elements[i]);
+				}
+				if (value != null) {
+					form.add(listOf(requalified(new LispSymbol(LispNames.SETF)),
+							listOf(requalified(new LispSymbol(LispNames.ROW_MAJOR_AREF)), name, new LispInteger(i)),
+							value));
+				}
+			}
+			form.add(name);
+			return listOf(form.toArray(LispVal[]::new));
 		}
 
 		/**
@@ -217,7 +280,7 @@ final class LoadFormSubstituter {
 				if (values == null || values.isEmpty()) {
 					return null;
 				}
-				LispVal creation = code(requalified(values.get(0)));
+				LispVal creation = code(requalified(expanded(values.get(0))));
 				LispVal init = values.size() > 1 ? values.get(1) : LispNil.INSTANCE;
 				LispVal value = init instanceof LispNil ? creation : withInit(instance, creation, init);
 				LispVal replacement = listOf(ReaderSymbols.LOAD_TIME_VALUE, value);
@@ -318,8 +381,18 @@ final class LoadFormSubstituter {
 		 */
 		private LispVal withInit(LispInstance instance, LispVal creation, LispVal init) {
 			LispSymbol name = new LispSymbol(LispNames.LOAD_FORM_OBJECT_PREFIX + (++this.counter));
-			LispVal body = code(replaceObject(requalified(init), instance, name));
+			LispVal body = code(replaceObject(requalified(expanded(init)), instance, name));
 			return listOf(ReaderSymbols.LET, listOf(listOf(name, creation)), body, name);
+		}
+
+		/**
+		 * A method's form with its macro calls expanded, the walk of the program being
+		 * over: a literal form it hands {@code eval} is compiled with the program
+		 * ({@link CompiledAheadForms}), where the compiled {@code eval} knows no macro of
+		 * the program.
+		 */
+		private LispVal expanded(LispVal form) {
+			return UserMacroExpander.expandAll(form, this.macroEval);
 		}
 
 		/**

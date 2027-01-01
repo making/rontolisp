@@ -77,7 +77,8 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   loads** (`loaded`): a Lisp caller hands a body anything, and its `NullPointerException` stays.
   A `setf` place keeps the bare `this` (`fieldPlace`): a declared object would be bound to a
   temporary by the expansion and the size levels' shared store reads a symbol. **The
-  difference left**: a receiver that is no object and not null -- what an unchecked cast let
+  difference left**, where type arguments are trusted ("A value read through a type argument"):
+  a receiver that is no object and not null -- what an unchecked cast let
   through, where a JDK's `checkcast` throws `ClassCastException` -- reaching a body called
   directly traps at its first read through `this` on wasm at the speed levels, where the
   interpreter, the JVM and the size levels throw the `ClassCastException` above (probe:
@@ -6364,6 +6365,48 @@ upper, else OPEN.
   (with j72's `long`, `ListLong` JVM 5.14 -> 1.44 s, wasm 28.02 -> 1.35 s); `Fib`,
   `WrapInt`, `Sieve`, `WrapLong` unchanged in time and wasm bytes.
 
+## A value read through a type argument (2027-01-01)
+
+**Invariant: a program whose own source has what can put a value of another class behind a type
+argument (`JavaClasses.pollutes`, which lowers the program again) tests each value that source
+reads through one where a JDK casts it, and throws `%cast-refused`'s `ClassCastException`; any
+other program is the same forms as if nothing tested.** The language puts such a value there
+only through an operation a compiler warns of as unchecked (JLS 4.12.2), said or suppressed, the
+ones "Warnings" leaves unsaid included, or through an array of a generic type shared as one of
+another (`Object[] shared = lists;`, no warning). Under the operation, a `new` with no argument
+and no body and an array with no initializer hold nothing and count for nothing. Trusted all
+the same: a library's source, a file Common Lisp loads (a function it hands over is of no
+interface).
+
+- **Where a JDK casts** (JLS 5.2; 161 contexts and 40 kinds of place asked of JDK 25, k17's
+  `raw/Reads.java`, `raw/CountPlaces.java`), before what follows the value is evaluated:
+  - to the erasure of the type the context wants (an initializer, an assignment, an argument, a
+    return, a lambda's result, a `for` variable, an element), not at all where the erasure of the
+    member's declared type is one: `Object o = l.get(0)`, `take(l.get(0))` of a `T` found as
+    `Object`;
+  - as an operand (the receiver of any member, `+` of a string, an unboxing, `synchronized`, a
+    `switch`), to its own type;
+  - a lambda's and a method reference's parameters at the entry, used or not; a `switch`
+    expression's values and a record pattern's components to their own types, whatever is wanted;
+  - not a value dropped, an operand of `==` or `instanceof`, a conditional's operand where an
+    `Object` is wanted (but of two numbers), what a method reference answers, a `String` field
+    joined with `+=`, a field stored to.
+- **How** (`JavaLowering.tested`): the read is a call of `X%as`, one function a type (null or the
+  instance test, else the refusal); `untested` remembers the bare form by identity, so a context
+  tests it as its own type (`testedAs`, `taken`, `asked`) or not at all. A call going to one body
+  that takes a narrower type goes through a dispatcher here ("A bridge's cast").
+- **Not told**: one array of references from another; a `CharSequence` an intrinsic declares as
+  `Object` (`String.replace`); a value of a type the program cannot tell (`tells`).
+- **Sizes** (`--optimize=size`, raw / gzip -9): no program of the repository is one, so each is the
+  bytes it was: the 39 Java rows of size-report, of the Workers and of k17's `init/size/`, and the
+  46 Java examples, none of whose forms holds a test. What a program that is one pays, the tests
+  forced on 12 of those examples: 1,732,725 / 951,421 -> 1,733,947 / 951,959 together, from nothing
+  (the mustache shelf, the HTTP server's Worker) to +373 / +197 (the shop). Not made in every
+  program all the same: a program that cannot put such a value there would pay for it.
+- Pins: java-spec `the-run-time-raises-the-language-s-exceptions` (45 contexts; the corpus as a
+  whole is such a program, so every case of it reads through the tests),
+  `JavaLoweringTest#typeParametersLambdasAndBoxes` (what makes a program one).
+
 ## What an expression is worth beside a JDK (2026-12-25, k95)
 
 **Invariant: an expression of primitives, boxes, texts, arrays and fields has a JDK's value and type on the
@@ -6462,7 +6505,8 @@ measured programs.
   `Possible heap pollution` and `unchecked generic array creation` but under
   `@SafeVarargs` (the library's methods carry it as the JDK's do), with javac's `where`
   lines; for a raw argument, "A raw argument, `Stream.toList()`, the digits and the members
-  met". `@SuppressWarnings("unchecked")` silences its declaration's span
+  met". Said or silenced, one makes the program test what it reads through a type argument ("A value
+  read through a type argument"). `@SuppressWarnings("unchecked")` silences its declaration's span
   (`JavaParser.suppressed`); `"all"` suppresses nothing: JDK 25's javac still warns under
   it (measured).
 - **The library follows the JDK where a message names it**: `List` and `Set` redeclare
@@ -6850,7 +6894,8 @@ probes ([java-frontend-provenance.md](java-frontend-provenance.md)).
 - **A bridge's cast** (`JavaLowering.bridged`; `Integer.compareTo(Integer)` for
   `Comparable.compareTo(Object)`): anything but `null` or an instance raises the
   `ClassCastException` of a failed cast (`%cast-refused`); a call straight to its one body
-  tests nothing, nor a lambda. A program sorting strings: 157,884 -> 158,398 B of wasm (three
+  tests nothing, nor a lambda, but in a program that tests its type arguments ("A value read
+  through a type argument"). A program sorting strings: 157,884 -> 158,398 B of wasm (three
   arms). A dispatcher made for the one body too was 2.6 KB in a program putting into an
   `EnumMap` through `Map`: not made.
 - **A checked cast's refusal is `%cast-refused` too** (2026-12-01; `JavaLowering.castTo`): its
@@ -12007,12 +12052,13 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     | rest-controller's Worker | 1,360,819 / 803,914 | 1,319,263 / 795,407 |
     | spring-boot-webmvc's Worker | 3,000,975 / 1,824,799 | 2,914,074 / 1,818,050 |
 
-    What an unchecked cast let through answers as on the interpreter but where wasm casts it:
-    an unboxing as `int` and a call of an interface's method trap (`cast failure`), before and
-    after. A lambda of another count is a `ClassCastException` on the four backends, where it is
-    called; a JDK 25 throws where the value is read as the interface, in front of the arguments and
-    of the variable's store (40 kinds of place, k17's `raw/CountPlaces.java`), the message naming a
-    class it makes at run time. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
+    Where type arguments are trusted ("A value read through a type argument"), what an unchecked
+    cast let through answers as on the interpreter but where wasm casts it: an unboxing as `int`
+    and a call of an interface's method trap (`cast failure`), before and after. There a lambda of
+    another count is a `ClassCastException` with no message on the four backends, where it is
+    called, its arguments evaluated, and a value read as a `boolean` a `NullPointerException`: a
+    `ClassCastException` there is 2 B in every module that unboxes one (`%java-unbox-boolean`), not
+    made. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
     `undefined-function` arm in the variant of Java alone was 243 B of hello-mvcfn-spring's
     Worker, so it is not in it.
   - **Nor a class of a wrong count's report, nor a name to call a function by** (2027-01-01;
@@ -13696,7 +13742,7 @@ interpreter's at a fiftieth to a tenth of the rounds:
 
 | question | as lowered | variant | verdict |
 |---|---|---|---|
-| the cast a compiler puts where a value is read through a type argument (`xs.get(i).length()`, `ns.get(i)`) | 1.20 / 2.69 / 2.76; 4.15 | `(or (null v) (simple-string-p v))` / `integerp` before each use: 1.07 / 3.79 / 3.66; 5.08 | trusted: the JVM pays nothing, wasm 6 ns an `integerp` and 18 ns a `simple-string-p` (+40% on this loop) for a heap only a raw type or an unchecked cast pollutes |
+| the cast a compiler puts where a value is read through a type argument (`xs.get(i).length()`, `ns.get(i)`) | 1.20 / 2.69 / 2.76; 4.15 | `(or (null v) (simple-string-p v))` / `integerp` before each use: 1.07 / 3.79 / 3.66; 5.08 | trusted: the JVM pays nothing, wasm 6 ns an `integerp` and 18 ns a `simple-string-p` (+40% on this loop) for a heap only a raw type or an unchecked cast pollutes; tested where the program has one ("A value read through a type argument") |
 | `(or box (%java-null-unbox))` where the box was just made | 0.39 / 1.93 / 1.90; 8.65 | the test dropped: 0.35 / 1.82 / 1.83; 7.15 | kept: 0.17 ns a test on wasm, none on the JVM; only the interpreter would gain, for a flow analysis of where a box was made |
 | the `Long` cons now that `long` arithmetic is one machine operation (boxing loops) | 1.56-1.69 / 1.78-1.82 / 1.83; 11.33 | a `Long` the bare integer: 1.44-1.46 / 1.46-1.61 / 1.49-1.51; 10.73 | kept: 10-20% of a loop that does nothing but box, and the cons is what tells a `Long` from an `Integer` (`equals`, `getClass`, a pattern, a `HashMap` key) |
 
@@ -13708,7 +13754,8 @@ the flow decides ("The flow": unreachable statements, a missing `return`, defini
 and unassignment, effectively final captures), a written type argument outside its bound, a
 field written through `? extends`, checked exceptions ("Exceptions"). Warned: the unchecked
 warnings ("Warnings"), a catch clause nothing reaches. A value read through a type argument is
-trusted ("j78"), a store into an array of references unchecked (measured: "The class of an
+trusted where the program's own source cannot have put another there ("A value read through a
+type argument"), a store into an array of references unchecked (measured: "The class of an
 array"). The run time's exceptions are the language's, but a `NullPointerException` has no
 message, a `ClassCastException` says nothing of modules and loaders, and one out of a static
 initialization is not wrapped ("Exceptions").

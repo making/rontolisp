@@ -18,6 +18,8 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.macro.CallSiteWalk;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
@@ -196,6 +198,27 @@ public final class UsocketLibrary {
 	public static boolean isUsocketQualified(String symbolName) {
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
 		return qn != null && LispNames.USOCKET_PKG.equals(qn.pkg());
+	}
+
+	/**
+	 * The program with every {@code with-mapped-conditions} expanded, as soon as its own
+	 * macros are: whether a program binds a handler is asked by the operator's name, of
+	 * the whole program, and this one is a {@code handler-bind}.
+	 * @param program the top-level forms (after user-macro expansion)
+	 * @return the program, itself when it does not reference the {@code usocket} package
+	 */
+	public static List<LispVal> expandMappedConditions(List<LispVal> program) {
+		return PackageReferences.possible(program, LispNames.USOCKET_PKG)
+				? program.stream().map(UsocketLibrary::expandMappedConditions).toList() : program;
+	}
+
+	private static LispVal expandMappedConditions(LispVal form) {
+		return CallSiteWalk.walk(form, (call, head) -> {
+			PackageRegistry.QualifiedName name = head.qualifiedName();
+			return name != null && LispNames.USOCKET_PKG.equals(name.pkg())
+					&& LispNames.USOCKET_WITH_MAPPED_CONDITIONS.equals(name.member())
+							? expandMappedConditions(LispMacroExpander.expandUsocketWithMappedConditions(call)) : null;
+		});
 	}
 
 	/**

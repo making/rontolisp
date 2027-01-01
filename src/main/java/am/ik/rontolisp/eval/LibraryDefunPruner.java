@@ -632,7 +632,7 @@ public final class LibraryDefunPruner {
 			LispNames.PHYSICAL_NAMESTRING_INTERNAL, LispNames.LOGICAL_PATHNAME_P_INTERNAL,
 			LispNames.FILE_PATH_NAMESTRING_INTERNAL, LispNames.TRACE_LIST_INTERNAL, LispNames.TRACE_ON_INTERNAL,
 			LispNames.TRACE_OFF_INTERNAL, LispNames.TRACE_OFF_ALL_INTERNAL, LispNames.TRACE_REFUSE_INTERNAL,
-			LispNames.TRACE_DEFINED_INTERNAL, LispNames.PROCLAIM_CHECK_INTERNAL);
+			LispNames.TRACE_DEFINED_INTERNAL, LispNames.PROCLAIM_CHECK_INTERNAL, LispNames.RANDOM_IN_INTERNAL);
 
 	/**
 	 * Roots every synthesized-call entry whose surface fact the forms kept SO FAR show,

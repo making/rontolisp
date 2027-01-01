@@ -3056,11 +3056,18 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandReduction(cons), ctx);
 				}
 			}
+			case LispNames.RANDOM_NATIVE_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compile(cons, ctx);
+			}
+			case LispNames.RANDOM_FROM_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compileFrom(cons, ctx);
+			}
 			case LispNames.RANDOM -> {
-				if (cons.toList().size() == 3) {
-					// The optional random-state argument: normalized away (state
-					// evaluated for effect, backend entropy draws).
-					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons), ctx);
+				boolean states = ctx.functions.containsKey(LispNames.RANDOM_IN_INTERNAL);
+				if (cons.toList().size() == 3 || states && ctx.specialVars.contains(LispNames.RANDOM_STATE_VAR)) {
+					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons, states), ctx);
 				}
 				else {
 					WasmRandomCompiler.compile(cons, ctx);

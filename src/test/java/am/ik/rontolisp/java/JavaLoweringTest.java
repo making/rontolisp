@@ -974,6 +974,47 @@ class JavaLoweringTest {
 							+ "(FUNCTIONP |%v|) (|Named$$Lambda?| |%v|)) NIL (%STRING-CONCAT (%STRING-CONCAT \"class \" (|%class-name| "
 							+ "|%v|)) (%STRING-CONCAT \" cannot be cast to class \" |%t|)))) #'|Throwable.toString()|))",
 					"(DEFUN |Named%is| (|%o|) (OR (|Named$$Lambda?| |%o|)))");
+		// What a type argument says of a value is trusted until the program's own source
+		// has what puts one of another class there: an operation a compiler warns of as
+		// unchecked, on something that holds a value, or an array of a generic type
+		// shared as one of another.
+		String reading = """
+				import java.util.*;
+				import java.util.function.*;
+				class Held<T> { T value; }
+				class Above { List<String> all() { return null; } }
+				class Below extends Above { %s all() { return null; } }
+				class L4 {
+				    static List raw() { return List.of(1); }
+				    static List<String> same(List<String> list) { return list; }
+				    static List<String> done(Runnable task) { task.run(); return null; }
+				    @SuppressWarnings("unchecked")
+				    static void read(Object o, List<String>[] lists) {
+				        List<String> list = %s;
+				        System.out.println(list.get(0).length());
+				    }
+				    public static void main(String[] args) { read(null, null); }
+				}
+				""";
+		String tested = "(DEFUN |String%as| (|%v|) (IF (OR (NULL |%v|) (SIMPLE-STRING-P |%v|)) |%v| "
+				+ "(|%cast-refused| |%v| \"java.lang.String\")))";
+		for (String trusted : List.of("List.of(\"a\")", "new ArrayList()", "(List<String>) new ArrayList()",
+				"((List<String>[]) new List[1])[0]", "lists[0]")) {
+			assertThat(lower(reading.formatted("List<String>", trusted), "L4.java")).as(trusted)
+				.noneMatch(form -> form.contains("%as|"));
+		}
+		for (String unchecked : List.of("(List<String>) o", "raw()", "same(raw())", "new ArrayList<>(raw())",
+				"o == null ? raw() : null", "switch (lists.length) { default -> raw(); }",
+				"((Supplier<List<String>>) () -> raw()).get()", "((Supplier<List<String>>) L4::raw).get()",
+				"done(() -> raw().add(1))", "done(() -> ((Held) new Held<String>()).value = 1)",
+				"done(() -> { for (List<String> each : new List[1]) { } })", "done(() -> { Object[] shared = lists; })",
+				"List.of(((Object[]) lists)[0].toString())")) {
+			assertThat(lower(reading.formatted("List<String>", unchecked), "L4.java")).as(unchecked).contains(tested);
+		}
+		assertThat(lower(reading.formatted("List", "new Below().all()"), "L4.java")).contains(tested);
+		// What Common Lisp hands the file it loads is of no class the file can tell.
+		assertThat(Java.load(reading.formatted("List<String>", "raw()"), "L4.java", JavaFiles.NONE))
+			.noneMatch(form -> form.print().contains("%as|"));
 	}
 
 	@Test

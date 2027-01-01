@@ -2834,7 +2834,9 @@ budget's unit.
     `WasmCastMisses` 0.1; GC pauses 3.0 s within those.
   - **Per-function scans of the shake on threads (kept 2026-12-20)**: `WasmParallel` splits
     the defined functions into contiguous ranges on up to 8 threads (stack 16 MiB, the
-    CLI's, the first range's too: `WasmParallelTest`); each item writes its own ordinal's
+    CLI's, the first range's too: `WasmParallelTest`; on a JVM one thread at first,
+    [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "What the passes
+    cost on a large module"); each item writes its own ordinal's
     slot or its range's accumulator and the
     pass merges in ordinal order, so the answer is what one thread gives whatever the
     thread count (`WasmOutlinerTest`, `WasmConstantParamsTest`, `WasmOperandParamsTest`: the

@@ -282,13 +282,12 @@ public final class WasmBoxedReads {
 	 * @return the site, or {@code null} where none begins
 	 */
 	static @Nullable Site site(List<Instr> code, int i) {
-		if (i + 11 >= code.size()) {
+		if (i + 11 >= code.size() || !gc(code.get(i + 1), Instruction.REF_TEST, I31)) {
 			return null;
 		}
 		Instr get = code.get(i);
 		Instr branch = code.get(i + 2);
-		if (get.op != Instruction.GET_LOCAL && get.op != Instruction.TEE_LOCAL
-				|| !gc(code.get(i + 1), Instruction.REF_TEST, I31) || branch.op != Instruction.IF
+		if (get.op != Instruction.GET_LOCAL && get.op != Instruction.TEE_LOCAL || branch.op != Instruction.IF
 				|| branch.blockType == null || !branch.blockType.params().isEmpty()
 				|| branch.blockType.results().size() != 1 || branch.blockType.results().get(0).code() != 0x7E
 				|| branch.elseIndex != i + 7 || !reads(code.get(i + 3), get)

@@ -225,6 +225,18 @@ What was done for size:
 the two rules under "The design" (-146 KB together), and helpers for the cold paths -- the
 parser's cursor, the look-behind study, the loops' bookkeeping (-22 KB of the engine alone).
 
+**The half that matches declares its numbers, the half that runs once a pattern declares speed 0**
+(2027-01-01, [declarations-type-checks.md](declarations-type-checks.md), "The run time's own Lisp").
+Default level, wasm P1, before -> after, raw / gzip -9 (the engine's own functions): `(println (re-find
+#"a+" "caab"))` 102,536 / 32,973 (58,616) -> 89,180 / 31,143 (45,397), the six patterns 119,278 / 37,770
+(65,267) -> 103,795 / 35,174 (50,102), a Java `split("\\s+")` 102,686 / 33,699 (63,152) -> 88,145 /
+31,698 (49,290). CPU, the least of 4 in turn: twelve patterns searched, replaced and split 0.80 ->
+0.74 s, compiled 1.00 -> 0.92, one matcher a code point 4.65 -> 3.86. With the parser's cursor and the
+state of a search at speed 0 too the last two were 1.02 -> 1.37 and 4.68 -> 5.61 for 1.8 KB less: they
+run at every character of a pattern and once a matcher, and are typed. `(type simple-vector st)` is
+not declared: an access of a pinned vector is its cast and its arm at every level, 1.6 KB more here
+at the default level and 190 B at size.
+
 Depth: a loop over a body that can match several ways recurses once per iteration (so does
 the oracle's). `(?:a|bx?)*c` over `ab` repeated, the most repeats that still answer:
 interpreter 4,000 (`--stack` raises it), JVM 16,000, wasm 500 (8,000 under

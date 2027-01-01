@@ -219,6 +219,62 @@ final class WasmLocalFlow {
 		return new Live(read, caught);
 	}
 
+	/**
+	 * The locals some path from the start of a body reads before it writes them.
+	 * @param code the body
+	 * @param from the first of the locals asked for, those behind the parameters
+	 * @param locals the function's locals, its parameters among them
+	 * @return the numbers of those locals
+	 * @throws IllegalStateException for an instruction there is no telling where control
+	 * goes from
+	 */
+	static BitSet unset(List<Instr> code, int from, int locals) {
+		// Most are written first thing in the arm every other access of them stands in,
+		// and no path comes to one of those but by the write.
+		int[] written = new int[locals];
+		Arrays.fill(written, -1);
+		BitSet asked = new BitSet();
+		Ints arms = new Ints();
+		BitSet open = new BitSet();
+		int arm = 0;
+		arms.add(arm);
+		open.set(arm);
+		for (int i = 0; i < code.size(); i++) {
+			Instr in = code.get(i);
+			if (in.op == Instruction.ELSE || in.op == Instruction.END) {
+				open.clear(arms.pop());
+			}
+			if (in.isOpener() || in.op == Instruction.ELSE) {
+				arms.add(++arm);
+				open.set(arm);
+			}
+			if (!isLocalOp(in.op) || in.a < from) {
+				continue;
+			}
+			int local = (int) in.a;
+			if (written[local] < 0 && in.op != Instruction.GET_LOCAL) {
+				written[local] = arms.last();
+			}
+			else if (written[local] < 0 || !open.get(written[local])) {
+				asked.set(local);
+			}
+		}
+		if (asked.isEmpty()) {
+			return asked;
+		}
+		int[] numbers = new int[locals];
+		Arrays.setAll(numbers, x -> asked.get(x) ? x : -1);
+		WasmLocalFlow flow = new WasmLocalFlow(code);
+		BitSet unset = flow.liveOut(numbers, new BitSet())[0];
+		for (int i = flow.blockStart[1] - 1; i >= 0; i--) {
+			Instr in = code.get(i);
+			if (isLocalOp(in.op) && numbers[(int) in.a] >= 0) {
+				unset.set((int) in.a, in.op == Instruction.GET_LOCAL);
+			}
+		}
+		return unset;
+	}
+
 	/** The nodes: a solution takes some bits per node and local. */
 	int nodes() {
 		return this.nodes;
