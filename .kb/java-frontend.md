@@ -8286,7 +8286,12 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   so a pattern counts only where the program's own source gives it (`JavaIntrinsics.OWN_ZONE`;
   a computed one too, 103,141 / 54,424 -> 113,837 / 61,871, but a local, a field or a
   parameter given constants is none: `JavaLowering.names`), or where `ZoneNames.name` is
-  reached anyway; a library's is refused by name where it meets a region.
+  reached anyway; a library's is refused by name where it meets a region. **Not held:**
+  rest-controller, whose own source has no date format, grew 1,127,936 / 696,142 ->
+  1,131,265 / 699,643 by it (2027-01-02), and why is not found. Each alone leaves it:
+  `reaches(ZONE_NAMED)` taken out (1,131,289 / 699,801), a pattern reflection gives not
+  counted as the program's own (the same bytes). hello-mvcfn-spring 410,509 / 281,967 ->
+  410,480 / 282,041.
   632 ids, five locales, two styles, 120 instants from 1850 to 2100 beside a JDK
   (`ZoneNamed.java`): the same but the root's full names of `IET` (an offset there), `IST` in
   its daylight time of 1941 to 1945 (an offset), and the Canadian names of 39 ids, which a
@@ -8317,7 +8322,7 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   grew 10.8 KB by the format and the calendar. `dates()`, for the pattern written back: either,
   or a format set in a program that makes a `SimpleDateFormat`. A message's types by reflection
   are not counted, as before: refused where it runs (spring-di lists MessageFormat's members,
-  17.6 KB of number formats). A message of `{0,date,..}` is 143,299 / 71,838 B of Preview 1,
+  17.6 KB of number formats). A message of `{0,date,..}` is 140,806 / 70,726 B of Preview 1,
   one given a `Date` 132,699 / 69,598, one of numbers and texts 54,667 as before (2027-01-02).
 - **A calendar that is not lenient** (`Calendar.strict()`, REACHES `Calendar.setLenient`;
   `StrictCalendar.java`): `GregorianCalendar.computeTime` refuses a field the program set
