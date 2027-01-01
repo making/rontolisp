@@ -1678,12 +1678,12 @@ years there follow no rule found.
 gives the pattern.** `PDT`, `Pacific Daylight Time` and the `GMT-07:00` of a
 `SimpleTimeZone` of a name of its own are written as a JDK writes them in a program whose
 own source gives a pattern naming `z`, a style naming it or a pattern computed where the
-program runs (a `MessageFormat`'s too), or that holds the names for another class (the `z`
-of a `DateTimeFormatter`, the `%tZ` of a `Calendar`): the names are 11 KB of a module. In a
-program where only a library it uses gives such a pattern, as Spring and Jackson do to read
-RFC 1123's dates, `z` writes `UTC`, `GMT`, their names in full and the offset an id states
-(`GMT+09:00`, `Etc/GMT+5`), and is refused with an `UnsupportedOperationException` for any
-other zone. The letters `Z` and `X` write every zone's offset.
+program runs (a `MessageFormat`'s too): the names are 11 KB of a module. In a program where
+only a library it uses gives such a pattern, as Spring and Jackson do to read RFC 1123's
+dates, or only reflection does, `z` writes `UTC`, `GMT`, their names in full and the offset
+an id states (`GMT+09:00`, `Etc/GMT+5`), and is refused with an
+`UnsupportedOperationException` for any other zone. The letters `Z` and `X` write every
+zone's offset.
 
 **A `SimpleDateFormat` reads the names of UTC and GMT alone.** A text is read where it is
 `GMT` with or without an offset, an offset, `UTC`, or one of the two names in full; a
