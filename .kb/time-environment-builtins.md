@@ -174,16 +174,6 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
   compile-time collection; a computed one declares nothing.
 - `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
   `ImplementationNames`, which is for `%` names outside that set).
-- `documentation` reads the docstring table `%docstrings%` (`%documentation-lookup`,
-  `%documentation-store`, `%documentation-init`, three `StartupBuiltins.SAME` built-ins with
-  `InternalCallShapes` rows): the compile paths prepend the program's own docstrings collected
-  by `compiler/DocumentationPass` (defun/defmacro/defgeneric `'function`,
-  defvar/defparameter/defconstant `'variable`, defclass/define-condition/deftype `'type`,
-  defstruct `'type` and `'structure`; a docstring needs a form after it) when the program
-  spells `documentation` or can build that name at run time; the interpreter records the same
-  entries as it evaluates the definitions. Function objects as `name` and other doc-types
-  answer nil (ANSI documentation tests unchanged; `JvmLispCompilerTest`'s
-  `aStatementPositionLiteralLeavesNoTraceInTheClass` now expects doc-f's kept docstring).
 - ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
   remaining: `apropos-list.4`-`.7` need a keyword-package member table, `trace.14`, and the
   out-of-scope interactives), `eval-and-compile` 307/318 (proclaim 9 rows; `macro-function.1`-`.3`

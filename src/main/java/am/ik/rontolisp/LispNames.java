@@ -3635,22 +3635,11 @@ public final class LispNames {
 	public static final String MAKE_CONDITION = "MAKE-CONDITION";
 
 	/**
-	 * The {@code documentation} accessor: reads and writes its table (prelude from a
-	 * program that names it, the evaluator's own on the interpreter). Classified as a
-	 * macro here (in CL it is a function).
+	 * The {@code documentation} accessor. Lite: reads expand to nil and
+	 * {@code (setf (documentation ...) "...")} discards the docstring (docstrings are not
+	 * stored anywhere). Classified as a macro here (in CL it is a function).
 	 */
 	public static final String DOCUMENTATION = "DOCUMENTATION";
-
-	/** {@code %documentation-lookup}: the table read behind {@code documentation}. */
-	public static final String DOCUMENTATION_LOOKUP_INTERNAL = "%DOCUMENTATION-LOOKUP";
-
-	/**
-	 * {@code %documentation-store}: the table write behind {@code setf documentation}.
-	 */
-	public static final String DOCUMENTATION_STORE_INTERNAL = "%DOCUMENTATION-STORE";
-
-	/** {@code %documentation-init}: installs the docstrings collected at compile time. */
-	public static final String DOCUMENTATION_INIT_INTERNAL = "%DOCUMENTATION-INIT";
 
 	/**
 	 * The {@code pushnew} macro. Expands like {@link #PUSH} guarded by {@code member};

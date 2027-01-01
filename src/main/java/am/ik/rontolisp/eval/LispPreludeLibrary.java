@@ -1682,36 +1682,6 @@ public final class LispPreludeLibrary {
 				          (setq %pc-tail (cdr %pc-tail))
 				          (error "PROCLAIM: malformed declaration specifier ~S" %pc-spec)))))
 				""");
-		// The documentation table: a list of (name doc-type docstring) entries, read by
-		// %documentation-lookup and written by %documentation-store (setf) or installed
-		// once by %documentation-init with the docstrings a compile collected. One entry
-		// per function so the interpreter can load it by name.
-		SOURCES.put(LispNames.DOCUMENTATION_LOOKUP_INTERNAL, """
-				(defvar %docstrings% nil)
-				(defun %documentation-lookup (%doc-name %doc-type)
-				  (let ((%doc-hit nil))
-				    (dolist (%doc-e %docstrings% %doc-hit)
-				      (when (and (equal (car %doc-e) %doc-name)
-				                 (eq (cadr %doc-e) %doc-type))
-				        (setq %doc-hit (caddr %doc-e))))))
-				""");
-		SOURCES.put(LispNames.DOCUMENTATION_STORE_INTERNAL, """
-				(defvar %docstrings% nil)
-				(defun %documentation-store (%doc-name %doc-type %doc-value)
-				  (setq %docstrings%
-				        (cons (list %doc-name %doc-type %doc-value)
-				              (remove-if (lambda (%doc-e)
-				                           (and (equal (car %doc-e) %doc-name)
-				                                (eq (cadr %doc-e) %doc-type)))
-				                         %docstrings%)))
-				  %doc-value)
-				""");
-		SOURCES.put(LispNames.DOCUMENTATION_INIT_INTERNAL, """
-				(defvar %docstrings% nil)
-				(defun %documentation-init (%doc-entries)
-				  (setq %docstrings% %doc-entries)
-				  nil)
-				""");
 		// The trace runtime: %traced-functions% is an oldest-first list of
 		// (display-name key-symbol original-function) entries; each helper is an entry
 		// of its own so the interpreter can load it by name. The table writes are
@@ -8443,16 +8413,6 @@ public final class LispPreludeLibrary {
 				|| LispNames.TRACE_FIND_INTERNAL.equals(entry) || LispNames.TRACE_INDENT_INTERNAL.equals(entry)
 				|| LispNames.TRACED_FUNCTIONS_VAR.equals(entry) || LispNames.TRACE_DEPTH_VAR.equals(entry)) {
 			return spelled.spellsAny(LispNames.TRACE, LispNames.UNTRACE);
-		}
-		// %documentation-lookup / -store / -init: the documentation expansions call
-		// them, inside the expression compilers, after this pass; selected when the
-		// program names documentation (or can build that name).
-		if (LispNames.DOCUMENTATION_LOOKUP_INTERNAL.equals(entry)
-				|| LispNames.DOCUMENTATION_STORE_INTERNAL.equals(entry)
-				|| LispNames.DOCUMENTATION_INIT_INTERNAL.equals(entry)) {
-			return spelled.spells(LispNames.DOCUMENTATION) || (am.ik.rontolisp.compiler.RuntimeNameProducers
-				.anyNameResolvable(spelled.program())
-					&& am.ik.rontolisp.compiler.DocumentationPass.mentionsString(spelled.program(), "DOCUMENTATION"));
 		}
 		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
 		// expression compilers, after this pass.

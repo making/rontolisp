@@ -8299,8 +8299,6 @@ class JvmLispCompilerTest {
 		// A docstring (defun, lambda) or any self-evaluating literal whose value is
 		// discarded compiles to nothing: no ldc/pop in the method, no string in the
 		// constant pool. A lone docstring-shaped body is the function's VALUE and stays.
-		// The program reads documentation of doc-f, so that definition keeps its
-		// docstring in the table and the class carries it.
 		String source = """
 				(defun doc-f (x) "doc-f-marker" (declare (type fixnum x)) "mid-marker" 42 (* x 2))
 				(defun doc-only () "value-marker")
@@ -8311,13 +8309,12 @@ class JvmLispCompilerTest {
 				(print (let ((z (doc-f 1))) "let-marker" #\\c 1.5 :kw z))
 				""";
 		String classText = new String(compile(source), StandardCharsets.ISO_8859_1);
-		assertThat(classText).contains("doc-f-marker")
+		assertThat(classText).doesNotContain("doc-f-marker")
 			.doesNotContain("mid-marker")
 			.doesNotContain("lambda-marker")
 			.doesNotContain("let-marker")
 			.contains("value-marker");
-		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\n\"doc-f-marker\"\n2\n2")
-			.isEqualTo(interpret(source));
+		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\nNIL\n2\n2").isEqualTo(interpret(source));
 	}
 
 	@Test
