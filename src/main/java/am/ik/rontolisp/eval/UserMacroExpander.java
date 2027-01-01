@@ -155,7 +155,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate),
 				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm),
 				() -> holdsComputedPackageCallInSystem(flat))) {
-			return flat;
+			return LispMacroExpander.expandSteps(flat);
 		}
 		Session session = new Session(flat, features);
 		if (carrying) {
@@ -3983,6 +3983,10 @@ public final class UserMacroExpander {
 					}
 					return expandAll(substituted, macroEval, topLevel);
 				}
+				case LispNames.STEP:
+					// The form itself, a top-level form where the step is one: no later
+					// walk meets the macro.
+					return expandAll(LispMacroExpander.expandStep(cons), macroEval, topLevel);
 				case LispNames.MULTIPLE_VALUE_SETQ: {
 					// (multiple-value-setq (vars...) values-form): the variable list
 					// stays,

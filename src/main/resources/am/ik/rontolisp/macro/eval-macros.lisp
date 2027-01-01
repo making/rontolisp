@@ -3303,6 +3303,8 @@
   `(let ((%eval-start (get-internal-real-time)))
      (multiple-value-prog1 ,(car args) (%eval-report-time %eval-start))))
 
+(defun %eval-row-step (args env) (car args))
+
 (defun %eval-report-time (start)
   (princ "; Elapsed real time: " *trace-output*)
   (princ (- (get-internal-real-time) start) *trace-output*)

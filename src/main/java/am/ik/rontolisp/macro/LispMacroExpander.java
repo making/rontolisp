@@ -187,6 +187,7 @@ public final class LispMacroExpander {
 			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
 			case LispNames.TIME -> expandTimeAnsweringEveryValue(cons);
+			case LispNames.STEP -> expandStep(cons);
 			case LispNames.TRACE -> expandTrace(cons);
 			case LispNames.UNTRACE -> expandUntrace(cons);
 			case LispNames.LOOP -> expandLoop(cons);
@@ -1996,6 +1997,16 @@ public final class LispMacroExpander {
 		report.add(new LispSymbol(TIME_RESULT_VAR));
 		// (let ((__time_result form)) report)
 		return timed(makeLet(TIME_RESULT_VAR, cons.toList().get(1), makeProgn(report)));
+	}
+
+	/**
+	 * Expands {@code (step form)} to {@code form}: there is no stepper here, and what the
+	 * form answers is what CL asks of the macro.
+	 * @param cons the step expression
+	 * @return the form
+	 */
+	public static LispVal expandStep(LispCons cons) {
+		return cons.toList().get(1);
 	}
 
 	/**
@@ -67590,6 +67601,33 @@ public final class LispMacroExpander {
 
 	private static final CallSiteWalk.Rewriter ACCESSOR_VARIABLES = new Substitution(LispNames.WITH_ACCESSORS, 3,
 			LispMacroExpander::expandWithAccessors);
+
+	/** Puts the form of each {@code step} in its place. */
+	private static final CallSiteWalk.Rewriter STEPS = new CallSiteWalk.Rewriter() {
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			return LispNames.STEP.equals(head.name()) && form.properLength() == 2
+					? CallSiteWalk.walk(SourceProvenance.inherit(form, expandStep(form)), this) : null;
+		}
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
+		}
+
+	};
+
+	/**
+	 * Expands each {@code step} of a program that the walk of its own macros leaves
+	 * alone: no backend compiles one, and none of the passes looks for values behind it.
+	 * @param program the flattened top-level forms
+	 * @return the flattened program without them, the same list where it has none
+	 */
+	public static List<LispVal> expandSteps(List<LispVal> program) {
+		return flattenTopLevel(
+				SymbolCensus.of(program).rewrite(program, form -> CallSiteWalk.walk(form, STEPS), LispNames.STEP));
+	}
 
 	/**
 	 * Replaces the forms of an operator that binds names to forms, each ahead of those in

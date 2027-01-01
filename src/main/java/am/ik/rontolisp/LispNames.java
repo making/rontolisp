@@ -4317,6 +4317,9 @@ public final class LispNames {
 	 */
 	public static final String TIME = "TIME";
 
+	/** The {@code step} macro (evaluate a form and return its values). */
+	public static final String STEP = "STEP";
+
 	/**
 	 * The {@code prog2} macro (evaluate the forms in order and return the value of the
 	 * second).

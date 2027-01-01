@@ -13360,6 +13360,8 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.STEP:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandStep);
 			case LispNames.RANDOM_FROM_INTERNAL:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandRandomFrom);
 			case LispNames.TRACE:

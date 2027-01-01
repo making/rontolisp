@@ -27246,7 +27246,7 @@ class WasmLispCompilerIntegrationTest {
 						(defun through-value (self n) (if (= n 0) 'done (funcall self self (- n 1))))
 						(defun ping (n) (if (= n 0) 'pong-done (pong (- n 1))))
 						(defun pong (n) (if (= n 0) 'ping-done (ping (- n 1))))
-						(defun via-labels (n) (labels ((step (i acc) (if (= i 0) acc (step (- i 1) (+ acc 1))))) (step n 0)))
+						(defun via-labels (n) (labels ((walk (i acc) (if (= i 0) acc (walk (- i 1) (+ acc 1))))) (walk n 0)))
 						(defun via-apply (n) (if (= n 0) 'applied (apply #'via-apply (list (- n 1)))))
 						(defun via-value-apply (f n) (if (= n 0) 'value-applied (apply f f (list (- n 1)))))
 						(defun via-block (n) (block b (dolist (x '(1)) (return-from b (through-value #'through-value n))) 'never))

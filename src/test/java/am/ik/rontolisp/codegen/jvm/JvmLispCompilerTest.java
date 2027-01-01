@@ -18504,7 +18504,7 @@ class JvmLispCompilerTest {
 		String forms = """
 				(defun down (n) (if (= n 0) 'done (down (- n 1))))
 				(print (down 1000000))
-				(print (labels ((step (n acc) (if (= n 0) acc (step (- n 1) (+ acc 1))))) (step 1000000 0)))
+				(print (labels ((walk (n acc) (if (= n 0) acc (walk (- n 1) (+ acc 1))))) (walk 1000000 0)))
 				""";
 		byte[] classBytes = compile(forms);
 		assertThat(ownCallsIn(classBytes, "DOWN", "DOWN")).isZero();
