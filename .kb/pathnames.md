@@ -94,29 +94,41 @@ registry entry, and a wasm descriptor is reused by the next `open`.
 - Interpreter: `Environment.fileStreamValue` fills it on every open (`:probe` too);
   `PathnameOps.designatorNamestring` reads it, so the `open` built-in takes a stream.
 - Compile paths: `LispMacroExpander.recordingStreamPath`, applied by both `Jvm/WasmExprCompiler`
-  `open` cases AHEAD of `lowerRuntimeOptions` (one record per source open; the inner open, whose
-  filespec is the `__open_arg` temporary, comes back unrecorded). It also unwraps a file stream
-  given as the filespec (ANSI `OPEN.66`). Gate `recordsStreamPaths`: stream values, instances,
-  and (`pathname` / `namestring` / `%load-source` spliced, or `LispMacroExpander.pathMayTakeStream(sourceForms)`
-  -- an `open`, `load` or `file-write-date` whose path argument is no string literal or is taken as a
-  value: `(open s)`, `#'open`, or `'open` in evaluated forms -- on the program's OWN forms,
-  `CompileFrontend.Result.pathMayTakeStream`, before the bundled libraries are spliced) -- so a
-  program that cannot ask keeps its bytes. Every bundled library's own `open` takes a path or a
-  string (2026-12-30: java.lisp `%java-file-open`, scheme.lisp `open-*-file`, clojure.lisp
-  `%clojure-io-*` and `%clojure-reader` behind `streamp`, localtime.lisp `%tz-read-file`, uiop-stream
-  / safetensors / geom `with-open-file`; eval-macros' template is quasiquoted data and
-  pretty-printer's / starlark's `open` are variables), so library forms are not scanned: scanning
-  them counted java.lisp's `%java-file-open` in spring-di (299 B). `expandOpenFileErrorSignal(cons,
-  instances, streamPath)`, `OpenModes.lowerRuntimeOptions(cons, admission, streamPath)` and
-  `withStreamPathUnwrap` (applied when `pathMayTakeStream`, not to every stream program: 77 B of
-  spring-di) unwrap a stream to its recorded path; the `open` / `load` / `file-write-date` wrappers
-  get the same unwrap on their path parameter (ahead of `withPathnameChecks`), so the `#'open`
-  wrapper's existence probe reads the namestring too. ci-spec
-  `open-direction-io-and-if-exists-overwrite`; `JvmSourceCompilerTest#onlyTheProgramsOwnPathOperatorsCountForStreamPaths`.
-  Size 2026-12-30 (`--optimize=size`, raw / `gzip -9 -n`): byte-identical to 4c8c8f0222
-  (spring-di 1,030,600 / 622,517, httpbin 72,405 / 37,502, hello-clack 148,096 / 81,707,
-  hello-ningle 532,964 / 266,870) and to a 1870c4b393 build after the merge (hello-clack
-  146,876 / 81,728, hello-ningle 495,753 / 250,427, httpbin and spring-di the same).
+  `open` cases AHEAD of `lowerRuntimeOptions`: one record per source open. It binds the filespec to
+  `__open_path`, the namestring of a file stream given as one (ANSI `OPEN.66`); an `open` of
+  `__open_path` is a leaf of the options' lowering and comes back unrecorded, so the existence probe and
+  every leaf read the namestring. `file-write-date` unwraps its operand itself (`coerceStreamPathArg`:
+  a call of `namestring` where the program has it, 39 B less in `hello-ningle` than the inline test).
+  `with-open-file` with any option the mode cannot express IS `(open filespec . options)`, and the
+  `#'open` wrapper's body is such a call, so neither has a lowering of its own.
+- Gate `recordsStreamPaths`: stream values, instances, and (`pathname` / `namestring` /
+  `%load-source` spliced, or `pathMayTakeStream`), so a program that cannot ask keeps its bytes.
+  **`pathMayTakeStream` is `compiler.FileStreamPaths`**, asked of the program's OWN forms
+  (`CompileFrontend.Result`, before the bundled libraries are spliced: scanning those counted
+  java.lisp's `%java-file-open` in spring-di, 299 B). Two halves, both needed:
+  - an operator that opens a file takes a computed path, or is taken as a value: `open`,
+    `with-open-file`, `load`, `file-write-date`, uiop's (`UIOP_OPENERS`), a model or checkpoint reader's;
+  - a file stream goes somewhere else than to a stream operator, followed by the NAMES of the variables
+    that hold it (`with-open-file`'s, one an `open` is bound or assigned to, a parameter of a function of
+    the program called with it). `#'open`, `eval`, a library's function, a value returned: leaves.
+  The first half alone charged every program that opens a computed path (+8..43 B, 2027-01-02). A new
+  operator that opens its argument, or a new uiop function that only reads a stream, goes into its sets.
+- Every bundled library's own `open` takes a path or a string (2026-12-30: java.lisp
+  `%java-file-open`, scheme.lisp `open-*-file`, clojure.lisp `%clojure-io-*` and `%clojure-reader`
+  behind `streamp`, localtime.lisp `%tz-read-file`; eval-macros' template is quasiquoted data and
+  pretty-printer's / starlark's `open` are variables); uiop's, safetensors', gguf's and geom's take what
+  the program hands them.
+- Size 2027-01-02 (`--optimize=size`, raw / `gzip -9`): a program whose paths are strings is
+  sha256-identical, unless it computes an option or calls `#'open` (-7..11 B: the option dispatch rebinds
+  no path). Of the 57 size-report rows `zlib` at `--optimize=off`, `hello-ningle` and `httpbin-ningle`
+  lost 8 B each, the rest are identical. A stream as `with-open-file`'s path: 9,050 / 4,625.
+- `JvmSourceCompilerTest#aStreamCountsAsAPathOnlyWhereOneCanReachAnOperatorThatOpensAFile`, ci-spec
+  `open-direction-io-and-if-exists-overwrite`.
+- Against SBCL 2.2.9 and its uiop (2027-01-02, closed and open streams, 102 forms): ours answers on all
+  four where SBCL signals for `uiop:file-exists-p`, `probe-file*`, `rename-file-overwriting-target`,
+  `ensure-pathname`, `ensure-directory-pathname`, and for a stream as `rename-file`'s NEW name (the name
+  the stream designates). SBCL's `rename-file` of a stream renames the stream too; ours keeps the name it
+  was opened with.
 - The value is the namestring `open` opened: as given, merged where the program rebinds
   `*default-pathname-defaults*` ("The default is merged once"). SBCL's default is the working
   directory, so its is always absolute. A string stream designates none and signals, as SBCL's type
@@ -201,10 +213,7 @@ for a defined host and a `type-error` otherwise. No host is predefined (SBCL has
   interpreter's file builtins call the evaluator's `physicalNamestring` hook (file-write-date goes
   through `%FILE-PATH-NAMESTRING`); open records the logical namestring on the stream, so
   `(logical-pathname s)` and `(pathname s)` answer it. `logical-pathname` takes a file stream and
-  answers a pathname argument itself; parse-namestring upcases a logical namestring. TRAP:
-  `BuiltinFunctionWrappers.WRAPPER_DEFS` is built at class load with LOGICAL_PATHNAMES off, so
-  `withOpenAdmission` regenerates the canonical wrapper with the flag off too -- else the
-  replacing comparison misses and the literal-only open wrapper stays. The translation chain
+  answers a pathname argument itself; parse-namestring upcases a logical namestring. The translation chain
   (`%FILE-PATH-NAMESTRING`, `%PHYSICAL-NAMESTRING`, `TRANSLATE-LOGICAL-PATHNAME` ...) stays out
   of programs that neither define a host nor spell a wild path.
   ANSI 2026-12-30 (suite ca06bd9, interpreter / JVM / Preview 1): pathnames 193 -> 198/215 each,
@@ -275,18 +284,21 @@ variable holds `#P""` and for a file stream (merged when it was opened), else `m
   `file-write-date` merge their operand. Every other program keeps its bytes (the 57 size-report rows
   sha256-identical). Not seen: a binding that only text the program evaluates, or a file it loads
   when it runs, holds.
-- **`__open_path` is always merged, `__open_arg` never**: an `open` whose filespec is the first is a
-  leaf of the options' lowering and must not merge. A second merge shows only under a RELATIVE
-  default (`sub/sub/f`, SBCL's `rename-file` there; not copied).
+- **`__open_path` is always merged**: an `open` whose filespec it is must not merge. A second merge
+  shows only under a RELATIVE default (`sub/sub/f`, SBCL's `rename-file` there; not copied).
 - **No merge in another language's file function**: it stands in
   `(let ((*default-pathname-defaults* #P"")) FORM)` (`UnmergedPath`; `java.lisp`, `clojure.lisp`,
   `scheme.lisp`, `localtime.lisp`, and uiop's `%lp-file`, whose name is merged already), which
   `PathnameDefaults.settle` takes out of a program that merges nothing. A new file operation there
   stands in it too, and a pass matching the operator looks through `UnmergedPath.operation`
-  (`LoadInliner.loadForm`, `SchemeExitGuardLowering`). Left: Scheme's `file-exists?` is a bare
-  `probe-file`, which merges.
+  (`LoadInliner.loadForm`, `SchemeExitGuardLowering`).
 - A `file-error` carries the merged path; `load`'s and `ensure-directories-exist`'s the designator as
   given, which the latter also answers.
+- `uiop:merge-pathnames*` merges with the variable where its defaults are omitted, and where either
+  argument is nil answers the other as it is (SBCL's uiop). A nil is known only when it runs, so the two
+  tests cost a program that computes an argument 6..11 B (2027-01-02; 32 B around `uiop:subpathname`);
+  a call inside uiop whose arguments cannot be nil is a plain `merge-pathnames`. The folder folds a call
+  without defaults only where the program cannot rebind the variable.
 - `CompileTimePathnameFolder` bundles a RELATIVE `with-open-file` literal only where the program
   cannot rebind the variable; a top-level literal `load` ignores it (`.kb/load-inliner.md`).
 - On WASM without a working directory a truename is relative, so under a relative default what

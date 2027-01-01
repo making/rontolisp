@@ -499,7 +499,7 @@ class SchemeLoweringTest {
 		assertThat(lowered("(import (scheme base)) (sqrt x)")).isEqualTo("(|sqrt| |x|)");
 		assertThat(lowered("(import (only (scheme cxr) caddr)) (caddr x)")).isEqualTo("(CADDR |x|)");
 		assertThat(lowered("(import (scheme file)) (file-exists? x)"))
-			.isEqualTo("(IF (PROBE-FILE |x|) T RONTOLISP::%SCHEME-FALSE)");
+			.isEqualTo("(IF (LET ((*DEFAULT-PATHNAME-DEFAULTS* #P\"\")) (PROBE-FILE |x|)) T RONTOLISP::%SCHEME-FALSE)");
 		assertThat(lowered("(import (scheme base)) (open-input-file x)")).isEqualTo("(|open-input-file| |x|)");
 		assertThat(lowered("(open-input-file x)"))
 			.isEqualTo("(RONTOLISP::%SCHEME-OPEN-INPUT-FILE \"open-input-file\" |x|)");

@@ -9,11 +9,12 @@
 
 ```lisp
 (uiop:merge-pathnames* "b.txt" "/tmp/")   ; => #P"/tmp/b.txt"
+(uiop:merge-pathnames* "b.txt" nil)       ; => "b.txt"
 ```
 
-`defaults` を省略すると `""`（作業ディレクトリを指す名前文字列）に対してマージされ、
-`specified` はそのまま残ります — 初期値の `*default-pathname-defaults*` のもとで
-`uiop:get-pathname-defaults` が返す答えと同じです。
+`defaults` を省略すると `*default-pathname-defaults*` とマージします。この変数の初期値は
+`#P""` で、その間は何も補いません。どちらかの引数が `nil` のときは、もう一方の引数を
+そのまま返します。文字列なら文字列のままです。
 
 ## バックエンドサポート
 

@@ -84,12 +84,16 @@
 ;; care collapses onto cl:merge-pathnames, whose rontolisp definition already
 ;; implements the same rule (an absolute specified wins, a relative one is
 ;; appended to the defaults' directory, an absent component is taken from the
-;; defaults). Lisp source rather than a Java built-in so all four backends have
-;; it: as an interpreter-only primitive, a call with non-literal arguments was
-;; "The function UIOP:MERGE-PATHNAMES* is undefined" on the JVM and on both WASM
-;; backends.
-(defun uiop/pathname:merge-pathnames* (%mps-specified &optional %mps-defaults)
-  (merge-pathnames %mps-specified %mps-defaults))
+;; defaults). Of its own is what it does with nil: the other argument is the
+;; answer, as it is. Lisp source rather than a Java built-in so all four backends
+;; have it: as an interpreter-only primitive, a call with non-literal arguments
+;; was "The function UIOP:MERGE-PATHNAMES* is undefined" on the JVM and on both
+;; WASM backends.
+(defun uiop/pathname:merge-pathnames*
+    (%mps-specified &optional (%mps-defaults *default-pathname-defaults*))
+  (cond ((null %mps-specified) %mps-defaults)
+        ((null %mps-defaults) %mps-specified)
+        (t (merge-pathnames %mps-specified %mps-defaults))))
 
 ;; The neutral defaults: the empty pathname, the same value
 ;; *default-pathname-defaults* starts as -- rontolisp absolutizes nowhere and
@@ -360,7 +364,7 @@
     (cond ((null %eap-path) nil)
           ((uiop/pathname:absolute-pathname-p %eap-path))
           ((and %eap-base (uiop/pathname:absolute-pathname-p %eap-base))
-           (uiop/pathname:merge-pathnames* %eap-path %eap-base))
+           (merge-pathnames %eap-path %eap-base))
           (t (pathname (namestring %eap-path))))))
 
 ;; When MAYBE-SUBPATH sits under BASE-PATHNAME, the relative pathname that
