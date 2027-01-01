@@ -450,6 +450,22 @@ interface JavaEmitter {
 		boolean oneThread();
 
 		/**
+		 * Whether the interpreter evaluates the program
+		 * ({@link JavaBoundary#interpreter}).
+		 */
+		boolean interpreter();
+
+		/**
+		 * The form reading an instance field of a library class, as the lowering reads a
+		 * field of {@code this} ({@code .kb/interpreter-stack.md}).
+		 * @param className the library class
+		 * @param field the field's name
+		 * @param object the instance as the lowering has it
+		 * @return the form reading the field
+		 */
+		LispVal libraryField(String className, String field, LispVal object);
+
+		/**
 		 * Whether the program's threads run at once: a program that can have another
 		 * thread ({@link JavaClasses#monitors}), on a target whose threads are the
 		 * host's. What the library keeps for the call being made is then each thread's

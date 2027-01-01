@@ -5369,6 +5369,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				arms.add(list(call("equal", call("car", entry), string(name)), raisedObject(name, call("cdr", entry))));
 			}
+			if (this.classes.wit.boundary.interpreter()) {
+				arms.add(list(call("equal", call("car", entry), string("java.lang.StackOverflowError")),
+						raisedObject("java.lang.StackOverflowError", call("cdr", entry))));
+			}
 			if (causes) {
 				forms.add(list(cl("defun"), LISP_ERROR, list(condition),
 						list(LISP_EXCEPTION, runtimeCall("exception-of", condition))));
@@ -9151,6 +9155,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean oneThread() {
 		return this.classes.wit.boundary.oneThread();
+	}
+
+	@Override
+	public boolean interpreter() {
+		return this.classes.wit.boundary.interpreter();
+	}
+
+	@Override
+	public LispVal libraryField(String className, String fieldName, LispVal object) {
+		JavaClass owner = this.classes.library(className);
+		for (Field field : owner.fields) {
+			if (!field.isStatic && field.name.equals(fieldName)) {
+				uses(owner);
+				return fieldRead(field, object, 0, null, false).form();
+			}
+		}
+		throw new IllegalStateException(className + " has no instance field " + fieldName);
 	}
 
 	@Override

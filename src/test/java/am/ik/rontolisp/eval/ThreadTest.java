@@ -2,12 +2,15 @@ package am.ik.rontolisp.eval;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
+import am.ik.rontolisp.testsupport.CliStack;
 import am.ik.rontolisp.testsupport.OwnHandlerStacksPrograms;
 import am.ik.rontolisp.testsupport.SocketTest;
 import org.junit.jupiter.api.Test;
@@ -345,6 +348,128 @@ class ThreadTest {
 				                 :initial-bindings (list (cons '*x* '*standard-output*)))
 				""")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("unsupported :initial-bindings value form");
+	}
+
+	/**
+	 * Runs a Java program on an evaluator whose spawned threads get STACK_BYTES and
+	 * answers what it printed.
+	 */
+	private static String javaProgram(String source, long stackBytes) {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
+		evaluator.setStackBytes(stackBytes);
+		for (LispVal form : SourceLanguage.JAVA.read(source, Features.INTERPRETER, "Prog.java")) {
+			evaluator.eval(form);
+		}
+		return out.toString(StandardCharsets.UTF_8);
+	}
+
+	@Test
+	void makeThreadUsesTheEvaluatorsStackSize() throws Exception {
+		// --stack sizes the threads a program starts, not only the one it runs on
+		// (.kb/interpreter-stack.md): 4000 calls fit 16 MiB and overflow 1 MiB.
+		String program = """
+				(defun depth (n) (if (= n 0) 0 (+ 1 (depth (- n 1)))))
+				(let ((th (rontolisp:make-thread (lambda () (depth 4000)))))
+				  (handler-case (format t "got ~a~%" (rontolisp:join-thread th))
+				    (error (c) (format t "prevented~%"))))
+				""";
+		CliStack.call("make-thread-stack", () -> {
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			LispEvaluator big = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
+			evalAll(big, program);
+			assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("got 4000\n");
+			out.reset();
+			LispEvaluator small = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
+			small.setStackBytes(1L << 20);
+			evalAll(small, program);
+			assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("prevented\n");
+			return null;
+		});
+	}
+
+	@Test
+	void aJavaThreadGetsTheStackSizeAndAVirtualThreadItsOwn() throws Exception {
+		// A platform thread is the evaluator's stack; a virtual thread cannot be given
+		// one and keeps the host's (.kb/interpreter-stack.md).
+		String printed = CliStack.call("java-thread-stack", () -> javaProgram("""
+				public class Prog {
+				    static int depth(int n) { return n == 0 ? 0 : 1 + depth(n - 1); }
+				    public static void main(String[] args) throws Exception {
+				        Thread.setDefaultUncaughtExceptionHandler((t, e) -> System.out.println("handler " + e));
+				        Thread p = new Thread(() -> System.out.println("platform " + depth(8000)), "p");
+				        p.start();
+				        p.join();
+				        Thread v = Thread.ofVirtual().start(() -> System.out.println("virtual " + depth(8000)));
+				        v.join();
+				        System.out.println("end");
+				    }
+				}
+				""", LispEvaluator.DEFAULT_THREAD_STACK_BYTES));
+		assertThat(printed).isEqualTo("platform 8000\nhandler java.lang.StackOverflowError\nend\n");
+	}
+
+	@Test
+	void aStackOverflowInAJavaProgramsThreadIsReportedAsTheJdkReportsIt() throws Exception {
+		// The JDK's answers at an overflow (probe of the same program at depth 200000):
+		// an ExecutionException whose cause is a StackOverflowError, a
+		// CompletionException
+		// or an uncaught handler holding one, and a catch of Throwable (not of
+		// RuntimeException) taking it as the StackOverflowError object
+		// (.kb/error-handling.md, .kb/interpreter-stack.md).
+		String source = """
+				import java.util.*;
+				import java.util.concurrent.*;
+				public class Prog {
+				    static int depth(int n) { return n == 0 ? 0 : 1 + depth(n - 1); }
+				    static final int N = 200000;
+				    public static void main(String[] args) throws Exception {
+				        Thread.setDefaultUncaughtExceptionHandler((t, e) -> System.out.println("handler " + t.getName() + " " + e));
+				        Thread t = new Thread(() -> System.out.println("raw " + depth(N)), "worker");
+				        t.start();
+				        t.join();
+				        ExecutorService ex = Executors.newFixedThreadPool(1);
+				        try { System.out.println("fixed " + ex.submit(() -> depth(N)).get()); }
+				        catch (ExecutionException e) { System.out.println("fixed EE " + e.getCause()); }
+				        ex.shutdownNow();
+				        ExecutorService ex2 = Executors.newFixedThreadPool(2);
+				        List<Callable<Integer>> tasks = new ArrayList<>();
+				        tasks.add(() -> depth(10));
+				        tasks.add(() -> depth(N));
+				        List<Future<Integer>> fs = ex2.invokeAll(tasks);
+				        for (int i = 0; i < fs.size(); i++) {
+				            try { System.out.println("all" + i + " " + fs.get(i).get()); }
+				            catch (ExecutionException e) { System.out.println("all" + i + " EE " + e.getCause()); }
+				        }
+				        ex2.shutdownNow();
+				        CompletableFuture<Integer> cf = CompletableFuture.supplyAsync(() -> depth(N));
+				        try { System.out.println("cf " + cf.get()); }
+				        catch (ExecutionException e) { System.out.println("cf EE " + e.getCause()); }
+				        CompletableFuture<Integer> cf2 = CompletableFuture.supplyAsync(() -> depth(N))
+				            .exceptionally(e -> { System.out.println("exc " + e); return -1; });
+				        System.out.println("ex " + cf2.get());
+				        try { System.out.println("T " + depth(N)); }
+				        catch (Throwable e) { System.out.println("T " + e.getClass().getName() + " " + e.getMessage()); }
+				        try { System.out.println("R " + depth(N)); }
+				        catch (RuntimeException e) { System.out.println("R caught " + e); }
+				        catch (Throwable e) { System.out.println("R out " + e.getClass().getName()); }
+				        System.out.println("end");
+				    }
+				}
+				""";
+		String printed = CliStack.call("java-overflow", () -> javaProgram(source, 1L << 20));
+		assertThat(printed).isEqualTo("""
+				handler worker java.lang.StackOverflowError
+				fixed EE java.lang.StackOverflowError
+				all0 10
+				all1 EE java.lang.StackOverflowError
+				cf EE java.lang.StackOverflowError
+				exc java.util.concurrent.CompletionException: java.lang.StackOverflowError
+				ex -1
+				T java.lang.StackOverflowError null
+				R out java.lang.StackOverflowError
+				end
+				""");
 	}
 
 	@Test

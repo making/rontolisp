@@ -109,7 +109,8 @@ public final class SourceSession {
 		// a session reads no other file of a source tree, as a program given with -e, but
 		// the libraries on its source path
 		this.java = language == SourceLanguage.JAVA ? new JavaSession(SourceLanguage.javaFiles(loader, standards),
-				new JavaHostBoundary(loader, false, false, false, false, null)) : null;
+				new JavaHostBoundary(loader, false, false, false, false, false, false, false, true, false, null, true))
+				: null;
 		this.scheme = language == SourceLanguage.SCHEME
 				? Scheme.session(standards.scheme(), SourceLanguage.schemeFiles(loader)) : null;
 		this.clojure = language == SourceLanguage.CLOJURE
