@@ -664,14 +664,14 @@ final class WasmArrayRuntimeBuilder {
 	 * the last target of a chain of views -- is then at hand, and a store into a string
 	 * in string form gives it the fields of the vector it becomes.
 	 * @param simd whether packed floats are vector blocks
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param speed whether the module is compiled at a speed level: the characters of a
 	 * string in string form are then made from its bytes where each is one
 	 * @return the function body (signature
 	 * {@code ((ref null eq), i32, (ref null eq)) -> (ref null eq)},
 	 * {@link WasmLispCompiler#TYPE_ARR_SET})
 	 */
-	static byte[] buildArrSetBody(boolean simd, boolean identityHash, boolean speed) {
+	static byte[] buildArrSetBody(boolean simd, IdentitySlots identityHash, boolean speed) {
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(out);
 		// locals: 3 = cur, 4 = data (ref null eq); 5 = buckets (ref null buckets); 6 =
@@ -1121,7 +1121,7 @@ final class WasmArrayRuntimeBuilder {
 	 * @return the function body
 	 */
 	static byte[] buildArrCheckRankBody(int operatorGlobal) {
-		return buildArrCheckRankBody(operatorGlobal, null, false, false);
+		return buildArrCheckRankBody(operatorGlobal, null, IdentitySlots.NONE, false);
 	}
 
 	/**
@@ -1134,12 +1134,12 @@ final class WasmArrayRuntimeBuilder {
 	 * {@link #buildArrCheckRankBody(int)}'s byte for byte.
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param rankNames the interned {@code VECTOR}, {@code ARRAY} and {@code *}, or null
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param unread whether nothing reads a report ({@code Ctx.unreadReports}), so a
 	 * mismatch needs no type built
 	 * @return the function body
 	 */
-	static byte[] buildArrCheckRankBody(int operatorGlobal, @Nullable RankNames rankNames, boolean identityHash,
+	static byte[] buildArrCheckRankBody(int operatorGlobal, @Nullable RankNames rankNames, IdentitySlots identityHash,
 			boolean unread) {
 		boolean reports = operatorGlobal >= 0;
 		ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -1310,7 +1310,7 @@ final class WasmArrayRuntimeBuilder {
 	// wants -- VECTOR, or (ARRAY * stars) with `want` wildcards consed in a loop that
 	// counts the want local down. Never returns.
 	private static void emitRankMismatchLanding(WasmWriter w, int operatorGlobal, RankNames names, int listSlot,
-			int countSlot, boolean identityHash) {
+			int countSlot, IdentitySlots identityHash) {
 		get(w, 1);
 		i32(w, 8);
 		w.write(Instruction.I32_SHR_U);
@@ -1921,11 +1921,11 @@ final class WasmArrayRuntimeBuilder {
 	 * {@link WasmBulkRuntimeBuilder}).
 	 * @param w the writer
 	 * @param strSlot the local holding the quote-framed {@code TYPE_STRING}
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param viewTarget whether it is made as the target of a view of the string, its
 	 * flag slot then set ({@code _view_target})
 	 */
-	static void emitNewStringFormCell(WasmWriter w, int strSlot, boolean identityHash, boolean viewTarget) {
+	static void emitNewStringFormCell(WasmWriter w, int strSlot, IdentitySlots identityHash, boolean viewTarget) {
 		// dims = [the character count]
 		get(w, strSlot);
 		WasmEmitHelper.emitStrCharCountCall(w);

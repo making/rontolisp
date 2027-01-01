@@ -37,11 +37,11 @@ costs); an eager initialization raises such an error before `main`.
   references is not told from another (six), `String.replace` takes an `Integer` (an intrinsic's
   parameter declared `Object`).
 - **`Object.toString()` of a class overriding `hashCode()` alone** writes the identity hash on
-  the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`).
-- **Not run with a native binary** since a module of Java alone signals its raw failures itself:
-  the "Verify native image" selection. Its Java programs passed through the JVM's CLI
-  (`FetchSpecE2eTest#javaHttpClient`, 2026-12-26: 139 passed; the 5 of its `--native` leg
-  need a build that carries the precompile shim).
+  the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`): the last arm of
+  `%java-to-string`, `JavaLowering.toldCall`'s and `super.toString()`. An arm a class would be 1 to 4
+  of them in the examples (`NumberFormat`, `DecimalFormatSymbols`, `SecretKeySpec`) and up to some 60 in
+  hello-mvcfn-spring and rest-controller (2027-01-02, the lowered forms): ask `%hash`, which those hold, for
+  the number instead, and measure both.
 - **`StackOverflowError`** where a backend can (`.kb/interpreter-stack.md`); it waits for a
   program that needs it.
 - **A `NullPointerException` the run time raises has no message**; a JDK's names the null

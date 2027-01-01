@@ -90,7 +90,7 @@ categories:
       - { slug: documentation, name: documentation }
       - { slug: rontolisp-with-arena, name: "rontolisp:with-arena" }
       - { slug: rontolisp-with-mutex, name: "rontolisp:with-mutex" }
-      - { slug: usocket-with-macros, name: "usocket:with-client-socket usocket:with-connected-socket usocket:with-server-socket usocket:with-socket-listener" }
+      - { slug: usocket-with-macros, name: "usocket:with-client-socket usocket:with-connected-socket usocket:with-server-socket usocket:with-socket-listener usocket:with-mapped-conditions" }
       - { slug: torch-no-grad, name: "torch:no-grad" }
       - { slug: objc-with-autorelease-pool, name: "objc:with-autorelease-pool" }
       - { slug: objc-define-objc-class, name: "objc:define-objc-class" }

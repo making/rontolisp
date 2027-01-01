@@ -228,8 +228,8 @@ class ClojureDepsProjectTest {
 			.flatMap(top -> top.forms().stream())
 			.map(LispVal::print)
 			.toList())
-			.anyMatch(form -> form.contains("(DEFUN |c%lib.core/f| (|c%x|) " + ClojureLoweringTest.arity("lib.core/f")
-					+ " (RONTOLISP::%CLOJURE-BD-+ |c%x| 1))"));
+			.anyMatch(form -> form.contains("(DEFUN |c%lib.core/f| (|c%x%local|) "
+					+ ClojureLoweringTest.arity("lib.core/f") + " (RONTOLISP::%CLOJURE-BD-+ |c%x%local| 1))"));
 	}
 
 	private static String real(String name) throws IOException {

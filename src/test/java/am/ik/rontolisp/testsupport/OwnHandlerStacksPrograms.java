@@ -72,7 +72,8 @@ public final class OwnHandlerStacksPrograms {
 	 * other holder's {@code push}. Last, an await of a timer an await has already
 	 * resolved stays in the eager part, so the body's exit leaves the call, and an await
 	 * of a fresh timer ends it even at 0 ms, so a body polling a variable its caller sets
-	 * after the call lets the caller run.
+	 * after the call lets the caller run. An exit's cleanup runs once, its error leaving
+	 * the region whose body the exit left.
 	 */
 	public static final String SUSPENDING = """
 			(define-condition own-c (error) ())
@@ -146,6 +147,14 @@ public final class OwnHandlerStacksPrograms {
 			(let ((f (own-spin)))
 			  (setq *own-flag* t)
 			  (print (rontolisp:await f)))
+			(setq *own-seen* nil)
+			(rontolisp:async-defun own-exit ()
+			  (block out
+			    (unwind-protect
+			        (progn (rontolisp:await (rontolisp:wait-for 1)) (return-from out :left))
+			      (push :cleanup *own-seen*)
+			      (error 'own-c))))
+			(print (list (handler-case (rontolisp:await (own-exit)) (own-c () :caught)) *own-seen*))
 			""";
 
 	/** The printed lines of {@link #SUSPENDING}. */
@@ -163,7 +172,8 @@ public final class OwnHandlerStacksPrograms {
 			:THROWN
 			(NIL T)
 			:LEFT
-			:SPUN""";
+			:SPUN
+			(:CAUGHT (:CLEANUP))""";
 
 	private OwnHandlerStacksPrograms() {
 	}

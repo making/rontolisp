@@ -22,6 +22,11 @@ along: `.kb/character-sequence-io.md`.
   `(length seq)` on a rank-2 packed array would signal. Gray streams, string streams, sockets,
   text streams and general arrays decline. `LispNames.READ_SEQUENCE_PACKED` /
   `WRITE_SEQUENCE_PACKED`, in `PackageRegistry.CL_INTERNALS`.
+- **A call whose sequence is `(the (simple-array (unsigned-byte 8) (*)) x)` has the byte arm alone**
+  (`LispMacroExpander.declaredByteVector`), as one `compiler.SequenceIoNarrowing` proves has; that
+  pass sees top-level forms only. `java.lisp` says so at its writers and its file reader: a Java
+  `byte[]` is that vector on every backend (spring-di 847,181 -> 846,113 B, gzip 501,230 -> 500,677,
+  2027-01-01).
 - **Interpreter** (`Environment`, beside `read-byte`): the `PackedBuffer` record views the value
   as (width, size); an `InputStream`/`OutputStream` table entry or a standard-stream designator is
   handled. `readNBytes` + `ByteBuffer.order(LITTLE_ENDIAN)`, one bulk `get`/`put` into the

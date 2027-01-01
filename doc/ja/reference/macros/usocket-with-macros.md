@@ -1,11 +1,12 @@
-# usocket:with-client-socket usocket:with-connected-socket usocket:with-server-socket usocket:with-socket-listener
+# usocket:with-client-socket usocket:with-connected-socket usocket:with-server-socket usocket:with-socket-listener usocket:with-mapped-conditions
 
 `(usocket:with-client-socket (socket-var stream-var host port &rest connect-args) body...)` --
 `(usocket:with-connected-socket (var socket-form) body...)` --
 `(usocket:with-server-socket (var socket-form) body...)` --
-`(usocket:with-socket-listener (socket-var host port &rest listen-args) body...)`
+`(usocket:with-socket-listener (socket-var host port &rest listen-args) body...)` --
+`(usocket:with-mapped-conditions (&optional socket host) body...)`
 
-usocket の便利マクロ群です: それぞれ本体の間だけソケットを束縛し、終了後に
+usocket の便利マクロ群です。最初の 4 つは本体の間だけソケットを束縛し、終了後に
 閉じます。`with-client-socket` は接続し(`connect-args` は
 `usocket:socket-connect` にそのまま渡ります)、さらに `stream-var` に
 ソケットのストリームを束縛します(`nil` を渡すとこの束縛を省略)。
@@ -28,6 +29,20 @@ usocket の便利マクロ群です: それぞれ本体の間だけソケット�
 `return`/`return-from` のいずれでも(本家 usocket のセマンティクス)。
 `rontolisp:with-arena` と同じく組み込みマクロ展開なので、`funcall`/`apply` に
 渡すことはできません。
+
+`with-mapped-conditions` は、処理系のソケットのコンディションを usocket のものとして
+通知しながら本体を実行します。ソケットの `:receive-timeout` を過ぎた読み取りは、
+ほかの場所では通常の `error` ですが、ここでは `usocket:timeout-error` を通知します。
+それ以外のコンディションはそのまま伝わります(ソケット操作は自分で
+`usocket:socket-error` を通知します)。`socket` と `host` は受理しますが使いません。
+
+```lisp
+(usocket:with-socket-listener (listener "127.0.0.1" 0)
+  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener))
+    (setf (usocket:socket-option client :receive-timeout) 0.1)
+    (handler-case (usocket:with-mapped-conditions (client) (read-line stream))
+      (usocket:timeout-error () :timeout)))) ; => :TIMEOUT
+```
 
 ## バックエンドごとの対応
 

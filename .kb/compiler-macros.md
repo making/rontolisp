@@ -29,6 +29,12 @@ no-op.
 - **A signalling body must not fail the compile**: `RuntimeException`/`StackOverflowError`
   leaves the call alone; likewise a `(setf name)` designator, a rejected lambda list, and a
   standard operator (never registered).
+- **A place is no call** (CLHS 5.1.2): the form `setf`, `push`, `incf` &c write keeps its operator, or
+  `(setf (random-state:random-unit g) v)` writes through the expansion. The expander marks it by
+  identity (`UserMacroExpander.markPlaces`, `LispEvaluator.markPlace`), the calls among its operands
+  staying calls, unless the expansion is a place with a user setf expander (cffi's `mem-aref` becomes
+  `mem-ref`). A `push`'s own read of the place runs the compiler macro on the interpreter and SBCL,
+  the function on the compile paths, whose `push` is lowered after the pass.
 - **Expansion-time output is suppressed everywhere**: compile path writes to a null stream,
   `LispEvaluator` mutes `MutablePrintStream` around the expansion.
 - **`notinline` heading any body** (CLHS 3.2.2.1.3) stops the calls in it, on all four backends:
@@ -77,7 +83,10 @@ An ordinary call on every consumer, unlike `(setf macro-function)`: `expandSetf`
 - Compile paths: the prelude entry (selected by `usesRuntimeSetfCompilerMacroFunction`, a pruner
   root) writes `%compiler-macro-function-writes%`; in such a program the `compiler-macro-function` of
   `emitCompilerMacroFunctionTable` or of the prelude reads the alist first (the setf also activates
-  the pass). Compiled call sites do not change, as under `compile-file`,
+  the pass). The alist's `defvar` is a prelude entry of its own, selected by that read: a library's
+  one writer may be dead (lquery's spliced systems), and the read stays
+  (`LibraryDefunPrunerTest#theProgramsOwnDeadDefinitionsGoUnlessTheirFormSaysSomethingOrALiveFormMakesNames`).
+  Compiled call sites do not change, as under `compile-file`,
   EXCEPT the static case: a top-level `(setf (compiler-macro-function 'f) <lambda | #'g | nil>)`
   (`isStaticCompilerMacroWrite`) also evaluates into the macro-time evaluator, installing it for
   the call sites after it, and stays in the program. A spliced library's write runs there anyway

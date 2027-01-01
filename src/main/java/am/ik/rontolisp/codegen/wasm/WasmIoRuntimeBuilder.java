@@ -1095,7 +1095,7 @@ final class WasmIoRuntimeBuilder {
 	 * (until 2026-11-21 it was consed ahead of them, which reversed the listing).
 	 * @return the function body bytes
 	 */
-	static byte[] buildListDirectoryBody(boolean identityHash) {
+	static byte[] buildListDirectoryBody(IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// param: PATH=0 (ref) ; i32 locals 1..9, i64 local 10, ref local 11 (the first
@@ -2684,10 +2684,10 @@ final class WasmIoRuntimeBuilder {
 	 * before the pop.
 	 * @param pathFilestatGetFunc the placeholder index of the injected
 	 * {@code path_filestat_get} import
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body bytes
 	 */
-	static byte[] buildFileStatBody(int pathFilestatGetFunc, boolean identityHash) {
+	static byte[] buildFileStatBody(int pathFilestatGetFunc, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: PATH=0, FOLLOW=1 (ref) ; i32 locals: OFF=2, PLEN=3, BUF=4, TYPE=5 ; i64
@@ -3968,15 +3968,13 @@ final class WasmIoRuntimeBuilder {
 	 * <strong>Why this is not the fabricated input the sink rule forbids</strong> (the
 	 * re-evaluation trigger, decided 2026-08-09): {@code random} is not an entropy API.
 	 * CL specifies it as a pseudo-random draw from {@code *random-state*}, and a
-	 * conforming image may start from a fixed state -- here {@code make-random-state}
-	 * already answers {@code nil}, so no state object is observable and "the sequence
-	 * repeats" is inside the contract, not a lie about the host. The primitive that DOES
-	 * promise entropy, {@code rontolisp::%random-byte} behind
-	 * {@code rontolisp:random-bytes}, is therefore NOT served from here on
-	 * {@code --no-wasi}: {@code WasmExprCompiler} lowers it to a call-time error instead,
-	 * because answering it from a fixed-seed PRNG would be exactly the "data the program
-	 * cannot tell from real" the {@code fd_read} / {@code clock_time_get} stubs still
-	 * trap over.
+	 * conforming image may start from a fixed state, so "the sequence repeats" is inside
+	 * the contract, not a lie about the host. The primitive that DOES promise entropy,
+	 * {@code rontolisp::%random-byte} behind {@code rontolisp:random-bytes}, is therefore
+	 * NOT served from here on {@code --no-wasi}: {@code WasmExprCompiler} lowers it to a
+	 * call-time error instead, because answering it from a fixed-seed PRNG would be
+	 * exactly the "data the program cannot tell from real" the {@code fd_read} /
+	 * {@code clock_time_get} stubs still trap over.
 	 *
 	 * <p>
 	 * The state cell starts at the zero of untouched linear memory, so every instance of

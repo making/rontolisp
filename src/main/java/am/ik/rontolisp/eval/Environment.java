@@ -436,6 +436,13 @@ public final class Environment implements Scope {
 		@Nullable private UnaryOperator<String> physicalNamestringResolver;
 
 		/**
+		 * The designator {@code open} acts on for the one it is given: merged with
+		 * {@code *default-pathname-defaults*}. Installed by the evaluator, which holds
+		 * the variable's bindings; a bare Environment merges nothing.
+		 */
+		@Nullable private UnaryOperator<LispVal> pathDefaulter;
+
+		/**
 		 * Interns each symbol token of a runtime read in the current package, as CL's
 		 * reader does -- set by the evaluator, which holds the package state.
 		 * {@code null} (a bare Environment) keeps the names as read.
@@ -705,6 +712,15 @@ public final class Environment implements Scope {
 	public String physicalNamestring(String namestring) {
 		UnaryOperator<String> resolver = this.globals.physicalNamestringResolver;
 		return resolver == null ? namestring : resolver.apply(namestring);
+	}
+
+	/**
+	 * Installs the merge with {@code *default-pathname-defaults*}; see
+	 * {@link Globals#pathDefaulter}.
+	 * @param defaulter maps a path designator to the merged one
+	 */
+	public void setPathDefaulter(UnaryOperator<LispVal> defaulter) {
+		this.globals.pathDefaulter = defaulter;
 	}
 
 	/**
@@ -1620,7 +1636,8 @@ public final class Environment implements Scope {
 		// unbound.
 		env.define(LispNames.GENSYM_COUNTER_VAR, new LispInteger(0));
 		env.define(LispNames.MACROEXPAND_HOOK_VAR, new LispSymbol(LispNames.FUNCALL));
-		env.define(LispNames.RANDOM_STATE_VAR, new LispInstance(LispLayout.RANDOM_STATE, new LispVal[0]));
+		env.define(LispNames.RANDOM_STATE_VAR,
+				new LispInstance(LispLayout.RANDOM_STATE, new LispVal[] { LispNil.INSTANCE }));
 		// The pathname operators' default `defaults`. #P"" -- the empty pathname, SBCL's
 		// initial value too -- is the only honest one here: rontolisp absolutizes
 		// nothing and names no working directory
@@ -4388,16 +4405,10 @@ public final class Environment implements Scope {
 		// JVM backend draw from ThreadLocalRandom (a per-thread generator seeded from the
 		// process's entropy); the WASM backends draw from a module-local SplitMix64
 		// generator seeded once from the host. All three are plain PRNGs, which is what
-		// CL's random is -- the entropy API is %random-byte below (.kb/random.md).
-		env.defineFunction(LispNames.RANDOM, new LispFunction(LispNames.RANDOM, args -> {
-			// CL's optional second argument is a random-state, which carries no
-			// generator here (.kb/random.md), so it is accepted and ignored -- the
-			// backend's own entropy draws (uuid's
-			// (random #xffffffffffff *uuid-random-state*)).
-			if (args.size() != 1 && args.size() != 2) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.RANDOM + " expects 1 or 2 arguments, got " + args.size());
-			}
+		// CL's random is -- the entropy API is %random-byte below (.kb/random.md). The
+		// random-states are the evaluator's business (LispEvaluator.defineRandom).
+		LispFunction random = new LispFunction(LispNames.RANDOM_NATIVE_INTERNAL, args -> {
+			requireArgCount(LispNames.RANDOM_NATIVE_INTERNAL, args, 1);
 			LispVal limit = args.get(0);
 			// CLHS's domain is (OR (INTEGER 1) (FLOAT (0.0))): a ratio is real but
 			// neither, and an integer or float limit <= 0 is out of range either way.
@@ -4437,7 +4448,9 @@ public final class Environment implements Scope {
 			throw OperandTypeException
 				.of(limit, limit instanceof LispComplex ? OperandTypes.Kind.REAL : OperandTypes.Kind.NUMBER)
 				.named(LispNames.RANDOM);
-		}));
+		});
+		env.defineFunction(LispNames.RANDOM_NATIVE_INTERNAL, random);
+		env.defineFunction(LispNames.RANDOM, random);
 		// %random-byte: ONE cryptographically strong byte (0-255), and %random-long:
 		// eight as a signed integer. Unlike random (a plain PRNG here), the source is
 		// java.security.SecureRandom -- the same contract the WASM backends get from
@@ -7656,6 +7669,11 @@ public final class Environment implements Scope {
 			if (keywordForm) {
 				requireBuiltinKeywords(LispNames.OPEN, args, 1);
 			}
+			UnaryOperator<LispVal> defaulter = env.globals.pathDefaulter;
+			if (defaulter != null) {
+				args = new ArrayList<>(args);
+				args.set(0, defaulter.apply(args.get(0)));
+			}
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
@@ -7887,7 +7905,7 @@ public final class Environment implements Scope {
 				return fileStreamValue(handle, path, abilities);
 			}
 			catch (IOException | InvalidPathException ex) {
-				// A file-error carrying the designator as given, with the message every
+				// A file-error carrying the designator opened, with the message every
 				// backend spells identically (LispMacroExpander.openFailureMessage).
 				String message = LispNames.OPEN + ": cannot open file " + path.value();
 				throw new LispEvalException(message,

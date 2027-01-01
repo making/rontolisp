@@ -72,7 +72,7 @@ final class WasmReadRuntimeBuilder {
 	 * blobs: the character-name table and the {@code #S} struct directory.
 	 */
 	record ReadCtx(int nilOffset, int emptyNameOffset, int quoteOffset, int functionOffset, boolean ehMode,
-			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, boolean identityHash,
+			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, IdentitySlots identityHash,
 			int structDirBase, int structDirCount, int charNamesBase, int charNamesCount, int aokBase,
 			int pathnameLayoutAddr, Msg msgEndOfFile, Msg msgUnmatchedClose, Msg msgNothingBeforeDot,
 			Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix, Msg msgRank, Msg msgRagged, Msg msgNested,
@@ -140,7 +140,7 @@ final class WasmReadRuntimeBuilder {
 	 * @return the reader context
 	 */
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
-			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
+			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, IdentitySlots identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
 			ReadBaseVar readBase, int readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
 			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {
@@ -2548,6 +2548,20 @@ final class WasmReadRuntimeBuilder {
 		end(w);
 	}
 
+	/** Leaves the enclosing block where the byte is a character ending a token. */
+	private static void emitStopAtTerminator(WasmWriter w, int byteSlot) {
+		getLocal(w, byteSlot);
+		i32(w, '\''); // and the parentheses, the two behind it
+		w.write(Instruction.I32_SUB);
+		i32(w, 3);
+		w.write(Instruction.I32_LT_U);
+		brIf(w, 1);
+		emitStopIf(w, byteSlot, '"');
+		emitStopIf(w, byteSlot, ';');
+		emitStopIf(w, byteSlot, ',');
+		emitStopIf(w, byteSlot, '`');
+	}
+
 	private static void emitStopIf(WasmWriter w, int byteSlot, char ch) {
 		getLocal(w, byteSlot);
 		i32(w, ch);
@@ -4624,20 +4638,12 @@ final class WasmReadRuntimeBuilder {
 		});
 		// only a letter (or non-ASCII lead) starts a name scan
 		getLocal(w, B0);
-		i32(w, 'A');
-		w.write(Instruction.I32_GE_S);
-		getLocal(w, B0);
-		i32(w, 'Z');
-		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
-		getLocal(w, B0);
-		i32(w, 'a');
-		w.write(Instruction.I32_GE_S);
-		getLocal(w, B0);
-		i32(w, 'z');
-		w.write(Instruction.I32_LE_S);
-		w.write(Instruction.I32_AND);
+		i32(w, 0x20);
 		w.write(Instruction.I32_OR);
+		i32(w, 'a');
+		w.write(Instruction.I32_SUB);
+		i32(w, 26);
+		w.write(Instruction.I32_LT_U);
 		getLocal(w, B0);
 		i32(w, 0x80);
 		w.write(Instruction.I32_GE_S);
@@ -4661,13 +4667,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 32);
 		w.write(Instruction.I32_LE_S);
 		brIf(w, 1);
-		emitStopIf(w, BYTE, '(');
-		emitStopIf(w, BYTE, ')');
-		emitStopIf(w, BYTE, '\'');
-		emitStopIf(w, BYTE, '"');
-		emitStopIf(w, BYTE, ';');
-		emitStopIf(w, BYTE, ',');
-		emitStopIf(w, BYTE, '`');
+		emitStopAtTerminator(w, BYTE);
 		advanceCursor(w);
 		br(w, 0);
 		end(w); // loop
@@ -4757,22 +4757,28 @@ final class WasmReadRuntimeBuilder {
 		br(w, 0);
 		end(w); // name loop
 		end(w); // name block
-		// U+ and hex digits: the name char-name answers for a character with no other
-		getLocal(w, B0);
-		i32(w, 2);
-		w.write(Instruction.I32_GT_S);
+		// U and hex digits, with a + between (the name char-name answers for a character
+		// with no other) or without; K = the first digit
 		getLocal(w, START);
-		w.write(Instruction.I32_LOAD16_U, 0x00, 0x00);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x01);
+		i32(w, '+');
+		w.write(Instruction.I32_EQ);
+		i32(w, 1);
+		w.write(Instruction.I32_ADD);
+		setLocal(w, K);
+		getLocal(w, K);
+		getLocal(w, B0);
+		w.write(Instruction.I32_LT_S);
+		getLocal(w, START);
+		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
 		i32(w, 0x20);
 		w.write(Instruction.I32_OR);
-		i32(w, 'u' | '+' << 8);
+		i32(w, 'u');
 		w.write(Instruction.I32_EQ);
 		w.write(Instruction.I32_AND);
 		ifVoid(w);
 		i32(w, 0);
 		setLocal(w, FIRST);
-		i32(w, 2);
-		setLocal(w, K);
 		block(w);
 		loop(w);
 		getLocal(w, K);
@@ -4805,11 +4811,9 @@ final class WasmReadRuntimeBuilder {
 		setLocal(w, IDX);
 		getLocal(w, IDX);
 		i32(w, 10);
-		w.write(Instruction.I32_LT_U);
-		getLocal(w, IDX);
-		i32(w, 15);
+		w.write(Instruction.I32_SUB);
+		i32(w, 5);
 		w.write(Instruction.I32_GT_U);
-		w.write(Instruction.I32_OR);
 		brIf(w, 3); // no hex digit
 		end(w);
 		getLocal(w, FIRST);
@@ -4865,12 +4869,7 @@ final class WasmReadRuntimeBuilder {
 		i32(w, 32);
 		w.write(Instruction.I32_LE_S);
 		brIf(w, 1);
-		for (char stop : new char[] { '(', ')', '\'', '"', ';', ',', '`' }) {
-			getLocal(w, BYTE);
-			i32(w, stop);
-			w.write(Instruction.I32_EQ);
-			brIf(w, 1);
-		}
+		emitStopAtTerminator(w, BYTE);
 		advanceCursor(w);
 		br(w, 0);
 		end(w); // loop

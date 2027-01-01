@@ -10,13 +10,13 @@ When `sequence` is a string, the bounded slice is written as characters (like `w
 (with-output-to-string (s) (write-sequence "abcd" s :start 1 :end 3)) ; => "bc"
 ```
 
-A string stream takes characters from any sequence, a general vector or a list of characters included:
+A character in any other sequence, a general vector or a list, is written as a character too. A string stream takes characters alone:
 
 ```lisp
 (with-output-to-string (s) (write-sequence (list #\a #\b #\c) s :end 2)) ; => "ab"
 ```
 
-When `sequence` is a one-dimensional array of integers between 0 and 255, it expands into a `write-byte` loop, so it requires a stream opened with `:direction :output :element-type '(unsigned-byte 8)`.
+An integer between 0 and 255 goes out as by `write-byte`, so a sequence of them requires a stream opened with `:direction :output :element-type '(unsigned-byte 8)`.
 
 Because it touches the filesystem, `write-sequence` is shown here statically rather than as a runnable example:
 

@@ -311,7 +311,9 @@ After `LoadInliner.inline`, folds load-time pathname calls (`system-source-direc
   **chunked at 20k Java chars** under the **JVM 65535-byte string ceiling**. `:element-type`
   SUPPRESSES it, and so does a BODY that hands the variable to an operator taking a file's stream
   (`asksForTheFile`: `file-length`, `truename`, ...), which a string stream answers with a type-error. A
-  stream a called function asks is not seen. Pin: `LoadInlinerTest#bundlesLiteralUtf8WithOpenFile`.
+  stream a called function asks is not seen. A relative path is bundled only where the program cannot
+  rebind `*default-pathname-defaults*` (`.kb/pathnames.md`). Pin:
+  `LoadInlinerTest#bundlesLiteralUtf8WithOpenFile`.
 - **A path the program opens for OUTPUT is never bundled** (`collectWrittenPaths` pre-pass): stale data
   fails SILENTLY. Pins: `LoadInlinerTest#doesNotBundleAFileTheProgramItselfWrites`, ci-spec
   `open-if-exists-append-keeps-the-existing-content`.
@@ -741,6 +743,28 @@ Every entry loads VERBATIM upstream sources unless a substitution is named. `Asd
 hosts the four-backend E2Es and needs a VENDORED tree per system; a library living only in the
 Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a `.asd`).
 
+- **Probed 2027-01-01** (dist 2026-01-01; `(ql:quickload NAME)` and about ten lines of use, the output
+  against SBCL 2.2.9's; what a probe found is pinned in ci-spec, no library by itself):
+  - As SBCL on all four: 1am, 3bmd, 3d-vectors, access, array-utils, arrow-macros, binding-arrows,
+    bit-smasher, caveman2, check-it, cl-algebraic-data-type, cl-annot, cl-ansi-text, cl-ascii-table,
+    cl-conspack, cl-cont, cl-csv, cl-date-time-parser, cl-difflib, cl-dot, cl-heap, cl-interpol, cl-jpeg,
+    cl-mock, cl-pdf, cl-punch, cl-qrencode, cl-slug, cl-strings, cl-unification, clingon, clsql,
+    collectors, command-line-arguments, common-doc, contextl, cxml, defstar, drakma, fare-quasiquote,
+    fiasco, function-cache, group-by, in-nomine, infix-math, jsown, kmrcl, lass, lisp-unit, log4cl,
+    lquery, map-bind, metabang-bind, mk-string-metrics, num-utils, optima, parenscript, plump,
+    random-state, s-xml, snooze, st-json, string-case, sycamore, symbol-munger, trivia,
+    trivial-backtrace, trivial-benchmark, trivial-timeout, trivial-types, unix-opts, uuid,
+    websocket-driver, xmls, yacc, zpng.
+  - The same but for a time, an object's address, SBCL's line wrapping or the one float type: html-template,
+    hu.dwim.def, hu.dwim.stefil, ieee-floats, jonathan, lisp-unit2, parachute, parse-float, prove, puri,
+    shasht, yason. cl-jpeg times two quantizers while it compiles and keeps the faster, so its bytes may
+    be SBCL's other ones.
+  - Interpreter and JVM: chanl, lparallel, sento, verbose (threads), lisp-binary (`ffi:`), osicat (cffi);
+    xpath's wasm was not run (its compile takes 7 minutes of CPU).
+  - Interpreter: cl-markup, djula, fiveam ([eval-runtime.md](eval-runtime.md), "Not carried"), stefil
+    (its `.asd` defines a package its sources use), generic-cl (not compiled; loads in 135 s).
+  - hunchentoot and easy-routes load and compile for the JVM; serving stops at `wait-for-input` on a
+    listener ([tcp-sockets.md](tcp-sockets.md)).
 - **cl-unification** (cache, all four, as SBCL 2.2.9). Needed a component type spelled as the class
   symbol. Pin: `AsdfMetaobjectsE2eTest`'s `meta-demo-tree` (`(tree-asd "sub")`).
 - **40ants-doc** (cache, interpreter, as SBCL). Compile paths stop in serapeum.

@@ -8,13 +8,7 @@ one such call, and answering either from the generator below is a security regre
 Java subset's `SecureRandom.nextBytes` draws through the first (`%java-random-fill`), its
 other draws and `UUID.randomUUID()` through the second ([java-frontend.md](java-frontend.md),
 "java.security and javax.crypto" and "`java.util.UUID`"). Two `%random-long` against sixteen
-`%random-byte`, a UUID: 71 B of P1 less, 0.43 against 2.9 us (2026-12-26, wasmtime). A
-random-state is a value of the slot-less fixed
-`LispLayout.RANDOM_STATE` layout
-(2026-11-05; `make-random-state` used to answer `nil`, which `(check-type s random-state)` refused and
-`null` accepted), carrying no generator: `make-random-state` and `random-state-p` are prelude defuns,
-`*random-state*` starts as one, and `random`'s optional state argument is normalized away
-(`expandRandomWithState`), so `(make-random-state nil)` does not replay its original's draws.
+`%random-byte`, a UUID: 71 B of P1 less, 0.43 against 2.9 us (2026-12-26, wasmtime).
 
 | backend | generator | seed |
 | --- | --- | --- |
@@ -58,8 +52,27 @@ random-state is a value of the slot-less fixed
   (`.kb/emitted-output-determinism.md`); a program that never draws emits no seeding and no
   `random_get` import; `(random 1)` is 0 everywhere; limit type decides result type.
 
+## Random-states
+- A random-state is a value of the fixed `LispLayout.RANDOM_STATE` layout whose one cell holds
+  the seed of its next draw, nil before the first: nothing asks for a seed a program does not
+  use. The cell has no slot name: every module that reads would hold the name (+12 bytes).
+- `(random n s)` is the prelude's `(%random-in n s)`: `(%random-from limit seed)` answers
+  `(draw . next-seed)`. On wasm that is the module's own generator run from the seed, with
+  `RANDOM_STATE_ADDR` set aside meanwhile (`WasmRandomCompiler.compileFrom`); a nil seed is a
+  draw of that generator, so the host's entropy, `--host-random` and `__ronto_seed_random` all
+  reach a state. `ThreadLocalRandom` takes no seed, so the interpreter and the JVM run
+  L'Ecuyer's combined generator in Lisp (`LispMacroExpander.expandRandomFrom`; CACM 31(6),
+  1988). On wasm, a program drawing integers, a bignum and a float from a state and its copy
+  is 3,913 bytes (2,350 gzip) at `--optimize=size`, with the generator in Lisp 6,883 (3,739).
+- **A `random` without a state draws from `*random-state*` only where the program can tell**:
+  it names the variable, or `make-random-state` can copy it (every mention but a literal
+  `(make-random-state t)`, `LispPreludeLibrary`'s variant). Every other program keeps the
+  native draw and its bytes. The interpreter decides by the value: an unseeded
+  `*random-state*` draws natively.
+- `(random 10 s)` beside `(make-random-state t)`: 1,215 bytes (826 gzip) at `--optimize=size`.
+
 ## Tests
-ci-spec `random-deterministic-properties`; `WasmLispCompilerIntegrationTest`'s four `noWasi*` /
+ci-spec `random-deterministic-properties` (the states too); `WasmLispCompilerIntegrationTest`'s four `noWasi*` /
 `aWasiBuildDrawsFromTheInModuleGenerator...` cases;
 `WasmImportCompilerTest#underHostRandomTheEntropyApiReachesTheHostAndAnUnusedImportIsStillShaken`;
 `LispEvaluatorTest` / `JvmLispCompilerTest` `random` cases. The bignum draw: ci-spec

@@ -10,13 +10,13 @@
 (with-output-to-string (s) (write-sequence "abcd" s :start 1 :end 3)) ; => "bc"
 ```
 
-文字列ストリームは、一般ベクタや文字のリストを含むあらゆるシーケンスから文字を受け取ります。
+一般ベクタやリストなど、ほかのシーケンスの中の文字も文字として書き込まれます。文字列ストリームが受け取るのは文字だけです。
 
 ```lisp
 (with-output-to-string (s) (write-sequence (list #\a #\b #\c) s :end 2)) ; => "ab"
 ```
 
-`sequence` が 0 から 255 の整数からなる 1 次元配列の場合は `write-byte` のループに展開されるため、`:direction :output :element-type '(unsigned-byte 8)` で開いたストリームが必要です。
+0 から 255 の整数は `write-byte` と同じように書き出されるため、整数のシーケンスには `:direction :output :element-type '(unsigned-byte 8)` で開いたストリームが必要です。
 
 ファイルシステムに触れるため、`write-sequence` はここでは実行可能な例ではなく静的に示します。
 

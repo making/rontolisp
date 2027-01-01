@@ -322,7 +322,7 @@ page.
 | `isqrt` | `(isqrt 17)` | `4` (integer square root, floor of the real root) |
 | `expt` | `(expt 2 10)`, `(expt 2.0 3)` | `1024`, `8.0` |
 | `random` | `(random 100)`, `(random 1.0)` | a value in `[0, 100)` / `[0.0, 1.0)` (the result type follows the limit; `(random 1)` is always `0`). every backend draws from a generator inside the program (`ThreadLocalRandom` on the interpreter and JVM, a built-in generator on WASM), seeded once per run from the host's entropy where there is a host — WASI `random_get` in Preview 1 mode, `wasi:random@0.3.0` in `--component` mode — so the sequence differs each run |
-| `make-random-state` | `(make-random-state t)` | a fresh random-state, which carries no generator; `random` accepts and ignores an optional state argument, so the store-and-pass-back seeding idiom works |
+| `make-random-state` | `(make-random-state t)` | a fresh random-state: newly seeded for `t`, else a copy of the given state (by default `*random-state*`), which repeats its draws. `random` takes a state as its second argument |
 | `random-state-p` | `(random-state-p *random-state*)` | True for a random-state |
 | `get-universal-time` | `(get-universal-time)` | seconds since 1900-01-01 GMT, as an integer on every backend (WASM reads the real host clock in Preview 1, `wasi:clocks@0.3.0` in `--component` mode) |
 | `encode-universal-time` | `(encode-universal-time 0 0 0 1 1 1970 0)` | `2208988800` -- decoded components to universal time; a missing time zone is the local zone, daylight saving time included |
@@ -332,7 +332,7 @@ page.
 | `get-internal-run-time` | `(get-internal-run-time)` | consumed run time in milliseconds (integer on every backend) |
 | `sleep` | `(sleep 0.5)` | block for a non-negative number of seconds and return `nil` (no CPU spent on any backend; `--no-wasi` signals) |
 | `lisp-implementation-type` `lisp-implementation-version` `software-type` `software-version` `machine-type` `machine-version` `machine-instance` `short-site-name` `long-site-name` | `(lisp-implementation-type)` | `"rontolisp"` — the environment enquiry constants: the version is the build's, `software-type` is `"Unix"`, `machine-type` is the ABI targeted (`"JVM"` / `"WASM32"`), and everything rontolisp cannot know is `nil` |
-| `user-homedir-pathname` | `(user-homedir-pathname)` | The `HOME` directory as a DIRECTORY pathname (trailing separator), or `nil` when the variable is unset |
+| `user-homedir-pathname` | `(user-homedir-pathname)` | The `HOME` directory as a DIRECTORY pathname (trailing separator), or `#P"/"` when the variable is unset |
 | `invoke-debugger` | `(invoke-debugger c)` | Signals the condition and never returns -- no backend has a debugger to enter |
 | `compile-file` `compile-file-pathname` | `(compile-file "x.lisp")` | Exist and signal: a rontolisp program is compiled whole (no fasl, no pathname naming one) |
 | [`room`](room.md) | `(room)` | Print one line of memory information to `*standard-output*` and return `nil` |

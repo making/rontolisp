@@ -1788,6 +1788,33 @@ class WasmLispCompilerTest {
 	}
 
 	@Test
+	void aJavaObjectsNumberAndAStringsHashHoldNoRunTimeOfTables() {
+		// java.lisp keeps the number an object is printed with in an eq table: a program
+		// that makes no other holds no run time of one for it. One that hashes by
+		// identity anyway keeps the numbers there, as do one that asks the number of what
+		// has no slot and one whose numbers a start-up image began
+		// (macro/JavaIdentitySlots).
+		String asked = "(print (rontolisp::%java-identity-number #'print))";
+		int held = compileForSize(asked).length;
+		for (String beside : List.of("(print (gethash 1 (make-hash-table :test 'eq)))",
+				"(print (rontolisp::%java-identity-hash-code \"a\"))",
+				"(setq rontolisp::%java-identity-count 12345)")) {
+			assertThat(compileForSize(asked + beside).length).as(beside).isGreaterThan(held + 4000);
+		}
+		// a string's hash is what places a table's key: of a string alone in a module
+		// that asks a table it never makes, as the run time does of an array's class
+		String asks = """
+				(defun held (key table) (gethash key table))
+				(defvar *values* (list 1 2.5 #\\a (vector 1 2) 3))
+				(print (%string-hash "a"))
+				(print (ignore-errors (held (nth 2 *values*) (nth 4 *values*))))
+				""";
+		String makes = asks.replace("3))\n(print", "(make-hash-table :test 'equal)))\n(print");
+		assertThat(makes).isNotEqualTo(asks);
+		assertThat(compileForSize(makes).length).isGreaterThan(compileForSize(asks).length + 200);
+	}
+
+	@Test
 	void aTopLevelFormThatIsNothingButAConstantEmitsNothing() {
 		// _start drops what a top-level form returns, so a form that only produces a
 		// value has nothing to emit -- and the module has to be BYTE-identical to the one

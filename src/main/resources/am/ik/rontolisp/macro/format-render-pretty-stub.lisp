@@ -6,16 +6,16 @@
 ;;; logical block is its prefix, body and suffix on one line, ~:@_ a newline,
 ;;; and ~_, ~I and ~:T nothing.
 
-(defun %fmt-render (ctrl args) (%fmt-render-raw ctrl args))
+(defun %fmt-render (ctrl args) (%fmt-render-raw ctrl args ""))
 
 (defun %fmt-render-to (ctrl args destination)
   (declare (ignore destination))
-  (%fmt-render-raw ctrl args))
+  (%fmt-render-raw ctrl args ""))
 
 ;;; The function formatter makes: renders CTRL over ARGS to STREAM and answers the
 ;;; arguments it did not consume.
 (defun %fmt-apply (stream ctrl args)
-  (let ((r (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0)))
+  (let ((r (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0 "")))
     (write-string (nth 0 r) stream)
     (nthcdr (nth 1 r) args)))
 
@@ -38,15 +38,15 @@
          ;; Without @ the block's arguments are the elements of ONE argument.
          (items (if at all (%fmt-args (%fmt-arg all i #\<))))
          (start (if at i 0))
-         (r (%fmt-run ctrl (nth 0 body) (nth 1 body) items start))
          ;; A ~:< block's prefix and suffix default to "(" and ")".
-         (prefix
-          (if pre
-              (nth 0 (%fmt-run ctrl (nth 0 pre) (nth 1 pre) items start))
-              (if colon "(" "")))
-         (suffix
-          (if suf
-              (nth 0 (%fmt-run ctrl (nth 0 suf) (nth 1 suf) items start))
-              (if colon ")" ""))))
-    (list (%fmt-cat (%fmt-cat (%fmt-cat out prefix) (nth 0 r)) suffix) after
-          (if at (nth 1 r) (+ i 1)) nil)))
+         (opened
+          (cond
+           (pre (nth 0 (%fmt-run ctrl (nth 0 pre) (nth 1 pre) items start out)))
+           (colon (%fmt-cat out "("))
+           (t out)))
+         (r (%fmt-run ctrl (nth 0 body) (nth 1 body) items start opened))
+         (text (nth 0 r)))
+    (list (cond (suf (nth 0
+                      (%fmt-run ctrl (nth 0 suf) (nth 1 suf) items start text)))
+                (colon (%fmt-cat text ")"))
+                (t text)) after (if at (nth 1 r) (+ i 1)) nil)))

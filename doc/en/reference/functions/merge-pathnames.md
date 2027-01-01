@@ -20,6 +20,27 @@ them -- are filled one at a time, each from `defaults` when `pathname` lacks it:
 Omitting `defaults` merges against `*default-pathname-defaults*`, initially
 `#P""`, which leaves `pathname` unchanged.
 
+Every operator that takes the path of a file merges it that way before it acts:
+[`open`](open.md), [`with-open-file`](../macros/with-open-file.md), [`load`](load.md),
+[`probe-file`](probe-file.md), [`truename`](truename.md), [`directory`](directory.md),
+[`file-write-date`](file-write-date.md), [`delete-file`](delete-file.md),
+[`rename-file`](rename-file.md), [`ensure-directories-exist`](ensure-directories-exist.md)
+and the `uiop` functions built on them. Binding the variable to a directory therefore
+makes relative names name the files there:
+
+```console
+(let ((*default-pathname-defaults* #P"/var/app/"))
+  (with-open-file (s "app.log")
+    (read-line s)))   ; reads /var/app/app.log
+```
+
+A file stream passed as a path is not merged: its path was when the file was opened.
+The file functions of the other languages a program loads take a relative path from the
+working directory, whatever the variable holds, except Scheme's `file-exists?`, which
+merges. In compiled output the operators merge when the program itself binds or sets the
+variable or quotes its name; a binding that only a file loaded at run time, or text the
+program reads and evaluates, contains does not reach them.
+
 This is how a library names a file relative to a directory it computed earlier
 -- a data file next to its own sources, say. `uiop:merge-pathnames*` is the
 ASDF/UIOP spelling of the same merge.

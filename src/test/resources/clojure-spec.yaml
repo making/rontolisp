@@ -30,8 +30,9 @@ cases:
     # parameter named fn, when or -> is called, never defined through; a defn of
     # a core name (deref) replaces the core verb from there on, like the oracle's
     # form-by-form compile, at the head of a top-level datum too (extend). The special
-    # forms never shadow: do and if stay the specials. Oracle-identical (clj 1.12.6,
-    # 2026-10-13).
+    # forms never shadow: do and if stay the specials. A local named like a var is
+    # apart from it: what defines, redefines or reads the var in the local's scope
+    # reaches the var. Oracle-identical (clj 1.12.6, 2026-10-13).
     source: |
       (println ((fn [f] (f 20 1)) (fn [a b] (+ a b))))
       (println ((fn [myfn] (myfn 1 2 3)) (fn [a b c] (+ a b c))))
@@ -49,6 +50,11 @@ cases:
       (defn extend [x] (println :own x))
       (extend 1)
       (in-ns 'user)
+      (defn sh-f [x] [:f x])
+      (defn sh-g [x] [:g (sh-f x)])
+      (println (let [sh-f 5] (with-redefs [user/sh-f (fn [x] [:shadow x sh-f])] (sh-g 1))) (sh-g 1))
+      (defn sh-save [sh-v] (def sh-v sh-v) [sh-v (inc user/sh-v)])
+      (println (sh-save 1) (let [sh-v 5] (intern 'user 'sh-v 7) [sh-v user/sh-v @#'sh-v]))
     expected: |
       21
       6
@@ -61,6 +67,8 @@ cases:
       (5)
       3
       :own 1
+      [:g [:shadow 1 5]] [:g [:f 1]]
+      [1 2] [5 7 7]
   - name: defn-with-docstring-and-variadic-rest
     source: |
       (defn vrest "a docstring" [x & xs] xs)
@@ -2426,7 +2434,9 @@ cases:
     # defmulti is a method table plus a dispatcher defun; defmethod stores,
     # remove-method drops, get-method reads (past a miss, the default's method,
     # like the oracle's MultiFn.getMethod), and a miss falls back to the
-    # default dispatch value (:default without an option) or signals.
+    # default dispatch value (:default without an option) or signals. What the
+    # dispatch expression answers is taken once, where the defmulti runs, so a later
+    # root of a name it reads dispatches nothing (clj 1.12.6).
     source: |
       (defmulti m05 :shape)
       (defmethod m05 :circle [m] 1)
@@ -2446,6 +2456,20 @@ cases:
       (remove-method m05 :circle)
       (println (= (get-method m05 :circle) (get-method m05 :default)))
       (println (m05 {:shape :circle}))
+      (defmulti m05d (let [n (atom 0)] (fn [_] (swap! n inc))))
+      (defmethod m05d 1 [_] :one)
+      (defmethod m05d 2 [_] :two)
+      (println (m05d 0) (m05d 0))
+      (def m05-by :shape)
+      (defmulti m05e m05-by)
+      (defmethod m05e :circle [_] :by-shape)
+      (defmethod m05e :default [_] :default)
+      (def m05-by :other)
+      (defn m05-of [m] (:shape m))
+      (defmulti m05f m05-of)
+      (defmethod m05f :circle [_] :by-shape)
+      (defmethod m05f :default [_] :default)
+      (println (m05e {:shape :circle}) (with-redefs [m05-of :other] (m05f {:shape :circle})))
     expected: |
       1
       2
@@ -2456,6 +2480,8 @@ cases:
       1
       true
       0
+      :one :two
+      :by-shape :by-shape
   - name: defmethod-takes-every-fn-shape
     # Oracle clj 1.12.6.1673: defmethod's tail is fn's, so several arities, a name
     # before them (visible in the body for recursion) and a & rest arity beside a
@@ -2813,7 +2839,8 @@ cases:
     # A nil method answers a true nil dispatch value only: identity dispatch on
     # a literal :nil keyword falls past it to the :nil method or the default,
     # while a bare class dispatch still answers the nil method for nil (and the
-    # default for :nil, whose class is Keyword). Oracle: clj 1.12.6.1673.
+    # default for :nil, whose class is Keyword); in a dispatch vector too. Oracle: clj
+    # 1.12.6.1673.
     source: |
       (defmulti id-mm identity)
       (defmethod id-mm nil [_] "was-nil")
@@ -2834,6 +2861,11 @@ cases:
       (println (by-class :nil))
       (println ((get-method both nil) nil))
       (println ((get-method both :nil) :nil))
+      (defmulti in-vector (fn [x] [x [(class x)]]))
+      (defmethod in-vector [nil [nil]] [_] "was-nil")
+      (defmethod in-vector [:nil [clojure.lang.Keyword]] [_] "was-kw")
+      (defmethod in-vector :default [_] "dflt")
+      (println (in-vector nil) (in-vector :nil) (in-vector 1))
     expected: |
       was-nil
       dflt
@@ -2844,6 +2876,7 @@ cases:
       dflt
       was-nil
       was-kw
+      was-nil was-kw dflt
   - name: wrapped-class-dispatch-still-hits-the-nil-method
     # A `class` call wrapped in another function answers nil itself for nil (like
     # the bare dispatch and the oracle), so the nil method answers it while a
@@ -10393,8 +10426,8 @@ cases:
     # update, comp, partial, complement and a regex replace take a set, map or
     # keyword like any function; the runtime workers funcall, so the IFn wrap of
     # such a value sits at the call site (a program passing only real functions
-    # carries no dispatcher). The oracle (clj 1.12.6.1673, 2026-10-03) prints
-    # exactly these lines.
+    # carries no dispatcher). A literal's elements are evaluated once, where it
+    # stands. The oracle (clj 1.12.6.1673, 2026-10-03) prints exactly these lines.
     source: |
       (def ifn-s #{1 3})
       (def ifn-m {1 :one 2 :two})
@@ -10408,6 +10441,9 @@ cases:
       (println (clojure.string/replace "abc" #"b" {"b" "X"}) (let [r {"b" "Y"}] (clojure.string/replace "abc" #"b" r)))
       (let [g inc h ifn-s xf (map inc)] (println (map g [1]) (map h [1 2]) (update {:a 1} :a g) (into [] xf [1 2]) (transduce xf + [1 2])))
       (println (apply map [ifn-s [1 2]]) (apply filter [ifn-s [1 2 3]]) (apply mapv [ifn-m [1]]) (apply transduce [(map ifn-m) conj [1]]))
+      (let [n (atom 0)] (println (map #{(swap! n inc) 3} [1 2 3]) (map {(swap! n inc) :two} [2 3]) (map [(swap! n inc)] [0 0]) @n))
+      (def ^:dynamic *ifn-x* 0)
+      (println (binding [*ifn-x* 1] (map #{*ifn-x*} [0 1])))
     expected: |
       (1 nil 3) (:one :two) (1 nil) (:one :two) (1 nil)
       (1 3) [1] [:two] (7 8) (1 :one)
@@ -10418,6 +10454,8 @@ cases:
       aXc aYc
       (2) (1 nil) {:a 2} [2 3] 5
       (1 nil) (1 3) [:one] [:one]
+      (1 nil 3) (:two nil) (3 3) 3
+      (nil 1)
   - name: a-symbol-as-a-function-looks-itself-up-like-a-keyword
     # Oracle clj 1.12.6.1673 prints the same. A symbol is an IFn: a set answers
     # the member, a map/sorted map the value, anything else the default; in call
@@ -11016,8 +11054,8 @@ cases:
     # unbound vars -- deref and the name answer the unbound root (truthy, str "Unbound: #'v",
     # ifn? but not fn?, like Var$Unbound), calling it signals, bound? is false until a definition binds it, defonce binds it. A
     # value-less def or declare leaves a bound root alone; declare adds :declared to the
-    # metadata and a ^:dynamic declare rebinds. The root prints #<Unbound: #'v> (the
-    # oracle's #object carries a hash).
+    # metadata and a ^:dynamic declare rebinds, for a function called there too. The root
+    # prints #<Unbound: #'v> (the oracle's #object carries a hash).
     source: |
       (declare ub-y)
       (def ub-v #'ub-y)
@@ -11044,8 +11082,9 @@ cases:
       (defn ub-f [x] (* x 2))
       (prn (bound? #'ub-m #'ub-g #'ub-f) (ub-g 4))
       (declare ^:dynamic *ub-d*)
+      (defn ub-rd [] *ub-d*)
       (prn (bound? #'*ub-d*) (thread-bound? #'*ub-d*))
-      (binding [*ub-d* 2] (prn *ub-d* (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
+      (binding [*ub-d* 2] (prn *ub-d* (ub-rd) (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
       (def ^:dynamic *ub-e*)
       (prn (bound? #'*ub-e*))
       (binding [*ub-e* 3] (prn *ub-e* (bound? #'*ub-e*)))
@@ -11062,7 +11101,7 @@ cases:
       true 7 nil
       true 8
       false false
-      2 true true
+      2 2 true true
       false
       3 true
       false "Unbound: #'reading/*ub-e*"

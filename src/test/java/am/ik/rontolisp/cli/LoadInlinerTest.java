@@ -1159,11 +1159,23 @@ class LoadInlinerTest {
 			.startsWith("(WITH-INPUT-FROM-STRING (IN \"hello world\n\")");
 		// A string stream has no file: a body that asks the stream for its own keeps the
 		// with-open-file.
-		for (String query : List.of("(file-length in)", "(cl:file-length in)", "(truename in)",
+		for (String query : List.of("(file-length in)", "(cl:file-length in)", "(truename in)", "(file-author in)",
+				"(wild-pathname-p in)", "(pathname-name in)", "(merge-pathnames in)",
 				"(let ((n (file-length in))) (read-line in nil n))")) {
 			String asked = "(with-open-file (in \"" + dataFile.toAbsolutePath() + "\") " + query + ")";
 			assertThat(LoadInliner.inline(LispReader.readAllFromString(asked), loaderOf(Map.of()))).singleElement()
 				.satisfies(form -> assertThat(form.print()).startsWith("(WITH-OPEN-FILE (IN "));
+		}
+		// A relative path is merged with *default-pathname-defaults* as the program runs:
+		// one that can give the variable a value opens the file then.
+		String relative = "(with-open-file (in \"pom.xml\") (read-line in))";
+		assertThat(inline(relative, Map.of())).singleElement()
+			.satisfies(form -> assertThat(form.print()).startsWith("(WITH-INPUT-FROM-STRING (IN "));
+		for (String given : List.of("(let ((*default-pathname-defaults* #P\"/d/\")) %s)",
+				"(defun f () (setq *default-pathname-defaults* #P\"/d/\")) %s",
+				"(uiop:with-pathname-defaults (#P\"/d/\") %s)")) {
+			assertThat(inline(given.formatted(relative), Map.of()).getLast().print()).as(given)
+				.contains("(WITH-OPEN-FILE (IN \"pom.xml\")");
 		}
 	}
 

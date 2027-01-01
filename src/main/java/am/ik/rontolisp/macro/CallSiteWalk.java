@@ -308,7 +308,8 @@ public final class CallSiteWalk {
 					LispNames.DO_ALL_SYMBOLS, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM,
 					LispNames.WITH_OUTPUT_TO_STRING, LispNames.WITH_INPUT_FROM_STRING, LispNames.WITH_SIMPLE_RESTART,
 					LispNames.PPRINT_LOGICAL_BLOCK, LispNames.USOCKET_WITH_CONNECTED_SOCKET_QUALIFIED,
-					LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED, LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED ->
+					LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED, LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED,
+					LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED ->
 				specThenWalk(cons, parts, 1, rewriter);
 			// (with-client-socket (socket stream host port ...) body...)
 			case LispNames.USOCKET_WITH_CLIENT_SOCKET_QUALIFIED -> specThenWalk(cons, parts, 2, rewriter);

@@ -2,7 +2,9 @@ package am.ik.rontolisp.compiler;
 
 import java.util.List;
 
+import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +50,19 @@ class SequenceIoNarrowingTest {
 				(read-sequence (make-array 8 :element-type '(unsigned-byte 8)) *standard-input*)
 				""");
 		assertThat(result).doesNotContain("(READ-SEQUENCE ").doesNotContain("(READ-CHAR ").contains("(READ-BYTE ");
+		// A the that says it is one needs no proof: the expansion itself reads it, for a
+		// parameter of a function too.
+		List<LispVal> declared = LispReader.readAllFromString("""
+				(read-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) s :end n)
+				(write-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) s :end n)
+				""");
+		assertThat(LispMacroExpander.expandReadSequence((LispCons) declared.get(0)).print())
+			.doesNotContain("(READ-CHAR ")
+			.contains("(READ-BYTE ");
+		assertThat(LispMacroExpander.expandWriteSequence((LispCons) declared.get(1)).print())
+			.doesNotContain("(WRITE-STRING ")
+			.doesNotContain("(WRITE-CHAR ")
+			.contains("(WRITE-BYTE ");
 	}
 
 	@Test

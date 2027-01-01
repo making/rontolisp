@@ -91,14 +91,24 @@ Predicates answer `T`-or-false, as calls and as values, so `(map odd? [1 2])` pr
 `(true false)`. Every core verb also names a function value checking the oracle's arities
 unless its row says otherwise.
 
-## Locals named like a special
+## Locals named like a var of `user`
 
-A local is lexical in the oracle, but one spelled like a `^:dynamic` var of `user` would lower
-to that var's special and bind it dynamically. `localSym` renames such a local `c%name%local`
-at every binding site (`binding` keeps the var's symbol). The colliding names
-(`shadowedSpecials`): `*out*`/`*in*`/`*agent*` plus every `^:dynamic` var of `user` the
-pre-scan finds at any depth, since the proclamation is program-wide. Only a colliding local is
-renamed, so a program without one lowers byte-identically; a namespaced var never collides.
+A var of `user` and a local of its name mangle to one symbol, `c%name` (a namespaced var never
+collides), so `localSym` renames the local `c%name%local` at every binding site where the two
+meet (`shadowedSpecials`); any other program lowers byte-identically.
+
+- A special (`*out*`/`*in*`/`*agent*`, and every `^:dynamic` var of `user` the pre-scan finds at
+  any depth, since the proclamation is program-wide): its local would bind it dynamically.
+- A var a form defines, redefines or reads where the local stands (`(defn f [x] (def x x))`,
+  `user/x`, `#'x`, `with-redefs`): the form would store into or read the local. The site notes the
+  name (`ClojureLowering.cellSym`, `shadowedCells`) and the program lowers again; no scan, since a
+  macro may expand to the form. Name a var's cell through `cellSym` wherever locals may stand.
+- What lowers after the program ran (a session, a form lowered at run time) cannot lower again
+  and renames every local.
+
+Pins: clojure-spec `a-local-named-like-a-dynamic-var-stays-lexical`,
+`locals-and-definitions-shadow-lowering-rows-but-not-specials`;
+`ClojureSessionTest#aLaterBufferAltersTheRootOfAVarAnEarlierOneDefined`.
 
 ## The lowering table
 
@@ -154,7 +164,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `binding` / `set!` | `let*` of specials plus a depth counter | "State" |
 | `with-precision` | `let*` rebinding `*math-context*` | "Decimals"; pin `with-precision-binds-math-context-around-an-exact-body` |
 | `tap>` `add-tap` `remove-tap` | `%clojure-tap-*` (`ClojureTapLowering`) | host: the bounded queue is drained by one thread that ends at the empty take, not the oracle's daemon blocked on `take`: nothing polls, and the browser interpreter's synchronous `make-thread` delivers inside `tap>` instead of looping forever. Wasm delivers synchronously (`ClojureLibrary.HOST_ARMS_WITHOUT_HOST`), so no queue or thread reaches a module. Pins `taps-receive-every-tapped-value`, `a-full-tap-queue-answers-false` (host legs) |
-| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`). Trap: a seeded var's `declare` looks like a second one, and without its `special` proclamation a `binding` is lexical: proclaimed where `repointsRoots` (`seededDynamicVars`), still missing in what a compiler takes and a closed program |
+| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`). Trap: a seeded var's first `declare` looks like a second one, and without its `special` proclamation a `binding` is lexical: `ClojureLowering.proclaimsDynamic` tells them apart (pin `unbound-vars-answer-the-unbound-root`) |
 | `with-local-vars` | a fresh cell per name | "State"; pin `with-local-vars-binds-fresh-var-cells` |
 | `with-open` | `let*` plus `unwind-protect` closing in reverse | |
 | `with-out-str` | `let*` rebinding `*standard-output*` to `make-string-output-stream` | never a literal `with-output-to-string`: it flips a WASM module into EH mode |
@@ -285,8 +295,7 @@ page lacks.
 - Kept though the oracle refuses them: an unquoted vector libspec in a bare `require`; an odd
   trailing `cond` arm.
 - The page alone lists the rest, work items unless a section gives the reason: "Decimals"
-  (in-range `N` literals), "Laziness", "Locals named like a special", "Catching", "Sorted
-  collections", "Structural keys".
+  (in-range `N` literals), "Laziness", "Catching", "Sorted collections", "Structural keys".
 
 ## Exceptions
 
@@ -3251,6 +3260,9 @@ function replacement.
 - Kept on the dispatcher: `test` (the `:test` metadata value) and a `defn` parameter used as a
   function anywhere; `update` keeps the structural keys `get` needs. A program passing only
   real functions sheds the dispatcher.
+- A collection literal as a function is a lambda reading it, its constant elements inside; an
+  element a form computes or a var holds is bound outside, evaluated once where the literal
+  stands (`ClojureSeqLowering.collectionValue`).
 - A named `fn` reads its own name as the function in value position too (the `labels` cell),
   so a macro's gensym-named self-passing fn (core.unify's) recurses; any other bare `#:...`
   symbol lowers to itself. Pin: clojure-spec `a-gensym-fn-name-reads-its-function-as-a-value`.
@@ -3263,7 +3275,8 @@ function replacement.
 - `defmulti`: a method table, a default, a prefers table and an `Object` slot plus a rest-args
   dispatcher; `defmethod`'s tail is `fn`'s, like the oracle's. `dispatchKeyForm` keys a method: a
   class spelling by the keyword `class` answers, `nil` by the `(:C%NIL)` marker the dispatcher maps
-  a true nil to (no table keys on nil; a literal `:nil` keeps its row). A class no keyword stands
+  a true nil to (no table keys on nil; a literal `:nil` keeps its row), while a nil inside a
+  dispatch vector is nil itself. A class no keyword stands
   for (`clojure.lang.ISeq`) keys its row by its class value, which a kind's keyword reaches only
   through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
@@ -3281,6 +3294,11 @@ function replacement.
   `#lowerTimeOnlyVerbsRefuseAtRunTimeAsValues` (both registries).
 - `:import`/`import` take a `[pkg A B]` vector like the list: the reader's `VECTOR` marker leading
   the items is skipped (`importSpecs`, as `referNames` does).
+- What the dispatch expression answers is held in a fifth global (`c%mm%dispatchfn`), evaluated
+  where the `defmulti` stands, like the oracle's; a form that does nothing and answers the same
+  function each time stays in the dispatcher (`ClojureDispatchLowering.evaluatesInPlace`: a
+  keyword, an `fn`, a closed program's function by name), so such a program is byte-identical to
+  one holding nothing. Pin: clojure-spec `multimethods-dispatch-over-a-table`.
 - A `defmulti` of a var holding a multimethod lowers to `nil`, like the oracle's (methods and
   default stay): `ClojureLowering.multimethods`, by var key, survives buffers and is cleared by
   every other definition, never by the pre-scan. Static, so a `defmulti` run repeatedly inside a
@@ -5018,9 +5036,9 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
     both `defn`ed and `def`ed reads whichever cell is bound (`rootInEitherCell`).
   - What the oracle reads once, where a form runs, may not be read per call through a re-pointed
     cell. Of some 80 captures (combinators, seqs, validators, watches, threads, host objects) only
-    a `defmulti`'s dispatch datum was: there it is evaluated at the definition and held
-    (`c%mm%dispatchfn`), and a class-calling function it calls is inlined only while the var holds
-    the root that definition left (`ClojureDispatchLowering.recordRoot`).
+    a `defmulti`'s dispatch datum was ("Dispatch": there a function's name is held too); a
+    class-calling function it calls is inlined only while the var holds the root that definition
+    left (`ClojureDispatchLowering.recordRoot`).
   - A call of a `def`'d function goes through the IFn dispatcher, since a store may leave a map
     there: 0.1-0.2 us more than the `funcall` a closed program keeps.
   - Pins: clojure-spec `an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars`;

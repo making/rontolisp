@@ -339,15 +339,11 @@
 ;;; accumulator counts as the start of a line.
 (defun %fmt-column (out)
   (declare (optimize (speed 1)))
-  (let ((i (length out)) (col 0) (done nil))
-    (declare (type (signed-byte 31) i col))
-    (while (and (> i 0) (not done))
-      (if (char= (char out (- i 1)) #\Newline)
-          (setq done t)
-          (progn
-            (setq col (+ col 1))
-            (setq i (- i 1)))))
-    col))
+  (let ((i (length out)))
+    (declare (type (signed-byte 31) i))
+    (while (and (> i 0) (not (char= (char out (- i 1)) #\Newline)))
+      (setq i (- i 1)))
+    (- (length out) i)))
 
 (defun %fmt-fresh-count-p (control i nonzero)
   (if (>= i (length control))
@@ -388,23 +384,24 @@
 ;;; Control string x argument list -> string. The entry points, %fmt-render,
 ;;; %fmt-render-to and %fmt-apply, are in format-render-pretty.lisp or its stub:
 ;;; a logical block's text is laid out where it is written.
-(defun %fmt-render-raw (ctrl args)
+(defun %fmt-render-raw (ctrl args out)
   (if (or (stringp ctrl) (functionp ctrl))
-      (nth 0 (%fmt-run ctrl 0 nil (%fmt-args args) 0))
-      (%princ-piece ctrl)))
+      (nth 0 (%fmt-run ctrl 0 nil (%fmt-args args) 0 out))
+      (%fmt-cat out (%princ-piece ctrl))))
 
 ;;; Renders ctrl[start, end), to its end for a nil end, with the argument cursor
-;;; at i. A function control (a formatter's, CLHS 22.2.1.3) writes the text to
-;;; the stream it is handed and answers the arguments it left.
+;;; at i, behind the text out, whose last line ~& and ~T measure. A function
+;;; control (a formatter's, CLHS 22.2.1.3) writes the text to the stream it is
+;;; handed and answers the arguments it left.
 ;;; Returns (list out i escaped).
-(defun %fmt-run (ctrl start end all i)
+(defun %fmt-run (ctrl start end all i out)
   (if (functionp ctrl)
       (let* ((s (make-string-output-stream))
              (left
               (apply (the rontolisp::%function ctrl) s (nthcdr i (nth 0 all)))))
-        (list (get-output-stream-string s)
+        (list (%fmt-cat out (get-output-stream-string s))
               (- (%fmt-count all) (if (listp left) (length left) 0)) nil))
-      (let ((n (if end end (length ctrl))) (st (list "" start i nil)))
+      (let ((n (if end end (length ctrl))) (st (list out start i nil)))
         (while (and (< (nth 1 st) n) (null (nth 3 st)))
           (setq st (%fmt-step ctrl n all st)))
         (list (nth 0 st) (nth 2 st) (nth 3 st)))))
@@ -436,34 +433,38 @@
            (%fmt-user-function ctrl end all out np idx colon at params))
           (t (%fmt-control ctrl end all out np idx params colon at d raw)))))
 
-(defun %fmt-value-directive-p (d)
-  (or (char= d #\a) (char= d #\s) (char= d #\w) (char= d #\d) (char= d #\x)
-      (char= d #\o) (char= d #\b) (char= d #\r) (char= d #\c) (char= d #\f)
-      (char= d #\e) (char= d #\g) (char= d #\$) (char= d #\p) (char= d #\?)))
+(defun %fmt-value-directive-p (d) (%fmt-one-of-p d "aswdxobrcfeg$p?"))
+
+(defun %fmt-one-of-p (d directives)
+  (declare (optimize (speed 1)))
+  (let ((i 0) (n (length directives)))
+    (declare (type (signed-byte 31) i n))
+    (while (and (< i n) (not (char= d (char directives i)))) (setq i (+ i 1)))
+    (< i n)))
 
 ;;; Directives that consume no argument (and the ones that only move the cursor).
 (defun %fmt-control (ctrl end all out pos i params colon at d raw)
-  (cond ((char= d #\~)
-         (list (%fmt-cat out (%fmt-float-repeat "~" (%fmt-int params 0 1))) pos
-               i nil))
-        ((char= d #\%)
-         (list (%fmt-cat out
-                (%fmt-float-repeat (string #\Newline) (%fmt-int params 0 1)))
-               pos i nil))
-        ((char= d #\|)
-         (list (%fmt-cat out
-                (%fmt-float-repeat (string #\Page) (%fmt-int params 0 1))) pos i
-               nil))
-        ((char= d #\Newline)
+  (cond ((char= d #\Newline)
          (list (if at (%fmt-cat out (string #\Newline)) out)
                (%fmt-skip-indent ctrl end pos colon) i nil))
         ((char= d #\*) (list out pos (%fmt-jump all i params colon at) nil))
         ((char= d #\^) (list out pos i (%fmt-escape all i params colon)))
-        ;; ~&, ~T, the conditional newline ~_ and the indentation ~I: what the
-        ;; layout of a logical block decides (format-render-pretty.lisp).
-        ((or (char= d #\&) (char= d #\t) (char= d #\_) (char= d #\i))
-         (list (%fmt-pretty-directive out params colon at d) pos i nil))
-        (t (list (%fmt-cat out (%fmt-cat "~" (%string raw))) pos i nil))))
+        (t (let ((repeated
+                  (cond ((char= d #\~) d)
+                        ((char= d #\%) #\Newline)
+                        ((char= d #\|) #\Page)
+                        (t nil))))
+             (list
+                   ;; ~&, ~T, the conditional newline ~_ and the indentation ~I: what
+                   ;; the layout of a logical block decides (format-render-pretty.lisp).
+                   (if (%fmt-one-of-p d "&t_i")
+                       (%fmt-pretty-directive out params colon at d)
+                       (%fmt-cat out
+                                 (if repeated
+                                     (%fmt-float-repeat (%string repeated)
+                                                        (%fmt-int params 0 1))
+                                     (%fmt-cat "~" (%string raw))))) pos i
+                   nil)))))
 
 ;;; ------------------------------------------------------------ logical block
 
@@ -553,10 +554,10 @@
 (defun %fmt-recursive (ctrl end all out pos i at)
   (let ((inner (%fmt-arg all i #\?)))
     (if at
-        (let ((r (%fmt-run inner 0 nil all (+ i 1))))
-          (list (%fmt-cat out (nth 0 r)) pos (nth 1 r) nil))
-        (list (%fmt-cat out (%fmt-render-raw inner (%fmt-arg all (+ i 1) #\?)))
-              pos (+ i 2) nil))))
+        (let ((r (%fmt-run inner 0 nil all (+ i 1) out)))
+          (list (nth 0 r) pos (nth 1 r) nil))
+        (list (%fmt-render-raw inner (%fmt-arg all (+ i 1) #\?) out) pos (+ i 2)
+              nil))))
 
 ;;; ~P: ~:P re-uses the preceding argument instead of consuming a new one.
 (defun %fmt-plural (out pos all i colon at)
@@ -799,8 +800,8 @@
 ;;; ~(...~): case conversion of the processed body.
 (defun %fmt-case (ctrl end all out pos i colon at)
   (let* ((close (%fmt-match ctrl pos end #\)))
-         (r (%fmt-run ctrl pos close all i))
-         (body (nth 0 r))
+         (r (%fmt-run ctrl pos close all i out))
+         (body (subseq (nth 0 r) (length out)))
          (conv
           (cond ((and colon at) (string-upcase body))
                 (colon (string-capitalize body))
@@ -849,8 +850,8 @@
 (defun %fmt-clause (ctrl all out after seg i)
   (if (null seg)
       (list out after i nil)
-      (let ((r (%fmt-run ctrl (nth 0 seg) (nth 1 seg) all i)))
-        (list (%fmt-cat out (nth 0 r)) after (nth 1 r) (nth 2 r)))))
+      (let ((r (%fmt-run ctrl (nth 0 seg) (nth 1 seg) all i out)))
+        (list (nth 0 r) after (nth 1 r) (nth 2 r)))))
 
 ;;; ~{...~}: the four iteration shapes. An empty body takes the control from the
 ;;; next argument, ~n{ caps the passes, and ~:} runs the body at least once. A ~^
@@ -877,22 +878,34 @@
 ;;; in the output on its own. The pass count is bounded by %fmt-count, an O(1)
 ;;; read of the level's argument set rather than a list walk per test.
 (defun %fmt-passes (ctrl start end items cur out maxn force sublists)
-  (let ((pieces (list out)) (n (%fmt-count items)) (passes 0) (go t))
+  (let ((pieces (list out))
+        (lead (%fmt-lead out))
+        (n (%fmt-count items))
+        (passes 0)
+        (go t))
     (while go
       (if (or (and (>= cur n) (not (and force (= passes 0)))) (= passes maxn))
           (setq go nil)
           (let* ((r
-                  (if sublists
-                      (%fmt-run ctrl start end (%fmt-sublist items cur n) 0)
-                      (%fmt-run ctrl start end items cur)))
+                  (%fmt-run ctrl start end
+                            (if sublists (%fmt-sublist items cur n) items)
+                            (if sublists 0 cur) lead))
+                 (text (nth 0 r))
                  (next (if sublists (+ cur 1) (nth 1 r))))
-            (setq pieces (cons (nth 0 r) pieces))
+            (setq pieces (cons (subseq text (length lead)) pieces))
+            (setq lead (%fmt-lead text))
             (setq passes (+ passes 1))
             (if (or (if sublists (eq (nth 2 r) ':all) (nth 2 r))
                     (and (< maxn 0) (<= next cur)) (>= next n))
                 (setq go nil))
             (setq cur next))))
     (list (%fmt-join pieces) cur)))
+
+;;; The end of out's last line, what a pass's text goes behind: no more of it than
+;;; 99 characters, or each pass over one long line would copy all of it.
+(defun %fmt-lead (out)
+  (let ((col (%fmt-column out)))
+    (subseq out (- (length out) (if (> col 99) 99 col)))))
 
 ;;; A ~:{ / ~:@{ pass's argument set, with the number of the sublists after it
 ;;; (what ~:^ asks) behind the pair; the forced pass of ~:} over none runs against

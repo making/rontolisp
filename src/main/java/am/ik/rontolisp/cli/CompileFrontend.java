@@ -1246,7 +1246,8 @@ final class CompileFrontend {
 		UserMacroRows[] macros = { UserMacroRows.NONE };
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
-		expanded = ImplementationNameRead.read(EvalReferences.placed(expanded, macros[0]));
+		expanded = UsocketLibrary
+			.expandMappedConditions(ImplementationNameRead.read(EvalReferences.placed(expanded, macros[0])));
 		if (wasm && noWasi && !noGc) {
 			// A module without WASI opens no file: what the body of a with-open-file
 			// alone

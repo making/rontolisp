@@ -203,6 +203,13 @@ public final class PackageResolver {
 	private @Nullable Map<String, Set<String>> wholeRead;
 
 	/**
+	 * The members of {@code PackageRegistry.recordedMembers} that code interned here, by
+	 * package, and no source this resolver read names: see
+	 * {@link #wholeReadSymbolsMarker}.
+	 */
+	private final Map<String, Set<String>> internedByCode = new HashMap<>();
+
+	/**
 	 * The packages in which this pass minted a name the whole marker does not list, each
 	 * with the first such name: source the macro-time reader did not record (a library
 	 * spliced as the implementation's) read into them, so what they hold is not known
@@ -4890,7 +4897,7 @@ public final class PackageResolver {
 			this.registry.unseal(pkg);
 			if (this.recordsReadSymbols && !(PackageRegistry.isClMemberName(name) && packageUsesCl(pkg))) {
 				if (!this.substitute || !LispNames.CL_USER_PKG.equals(pkg)) {
-					recordInterned(symbol.name());
+					recordInterned(symbol.name(), false);
 				}
 			}
 			else if (this.wholeRead != null && !this.recordsReadSymbols) {
@@ -5106,7 +5113,7 @@ public final class PackageResolver {
 	public synchronized String internSpelling(String name, boolean record) {
 		String spelling = internSpellingOnly(name);
 		if (record) {
-			recordInterned(spelling);
+			recordInterned(spelling, true);
 		}
 		return spelling;
 	}
@@ -5212,8 +5219,9 @@ public final class PackageResolver {
 	 * symbol (see {@link #recordsReadSymbols}).
 	 * @param spelling the canonical spelling {@code intern} answered, or the reader
 	 * minted
+	 * @param byCode whether code that ran interned it, and no source names it here
 	 */
-	private void recordInterned(String spelling) {
+	private void recordInterned(String spelling, boolean byCode) {
 		if (spelling.startsWith(":") || spelling.startsWith("#:")) {
 			return;
 		}
@@ -5225,44 +5233,59 @@ public final class PackageResolver {
 		if (!this.registry.contains(pkg)) {
 			return;
 		}
-		recordMember(pkg, LispSymbol.memberName(spelling));
+		String member = LispSymbol.memberName(spelling);
+		boolean added = recordMember(pkg, member);
+		if (!byCode) {
+			Set<String> names = this.internedByCode.get(pkg);
+			if (names != null) {
+				names.remove(member);
+			}
+		}
+		else if (added) {
+			this.internedByCode.computeIfAbsent(pkg, key -> new HashSet<>()).add(member);
+		}
 	}
 
-	private void recordMember(String pkg, String member) {
+	private boolean recordMember(String pkg, String member) {
 		LispPackage p = this.registry.get(pkg);
 		if (p.imports().containsKey(member)) {
-			return;
+			return false;
 		}
 		if (p.owns(member) && !this.registry.isUnhomed(pkg, member)) {
-			return;
+			return false;
 		}
 		p.addSymbol(member);
 		this.registry.rehome(pkg, member);
 		this.registry.markRecorded(pkg, member);
+		return true;
 	}
 
 	/**
-	 * What this resolver has recorded so far, as the
-	 * {@code (%read-symbols (PACKAGE MEMBER...)...)} marker
-	 * ({@link LispNames#READ_SYMBOLS}) another resolver takes it in from: how a compile
-	 * path's macro-time reader hands the names it read to the compilers' resolution pass.
-	 * The members are named apart from the package, because a spelling need not parse
-	 * back ({@code |A:b|}), and as strings, because the passes in between scan symbols.
-	 * @return the marker, or null when nothing was recorded
-	 */
-	public synchronized @Nullable LispVal readSymbolsMarker() {
-		return readSymbolsMarker(this.registry.recordedMembers());
-	}
-
-	/**
-	 * {@link #readSymbolsMarker} said to be the whole of what this resolver's reader
-	 * read: {@code (%read-symbols t (PACKAGE MEMBER...)...)}, never null. A resolver that
-	 * takes it in knows what each package of the program's own holds
+	 * What this resolver has recorded so far, as a {@link #readSymbolsMarker} said to be
+	 * the whole of what its reader read:
+	 * {@code (%read-symbols t (PACKAGE MEMBER...)...)}, never null. A resolver that takes
+	 * it in knows what each package of the program's own holds
 	 * ({@link #knowsEveryMember}); the markers of the import clauses are parts.
+	 *
+	 * <p>
+	 * A name only code interned here -- a macro's expander, at macro time -- is one of
+	 * this image's, which the compiled program starts without: it is listed where the
+	 * program holds a symbol of that name.
+	 * @param held whether a symbol of the name stands in the program
 	 * @return the marker
 	 */
-	public synchronized LispVal wholeReadSymbolsMarker() {
-		LispVal marker = readSymbolsMarker();
+	public synchronized LispVal wholeReadSymbolsMarker(Predicate<String> held) {
+		Map<String, Set<String>> members = this.registry.recordedMembers();
+		this.internedByCode.forEach((pkg, interned) -> {
+			Set<String> names = members.get(pkg);
+			if (names != null) {
+				names.removeIf(name -> interned.contains(name) && !held.test(name));
+				if (names.isEmpty()) {
+					members.remove(pkg);
+				}
+			}
+		});
+		LispVal marker = readSymbolsMarker(members);
 		LispVal rows = marker instanceof LispCons cons ? cons.cdr() : LispNil.INSTANCE;
 		return new LispCons(new LispSymbol(LispNames.READ_SYMBOLS), new LispCons(LispTrue.INSTANCE, rows));
 	}
@@ -5285,6 +5308,14 @@ public final class PackageResolver {
 		return marker;
 	}
 
+	/**
+	 * Members by package as the {@code (%read-symbols (PACKAGE MEMBER...)...)} marker
+	 * ({@link LispNames#READ_SYMBOLS}) another resolver takes them in from: how a compile
+	 * path's macro-time reader hands the names it read to the compilers' resolution pass.
+	 * The members are named apart from the package, because a spelling need not parse
+	 * back ({@code |A:b|}), and as strings, because the passes in between scan symbols.
+	 * @return the marker, or null when there are none
+	 */
 	private static @Nullable LispVal readSymbolsMarker(Map<String, Set<String>> members) {
 		List<LispVal> marker = new ArrayList<>();
 		marker.add(new LispSymbol(LispNames.READ_SYMBOLS));
@@ -5361,7 +5392,9 @@ public final class PackageResolver {
 	 * image holds, its members spelled as the image spells them. One not registered here
 	 * is one the image made by running code ({@link PackageRegistry#markImagePackage}); a
 	 * registered one keeps what this pass minted in it. A name that is another package's
-	 * nickname here is left alone.
+	 * nickname here is left alone. Where the program says all that was read
+	 * ({@link #wholeReadSymbolsMarker}), an internal member code interned that it does
+	 * not list is left out: the program starts without it.
 	 */
 	private void applyImagePackages(LispCons marker) {
 		for (LispVal rows = marker.cdr(); rows instanceof LispCons cell; rows = cell.cdr()) {
@@ -5372,6 +5405,14 @@ public final class PackageResolver {
 			}
 			LispPackage existing = this.registry.contains(name) ? this.registry.get(name) : null;
 			Set<String> owned = new HashSet<>(strings(row.get(3)));
+			Set<String> recorded = new HashSet<>(strings(row.get(8)));
+			if (this.wholeRead != null) {
+				Set<String> unlisted = new HashSet<>(recorded);
+				unlisted.removeAll(this.wholeRead.getOrDefault(name, Set.of()));
+				unlisted.removeAll(strings(row.get(4)));
+				owned.removeAll(unlisted);
+				recorded.removeAll(unlisted);
+			}
 			if (existing != null) {
 				owned.addAll(existing.symbols());
 			}
@@ -5389,7 +5430,7 @@ public final class PackageResolver {
 			}
 			this.declaredExternals.put(name, Set.copyOf(strings(row.get(5))));
 			this.readings.forget();
-			for (String member : strings(row.get(8))) {
+			for (String member : recorded) {
 				this.registry.markRecorded(name, member);
 			}
 			if (existing == null) {

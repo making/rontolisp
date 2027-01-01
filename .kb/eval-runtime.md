@@ -407,6 +407,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   - `define-symbol-macro` keeps the alist `%eval-symbol-macros%`, consulted where no variable answers. **Trap: read it through the
     mirror, as both arms do.** A compiled read of the global from `_store`'s path signals: every global's first mirrored store
     comes there, before this defvar ran (`(eval (read-from-string "1"))` died on `%EVAL-SYMBOL-MACROS% is unbound`).
+    **Trap: `set` writes the value cell, whatever macro the name is.** `%set-mirror` gives the name a binding before it calls
+    `_store`, which would take it for the macro: global-vars' stands for `(symbol-value 'name)`, and the store came back to
+    itself without end (ci-spec `define-symbol-macro-read-and-write`).
     The program's own definitions: "A place of the program" below.
   - `with-slots`/`with-accessors` evaluate the instance into `%eval-instance` and expand a second row, `%eval-instance-macros`,
     which reads it from `env` and quotes the VALUE into each variable's form: a variable is expanded at its reference, where a

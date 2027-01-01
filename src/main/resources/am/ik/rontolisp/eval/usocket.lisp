@@ -22,7 +22,8 @@
 ;;   pass-through on WASM, where errors are uncatchable traps). The :report
 ;;   echoes the underlying message, so an uncaught failure prints exactly as
 ;;   before. connection-refused-error &c are defined as subtypes but the
-;;   re-signal always uses socket-error (lite; catch socket-error). On the
+;;   re-signal always uses socket-error (lite; catch socket-error); a passed
+;;   deadline is timeout-error inside with-mapped-conditions. On the
 ;;   WASM component the primitives answer nil instead of signalling; the three
 ;;   signal socket-error for that nil (usocket::%usock-failed), so a usocket
 ;;   failure signals on every backend.
@@ -65,6 +66,17 @@
          :message (if (stringp (simple-condition-format-control c))
                       (simple-condition-format-control c)
                       "socket error")))
+
+(defun usocket::%usock-map-condition (c)
+  ;; The handler with-mapped-conditions binds. A deadline that passes in a stream
+  ;; built-in is a plain error whose text ends so on every backend, and usocket's
+  ;; timeout-error here; the operations of this file signal usocket's conditions
+  ;; themselves, and the rest is declined.
+  (let* ((text
+          (and (typep c 'simple-condition) (simple-condition-format-control c)))
+         (at (if (stringp text) (- (length text) 9) -1)))
+    (when (and (>= at 0) (string= (subseq text at) "timed out"))
+      (error 'usocket:timeout-error :message text))))
 
 (defun usocket::%usock-failed (message)
   ;; The signal for a primitive that answered nil, the WASM component's failure
@@ -156,6 +168,10 @@
          (format nil "~D.~D.~D.~D" (elt host 0) (elt host 1) (elt host 2)
                  (elt host 3)))
         (t (%string host))))
+
+(defun usocket:vector-quad-to-dotted-quad (vector)
+  ;; An address this shim answers is its text already.
+  (usocket:host-to-hostname vector))
 
 (defun usocket::%usock-ipv6-text (octets)
   ;; Sixteen octets as upstream writes them (measured on SBCL): eight groups in

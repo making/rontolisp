@@ -49,3 +49,7 @@ wasm 504 -> 511 (wasm against the committed report). What is left:
    too once the source reader's recursive read leaves the whitespace behind its datum
    (item 4), and a read with a reader macro in it once that reader answers the stop index
    SBCL does (`"[1 2]z"` was 3, not 5, before the prelude took the read).
+7. Under the standard readtable, against SBCL 2.2.9 (2027-01-02): the emitted readers take `` ` `` and
+   `,` inside a token (``(read-from-string "a`b")`` is ``|A`B|`` and 3, not `A` and 1; the interpreter
+   is right), and the interpreter's second value of `read-from-string` counts the datum behind a radix
+   number that `(` or `"` ends (`"#x10(1)"` 7, not 4; the emitted readers are right).

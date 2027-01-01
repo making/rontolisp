@@ -299,7 +299,12 @@ after it: `UiopLibrary.expansionCallees`). **`LispPreludeLibrary.process` CALLS
 `UiopLibrary.process` first**: the two are mutually dependent, so one pass with a fixed order.
 Re-running is a no-op (`UiopLibraryTest.aSecondRunSplicesNothingMore`).
 
-Interpreter lazy-loads on first function/variable resolution. **A CLASS cannot be lazy the way a
+Interpreter lazy-loads on first function/variable resolution. A BINDING, an assignment, `boundp`,
+`symbol-value` and `makunbound` resolve the variable first too (`LispEvaluator.loadLibraryVariable`),
+and every variable of uiop and asdf is special from the start: a definition evaluated inside a
+binding left the global unbound, one after an assignment undid it, and a `let` of a variable nothing
+had read bound it lexically (command-line-arguments' `*command-line-arguments*`; `RegisterHookFunctionFixture`).
+**A CLASS cannot be lazy the way a
 function can**: the whole `UiopLibrary.closureOf(name)` goes in (a quoted condition name is not a
 function resolution), and every uiop condition and class on the first touch of the condition system
 (`ensureUiopConditionClassesLoaded`), because a handler's type test is built from the class tags

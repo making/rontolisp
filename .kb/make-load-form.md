@@ -65,8 +65,14 @@ first use (`.kb/compiler-macros.md`).
 - **nested object**: the creation form is walked too; re-entering an object still being built is
   reported as a cycle, not looped.
 - **inside a quoted constant**: `quote` is not descended into (its argument is data), but a constant
-  CONTAINING such an object is rebuilt through `cons` and wrapped in `load-time-value`. Only the cons
-  spine is rebuilt -- an object buried in a quoted ARRAY or hash table still fails the compile.
+  CONTAINING such an object is rebuilt and wrapped in `load-time-value`: its conses through `cons`, an
+  array that holds one (cl-yacc's tables of actions) through a `make-array` filled by
+  `(setf (row-major-aref ...))`, one array per identity. An array that holds itself is refused, and an
+  object in a quoted hash table still fails the compile.
+- **the two forms are expanded** by the macro-time evaluator like any form, and a literal form one of
+  them hands `eval` is compiled ahead (`UserMacroExpander.emitDumpedAhead` puts its function in front
+  of the form): cl-yacc's init form is `(setf (action-function a) (eval '<lambda form>))`, and a compiled program's
+  `eval` knows no macro of the program's.
 - One object dumped twice in a top-level form yields one creation form (identity-memoized) and one
   slot (2026-11-06): the hoist keys an occurrence by identity, and the backends' resolver resolves a
   `load-time-value` form once per package region (`PackageResolver.loadTimeValueCopies`), as it does a

@@ -110,9 +110,22 @@ spelling, would have opened every message with a blank line (uiop's fatal report
 at expansion, so one with no such `~&` lowers as it did; a computed one is held in a temp and asks
 `%fmt-starts-fresh-p` (`format-render.lisp`, there because a computed control means the renderer is),
 at each write site: `formatDestinationDispatch`, `runtimeRenderFallback`'s `t`, the Gray rewrite, the
-`#'format` wrappers, `%format-write` and the interpreter's function value. A `~&` anywhere else keeps the
-text's approximation, a value piece assumed not to end a line. Before 2026-11-05 `(format s "~&x")` and
+`#'format` wrappers, `%format-write` and the interpreter's function value. A `~&` anywhere else asks the
+text, a value piece assumed not to end a line. Before 2026-11-05 `(format s "~&x")` and
 `(format t ctrl)` lost it: `(princ "a") (format *standard-output* "~&b")` printed `ab`, on all four.
+
+**A `~&` in a composite asks for the line the text before the composite is on** (2027-01-01; until then
+each composite's text began at column 0, and lass, cl-markup and every `~{~&...~}` listing lost
+newlines). The static path hands each composite's pieces a form that says whether their text starts a
+line (`FmtString.lineStart`; an iteration's later passes ask the text so far, `FmtPass`), folded away
+where a constant answers. One that opens the control asks the destination where the composite's text
+opens with a `~&` (`opensFresh`): `"~@[~&~a~]"` for a true argument alone, so the arguments are bound
+ahead of the question (`LispMacroExpander.formatOpening`, for the Gray rewrite and `%format-write`).
+The renderer hands each composite the last line of the text so far, at most 99 characters of it
+(`%fmt-lead`): with no cap 10,000 elements on one line took 18 s on Preview 1, with it 0.11 s.
+Rows: `FormatRendererTest#directiveAnswersMatchTheSbclProbes`, the ci-spec case above. Left, the same on
+all four: a COMPUTED control that opens with a composite's `~&` does not ask the destination; the
+text of a literal `~?` is rendered from column 0.
 
 `(format D (if test a b) ...)` distributes over the branches (`distributeFormat`, also for the Gray
 rewrite and `formatThroughDestination`, so each branch keeps its literal control). A computed `D` is bound
@@ -460,10 +473,9 @@ cursor cannot serve it -- `~*`, `~:*`, `~n@*` and `~?`/`~{` recursion make the a
   justification spells `~:;`, and a logical block whose prefix or suffix holds a directive or that has
   more than three segments signal (CLHS 22.3.5.2). Cost: +7.8 KB P1 for a program spelling one. The
   pretty, justification and `~W` gates share the float gate's scanner and its test's rows (`FormatRendererTest`).
-- **Columns restart in a composite**: every `~(`, `~[`, `~{` pass and `~?` renders from an empty `out`, so
-  `~T`, `~&` and `~:;` inside one measure from where it starts (CLHS's own `~:;` example sits in a `~{`).
-  A base column threaded into `%fmt-run` would fix it; the static path's `~&` would have to follow
-  (`staticAndRuntimeRenderingAgree`).
+- **Columns run through a composite**: every `~(`, `~[`, `~{` pass and `~?` goes on behind the last
+  line of `out` (`%fmt-lead`), so `~T`, `~&` and `~:;` inside one measure from the line's start, up to
+  the cap above.
 - **`~/name/` resolves as if by `find-symbol`, INTERNAL spelling first** (`:` and `::` equivalent,
   CLHS 22.3.5.4): `find-symbol`'s answer, then `PKG::NAME`, then `PKG:NAME`, first `fboundp`
   wins. It opens and closes its string stream by hand, never `with-output-to-string`, because the

@@ -1299,6 +1299,10 @@ as implementation source (unrecorded). `UserMacroExpander.expand` appends
 resolver records those members, so `accessibleEntriesOf`, the baked rows and the literal fold need no
 change. Rejected: the compilers' resolver recording its own reads (takes in the prelude, misses macro
 bodies); a separate resolver over the raw program (stopped by macro-defined packages).
+A name only code interned at macro time -- an expander's own `intern` -- is listed where the expanded
+program holds a symbol of it (`PackageResolver.wholeReadSymbolsMarker`), or the program starts with what
+its expanders made: fare-quasiquote's `find-symbol` of a name its `defmacro` interned answered a symbol
+SBCL's fasl has not.
 
 **Only in a program that can ask** (`LispPreludeLibrary.asksWhatWasRead`): it spells `do-symbols`,
 `do-all-symbols`, `find-all-symbols`, `apropos`, `apropos-list`, `with-package-iterator`,

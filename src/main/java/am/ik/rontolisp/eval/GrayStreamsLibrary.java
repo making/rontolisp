@@ -1260,21 +1260,22 @@ public final class GrayStreamsLibrary {
 			// output -- and this rewrite runs on the whole program whenever ANY of
 			// it uses the Gray protocol, so that turned an unrelated
 			// (format stream ...) into the wrong answer.
-			List<LispVal> fmtNil = new java.util.ArrayList<>();
-			fmtNil.add(ReaderSymbols.FORMAT);
-			fmtNil.add(am.ik.rontolisp.LispNil.INSTANCE);
-			for (int i = 2; i < parts.size(); i++) {
-				fmtNil.add(rewrite(parts.get(i), ctx));
+			List<LispVal> args = new java.util.ArrayList<>();
+			for (LispVal arg : parts.subList(3, parts.size())) {
+				args.add(rewrite(arg, ctx));
 			}
 			am.ik.rontolisp.LispSymbol temp = new am.ik.rontolisp.LispSymbol("__gray_fmt_stream");
 			am.ik.rontolisp.LispSymbol result = new am.ik.rontolisp.LispSymbol("__gray_fmt_result");
 			// A computed control is held, so the write can ask about a ~& that opens it
-			// (LispMacroExpander.formatStartsFresh).
+			// (LispMacroExpander.formatStartsFresh), and so are the arguments that test
+			// reads.
 			boolean literalControl = parts.get(2) instanceof am.ik.rontolisp.LispString;
 			LispVal control = literalControl ? parts.get(2) : new am.ik.rontolisp.LispSymbol("__gray_fmt_control");
-			LispVal heldControl = fmtNil.get(2);
-			fmtNil.set(2, control);
-			LispVal startsFresh = am.ik.rontolisp.macro.LispMacroExpander.formatStartsFresh(control);
+			var opening = am.ik.rontolisp.macro.LispMacroExpander.formatOpening(control, args);
+			List<LispVal> fmtNil = new java.util.ArrayList<>(
+					List.of(ReaderSymbols.FORMAT, am.ik.rontolisp.LispNil.INSTANCE, control));
+			fmtNil.addAll(opening.args());
+			LispVal startsFresh = opening.test();
 			// A t the destination evaluates to is *standard-output*, which the helpers
 			// read for nil: their own t is *terminal-io*. The two differ only where the
 			// program binds the variable.
@@ -1290,8 +1291,11 @@ public final class GrayStreamsLibrary {
 			LispVal tested = listOf(ReaderSymbols.IF, temp, wrote, result);
 			LispVal bindResult = listOf(ReaderSymbols.LET,
 					listOf(listOf(result, listOf(fmtNil.toArray(LispVal[]::new)))), tested);
+			if (!opening.bindings().isEmpty()) {
+				bindResult = listOf(ReaderSymbols.LET, listOf(opening.bindings().toArray(LispVal[]::new)), bindResult);
+			}
 			if (!literalControl) {
-				bindResult = listOf(ReaderSymbols.LET, listOf(listOf(control, heldControl)), bindResult);
+				bindResult = listOf(ReaderSymbols.LET, listOf(listOf(control, rewrite(parts.get(2), ctx))), bindResult);
 			}
 			return listOf(ReaderSymbols.LET,
 					listOf(listOf(temp, StreamOperandChecks.checkedFormatDestination(rewrite(parts.get(1), ctx)))),

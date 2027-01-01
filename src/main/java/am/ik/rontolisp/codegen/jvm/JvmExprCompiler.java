@@ -317,6 +317,18 @@ final class JvmExprCompiler {
 		}
 	}
 
+	/**
+	 * Whether a {@code random} without a state draws from {@code *random-state*} in this
+	 * program, which can name the variable, and not from the backend's own generator
+	 * ({@code .kb/random.md}).
+	 * @param ctx the compilation context
+	 * @return whether it does
+	 */
+	static boolean drawsFromState(JvmLispCompiler.Ctx ctx) {
+		return ctx.functions.containsKey(LispNames.RANDOM_IN_INTERNAL)
+				&& ctx.specialVars.contains(LispNames.RANDOM_STATE_VAR);
+	}
+
 	static void compileExpr(LispVal expr, JvmLispCompiler.Ctx ctx, String className) {
 		// The tail spine (JvmBodyOutliner) reaches exactly one form at a time: it is
 		// handed over here and taken away again, so a nested form never inherits it.
@@ -1349,7 +1361,8 @@ final class JvmExprCompiler {
 				// wrapped again: the existence guard around it answers nil or an
 				// already-wrapped closed stream, and a second wrap would turn the
 				// nil into a stream.
-				LispVal recording = recordsStreamPaths(ctx) ? LispMacroExpander.recordingStreamPath(cons) : null;
+				LispVal recording = recordsStreamPaths(ctx)
+						? LispMacroExpander.recordingStreamPath(cons, ctx.openAdmission) : null;
 				if (recording != null) {
 					// The namestring on the stream value, so it is a pathname
 					// designator; the inner open comes back here unrecorded.
@@ -2606,15 +2619,20 @@ final class JvmExprCompiler {
 					LispNames.ACOS, LispNames.ATAN, LispNames.SINH, LispNames.COSH, LispNames.TANH ->
 				JvmMathFnCompiler.compile(cons, ctx, className, sym.name());
 			case LispNames.RANDOM -> {
-				if (cons.toList().size() == 3) {
-					// The optional random-state argument: normalized away (state
-					// evaluated for effect, backend entropy draws).
-					JvmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons), ctx, className);
+				if (cons.toList().size() == 3 || drawsFromState(ctx)) {
+					JvmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons,
+							ctx.functions.containsKey(LispNames.RANDOM_IN_INTERNAL)), ctx, className);
 				}
 				else {
 					JvmRandomCompiler.compile(cons, ctx, className);
 				}
 			}
+			case LispNames.RANDOM_NATIVE_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				JvmRandomCompiler.compile(cons, ctx, className);
+			}
+			case LispNames.RANDOM_FROM_INTERNAL ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandRandomFrom(cons), ctx, className);
 			case LispNames.GET_UNIVERSAL_TIME, LispNames.GET_INTERNAL_REAL_TIME, LispNames.GET_INTERNAL_RUN_TIME,
 					LispNames.NANO_TIME, LispNames.UNIX_NANO_TIME ->
 				JvmTimeCompiler.compile(cons, ctx, sym.name());
@@ -3202,7 +3220,9 @@ final class JvmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, JvmLispCompiler.Ctx ctx) {
-		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons merged = ctx.openAdmission.mergesPath()
+				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
+		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

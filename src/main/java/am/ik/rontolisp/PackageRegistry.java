@@ -436,7 +436,7 @@ public final class PackageRegistry {
 			LispNames.MACRO_FUNCTION_WRITES, LispNames.SET_COMPILER_MACRO_FUNCTION,
 			LispNames.COMPILER_MACRO_FUNCTION_WRITES, LispNames.WILD_COMPONENT_P, LispNames.WILD_CAPTURES,
 			LispNames.LOGICAL_HOST_ENTRY, LispNames.LOGICAL_PATHNAME_P_INTERNAL, LispNames.PHYSICAL_NAMESTRING_INTERNAL,
-			LispNames.FILE_PATH_NAMESTRING_INTERNAL, LispNames.WILD_INFERIORS_AT,
+			LispNames.FILE_PATH_NAMESTRING_INTERNAL, LispNames.DEFAULTED_PATH_INTERNAL, LispNames.WILD_INFERIORS_AT,
 			LispNames.PATHNAME_DIRECTORY_COMPONENT, LispNames.DIRECTORY_IN, LispNames.DIRECTORY_SUBDIRS,
 			LispNames.WILD_DIRS, LispNames.PATH_DIR_PARTS, LispNames.RENAME_FILE_INTERNAL,
 			LispNames.PRINT_CASED_INTERNAL, LispNames.PRINT_CASE_FOLD_INTERNAL, LispNames.PRINT_CASED_WALK_INTERNAL,
@@ -470,7 +470,8 @@ public final class PackageRegistry {
 			LispNames.BAKED_PACKAGE_FIND_INTERNAL, LispNames.RUNTIME_PACKAGE_FIND_INTERNAL,
 			LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL, LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL,
 			LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, LispNames.SPLIT_PACKED_INTERNAL, LispNames.TRACE_LIST_INTERNAL,
-			LispNames.PROCLAIM_CHECK_INTERNAL, LispNames.TRACE_ON_INTERNAL, LispNames.TRACE_OFF_INTERNAL,
+			LispNames.PROCLAIM_CHECK_INTERNAL, LispNames.RANDOM_IN_INTERNAL, LispNames.RANDOM_FROM_INTERNAL,
+			LispNames.RANDOM_NATIVE_INTERNAL, LispNames.TRACE_ON_INTERNAL, LispNames.TRACE_OFF_INTERNAL,
 			LispNames.TRACE_OFF_ALL_INTERNAL, LispNames.TRACE_REFUSE_INTERNAL, LispNames.TRACE_END_INTERNAL,
 			LispNames.TRACE_LINE_INTERNAL, LispNames.TRACE_DEFINED_INTERNAL, LispNames.TRACED_FUNCTIONS_VAR,
 			LispNames.TRACE_DEPTH_VAR, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
@@ -817,8 +818,9 @@ public final class PackageRegistry {
 	private static final Set<String> USOCKET_FUNCTIONS = Set.of(LispNames.USOCKET_SOCKET_CONNECT, "SOCKET-LISTEN",
 			"SOCKET-ACCEPT", "SOCKET-CLOSE", "SOCKET-STREAM", "SOCKET-OPTION", "WAIT-FOR-INPUT", "GET-LOCAL-PORT",
 			"GET-LOCAL-ADDRESS", "GET-LOCAL-NAME", "GET-PEER-PORT", "GET-PEER-ADDRESS", "GET-PEER-NAME",
-			LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME, LispNames.USOCKET_HOST_OR_IP,
-			LispNames.USOCKET_SOCKET_SERVER, LispNames.USOCKET_DEFAULT_TCP_HANDLER, LispNames.USOCKET_ECHO_TCP_HANDLER);
+			"VECTOR-QUAD-TO-DOTTED-QUAD", LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME,
+			LispNames.USOCKET_HOST_OR_IP, LispNames.USOCKET_SOCKET_SERVER, LispNames.USOCKET_DEFAULT_TCP_HANDLER,
+			LispNames.USOCKET_ECHO_TCP_HANDLER);
 
 	/**
 	 * The macros exported by the {@code usocket} package: built-in
@@ -827,7 +829,7 @@ public final class PackageRegistry {
 	 */
 	private static final Set<String> USOCKET_MACROS = Set.of(LispNames.USOCKET_WITH_CLIENT_SOCKET,
 			LispNames.USOCKET_WITH_CONNECTED_SOCKET, LispNames.USOCKET_WITH_SERVER_SOCKET,
-			LispNames.USOCKET_WITH_SOCKET_LISTENER);
+			LispNames.USOCKET_WITH_SOCKET_LISTENER, LispNames.USOCKET_WITH_MAPPED_CONDITIONS);
 
 	/**
 	 * The variables exported by the {@code usocket} package ({@code usocket.lisp}
@@ -1677,11 +1679,12 @@ public final class PackageRegistry {
 		// usocket+cl+ssl client stacks) import: make-ssl-client-stream upgrades an
 		// already-connected stream; make-context / with-global-context /
 		// ssl-check-verify-p carry the verify mode; ensure-initialized is a no-op;
-		// use-certificate-chain-file (a client certificate, no backing) signals. The
-		// global-context special stays INTERNAL, as upstream.
+		// use-certificate-chain-file (a client certificate, no backing) signals, and so
+		// do the two a server calls. The global-context special stays INTERNAL, as
+		// upstream.
 		Set<String> clSslExternals = Set.of("ENSURE-INITIALIZED", "MAKE-CONTEXT", "WITH-GLOBAL-CONTEXT",
 				"+SSL-VERIFY-NONE+", "+SSL-VERIFY-PEER+", "SSL-CHECK-VERIFY-P", "USE-CERTIFICATE-CHAIN-FILE",
-				"MAKE-SSL-CLIENT-STREAM");
+				"MAKE-SSL-CLIENT-STREAM", "MAKE-SSL-SERVER-STREAM", "SSL-STREAM-X509-CERTIFICATE");
 		Set<String> clSslSymbols = new HashSet<>(clSslExternals);
 		clSslSymbols.add("*SSL-GLOBAL-CONTEXT*");
 		define(new LispPackage(LispNames.CL_SSL_PKG, List.of(), clSslSymbols, clSslExternals));

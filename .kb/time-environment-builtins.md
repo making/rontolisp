@@ -170,6 +170,8 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
   `*standard-output*` and answers nil; its optional argument is accepted and ignored.
 - `file-author` answers nil on every backend (a string needs a host the WASI targets have
   not); a wild pathspec signals `file-error`.
+- `user-homedir-pathname` is `#P"/"` without a `HOME`: a WASI module is given none by default,
+  and CLHS has a call without a host never answer nil.
 - `disassemble` checks a function designator (function, symbol, `(setf name)` or `lambda`
   form), prints a placeholder line and answers nil: the compile paths hold no code at run
   time.
@@ -194,10 +196,9 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
   12,603 bytes (6,383 gzip) at `--optimize=size`.
 - `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
   `ImplementationNames`, which is for `%` names outside that set).
-- ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
-  remaining: `apropos-list.4`-`.7` need a keyword-package member table, `trace.14`, and the
-  out-of-scope interactives), `eval-and-compile` 307/318 (proclaim 9 rows; `macro-function.1`-`.3`
-  now list only `step`), `files` 87/87 (file-author 11 rows).
+- ANSI rows passed, interpreter / JVM / wasm (2027-01-02): `environment` 200 / 182 / 182 of 210,
+  `eval-and-compile` 307 / 307 / 306 of 318, `files` 87 on each. The 18 more the compile paths
+  fail in `environment` are definitions in a computed `eval`.
 
 ## Environment-enquiry family (CLHS 25.1.5)
 **All nine are CONSTANTS, and only `machine-type` differs between backends.**

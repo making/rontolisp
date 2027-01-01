@@ -6,8 +6,9 @@
   (declare (ignore end params colon at pos close))
   (let ((acc out) (cur i) (rest segs))
     (while rest
-      (let ((r (%fmt-run ctrl (nth 0 (car rest)) (nth 1 (car rest)) all cur)))
-        (setq acc (%fmt-cat acc (nth 0 r)))
+      (let ((r
+             (%fmt-run ctrl (nth 0 (car rest)) (nth 1 (car rest)) all cur acc)))
+        (setq acc (nth 0 r))
         (setq cur (nth 1 r))
         (setq rest (cdr rest))))
     (list acc after cur nil)))

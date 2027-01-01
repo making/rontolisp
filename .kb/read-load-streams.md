@@ -786,7 +786,10 @@ backends (sbcl-checked):
 
 - a STRING buffer moves characters on any stream;
 - any other buffer -- a general vector, a fill-pointer vector, a LIST -- moves characters on a
-  STRING stream (`%character-stream-p`: kind `:STRING-INPUT` / `:STRING-OUTPUT`), bytes on every other.
+  STRING stream (`%character-stream-p`: kind `:STRING-INPUT` / `:STRING-OUTPUT`), bytes on every other;
+  but `write-sequence` writes an element that IS a character as one on any stream (2027-01-01: cl-csv
+  writes its rows as lists of characters to `*standard-output*` and to files). The element says it, so
+  no stream is asked. The test's 8 bytes a site are won back in the same expansion.
 
 - **One prelude defun, not an inline test** (no per-site copy). `%character-stream-p` is selected
   (`LibraryDefunPruner.SYNTHESIZED_ENTRIES`) when the program names the operators (or their `-raw`
@@ -801,7 +804,7 @@ backends (sbcl-checked):
   binary one needs the element-type registry (next section) or a distinct kind keyword; both cost
   corpus-wide bytes for no ANSI test (every failing test reads a string stream). The ability cell does
   know, but a sequence operator's stream check does not see the buffer. **Trigger**: an ANSI test, or
-  any corpus program, reading a general vector or a list from a character FILE stream.
+  any corpus program, READING a general vector or a list from a character FILE stream.
 - The first-class `#'read-sequence` / `#'write-sequence` / `#'write-string` wrappers
   (`BuiltinFunctionWrappers.boundedSequenceIo`) expand ONE call with `:end (getf kw :end)`.
 - **A rank-2+ general array** (2026-12-24) is refused by `write-sequence` as `WRITE-SEQUENCE: The
@@ -810,7 +813,10 @@ backends (sbcl-checked):
   `%gray-write-sequence-dispatch`. `length`, `subseq`, `copy-seq` and `loop ... across` refuse it the
   same way (`.kb/error-handling.md`, "A wrong-type argument names its operator").
 - **The argument check**: every expansion first calls `%check-sequence-bounds`, on all four backends
-  -- a dotted-list buffer, a bad bound, or a range outside the buffer is a `type-error`, as in SBCL.
+  -- a dotted-list buffer, a bad bound, or a range outside the buffer is a `type-error`, as in SBCL. A
+  `write-sequence` that gives no bound calls `length` of `%check-sequence` instead, where its loop needs the
+  length: a program of such calls alone carries no `%check-sequence-bounds` (2027-01-01, the size report's zlib
+  45,415 -> 45,190, 77,530 -> 77,043 without `--optimize=size`).
   One defun for the per-site reason above; the Gray dispatchers (and the interpreter's
   `evalSequenceWithGrayDispatch`, which bypasses the expansion) call it too. `constructsInstance`
   counts the operators and wasm's layout scan keeps the `type-error` tag on their presence (the

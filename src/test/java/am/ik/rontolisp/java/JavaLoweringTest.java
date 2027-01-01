@@ -3530,10 +3530,20 @@ class JavaLoweringTest {
 					"Asked.asks()", "Asked.plain()", "Free.asks()", "Free.plain()", "Free.ofClass()");
 		// a loop whose one suspension is its turn is a function of its own, called until
 		// it says it ended, so no body a thread is resumed in holds the loop; an exit of
-		// a block around the loop is taken once the function has returned
+		// a block around the loop is taken once the function has returned. What is read
+		// ahead of a call that waits is bound ahead of it where something can assign it
+		// meanwhile -- a static field, a local an operand after it assigns --, and read
+		// where it stands where nothing can
 		assertThat(Java.read("""
 				class T3 {
 				    static volatile boolean stop;
+				    static T3 one = new T3();
+				    static final T3 KEPT = new T3();
+				    static int late(int n) throws InterruptedException { Thread.sleep(1); return n; }
+				    static String text(Object a, Object b, int i, int j, int k) { return "" + a + b + i + j + k; }
+				    static String read(int i, int j) throws InterruptedException {
+				        return text(one, KEPT, i, j, i = late(3));
+				    }
 				    static int sum(int[] a) {
 				        int n = 0;
 				        int i = 0;
@@ -3547,9 +3557,14 @@ class JavaLoweringTest {
 				        Thread t = new Thread(() -> System.out.println(sum(new int[] { 1 })));
 				        t.start();
 				        t.join();
+				        System.out.println(read(1, 2));
 				    }
 				}
 				""", "T3.java", JavaFiles.NONE, null, true).stream().map(LispVal::print).toList())
+			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN |T3.read(int,int)| ")
+					&& form.endsWith(" (LET* ((|%w0| |T3.one|) (|%w1| |i|) (|%w2| (SETQ |i| (RONTOLISP:AWAIT "
+							+ "(|T3.late(int)| 3))))) (|T3.text(Object,Object,int,int,int)| |%w0| |j%T3.KEPT| "
+							+ "|%w1| |j| |%w2|)))"))
 			.anyMatch(form -> form.startsWith("(RONTOLISP:ASYNC-DEFUN |T3.sum(int[])| ")
 					&& form.contains("(LAMBDA NIL (BLOCK |%w") && form.contains("(WHILE (FUNCALL |%w")
 					&& form.contains(") (RONTOLISP:AWAIT (RONTOLISP::%JAVA-SUSPENDING-TURN)))")

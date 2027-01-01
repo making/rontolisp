@@ -621,7 +621,9 @@ seconds)` rides it.
 
 - Interpreter/JVM: `Socket.setSoTimeout`. A timed-out read throws `SocketTimeoutException` out of
   the ORDINARY stream built-in, so it surfaces as a catchable plain `error`, NOT
-  `usocket:timeout-error`. The deadline lives on the raw socket, so it keeps governing a
+  `usocket:timeout-error` -- which it is inside `usocket:with-mapped-conditions` (upstream's rule
+  too): its handler tells the deadline by the text every backend ends with `timed out`. The
+  deadline lives on the raw socket, so it keeps governing a
   `tls-upgrade`d connection.
 - WASM component (wasi:sockets@0.3.0 has no receive timeout): REAL. Only a read the host could not
   answer at once races a `wait-for` timer through `%future-race`
@@ -722,9 +724,12 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
   provider, which a usocket MENTION splices before the pruner runs: `(print 1) 'usocket::zz` is
   6,381 B, `(print 'usocket::zz)` 168,227 (the provider's arrays turn the printer's vector walk
   on); a program that connects carries it anyway (a bare `tcp-connect`: 190,976).
-- The four `with-*` macros close on every exit on every backend: a literal one turns a wasm module's
-  exceptions on. The expansion without `unwind-protect` is for an occurrence the compiler generated in a
-  module that has none.
+- The four `with-*` macros that bind a socket close it on every exit on every backend: a literal one turns
+  a wasm module's exceptions on. The expansion without `unwind-protect` is for an occurrence the compiler
+  generated in a module that has none. `with-mapped-conditions` is a `handler-bind` of
+  `%usock-map-condition` (hunchentoot and toot spell it), expanded as soon as the program's own macros
+  are (`UsocketLibrary.expandMappedConditions`): expanded in a backend, it came after the scans that ask
+  whether the program binds a handler.
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS. A bare name in a
   package that uses or imports from usocket reaches `UsocketLibrary.process` qualified, with the system
   or without it (interpreter, JVM and component, 2027-01-01): the macro expander resolves every form
@@ -797,10 +802,11 @@ included, a call-time error). Its one consumer measured end to end is dexador
   its retry loop reconnected until `call stack exhausted`. Pinned by
   `componentTlsUpgradeAttemptsARealHandshakeAndRejectsAnUntrustedServer`.
 - What has no backing SIGNALS: client certificates (`:key`/`:certificate`/`:password`,
-  `use-certificate-chain-file`) and `make-context :verify-location` CA paths (only `:default`/nil
-  pass). **Triggers**: wire `:verify-location` the day the primitive takes a CA path, client certs
+  `use-certificate-chain-file`), `make-context :verify-location` CA paths (only `:default`/nil
+  pass), and the server's side (`make-ssl-server-stream`, `ssl-stream-x509-certificate`), exported so
+  that a server that can serve TLS loads (hunchentoot). **Triggers**: wire `:verify-location` the day the primitive takes a CA path, client certs
   the day `tls-upgrade` grows a client identity.
-- dexador's exact `(:import-from :cl+ssl ...)` list is the export set.
+- dexador's exact `(:import-from :cl+ssl ...)` list and those two are the export set.
 - The context, the verify default and the refusals are pure Lisp, pinned on all four backends by
   the standalone ci-spec case `cl-ssl-shim-verify-context-and-refusals` -- standalone because
   loading cl+ssl makes a component import `wasi:tls` (the standalone component run passes

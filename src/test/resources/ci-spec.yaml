@@ -4203,12 +4203,32 @@ cases:
       (print (reduce #'cons '(1 2 3) :from-end t :initial-value nil))
       (print (reduce #'+ '((1) (2) (3)) :key #'car))
       (print (reduce #'cons '((1) (2) (3)) :initial-value nil :from-end t :key #'car))
+      ;; :key sees the elements in the order of the fold.
+      (let ((place -1))
+        (print (reduce #'+ #*1010 :key (lambda (bit) (ash bit (incf place))) :from-end t)))
+      (defun rfk-seen (seq &rest keywords)
+        (let ((seen nil))
+          (list (apply #'reduce #'list seq :key (lambda (x) (push x seen) x) keywords)
+                (reverse seen))))
+      (print (list (rfk-seen '(1 2 3) :from-end t) (rfk-seen "abc" :from-end nil)
+                   (rfk-seen #(1 2 3 4) :from-end t :start 1 :initial-value 0)))
+      (defun rfk-either (seq end) (reduce #'list seq :from-end end :key #'identity))
+      (print (list (rfk-either "abc" t) (rfk-either #(1 2 3) nil) (rfk-either nil t)
+                   (reduce #'- '(1 2 3) :from-end (car '(t)) :initial-value 10)))
+      ;; No key, however its nil is given.
+      (print (list (funcall #'reduce #'+ #(1 2 3) :key nil :from-end nil)
+                   (reduce #'list '(1 2 3) :key 'nil) (count 1 '(1 2 1) :key 'nil)
+                   (member 1 '(3 1 2) :key 'nil)))
     expected: |
       -8
       -2
       (1 2 3)
       6
       (1 2 3)
+      10
+      (((1 (2 3)) (3 2 1)) (((#\a #\b) #\c) (#\a #\b #\c)) ((2 (3 (4 0))) (4 3 2)))
+      ((#\a (#\b #\c)) ((1 2) 3) NIL -8)
+      (6 ((1 2) 3) 2 (1 2))
   - name: built-in-operators-as-first-class-values
     source: |
       (print (reduce #'+ '(1 2 3 4 5) :initial-value 0))
@@ -7825,6 +7845,27 @@ cases:
       (let ((r (random 1.0))) (if (and (>= r 0.0) (< r 1.0)) (print "float-in-range") (print "float-oob")))
       (let ((x 5.0)) (print (floatp (random x))))
       (let ((x 5)) (print (integerp (random x))))
+      ;; A copy of a state repeats its draws, whatever the limits, and goes its own way.
+      (defun rs-draws (state)
+        (list (random 10 state) (random 1000000 state) (random (expt 10 30) state) (random 2.5 state)
+              (funcall #'random 5000000000 state)))
+      (let* ((s (make-random-state t)) (c (make-random-state s)) (draws (rs-draws s)))
+        (print (list (equal draws (rs-draws c)) (equal draws (rs-draws s))
+                     (every (lambda (draw limit) (and (<= 0 draw) (< draw limit))) draws
+                            (list 10 1000000 (expt 10 30) 2.5 5000000000))
+                     (mapcar #'floatp draws)
+                     (equal (rs-draws (make-random-state t)) (rs-draws (make-random-state t))))))
+      ;; Without a state the draw is from *random-state*, whose binding is the program's.
+      (defun rs-current () (list (random 1000000) (random 1.0)))
+      (let* ((saved (make-random-state)) (draws (rs-current)))
+        (print (list (let ((*random-state* (make-random-state saved))) (equal draws (rs-current)))
+                     (equal draws (list (random 1000000 saved) (random 1.0 saved)))
+                     (equal draws (rs-current)))))
+      (print (let ((counts (make-list 10 :initial-element 0)) (s (make-random-state)))
+               (dotimes (i 2000) (incf (nth (random 10 s) counts)))
+               (every (lambda (count) (< 100 count 300)) counts)))
+      (print (mapcar (lambda (state) (handler-case (random 10 state) (type-error (c) (type-error-datum c))))
+                     '(nil t 3)))
     expected: |
       0
       T
@@ -7833,6 +7874,10 @@ cases:
       "float-in-range"
       T
       T
+      (T NIL T (NIL NIL NIL T NIL) NIL)
+      (T T NIL)
+      T
+      (NIL T 3)
   # Float values flowing through variables/parameters (not literals) must use float
   # arithmetic on every backend, with integer contagion, while integer/ratio stay exact.
   - name: float-arithmetic-through-variables
@@ -8731,6 +8776,11 @@ cases:
       (print (read-from-string (prin1-to-string #\Newline)))
       (print (char-code (read-from-string "#\\A")))
       (print (read-from-string "#\\("))
+      ;; U and hex digits, with a + between or without
+      (print (mapcar #'char-code (list #\U+200B #\u200B #\uC #\u10FFFF #\u)))
+      (print (mapcar (lambda (rrc) (handler-case (char-code (read-from-string (concatenate 'string "#\\" rrc)))
+                                     (reader-error () :reader-error)))
+                     '("u000C" "U41" "uD800" "u1f600" "u" "u+" "ug" "u110000" "x41")))
       ;; U+ and hex digits: the name char-name answers for a character with no other
       (print (list (char-code (read-from-string "#\\U+0001")) (char-code (read-from-string "#\\u+1f600"))
                    (eql (read-from-string (concatenate 'string "#\\" (char-name (code-char 1)))) (code-char 1))
@@ -8742,6 +8792,8 @@ cases:
       #\Newline
       65
       #\(
+      (8203 8203 12 1114111 117)
+      (12 65 55296 128512 117 :READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR)
       (1 128512 T :READER-ERROR 128512)
   - name: runtime-read-ratios-and-radix
     source: |
@@ -14061,6 +14113,24 @@ cases:
         (make-load-form-saving-slots k :slot-names '(name) :environment env))
       (defmacro mlf-splice-kept () (make-instance 'mlf-kept :name "kept" :cache (make-hash-table)))
       (print (slot-value (mlf-splice-kept) 'name))
+      ;; The object inside an array of a literal, one object wherever it stands there, its
+      ;; slot filled by an initialization form that evaluates a call of the program's own
+      ;; macro (yacc's tables of actions).
+      (defstruct mlf-act name fn form)
+      (defmethod make-load-form ((a mlf-act) &optional env)
+        (declare (ignore env))
+        (values `(make-mlf-act :name ',(mlf-act-name a) :form ',(mlf-act-form a))
+                `(setf (mlf-act-fn ,a) (eval ',(mlf-act-form a)))))
+      (defmacro mlf-lam (args &body body)
+        `(lambda ,(mapcar (lambda (arg) (or arg '&optional)) args) ,@body))
+      (defmacro mlf-splice-array ()
+        (let ((a (make-mlf-act :name 'x :fn (lambda (a &optional b) (list :lam a b))
+                               :form '(mlf-lam (a nil b) (list :lam a b)))))
+          `'(:cells ,(vector 1 (list a) a (make-array '(2 2) :initial-contents `((a ,a) ("s" nil)))))))
+      (let ((v (second (mlf-splice-array))))
+        (print (list (funcall (mlf-act-fn (aref v 2)) 7 8) (eq (first (aref v 1)) (aref v 2))
+                     (array-dimensions (aref v 3)) (eq (aref (aref v 3) 0 1) (aref v 2))
+                     (aref v 0) (aref (aref v 3) 0 0) (aref (aref v 3) 1 0))))
       ;; A class of another package holding an object only its own method makes: the
       ;; tag its creation form quotes carries the package's name, which is no package
       ;; qualifier (coalton's source-file). The package has a cons of its own (coalton's
@@ -14095,6 +14165,7 @@ cases:
       (3 "four" T)
       ("four" 3 (1 NIL 3 9) (NIL NIL NIL 9) (1 NIL "3" 9))
       "kept"
+      ((:LAM 7 8) T (2 2) T 1 A "s")
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
   - name: setf-function-definitions
@@ -16521,6 +16592,54 @@ cases:
       (#P"e95-links/d/" #P"e95-links/de/" #P"e95-links/dl/" #P"e95-links/up/")
       ((3 5) (1 2) 2 1 3 1 1)
       (0 981173106123456000 1)
+  - name: file-operators-merge-default-pathname-defaults
+    # A file operator acts on its path merged with *default-pathname-defaults* (CLHS
+    # 19.2.3), once and however it is called: open and with-open-file with literal and
+    # computed options, load, rename-file (both names), file-write-date, delete-file,
+    # ensure-directories-exist (which answers the name it was given) and what uiop
+    # builds over them. A file stream's path was merged when it was opened, and an error
+    # of open carries the merged one. The same names stand in the working directory,
+    # where nothing may be touched.
+    source: |
+      (defvar *dpd-root* (truename ""))
+      (defvar *dpd-sub* (merge-pathnames "ci-dpd/" *dpd-root*))
+      (defun dpd-rel (p) (and p (enough-namestring p *dpd-root*)))
+      (defun dpd-write (path text)
+        (with-open-file (s path :direction :output :if-exists :supersede) (write-line text s) (dpd-rel s)))
+      (ensure-directories-exist *dpd-sub*)
+      (print (list (dpd-write "dpd.txt" "cwd") (dpd-write "dpd-cwd.txt" "cwd") (dpd-write "dpd.lisp" "(print :cwd)")))
+      (let ((*default-pathname-defaults* *dpd-sub*) (direction :input))
+        (print (list (dpd-write "dpd.txt" "sub") (dpd-write "dpd.lisp" "(print :sub)")))
+        (print (list (with-open-file (s "dpd.txt") (read-line s))
+                     (with-open-file (s "dpd.txt" :direction direction) (list (read-line s) (dpd-rel s)))
+                     (let ((s (funcall #'open "dpd.txt")))
+                       (close s)
+                       (list (dpd-rel s) (with-open-file (again s) (read-line again))))
+                     (dpd-rel (open "dpd.txt" :direction :probe))))
+        (print (list (open "dpd-cwd.txt" :if-does-not-exist nil)
+                     (with-open-file (s "dpd.txt" :direction :output :if-exists nil) s)
+                     (handler-case (open "dpd-cwd.txt") (file-error (e) (dpd-rel (file-error-pathname e))))))
+        (load "dpd.lisp")
+        (print (mapcar #'dpd-rel (multiple-value-list (rename-file "dpd.lisp" "dpd-new.lisp"))))
+        (print (list (integerp (file-write-date "dpd-new.lisp")) (delete-file "dpd-new.lisp") (probe-file "dpd-new.lisp")))
+        (print (multiple-value-list (ensure-directories-exist "made/x.txt"))))
+      (print (uiop:with-pathname-defaults (*dpd-sub*)
+               (list (uiop:read-file-line "dpd.txt") (and (uiop:delete-file-if-exists "dpd.txt") t)
+                     (uiop:delete-file-if-exists "dpd-cwd.txt"))))
+      (print (mapcar #'dpd-rel (append (directory "ci-dpd/*") (mapcar #'probe-file '("dpd.txt" "dpd-cwd.txt" "dpd.lisp" "made/")))))
+      (uiop:delete-directory-tree *dpd-sub* :validate t)
+      (mapc #'delete-file '("dpd.txt" "dpd-cwd.txt" "dpd.lisp"))
+    expected: |
+      ("dpd.txt" "dpd-cwd.txt" "dpd.lisp")
+      ("ci-dpd/dpd.txt" "ci-dpd/dpd.lisp")
+      ("sub" ("sub" "ci-dpd/dpd.txt") ("ci-dpd/dpd.txt" "sub") "ci-dpd/dpd.txt")
+      (NIL NIL "ci-dpd/dpd-cwd.txt")
+      :SUB
+      ("ci-dpd/dpd-new.lisp" "ci-dpd/dpd.lisp" "ci-dpd/dpd-new.lisp")
+      (T T NIL)
+      ("made/x.txt" T)
+      ("sub" T NIL)
+      ("ci-dpd/made/" "dpd.txt" "dpd-cwd.txt" "dpd.lisp" NIL)
   - name: runtime-absolute-path-open-probe-and-load
     source: |
       ;; An ABSOLUTE path BUILT AT RUN TIME opens, probes and loads the same on all
@@ -18116,6 +18235,19 @@ cases:
       (defun ci-scoped-hint (x) (list :function x))
       (let ((k 5)) (flet ((h (x) `(list ,k ,x))) (define-compiler-macro ci-scoped-hint (x) (h x))))
       (print (let ((v 1)) (ci-scoped-hint v)))
+      ;; a place is no call of its reader: the setf function gets it (random-state).
+      (defvar *ci-cmp-table* (make-hash-table))
+      (defun ci-cmp-ref (k) (gethash k *ci-cmp-table*))
+      (defun (setf ci-cmp-ref) (v k) (setf (gethash k *ci-cmp-table*) v))
+      (define-compiler-macro ci-cmp-ref (k) `(list :expanded ,k))
+      (setf (ci-cmp-ref :a) 1)
+      (push 4 (ci-cmp-ref :d))
+      (print (list (gethash :a *ci-cmp-table*) (car (gethash :d *ci-cmp-table*)) (ci-cmp-ref :a)))
+      (defun ci-cmp-set (k)
+        (setf (ci-cmp-ref k) k
+              (ci-cmp-ref :e) (ci-cmp-ref k))
+        (gethash :e *ci-cmp-table*))
+      (print (list (ci-cmp-set :b) (gethash :b *ci-cmp-table*)))
       ;; print-unreadable-object's object form is a variable even when it is named
       ;; like a function with a compiler macro, under with-accessors too (petalisp's
       ;; ranges).
@@ -18149,6 +18281,8 @@ cases:
       4
       11
       (5 1)
+      (1 4 (:EXPANDED :A))
+      ((:EXPANDED :B) :B)
       #<CI-RNG 5>
       1
       1
@@ -19056,6 +19190,23 @@ cases:
       (print (list (symbol-macrolet ((ci-dsm-x 5)) ci-dsm-pair)
                    (with-accessors ((ci-dsm-x ci-dsm-d-x)) (make-instance 'ci-dsm-d) ci-dsm-pair)
                    (with-slots ((ci-dsm-x x)) (make-instance 'ci-dsm-d) ci-dsm-pair)))
+      ;; One definition says twice what the name stands for, the second time below the
+      ;; top level (global-vars).
+      (defmacro ci-dsm-global (name value)
+        `(progn
+           (define-symbol-macro ,name (symbol-value ',name))
+           (unless (boundp ',name)
+             (setf (symbol-value ',name) ,value)
+             (define-symbol-macro ,name (symbol-value ',name)))
+           ',name))
+      (eval-when (:compile-toplevel :load-toplevel :execute)
+        (ci-dsm-global *ci-dsm-made* (list 1 2)))
+      (defun ci-dsm-grow () (push 0 *ci-dsm-made*) (length *ci-dsm-made*))
+      (print (list (ci-dsm-grow) *ci-dsm-made*))
+      ;; Its value cell is the place it stands for, in a form made at run time too.
+      (defun ci-dsm-run (form) (eval form))
+      (print (list (ci-dsm-run (list 'setf '(symbol-value '*ci-dsm-made*) 6)) (ci-dsm-run '*ci-dsm-made*)
+                   (ci-dsm-run (list 'setq '*ci-dsm-made* 7)) *ci-dsm-made* (set '*ci-dsm-made* 8) *ci-dsm-made*))
       ;; A case key spelling the name is data (serapeum's internal definitions).
       (defun ci-dsm-kind (x) (case (car x) (define-symbol-macro :dsm) (t :other)))
       (print (list (ci-dsm-kind '(define-symbol-macro a b)) (ci-dsm-kind '(x))))
@@ -19090,6 +19241,8 @@ cases:
       "at 44"
       7
       ((5 10) (3 6) (3 6))
+      (3 (0 1 2))
+      (6 6 7 7 8 8)
       (:DSM :OTHER)
       (45 45 45)
       (5 5)
@@ -21367,11 +21520,23 @@ cases:
       ;; define-modify-macro: read-modify-write of a place
       (define-modify-macro maxf (lo) max)
       (print (let ((v 3)) (maxf v 5) (maxf v 1) v))
-      ;; loop being the hash-keys ... using (hash-value ...) over a single-entry table
+      ;; loop being the hash-keys ... using (hash-value ...), in maphash's order, which is
+      ;; the entries' as in SBCL
       (let ((h (make-hash-table :test #'equal)))
         (setf (gethash "k" h) 42)
         (print (loop for key being the hash-keys of h using (hash-value val)
                      collect (cons key val))))
+      (let ((h (make-hash-table :test #'equal)))
+        (dolist (k '("b" "a" "z" "c")) (setf (gethash k h) (char-code (char k 0))))
+        (print (list (loop for k being the hash-keys of h collect k)
+                     (loop for v being the hash-values of h collect v)
+                     (let ((seen nil))
+                       (maphash (lambda (k v) (push k seen) v) h)
+                       (reverse seen))
+                     (with-hash-table-iterator (next h)
+                       (loop (multiple-value-bind (more k v) (next)
+                               (when (and more (string= k "b")) (return v)))))
+                     (eval `(loop for k being the hash-keys of ,h collect k)))))
     expected: |
       ((1 2 3) 6)
       (T T NIL)
@@ -21380,6 +21545,7 @@ cases:
       (:FOO T)
       5
       (("k" . 42))
+      (("b" "a" "z" "c") (98 97 122 99) ("b" "a" "z" "c") 98 ("b" "a" "z" "c"))
   # IEEE-754 float edge semantics: unary minus over float-literal
   # forms, the -0.0 literal and its comparisons, NaN as "unordered" on both the
   # literal and the variable (runtime-helper) comparison paths, and the printing
@@ -22333,7 +22499,8 @@ cases:
       (print (char-name (code-char 1)))
       ;; name-char inverts char-name (cl-unicode's character-named calls it).
       (print (list (name-char "space") (name-char 'linefeed) (char-code (name-char "U+0001"))
-                   (name-char "a") (name-char "Bogus")))
+                   (char-code (name-char "u1F600")) (name-char "a") (name-char "u") (name-char "u+")
+                   (name-char "Bogus")))
       (defun lbr-double (x) (* x 2))
       (print (funcall (fdefinition 'lbr-double) 21))
       ;; pathnamep answers NIL for a string (a pathname is a distinct value)
@@ -22366,7 +22533,7 @@ cases:
       12.0
       "Space"
       "U+0001"
-      (#\Space #\Newline 1 NIL NIL)
+      (#\Space #\Newline 1 128512 NIL NIL NIL NIL)
       42
       (NIL NIL T)
       (T T :TYPE-ERROR)
@@ -25690,12 +25857,26 @@ cases:
       (print (with-open-file (i "rwse.dat" :element-type '(unsigned-byte 8))
                (let ((v (make-array 3 :initial-element 0)) (l (make-list 2)))
                  (list (read-sequence v i :end 1) v (read-sequence l i) l))))
+      ;; A character of a general vector or a list is written as one on any other stream.
+      (fresh-line)
+      (write-sequence (list #\a #\b) *standard-output*)
+      (write-sequence (vector #\c #\d #\e) *standard-output* :start 1)
+      (terpri)
+      (with-open-file (o "rwse.txt" :direction :output :if-exists :supersede)
+        (write-sequence (list #\q #\r) o)
+        (write-sequence (vector #\s #\Newline) o))
+      (print (with-open-file (i "rwse.txt") (read-line i)))
+      (delete-file "rwse.txt")
+      (print (handler-case (with-output-to-string (o) (write-sequence '(65) o)) (type-error () :type-error)))
     expected: |
       (4 #(NIL #\a #\b #\c NIL))
       (4 (NIL #\a #\b #\c NIL))
       (3 #(#\x #\y #\z))
       "bcde"
       (1 #(1 0 0) 2 (2 3))
+      abde
+      "qrs"
+      :TYPE-ERROR
 
   - name: read-and-write-sequence-signal-type-error-for-a-bad-sequence-or-bound
     # A dotted-list buffer, a negative, non-integer or symbolic bound, and a range
@@ -27259,7 +27440,7 @@ cases:
       8
       (T NIL T T NIL T)
   - name: mito-core-enablement-language-group
-    sbcl: 'deviation: a random-state carries no generator and prints #<RANDOM-STATE> (make-random-state.md)'
+    sbcl: 'deviation: a random-state prints #<RANDOM-STATE> (make-random-state.md)'
     source: |
       ;; the mito-core enablement batch: general language features
       ;; the verbatim mito-20260101-git core load forced, none mito-specific.
@@ -27278,8 +27459,7 @@ cases:
       (defun ci-mc-stack ())
       (defun ci-mc-restarts (&optional condition))
       (print (list (ci-mc-stack) (ci-mc-restarts) (ci-mc-restarts 1)))
-      ;; random accepts-and-ignores the optional state argument, drawing from
-      ;; the backend's own entropy (uuid's *uuid-random-state* seeding)
+      ;; random draws from the state it is given (uuid's *uuid-random-state*)
       (print (make-random-state t))
       (let ((s (make-random-state t)))
         (print (< (random 10 s) 10)))
@@ -29590,10 +29770,10 @@ cases:
       ;; The standard cl names filled in one batch. with-compilation-unit
       ;; is a progn around its body; *load-verbose* / *load-print* are nil on every
       ;; backend; most-positive-fixnum answers under a cl: qualifier too; the three
-      ;; new type names resolve; user-homedir-pathname is a pathname or nil (a WASI
-      ;; guest is given no environment, which is the honest nil); the four
-      ;; unsupported names exist and signal; print-object is callable DIRECTLY, with
-      ;; and without a user method on the object.
+      ;; new type names resolve; user-homedir-pathname is a directory, in a WASI guest
+      ;; given no environment too; the four unsupported names exist and signal;
+      ;; print-object is callable DIRECTLY, with and without a user method on the
+      ;; object.
       (print (with-compilation-unit (:override nil) 1 2))
       (print (list *load-verbose* *load-print*))
       (print *debugger-hook*)
@@ -29609,7 +29789,8 @@ cases:
                    (typep "s" 'file-stream)))
       (print (let ((s (make-string-input-stream "z")))
                (list (typep s 'file-stream) (typep s 'string-stream) (typep s 'stream))))
-      (print (let ((h (user-homedir-pathname))) (or (null h) (pathnamep h))))
+      (print (let ((h (user-homedir-pathname)))
+               (list (pathnamep h) (pathname-name h) (pathname-type h) (char (reverse (namestring h)) 0))))
       (print (symbol-name (copy-symbol 'stdnames-sym)))
       (print (list (handler-case (compile-file "x") (error (e) :cf))
                    (handler-case (compile-file-pathname "x") (error (e) :cfp))
@@ -29630,7 +29811,7 @@ cases:
       T
       (T T NIL NIL)
       (NIL T T)
-      T
+      (T NIL NIL #\/)
       "STDNAMES-SYM"
       (:CF :CFP :DBG)
       42
@@ -35003,6 +35184,17 @@ cases:
       (print (ffl-cap (lambda (s) (funcall #'format s "~&gh"))))
       (print (ffl-cap (lambda (s) (funcall #'format s "ij~&gh"))))
       (print (ffl-cap (lambda (s) (format s (if s "~&ij" "kl")))))
+      ;; Inside a composite it asks for the line the text before it is on, the
+      ;; destination's where the composite opens the control.
+      (print (ffl-cap (lambda (s) (format s "~@[~&~a~]x" 1))))
+      (print (ffl-cap (lambda (s) (format s "~@[~&~a~]x" nil))))
+      (print (ffl-cap (lambda (s) (format s "~{~&~a~}" '(1 2)))))
+      (print (ffl-cap (lambda (s) (format s "~[z~;~&one~:;~&more~]" (length "a")))))
+      (print (ffl-cap (lambda (s) (let ((c "-~{~&~a~}")) (format s c '(1 2))))))
+      (print (format nil "x~{~&~a~}y" '(1 2)))
+      (print (format nil "~{~a~%~}~&z" '(1 2)))
+      (print (format nil "~:{~&~a=~a~}" '((1 2) (3 4))))
+      (print (format nil "a~(~&B~)~@[~&~a~]" 3))
       ;; It asks after the arguments, and a stream at the start of a line adds nothing.
       (print (ffl-cap (lambda (s) (format s "~&~a" (progn (write-string "z" s) 1)))))
       (print (with-output-to-string (s) (format s "~&cd")))
@@ -35063,6 +35255,28 @@ cases:
       gh"
       "ab
       ij"
+      "ab
+      1x"
+      "abx"
+      "ab
+      1
+      2"
+      "ab
+      one"
+      "ab-
+      1
+      2"
+      "x
+      1
+      2y"
+      "1
+      2
+      z"
+      "1=2
+      3=4"
+      "a
+      b
+      3"
       "abz
       1"
       "cd"
@@ -48946,6 +49160,13 @@ standalone:
       (ci-op-make "absent" (car (list :ci-op-asked)))
       (print (ci-op-look "absent"))
       (print (ci-op-make "later" (car (list :ci-op-other))))
+      ;; A symbol an expansion interned is in the program; one only its expander asked for
+      ;; need not be.
+      (defmacro ci-op-in-expander (name)
+        (intern "ONLY-THE-EXPANDER" :ci-op-asked)
+        (list 'quote (intern name :ci-op-asked)))
+      (print (ci-op-in-expander "IN-AN-EXPANSION"))
+      (print (ci-op-look "in-an-expansion"))
     stdout: |
       (CI-OP-ASKED::HELPER :INTERNAL)
       (CI-OP-ASKED:OUT :EXTERNAL)
@@ -48955,6 +49176,8 @@ standalone:
       2
       (CI-OP-ASKED::ABSENT :INTERNAL)
       CI-OP-OTHER::LATER
+      CI-OP-ASKED::IN-AN-EXPANSION
+      (CI-OP-ASKED::IN-AN-EXPANSION :INTERNAL)
   - name: a-cl-user-that-uses-a-package-prints-its-symbols-bare
     source: |
       ;; Standalone: nothing but cl-user is ever current. A symbol cl-user has come to use or
@@ -51191,6 +51414,8 @@ standalone:
       (print (ssl-refusal (lambda () (cl+ssl:make-ssl-client-stream 99))))
       (print (ssl-refusal (lambda () (cl+ssl:use-certificate-chain-file "c.pem"))))
       (print (ssl-refusal (lambda () (cl+ssl:make-context :verify-location "/etc/ssl/certs"))))
+      (print (ssl-refusal (lambda () (cl+ssl:make-ssl-server-stream 99 :certificate "c.pem" :key "k.pem"))))
+      (print (ssl-refusal (lambda () (cl+ssl:ssl-stream-x509-certificate 99))))
     stdout: |
       T
       (T NIL T T)
@@ -51198,3 +51423,5 @@ standalone:
       "cl+ssl:make-ssl-client-stream: :hostname is required (the name the server certificate is verified against, and the SNI sent)"
       "cl+ssl:use-certificate-chain-file: client certificates are not supported (rontolisp:tls-upgrade has no client-identity support)"
       "cl+ssl:make-context: :verify-location has no backing here; point the javax.net.ssl.trustStore system properties at your trust store instead (they are re-read on every connection)"
+      "cl+ssl:make-ssl-server-stream: TLS is supported for a client only (rontolisp:tls-upgrade has no server side)"
+      "cl+ssl:ssl-stream-x509-certificate: the peer's certificate is not available"

@@ -1382,14 +1382,17 @@ public final class LispLexer {
 	// case-insensitively. Source is read by this lexer on every backend -- the table is
 	// the host JDK's, and none of it travels into a compiled program -- so a name that
 	// reads here reads on all four.
-	// So is U+ with hex digits, the name char-name answers for a character with no other
-	// (a control character, a lone surrogate) and name-char takes back.
+	// So is U and hex digits, with a + between or without (U+200B, U200B): the first is
+	// the
+	// name char-name answers for a character with no other (a control character, a lone
+	// surrogate), and name-char takes both back.
 	private int unicodeCharByName(String name, int literalStart) {
-		if (name.length() > 2 && (name.charAt(0) == 'U' || name.charAt(0) == 'u') && name.charAt(1) == '+'
-				&& name.chars().skip(2).allMatch(java.util.HexFormat::isHexDigit)) {
-			long cp = name.length() <= 17 ? Long.parseLong(name, 2, name.length(), 16) : Long.MAX_VALUE;
-			if (cp <= Character.MAX_CODE_POINT) {
-				return (int) cp;
+		int digits = name.startsWith("+", 1) ? 2 : 1;
+		if (name.length() > digits && (name.charAt(0) == 'U' || name.charAt(0) == 'u')
+				&& name.chars().skip(digits).allMatch(java.util.HexFormat::isHexDigit)) {
+			java.math.BigInteger cp = new java.math.BigInteger(name.substring(digits), 16);
+			if (cp.bitLength() <= 21 && cp.intValue() <= Character.MAX_CODE_POINT) {
+				return cp.intValue();
 			}
 		}
 		try {

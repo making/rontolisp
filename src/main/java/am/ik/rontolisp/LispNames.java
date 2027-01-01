@@ -544,14 +544,31 @@ public final class LispNames {
 	/** The {@code random} built-in function. */
 	public static final String RANDOM = "RANDOM";
 
+	/**
+	 * {@code (%random-in limit state)}: {@code random} from a random-state, which it
+	 * advances ({@code .kb/random.md}). Prelude Lisp over {@link #RANDOM_FROM_INTERNAL}.
+	 */
+	public static final String RANDOM_IN_INTERNAL = "%RANDOM-IN";
+
+	/**
+	 * {@code (%random-from limit seed)}: the draw a seed gives, consed onto the seed of
+	 * the next one. A nil seed is a fresh one.
+	 */
+	public static final String RANDOM_FROM_INTERNAL = "%RANDOM-FROM";
+
+	/**
+	 * {@code (%random limit)}: a draw from the backend's own generator, where
+	 * {@code random} is one from {@code *random-state*}.
+	 */
+	public static final String RANDOM_NATIVE_INTERNAL = "%RANDOM";
+
 	/** The {@code random-state-p} standard function, a prelude defun. */
 	public static final String RANDOM_STATE_P = "RANDOM-STATE-P";
 
 	/**
-	 * The {@code make-random-state} standard function, a prelude defun answering a fresh
-	 * random-state ({@link #RANDOM} ignores its optional state argument and draws from
-	 * the backend's own entropy), and nil is what a caller stores and later passes back
-	 * (uuid's {@code *uuid-random-state*} seeding).
+	 * The {@code make-random-state} standard function, a prelude defun: a random-state
+	 * with a seed of its own for {@code t}, else a copy, which repeats its original's
+	 * draws.
 	 */
 	public static final String MAKE_RANDOM_STATE = "MAKE-RANDOM-STATE";
 
@@ -740,8 +757,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code user-homedir-pathname} prelude function: the {@code HOME} the process
-	 * was started with, as a DIRECTORY pathname; nil when the variable is unset, which
-	 * CLHS allows and is the honest answer on a component given no environment.
+	 * was started with, as a DIRECTORY pathname; the root when the variable is unset.
 	 */
 	public static final String USER_HOMEDIR_PATHNAME = "USER-HOMEDIR-PATHNAME";
 
@@ -6788,6 +6804,16 @@ public final class LispNames {
 	public static final String FILE_PATH_NAMESTRING_INTERNAL = "%FILE-PATH-NAMESTRING";
 
 	/**
+	 * The internal {@code (%defaulted-path designator)} helper: the designator merged
+	 * with {@link #DEFAULT_PATHNAME_DEFAULTS_VAR}, which is the path a file operator acts
+	 * on (CLHS 19.2.3). The designator itself where the variable holds the empty
+	 * pathname, and a file stream itself, its path having been merged when it was opened.
+	 * A compiled program holds the helper only where the variable can have another value
+	 * ({@code compiler.PathnameDefaults}).
+	 */
+	public static final String DEFAULTED_PATH_INTERNAL = "%DEFAULTED-PATH";
+
+	/**
 	 * The {@code pathname-match-p} built-in: component-wise wildcard matching over the
 	 * flat namestring, the same per-component rule {@link #TRANSLATE_PATHNAME} matches by
 	 * (a missing wildcard component matches anything, {@code *} a missing component).
@@ -9943,6 +9969,19 @@ public final class LispNames {
 	 */
 	public static final String USOCKET_WITH_SOCKET_LISTENER_QUALIFIED = USOCKET_PKG + ":"
 			+ USOCKET_WITH_SOCKET_LISTENER;
+
+	/**
+	 * The {@code usocket:with-mapped-conditions} macro:
+	 * {@code (with-mapped-conditions (&optional socket host) body...)} runs the body with
+	 * the implementation's own socket conditions signalled as usocket's.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS = "WITH-MAPPED-CONDITIONS";
+
+	/**
+	 * The canonical package-qualified spelling of {@code usocket:with-mapped-conditions}.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED = USOCKET_PKG + ":"
+			+ USOCKET_WITH_MAPPED_CONDITIONS;
 
 	/**
 	 * The {@code wasm-export} directive provided by the {@code rontolisp} package. Used
@@ -13748,6 +13787,16 @@ public final class LispNames {
 	 * {@code Object.hashCode}.
 	 */
 	public static final String IDENTITY_HASH = "%IDENTITY-HASH";
+
+	/**
+	 * {@code (%identity-slot object)} -- the number a Java object is known by, kept in
+	 * the slot {@link #IDENTITY_HASH} reads on wasm: that of a vector or other array, a
+	 * function or an instance, the next of {@code java.lisp}'s sequence where it has none
+	 * yet; -1 for a value without the slot, a cons among them, and the next of the
+	 * sequence for nil. WASM only, in a program that hashes nothing by identity, whose
+	 * {@code %java-identity-number} reads it in place of a table (.kb/hash-tables.md).
+	 */
+	public static final String IDENTITY_SLOT = "%IDENTITY-SLOT";
 
 	/**
 	 * {@code rontolisp:bfloat16-bits} -- the bfloat16 bit pattern of a real, as an

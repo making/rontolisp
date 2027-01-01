@@ -100,7 +100,7 @@ final class WasmInstanceCompiler {
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
 				ctx.writer.writeUnsignedLeb128(capacity);
 			}
-			if (ctx.usesIdentityHashTables) {
+			if (ctx.identitySlots.objects()) {
 				i32Const(ctx, 0);
 			}
 			ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);

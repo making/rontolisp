@@ -7,8 +7,8 @@ always ends in a separator, and the name and type components are nil. The value
 comes from the `HOME` environment variable; the `host` argument is accepted and
 ignored, since there is one host.
 
-`nil` when `HOME` is unset, which Common Lisp allows and is the honest answer on
-a WASI guest that was given no environment at all.
+`#P"/"` when `HOME` is unset, as on a WASI guest that was given no environment:
+Common Lisp never answers `nil` here.
 
 ```console
 $ rontolisp -e '(print (user-homedir-pathname))'

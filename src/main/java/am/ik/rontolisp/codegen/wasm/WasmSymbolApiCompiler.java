@@ -750,6 +750,9 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.write(Instruction.IF, 0x40);
 		ctx.writer.write(Instruction.UNREACHABLE);
 		ctx.writer.write(Instruction.END);
+		if (ctx.functions.containsKey(LispNames.EVAL_DEFINE_SYMBOL_MACRO)) {
+			emitBindMirror(nameSlot, ctx);
+		}
 		// the mirror: _store creates the binding when the name has none, and answers
 		// the stored value
 		ctx.writer.write(Instruction.GET_LOCAL);
@@ -760,6 +763,37 @@ final class WasmSymbolApiCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
 		ctx.writer.write(Instruction.CALL);
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_STORE);
+	}
+
+	/**
+	 * Binds a name the mirror has no binding of: {@code _store} takes such a name for the
+	 * symbol macro it is, whose place may be the value cell {@code set} writes
+	 * ({@code (define-symbol-macro name (symbol-value 'name))}).
+	 */
+	private static void emitBindMirror(int nameSlot, WasmLispCompiler.Ctx ctx) {
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(nameSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_STRING);
+		ctx.writer.writeUnsignedLeb128(0);
+		ctx.writer.write(Instruction.GET_GLOBAL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_ENV_LOOKUP);
+		ctx.writer.write(Instruction.REF_IS_NULL);
+		ctx.writer.write(Instruction.IF, 0x40);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(nameSlot);
+		emitNil(ctx);
+		WasmEmitHelper.emitNewCons(ctx);
+		ctx.writer.write(Instruction.GET_GLOBAL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
+		WasmEmitHelper.emitNewCons(ctx);
+		ctx.writer.write(Instruction.SET_GLOBAL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.GLOBAL_ENV);
+		ctx.writer.write(Instruction.END);
 	}
 
 	/**

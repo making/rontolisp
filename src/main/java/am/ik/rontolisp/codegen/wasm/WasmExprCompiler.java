@@ -1699,7 +1699,8 @@ final class WasmExprCompiler {
 				// onto literal open LEAVES first, and each leaf comes back through
 				// this case, so that shape is already a stream value and must NOT be
 				// wrapped again (the JVM twin says the same).
-				LispVal recording = recordsStreamPaths(ctx) ? LispMacroExpander.recordingStreamPath(cons) : null;
+				LispVal recording = recordsStreamPaths(ctx)
+						? LispMacroExpander.recordingStreamPath(cons, ctx.openAdmission) : null;
 				if (recording != null) {
 					// The namestring on the stream value (the JVM twin's rule).
 					WasmExprCompiler.compileExpr(recording, ctx);
@@ -2224,8 +2225,9 @@ final class WasmExprCompiler {
 			case LispNames.SINGLE_FLOAT_P_INTERNAL -> WasmSingleFloatCompiler.compileSingleFloatP(cons, ctx);
 			case LispNames.SINGLE_FLOAT_INTERNAL -> WasmSingleFloatCompiler.compileSingleFloat(cons, ctx);
 			// The identity-hash slot an eq table places an aggregate by: a module
-			// calling this carries the slot (LispMacroExpander.programHashesByIdentity).
-			case LispNames.IDENTITY_HASH -> {
+			// calling this carries the slot (LispMacroExpander.programHashesByIdentity),
+			// as one asking for a Java object's number does (programAsksIdentitySlots).
+			case LispNames.IDENTITY_HASH, LispNames.IDENTITY_SLOT -> {
 				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IHASH);
@@ -3056,11 +3058,18 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandReduction(cons), ctx);
 				}
 			}
+			case LispNames.RANDOM_NATIVE_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compile(cons, ctx);
+			}
+			case LispNames.RANDOM_FROM_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compileFrom(cons, ctx);
+			}
 			case LispNames.RANDOM -> {
-				if (cons.toList().size() == 3) {
-					// The optional random-state argument: normalized away (state
-					// evaluated for effect, backend entropy draws).
-					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons), ctx);
+				boolean states = ctx.functions.containsKey(LispNames.RANDOM_IN_INTERNAL);
+				if (cons.toList().size() == 3 || states && ctx.specialVars.contains(LispNames.RANDOM_STATE_VAR)) {
+					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons, states), ctx);
 				}
 				else {
 					WasmRandomCompiler.compile(cons, ctx);
@@ -3584,7 +3593,9 @@ final class WasmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, WasmLispCompiler.Ctx ctx) {
-		LispCons coerced = ctx.instanceTypeIndex >= 0 ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons merged = ctx.openAdmission.mergesPath()
+				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
+		LispCons coerced = ctx.instanceTypeIndex >= 0 ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

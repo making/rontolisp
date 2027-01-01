@@ -61,6 +61,7 @@ final class SingleValuedNatives {
 		names.add(PackageRegistry.qualify(LispNames.ASDF_PKG, LispNames.LOAD_SYSTEM));
 		// What only the compiled backends know and library source calls.
 		names.add(LispNames.DECIMAL_PIECE_INTERNAL);
+		names.add(LispNames.IDENTITY_SLOT);
 		for (String member : List.of(LispNames.CLOSE_RAW_INTERNAL, LispNames.FORCE_OUTPUT_RAW_INTERNAL,
 				LispNames.FRESH_LINE_RAW_INTERNAL, LispNames.LISTEN_RAW_INTERNAL, LispNames.OPEN_STREAM_P_RAW_INTERNAL,
 				LispNames.PEEK_CHAR_RAW_INTERNAL, LispNames.READ_BYTE_RAW_INTERNAL, LispNames.READ_CHAR_RAW_INTERNAL,

@@ -22,9 +22,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * test as a complex or a ratio, and its field casts would trap
  * ({@code .kb/wasm-complex.md}). The backend keeps its shapes apart by construction (a
  * tag field, a shared rec group), and this pins that no two groups holding one coincide,
- * across the flags that add conditional types: the identity-hash slot, the instance
- * struct and the {@code --simd} block. The modules are unoptimized, since the shake drops
- * the types a program never uses.
+ * across the flags that add conditional types: the identity-hash slot, on every object or
+ * on all but the conses, the instance struct and the {@code --simd} block. The modules
+ * are unoptimized, since the shake drops the types a program never uses.
  */
 class WasmStructShapeTest {
 
@@ -39,6 +39,8 @@ class WasmStructShapeTest {
 	void noTwoRecGroupsHoldingAStructOrAnArrayCoincide() {
 		assertDistinct(compile(WasmLispCompiler.builder(), "(print 1/3)"));
 		assertDistinct(compile(WasmLispCompiler.builder(), EVERY_VALUE));
+		assertDistinct(compile(WasmLispCompiler.builder(),
+				EVERY_VALUE.replace("'eq", "'equal").replace("1/3", "1/3 (%identity-slot h)")));
 		assertDistinct(compile(WasmLispCompiler.builder().simd(true), EVERY_VALUE));
 	}
 

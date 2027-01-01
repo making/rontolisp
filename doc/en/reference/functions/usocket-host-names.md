@@ -1,13 +1,16 @@
-# usocket:host-to-hostname usocket:get-host-by-name
+# usocket:host-to-hostname usocket:vector-quad-to-dotted-quad usocket:get-host-by-name
 
-`(usocket:host-to-hostname host)` -- `(usocket:get-host-by-name name)`
+`(usocket:host-to-hostname host)` -- `(usocket:vector-quad-to-dotted-quad quad)`
+-- `(usocket:get-host-by-name name)`
 
-The usocket host-designator pair, answering as upstream usocket does on SBCL.
+usocket's functions over host designators, answering as upstream usocket does on
+SBCL.
 `host-to-hostname` renders any designator upstream accepts as a string: `nil` is
 the wildcard host `"0.0.0.0"`, a string passes through, a vector quad (or list of
 four octets) and a host-byte-order 32-bit integer become the dotted quad, and
 sixteen octets become upstream's text of them (upper-case hexadecimal, the first
-run of zero groups written `::`).
+run of zero groups written `::`). `vector-quad-to-dotted-quad` is its answer for
+four octets.
 
 ```lisp
 (list (usocket:host-to-hostname nil)
@@ -45,8 +48,8 @@ carrying the resolver's words.
 
 ## Backend support
 
-`host-to-hostname` is pure Lisp and answers identically on every backend,
-Preview 1 included. `get-host-by-name` answers identically on the interpreter,
+`host-to-hostname` and `vector-quad-to-dotted-quad` are pure Lisp and answer
+identically on every backend, Preview 1 included. `get-host-by-name` answers identically on the interpreter,
 the JVM, a WASM component and a native executable; a WASM component without
 lookup permission still reads an address in numbers and `localhost`, and a
 name there is not found. A plain Preview 1 module has no resolver: an address

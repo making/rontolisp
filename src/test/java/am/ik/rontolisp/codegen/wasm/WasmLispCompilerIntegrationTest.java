@@ -5470,10 +5470,16 @@ class WasmLispCompilerIntegrationTest {
 				    (dotimes (i n) (pushnew (random 1000000) seen))
 				    (length seen)))
 				(rontolisp:wasm-export 'spread :params '(:int) :returns :int)
+				(defun twice (n)
+				  ;; a state takes its seed from the same generator, and its copy repeats it
+				  (let* ((s (make-random-state t)) (c (make-random-state s)))
+				    (if (= (random n s) (random n c)) (random n s) -1)))
+				(rontolisp:wasm-export 'twice :params '(:int) :returns :int)
 				""";
 		assertThat(Integer.parseInt(compileNoWasiAndInvoke(program, "stamp"))).isBetween(0, 999999);
 		assertThat(Integer.parseInt(compileNoWasiAndInvoke(program, "draw", "10"))).isBetween(0, 9);
 		assertThat(compileNoWasiAndInvoke(program, "spread", "50")).isEqualTo("50");
+		assertThat(Integer.parseInt(compileNoWasiAndInvoke(program, "twice", "1000000"))).isBetween(0, 999999);
 	}
 
 	@Test

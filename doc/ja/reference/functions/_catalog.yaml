@@ -1152,7 +1152,7 @@ categories:
       - { slug: usocket-socket-server, name: "usocket:socket-server usocket:default-tcp-handler usocket:echo-tcp-handler" }
       - { slug: usocket-socket-stream, name: "usocket:socket-stream usocket:socket-close" }
       - { slug: usocket-accessors, name: "usocket:get-local-port usocket:get-local-address usocket:get-local-name usocket:get-peer-address usocket:get-peer-port usocket:get-peer-name" }
-      - { slug: usocket-host-names, name: "usocket:host-to-hostname usocket:get-host-by-name" }
+      - { slug: usocket-host-names, name: "usocket:host-to-hostname usocket:vector-quad-to-dotted-quad usocket:get-host-by-name" }
   - title: "コンディション"
     index_page: reference/functions/cl.md
     functions:

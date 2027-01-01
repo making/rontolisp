@@ -976,6 +976,9 @@ final class JvmSymbolApiCompiler {
 		ctx.body.if_icmpne(notKeyword);
 		emitSetConstantNameThrowDynamic(nameSlot, ctx);
 		ctx.body.labelBinding(notKeyword);
+		if (ctx.functions.containsKey(LispNames.EVAL_DEFINE_SYMBOL_MACRO)) {
+			emitBindGenv(nameSlot, ctx, className);
+		}
 		// the mirror: _store creates the binding when the name has none, and answers
 		// the stored value
 		ctx.body.aload(nameSlot).aload(valueSlot).aconst_null();
@@ -1165,6 +1168,22 @@ final class JvmSymbolApiCompiler {
 		// keyword falls through, t jumps here: both land in the self-bound code
 		ctx.body.labelBinding(isT);
 		return notSelfBound;
+	}
+
+	/**
+	 * Binds a name the mirror has no binding of: {@code _store} takes such a name for the
+	 * symbol macro it is, whose place may be the value cell {@code set} writes
+	 * ({@code (define-symbol-macro name (symbol-value 'name))}).
+	 */
+	private static void emitBindGenv(int nameSlot, JvmLispCompiler.Ctx ctx, String className) {
+		MethodCode.Label bound = ctx.body.newLabel();
+		emitGenvLookup(nameSlot, ctx, className);
+		ctx.body.ifnonnull(bound);
+		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0();
+		ctx.body.iconst_2().anewarray(ctx.objectClass).dup().iconst_0().aload(nameSlot).aastore();
+		ctx.body.aastore().dup().iconst_1().getstatic(evalField(ctx, className, "_genv")).aastore();
+		ctx.body.putstatic(evalField(ctx, className, "_genv"));
+		ctx.body.labelBinding(bound);
 	}
 
 	private static void emitGenvLookup(int tempSlot, JvmLispCompiler.Ctx ctx, String className) {

@@ -2057,7 +2057,7 @@ final class JvmIntFusionCompiler {
 			// accessor case.
 			return arefLeaf(parts.get(1), parts.get(2), sourceSite(cons, ctx, site), ctx, site, depth);
 		}
-		if (LispNames.RANDOM.equals(op) && arity == 1 && env.isEmpty()) {
+		if (LispNames.RANDOM.equals(op) && arity == 1 && env.isEmpty() && !JvmExprCompiler.drawsFromState(ctx)) {
 			RandomLeaf leaf = randomLeaf(parts, ctx, sourceSite(cons, ctx, site));
 			if (leaf != null) {
 				return applied(registerLeaf(leaf, site), site);

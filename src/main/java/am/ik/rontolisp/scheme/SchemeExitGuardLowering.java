@@ -8,6 +8,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.UnmergedPath;
 
 /**
  * The exit guards of the Scheme lowering: the {@code catch} around the top-level forms a
@@ -198,7 +199,8 @@ final class SchemeExitGuardLowering {
 
 	/** Whether the form is the lowered shape of a {@code load} procedure call. */
 	private static boolean isTopLevelLoadCall(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && "LOAD".equals(head.name());
+		return UnmergedPath.operation(form) instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& "LOAD".equals(head.name());
 	}
 
 }
