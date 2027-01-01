@@ -1931,6 +1931,12 @@ public final class ClojureLowering {
 	final Set<String> dynamicVars = new HashSet<>();
 
 	/**
+	 * The {@link #dynamicVars} an earlier pass found, less the ones a {@code declare} of
+	 * this one proclaimed special since.
+	 */
+	final Set<String> seededDynamicVars = new HashSet<>();
+
+	/**
 	 * The vars a {@code with-redefs} replaces, by var key, as the pass before this one
 	 * learned them ({@link #redefMisses}): a {@code defn} of one keeps its function in
 	 * the value cell and every call goes through it, so a replaced root reaches the call
@@ -2400,6 +2406,7 @@ public final class ClojureLowering {
 			lowering.redefinable.addAll(redefinable);
 			lowering.walkingProtocols.addAll(walking);
 			lowering.dynamicVars.addAll(dynamicSeed);
+			lowering.seededDynamicVars.addAll(dynamicSeed);
 			guards.forEach((protocol, tests) -> lowering.interfaceGuards.put(protocol, new LinkedHashSet<>(tests)));
 			lowering.reach = runTimeTarget && !open ? new ClojureRunTime.Reach(lowering.mappedCoreVars) : null;
 			List<LispVal> forms = null;
