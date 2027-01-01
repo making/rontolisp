@@ -34,6 +34,9 @@ final class Rows {
 		int size = 2;
 		for (int i = 0; i < this.width; i++) {
 			Object value = values[i];
+			if (value instanceof Boolean) {
+				value = value.equals(true) ? "t" : "f";
+			}
 			texts[i] = value == null ? null : String.valueOf(value).getBytes(StandardCharsets.UTF_8);
 			size += 4 + (texts[i] == null ? 0 : texts[i].length);
 		}

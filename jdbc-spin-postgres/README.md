@@ -63,14 +63,14 @@ there is one and over a socket elsewhere. A component is compiled with this driv
   `pg_prepared_statements`, then `DEALLOCATE`: three calls).
 - **Results**: every row is handed over with its result; a result set walks forward or
   both ways and updates nothing. Values are read as the `java.lang`, `java.math`,
-  `java.sql`, `java.time` and `java.util.UUID` classes; a jsonb, a json, an interval, a
-  range and an array are the server's text to `getObject` and `getString`, as
-  `jdbc-postgresql` reads them.
-- **Arrays** of one dimension: `getArray` of an `int4[]`, `int8[]`, `numeric[]` or
-  `text[]` (a `varchar[]` is one of text), whose elements are `Integer`, `Long`,
-  `BigDecimal` or `String`; `createArrayOf` and `setArray` of any element type, sent as the
-  host's case of it or as the texts of its elements, which the server casts
-  (`text[]::float8[]`).
+  `java.sql`, `java.time` and `java.util.UUID` classes; a jsonb, a json, an interval and a
+  range are the server's text to `getObject` and `getString`, as `jdbc-postgresql` reads
+  them.
+- **Arrays** of one dimension: `getArray` and `getObject` of an `int4[]`, `int8[]`,
+  `numeric[]` or `text[]` (a `varchar[]` is one of text), whose elements are `Integer`,
+  `Long`, `BigDecimal` or `String`; `createArrayOf` and `setArray` of any element type, or
+  `setObject` of a Java array (`Integer[]`, `int[]`, `String[]`, ..), sent as the host's case
+  of it or as the texts of its elements, which the server casts (`text[]::float8[]`).
 - **The catalog**: every fact of `DatabaseMetaData`, and `getTables`, `getColumns`,
   `getPrimaryKeys`, the imported and exported keys, `getCrossReference`, `getIndexInfo`,
   `getSchemas`, `getCatalogs`: queries of `pg_catalog`, each a statement of the program's
@@ -126,8 +126,7 @@ It answers as `jdbc-postgresql` does for the same statement but where the host t
 a `varchar` and a `char` column of a result are named `text` (`Types.VARCHAR`), a result
 column's table, schema, precision and nullability are not told (`getColumns` tells a
 table's), an empty range reads as `(,)`, and a jsonb is the text the host writes for it
-(`{"a":1}`). `getArray`, `setArray` and `createArrayOf` are answered here and refused
-there.
+(`{"a":1}`).
 
 A connection is used by one thread at a time. The package is `@NullMarked` (JSpecify); the
 annotations are a `provided` dependency, which nothing needs where the classes run.

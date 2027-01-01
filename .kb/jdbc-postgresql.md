@@ -18,7 +18,7 @@ Why it exists (user, 2026-11-22): pgjdbc was tried first and measured
 long-term `.todo/l22`.
 
 ```bash
-./mvnw -f jdbc-postgresql/pom.xml spring-javaformat:apply test   # its own build, 18 tests, ~15 s, needs Docker
+./mvnw -f jdbc-postgresql/pom.xml spring-javaformat:apply test   # its own build, 19 tests, ~15 s, needs Docker
 ```
 
 `.github/workflows/jdbc-postgresql.yaml` runs that on a change under the directory and, on a
@@ -73,8 +73,27 @@ Java library: `.kb/java-frontend-provenance.md`).
   after n runs is `.todo/l23`.
 - **A `Statement` goes through the simple query as it is**, so its text may hold several
   commands, each a result of `getMoreResults`. No JDBC escape (`{fn ..}`) is read.
-- **All rows are read with their result** (`setFetchSize` is a hint): a result set walks
-  both ways (`TYPE_SCROLL_INSENSITIVE`), holds over a commit, and updates nothing.
+- **All rows are read with their result**: a result set walks both ways
+  (`TYPE_SCROLL_INSENSITIVE`), holds over a commit, and updates nothing. **Under a fetch
+  size they come in pieces** (`Pieces`, `PortalResultSet`) where pgjdbc's documentation has
+  them so: inside a transaction, moving forward only, one command (a `Statement`'s text with
+  more is a simple query as before). A piece is a run of a named portal with a row limit
+  ("Extended Query": PortalSuspended), each in a group of its own, so other statements go in
+  between; the portal is closed ahead of the next exchange (no round trip) once its rows
+  end, or the result set is closed. Such a result set is `CLOSE_CURSORS_AT_COMMIT`: after
+  the transaction the rows held are walked and the next piece is 34000, told by the driver,
+  so a transaction begun since is not aborted by the server's refusal (pgjdbc's is).
+  `PostgresDriverTest#aFetchSizeReadsTheRowsInPieces` walks both drivers and counts the
+  server's portals (`pg_cursors`).
+  - What a result holds, 2027-01-01 (an int and 100 characters a row, load 40): 300,000 rows
+    whole need 48 MB of a JDK's heap and more than a 96 MiB GC heap of a component; in pieces
+    of 1,000, 8 MB and 36 MiB, which is what the component takes with no rows (`-O
+    gc-heap-reservation`, [wasm-gc-object-size.md](wasm-gc-object-size.md); RSS shows
+    nothing). 100,000 rows, ms to the first / to walk them, whole -> in pieces: component
+    744 / 10,122 -> 39 / 5,627, JVM 506 / 1,931 -> 66 / 2,168, JDK 152 / 200 -> 28 / 266.
+  - **The cursor is made by `setFetchSize` alone**, its conditions in `Pieces`: a program
+    without one keeps a null test (`Hello` +40 B raw, -5 `gzip -9`, `Ladder` +80 / -15); one
+    with one pays 7.5 KB, 5.9 of them `Sql.parse` where it has no prepared statement.
 - **A parameter is sent as text with the type its setter names** (`setInt` int4,
   `setString` varchar, ..), so `where id = ?` with `setString` is the server's refusal, as
   JDBC's mapping says. `setObject(x, Types.OTHER)` and `setNull` of a type the driver does
@@ -116,16 +135,38 @@ Java library: `.kb/java-frontend-provenance.md`).
   JDBC's label: run as a prepared statement of the connection (so inside the program's
   transaction when one is open, as any statement), the patterns, the catalog and the names
   bound as text parameters, a pattern `LIKE`'s with a backslash for its escape. A catalog
-  is the session's database: another one answers no rows. `getColumns` is the one built in
-  the driver (`Rows`): the type, the size and the digits are `TypeId.jdbc` and
-  `PostgresResultSetMetaData.precision` / `scale` of the column's type and modifier, so a
-  column of a table and the same column of a result agree; a domain's column is
-  `DISTINCT` with its base type's constant as `SOURCE_DATA_TYPE`. The table types are
+  is the session's database: another one answers no rows. What a column's size and digits
+  are (`getColumns`, `getAttributes`, `getBestRowIdentifier`, `getTypeInfo`) is filled in by
+  the driver (`Rows`) from `PostgresResultSetMetaData.precision` / `scale`, so a column of a
+  table and the same column of a result agree. The constant and the name of a type are two
+  expressions of SQL over a row of `pg_type` (`dataType()`, made of `TypeId`'s table, and
+  `TypeId.sqlName()`), one round trip whatever types there are: a domain is `DISTINCT` and a
+  composite type `STRUCT`, as `getUDTs` has them, both named with their schema; any other
+  type is named with its schema where the search path does not find it, in a result set and
+  an array too (a bare `mood` there names nothing a statement can write). The table types are
   pgjdbc's names (`TABLE`, `VIEW`, `SYSTEM TABLE`, `TEMPORARY TABLE`, ..), so a program
   asking for them keeps working when it changes drivers. `ResultSetMetaData`'s table,
   schema, nullability and numbering are one query of `pg_attribute` the first time one is
   asked, for every column of the result that is a table's (the RowDescription's table and
   column number).
+- **An array is its text, read when its elements are asked for** (`PostgresArray`):
+  PostgreSQL's "Array Input and Output Syntax" (quotes, backslashes, `NULL`, nested braces,
+  bounds before `=`), the delimiter the catalog's (`;` for a `box[]`, `:` for PostGIS).
+  An array type and its element's number are a table of the types the driver tells apart
+  (`TypeId.arrays`); any other type is asked of `pg_type` once a connection
+  (`PostgresConnection.type`), so the first `getColumnType` of an enum, an `inet`, .. costs a
+  round trip, as pgjdbc's does (`getObject` asks only of a text that starts as an array's).
+  An array is a type another names as its `typarray`: `int2vector` and `oidvector` are not.
+  `getArray()` is a Java array of
+  `getObject`'s class for the element, `Short[]` for an `int2[]` (pgjdbc's), `Integer[][]` for
+  two dimensions. `createArrayOf`'s name is the server's, SQL's, or anything `to_regtype`
+  reads. `setObject` takes a Java array by its elements' class (pgjdbc's rule). **Trap**: an
+  interface call keeps every implementation: `setObject` calling `Array.getArray()` for an
+  `Array` of another class kept the reader of arrays in each program of `setObject` (`Tour`
+  +7.9 KB against +1.0), so that one is refused there and taken by `setArray`; and a class
+  told by `getClass().getName()` kept class objects `instanceof` does not (`Notes` +2.6 KB
+  against +1.2). A component at `--optimize=size`, before -> after (2027-01-01): `Hello` and
+  `Ladder` byte-identical, `Tour` 202,366 -> 203,410, `examples/java/jdbc` 198,729 -> 199,956.
 - **`getSQLKeywords` is the server's `pg_get_keywords()` less SQL:2003's key words**, the
   list being the SQL:2003 column of PostgreSQL 8.4's "SQL Key Words" (521 words, 4.6 KB of
   text sent as a parameter). pgjdbc's list has 22 more (`connection`, `restrict`,
@@ -172,36 +213,47 @@ Java library: `.kb/java-frontend-provenance.md`).
 
 ## Where it answers differently from pgjdbc 42.7.14
 
-`PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 24 literals through both
-(the text, the class of `getObject`, the `Types` constant, the type name); they agree but:
+`PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 54 literals through both
+(the text, the class of `getObject`, the `Types` constant, the type name; of an array the
+elements, their type and the rows of `getResultSet`) and has both send 21 arrays of the
+program's; they agree but:
 
 | | here | pgjdbc |
 |---|---|---|
 | `boolean`'s constant | `BOOLEAN` | `BIT` |
-| `jsonb`, an interval, an array, `xml` by `getObject` | `String` (the server's text) | `PGobject`, `PGInterval`, `PgArray`, `PgSQLXML` |
-| an array's constant | `OTHER` | `ARRAY` |
+| `jsonb`, an interval, `xml` by `getObject` | `String` (the server's text) | `PGobject`, `PGInterval`, `PgSQLXML` |
+| an element of an `xml[]`, a `box[]`; an enum's constant | `String`; `OTHER` | `PGobject`, `PGbox`; `VARCHAR` |
+| `setObject` of a `Time[]` / a `Timestamp[]` | `time[]` / the server's to tell | `timetz[]` / `timestamptz[]` |
+| a `Timestamp` in a `timestamptz[]` | the instant | the wall's fields on the session's wall |
 
 `PostgresDriverTest#theMetadataBesidePgjdbc` asks both every fact of `DatabaseMetaData`
 (each method without an argument, and with the constants it takes) and the catalog's
 answers over one schema (a domain, serial and identity columns, a generated one, an array,
 a composite and a deferrable foreign key, a partial and an expression index, a view, a
-sequence). They agree but (l23, 2026-11-24, pgjdbc 42.7.14 against PostgreSQL 17):
+sequence, an enum and a composite type, functions, a procedure, grants). They agree but
+(pgjdbc 42.7.14 against PostgreSQL 17):
 
 | | here | pgjdbc | why |
 |---|---|---|---|
 | `allTablesAreSelectable`, `allProceduresAreCallable` | false | true | the catalog lists what the user may not reach |
 | the functions of `{fn ..}`, `supportsStoredProcedures`, `..UsingCallSyntax` | none, false | lists, true | no escape is read |
 | `getExtraNameCharacters`, `getProcedureTerm` | `$`, `procedure` | empty, `function` | "Identifiers and Key Words"; the server has procedures |
-| `supportsOpenCursorsAcross{Commit,Rollback}` | true | false | a result set holds its rows |
 | `own{Updates,Deletes,Inserts}AreVisible` | false | true | a result set updates nothing |
 | `getMaxColumnsInSelect`, `getMaxConnections`, `getMaxRowSize` | 1664, `max_connections`, 0 | 0, 8192, 1 GB | "PostgreSQL Limits" |
 | `getSchemas` | lists `pg_toast` | does not | |
 | `getTables`' `TYPE_CAT` .. `REF_GENERATION` | null | empty | JDBC: "may be null" |
-| `getColumns`' `DATA_TYPE` of an array / a boolean | `OTHER` / `BOOLEAN` | `ARRAY` / `BIT` | what a result set of the column says |
+| `getColumns`' `DATA_TYPE` of a boolean | `BOOLEAN` | `BIT` | what a result set of the column says |
 | `getColumns`' `TYPE_NAME` of a serial, `COLUMN_SIZE` of a date | `int4`, 10 | `serial`, 13 | the same |
 | `getColumns`' `DECIMAL_DIGITS` of a text, a boolean, .. | null | 0 | JDBC: null where not applicable |
 | `getPrimaryKeys`' order | by `COLUMN_NAME` | by `KEY_SEQ` | JDBC's order |
 | `getIndexInfo`'s columns | JDBC's 13 | and `REMARKS` | |
+| a function's columns | its parameters, the value or the rows it returns (from 1); none for `void`; `$1` for no name; by the pattern | also `returnValue` of `void` and beside an output parameter; rows at 0, or after the parameters; empty names; no pattern, and a procedure's among them | JDBC: "the return value, if any", "starting from 1" |
+| `getProcedures`' `PROCEDURE_TYPE` | no result | returns one | "User-Defined Procedures" |
+| a column's privileges | its own and, of its table's, the four a column can have | either its own or its table's, `DELETE` and `TRIGGER` among them | `information_schema.column_privileges` |
+| `MAINTAIN` (PostgreSQL 17) | by its name | `UNKNOWN` | |
+| `getTypeInfo` | no pseudo-type; `DISTINCT` and `STRUCT` in a row each; every size | the pseudo-types, each domain and composite type; 0 but for the types a declaration sizes | JDBC |
+| `getVersionColumns` of no table | no row | `ctid` | |
+| `getSuperTypes`, `getSuperTables`, `getAttributes`, `getPseudoColumns` | answered | refused | |
 | `ResultSetMetaData.getSchemaName` | the schema | empty | |
 | `getColumnTypeName` of an identity `bigint` | `int8` | `bigserial` | |
 
@@ -212,12 +264,11 @@ prepared statement is never server-side.
 
 ## Not there (each refused where it is asked for)
 
-A client certificate, `sslfactory`, GSS and SSPI logins, more than one host, `CallableStatement`, COPY
-(`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused after its rows are
-dropped), LISTEN / NOTIFY, arrays, large objects, `SQLXML`, updatable result sets, a cursor
-that fetches in pieces, binary transfer, the catalog's `getTypeInfo`, `getProcedures`,
-`getFunctions` and their columns, the privileges, `getBestRowIdentifier`,
-`getVersionColumns`, the UDTs, super types and tables, attributes and pseudo columns, JDBC
+A client certificate, `sslfactory`, GSS and SSPI logins, more than one host,
+`CallableStatement`, COPY (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused
+after its rows are dropped; a prepared one goes as a simple query, since the server passes
+over the Sync an extended query sent before its CopyFail and the driver waited for ever),
+LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer, JDBC
 escapes: `.todo/l23`.
 
 ## Compiled by rontolisp (measured 2026-11-22, Xeon E5-2697A v4, wasmtime 49, PostgreSQL 17)
@@ -558,9 +609,9 @@ it. jspecify is `provided`: the driver still needs nothing but the JDK where it 
 `jdbc-postgresql/src/test/java/am/ik/jdbc/postgresql/`: `PostgresDriverTest` (a PostgreSQL
 17 in Docker with `ssl=on`, so every test but the TLS cases goes over TLS (`prefer`), a
 self-signed certificate made by the JDK's `keytool`; a role a login method, `tlsuser` by
-`hostssl` alone; ten families -- the logins and each `sslmode` beside pgjdbc, passwords outside ASCII,
+`hostssl` alone; eleven families -- the logins and each `sslmode` beside pgjdbc, passwords outside ASCII,
 every type written and read, the table beside pgjdbc, what a statement answers, a result
-set walked both ways, transactions, refusals, a statement out of time and one cancelled,
+set walked both ways, one read in pieces, transactions, refusals, a statement out of time and one cancelled,
 the metadata and the catalog beside pgjdbc), `ScramTest` (RFC 7677's exchange, RFC 4013's examples), `SqlTest` (the
 lexical cases of `?`), `TargetTest` (the URL forms). A cancel is sent once the server shows
 the statement running (`pg_stat_activity`), no sleep.

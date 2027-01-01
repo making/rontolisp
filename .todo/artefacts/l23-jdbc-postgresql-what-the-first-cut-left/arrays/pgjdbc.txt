@@ -1,0 +1,370 @@
+== '{t,f,NULL}'::bool[] column 2003 _bool java.sql.Array precision 1 scale 0 size 1 signed false case false
+ getString -> String {t,f,NULL}
+ getObject -> String ARRAY {t,f,NULL}
+ getArray.getArray -> Boolean[]{Boolean true, Boolean false, null}
+ base -> String -7 bool
+== '{1,NULL,3}'::int2[] column 2003 _int2 java.sql.Array precision 5 scale 0 size 6 signed true case false
+ getString -> String {1,NULL,3}
+ getObject -> String ARRAY {1,NULL,3}
+ getArray.getArray -> Short[]{Short 1, null, Short 3}
+ base -> String 5 int2
+== '{1,NULL,3}'::int4[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String {1,NULL,3}
+ getObject -> String ARRAY {1,NULL,3}
+ getArray.getArray -> Integer[]{Integer 1, null, Integer 3}
+ base -> String 4 int4
+== '{9000000000}'::int8[] column 2003 _int8 java.sql.Array precision 19 scale 0 size 20 signed true case false
+ getString -> String {9000000000}
+ getObject -> String ARRAY {9000000000}
+ getArray.getArray -> Long[]{Long 9000000000}
+ base -> String -5 int8
+== '{1.5,NaN}'::float4[] column 2003 _float4 java.sql.Array precision 8 scale 8 size 15 signed true case false
+ getString -> String {1.5,NaN}
+ getObject -> String ARRAY {1.5,NaN}
+ getArray.getArray -> Float[]{Float 1.5, Float NaN}
+ base -> String 7 float4
+== '{1.5,1e300}'::float8[] column 2003 _float8 java.sql.Array precision 17 scale 17 size 25 signed true case false
+ getString -> String {1.5,1e+300}
+ getObject -> String ARRAY {1.5,1e+300}
+ getArray.getArray -> Double[]{Double 1.5, Double 1.0E300}
+ base -> String 8 float8
+== '{1.50,NULL,NaN}'::numeric[] column 2003 _numeric java.sql.Array precision 0 scale 0 size 131089 signed true case false
+ getString -> String {1.50,NULL,NaN}
+ getObject -> String ARRAY {1.50,NULL,NaN}
+ getArray.getArray -> REFUSED PSQLException 22003: Bad value for type BigDecimal : NaN
+ base -> String 2 numeric
+== '{1.50,NULL}'::numeric(6,2)[] column 2003 _numeric java.sql.Array precision 6 scale 2 size 8 signed true case false
+ getString -> String {1.50,NULL}
+ getObject -> String ARRAY {1.50,NULL}
+ getArray.getArray -> BigDecimal[]{BigDecimal 1.50, null}
+ base -> String 2 numeric
+== '{a,NULL,"b c","","NULL","q\"q","b\\s","{}"}'::text[] column 2003 _text java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {a,NULL,"b c","","NULL","q\"q","b\\s","{}"}
+ getObject -> String ARRAY {a,NULL,"b c","","NULL","q\"q","b\\s","{}"}
+ getArray.getArray -> String[]{String a, null, String b c, String , String NULL, String q"q, String b\s, String {}}
+ base -> String 12 text
+== '{a,b}'::varchar[] column 2003 _varchar java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {a,b}
+ getObject -> String ARRAY {a,b}
+ getArray.getArray -> String[]{String a, String b}
+ base -> String 12 varchar
+== '{a,b}'::char(2)[] column 2003 _bpchar java.sql.Array precision 2 scale 0 size 2 signed false case true
+ getString -> String {"a ","b "}
+ getObject -> String ARRAY {"a ","b "}
+ getArray.getArray -> String[]{String a , String b }
+ base -> String 1 bpchar
+== array['a']::name[] column 2003 _name java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {a}
+ getObject -> String ARRAY {a}
+ getArray.getArray -> String[]{String a}
+ base -> String 12 name
+== '{a}'::"char"[] column 2003 _char java.sql.Array precision 1 scale 0 size 1 signed false case true
+ getString -> String {a}
+ getObject -> String ARRAY {a}
+ getArray.getArray -> String[]{String a}
+ base -> String 1 char
+== array['\x0102'::bytea, null] column 2003 _bytea java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"\\x0102",NULL}
+ getObject -> String ARRAY {"\\x0102",NULL}
+ getArray.getArray -> byte[][]{byte[]{1, 2}, null}
+ base -> String -2 bytea
+== '{2026-11-22,NULL}'::date[] column 2003 _date java.sql.Array precision 13 scale 0 size 13 signed false case false
+ getString -> String {2026-11-22,NULL}
+ getObject -> String ARRAY {2026-11-22,NULL}
+ getArray.getArray -> Date[]{Date 2026-11-22, null}
+ base -> String 91 date
+== '{08:06:59.5}'::time[] column 2003 _time java.sql.Array precision 15 scale 6 size 15 signed false case false
+ getString -> String {08:06:59.5}
+ getObject -> String ARRAY {08:06:59.5}
+ getArray.getArray -> Time[]{Time 08:06:59}
+ base -> String 92 time
+== '{08:06:59+09}'::timetz[] column 2003 _timetz java.sql.Array precision 21 scale 6 size 21 signed false case false
+ getString -> String {08:06:59+09}
+ getObject -> String ARRAY {08:06:59+09}
+ getArray.getArray -> Time[]{Time 08:06:59}
+ base -> String 92 timetz
+== array['2026-11-22 08:06:00.25']::timestamp[] column 2003 _timestamp java.sql.Array precision 29 scale 6 size 29 signed false case false
+ getString -> String {"2026-11-22 08:06:00.25"}
+ getObject -> String ARRAY {"2026-11-22 08:06:00.25"}
+ getArray.getArray -> Timestamp[]{Timestamp 2026-11-22 08:06:00.25}
+ base -> String 93 timestamp
+== array['2026-11-22 08:06:00+09']::timestamptz[] column 2003 _timestamptz java.sql.Array precision 35 scale 6 size 35 signed false case false
+ getString -> String {"2026-11-21 23:06:00+00"}
+ getObject -> String ARRAY {"2026-11-21 23:06:00+00"}
+ getArray.getArray -> Timestamp[]{Timestamp 2026-11-22 08:06:00.0}
+ base -> String 93 timestamptz
+== array['0f8fad5b-d9cb-469f-a165-70867728950e']::uuid[] column 2003 _uuid java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {0f8fad5b-d9cb-469f-a165-70867728950e}
+ getObject -> String ARRAY {0f8fad5b-d9cb-469f-a165-70867728950e}
+ getArray.getArray -> UUID[]{UUID 0f8fad5b-d9cb-469f-a165-70867728950e}
+ base -> String 1111 uuid
+== array['{"a": 1}']::jsonb[] column 2003 _jsonb java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"{\"a\": 1}"}
+ getObject -> String ARRAY {"{\"a\": 1}"}
+ getArray.getArray -> String[]{String {"a": 1}}
+ base -> String 1111 jsonb
+== array['{"a": 1}']::json[] column 2003 _json java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"{\"a\": 1}"}
+ getObject -> String ARRAY {"{\"a\": 1}"}
+ getArray.getArray -> String[]{String {"a": 1}}
+ base -> String 1111 json
+== array['<a/>']::xml[] column 2003 _xml java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {<a/>}
+ getObject -> String ARRAY {<a/>}
+ getArray.getArray -> Object[]{PGobject <a/>}
+ base -> String 2009 xml
+== '{1,2}'::oid[] column 2003 _oid java.sql.Array precision 10 scale 0 size 10 signed false case false
+ getString -> String {1,2}
+ getObject -> String ARRAY {1,2}
+ getArray.getArray -> Long[]{Long 1, Long 2}
+ base -> String -5 oid
+== array['1 day']::interval[] column 2003 _interval java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"1 day"}
+ getObject -> String ARRAY {"1 day"}
+ getArray.getArray -> Object[]{PGInterval 1 days}
+ base -> String 1111 interval
+== '{sad,NULL,"hap,py"}'::pg_temp.mood[] column 2003 _mood java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {sad,NULL,"hap,py"}
+ getObject -> String ARRAY {sad,NULL,"hap,py"}
+ getArray.getArray -> String[]{String sad, null, String hap,py}
+ base -> String 12 mood
+== '{1,2}'::pg_temp.ints column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String {1,2}
+ getObject -> String ARRAY {1,2}
+ getArray.getArray -> Integer[]{Integer 1, Integer 2}
+ base -> String 4 int4
+== array[row(1,'x')::pg_temp.pair] column 2003 _pair java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"(1,x)"}
+ getObject -> String ARRAY {"(1,x)"}
+ getArray.getArray -> Object[]{PGobject (1,x)}
+ base -> String 2002 pair
+== '{(1,1),(0,0);(3,3),(2,2)}'::box[] column 2003 _box java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {(1,1),(0,0);(3,3),(2,2)}
+ getObject -> String ARRAY {(1,1),(0,0);(3,3),(2,2)}
+ getArray.getArray -> Object[]{PGbox (1.0,1.0),(0.0,0.0), PGbox (3.0,3.0),(2.0,2.0)}
+ base -> String 1111 box
+== '{"(1,2)"}'::point[] column 2003 _point java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"(1,2)"}
+ getObject -> String ARRAY {"(1,2)"}
+ getArray.getArray -> Object[]{PGpoint (1.0,2.0)}
+ base -> String 1111 point
+== array['10.0.0.1']::inet[] column 2003 _inet java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {10.0.0.1}
+ getObject -> String ARRAY {10.0.0.1}
+ getArray.getArray -> Object[]{PGobject 10.0.0.1}
+ base -> String 1111 inet
+== '1 2 3'::int2vector column 1111 int2vector java.lang.String precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String 1 2 3
+ getObject -> PGobject 1 2 3
+ getArray.getArray -> Short[]{}
+ base -> String 5 int2
+== '1 2'::oidvector column 1111 oidvector java.lang.String precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String 1 2
+ getObject -> PGobject 1 2
+ getArray.getArray -> Long[]{}
+ base -> String -5 oid
+== '{}'::int[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String {}
+ getObject -> String ARRAY {}
+ getArray.getArray -> Integer[]{}
+ base -> String 4 int4
+== '{{1,2},{3,NULL}}'::int[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String {{1,2},{3,NULL}}
+ getObject -> String ARRAY {{1,2},{3,NULL}}
+ getArray.getArray -> Integer[][]{Integer[]{Integer 1, Integer 2}, Integer[]{Integer 3, null}}
+ base -> String 4 int4
+== '{{{a},{b}},{{c},{d}}}'::text[] column 2003 _text java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {{{a},{b}},{{c},{d}}}
+ getObject -> String ARRAY {{{a},{b}},{{c},{d}}}
+ getArray.getArray -> String[][][]{String[][]{String[]{String a}, String[]{String b}}, String[][]{String[]{String c}, String[]{String d}}}
+ base -> String 12 text
+== '[0:2]={1,2,3}'::int[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String [0:2]={1,2,3}
+ getObject -> String ARRAY [0:2]={1,2,3}
+ getArray.getArray -> Integer[]{Integer 1, Integer 2, Integer 3}
+ base -> String 4 int4
+== '[2:3][-1:0]={{1,2},{3,4}}'::int[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> String [2:3][-1:0]={{1,2},{3,4}}
+ getObject -> String ARRAY [2:3][-1:0]={{1,2},{3,4}}
+ getArray.getArray -> Integer[][]{Integer[]{Integer 1, Integer 2}, Integer[]{Integer 3, Integer 4}}
+ base -> String 4 int4
+== null::int[] column 2003 _int4 java.sql.Array precision 10 scale 0 size 11 signed true case false
+ getString -> null
+ getObject -> null
+ getArray.getArray -> null
+ base -> null
+== array['[1,5)']::int4range[] column 2003 _int4range java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {"[1,5)"}
+ getObject -> String ARRAY {"[1,5)"}
+ getArray.getArray -> Object[]{PGobject [1,5)}
+ base -> String 1111 int4range
+== '{[1,5)}'::int4multirange column 1111 int4multirange java.lang.String precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {[1,5)}
+ getObject -> PGobject {[1,5)}
+ getArray.getArray -> REFUSED PSQLException 02000: No results were returned by the query.
+ base -> REFUSED PSQLException 02000: No results were returned by the query.
+== '{{1,2}}'::bytea[] column 2003 _bytea java.sql.Array precision 2147483647 scale 0 size 2147483647 signed false case true
+ getString -> String {{"\\x31","\\x32"}}
+ getObject -> String ARRAY {{"\\x31","\\x32"}}
+ getArray.getArray -> byte[][][]{byte[][]{byte[]{49}, byte[]{50}}}
+ base -> String -2 bytea
+== getArray of what is none
+1 -> PgArray 1
+1 base -> REFUSED PSQLException 02000: No results were returned by the query.
+1 array -> REFUSED PSQLException 02000: No results were returned by the query.
+'x'::text -> PgArray x
+'x'::text base -> REFUSED PSQLException 02000: No results were returned by the query.
+'x'::text array -> REFUSED PSQLException 02000: No results were returned by the query.
+'{1,2}'::text -> PgArray {1,2}
+'{1,2}'::text base -> REFUSED PSQLException 02000: No results were returned by the query.
+'{1,2}'::text array -> REFUSED PSQLException 02000: No results were returned by the query.
+'{"a":1}'::jsonb -> PgArray {"a": 1}
+'{"a":1}'::jsonb base -> REFUSED PSQLException 02000: No results were returned by the query.
+'{"a":1}'::jsonb array -> REFUSED PSQLException 02000: No results were returned by the query.
+== parts, result sets, free
+getArray(2,2) -> Integer[]{null, Integer 30}
+getArray(1,0) -> Integer[]{Integer 10, null, Integer 30, Integer 40}
+getArray(2,9) -> REFUSED PSQLException 22000: The array index is out of range: 11, number of elements: 4.
+getArray(0,1) -> REFUSED PSQLException 22000: The array index is out of range: 0
+getArray(5,1) -> REFUSED PSQLException 22000: The array index is out of range: 6, number of elements: 4.
+getArray(5,0) -> REFUSED PSQLException 22000: The array index is out of range: 9, number of elements: 4.
+getArray(1,-1) -> Integer[]{Integer 10, null, Integer 30, Integer 40}
+getArray(map) -> Integer[]{Integer 10, null, Integer 30, Integer 40}
+getArray(null map) -> Integer[]{Integer 10, null, Integer 30, Integer 40}
+getArray(map 1) -> REFUSED SQLFeatureNotSupportedException 0A000: Method org.postgresql.jdbc.PgArray.getArrayImpl(long,int,Map) is not yet implemented.
+getResultSet -> String INDEX:int4:4 VALUE:int4:4 [Integer 1 | Integer 10][Integer 2 | null][Integer 3 | Integer 30][Integer 4 | Integer 40]
+getResultSet(2,2) -> String INDEX:int4:4 VALUE:int4:4 [Integer 2 | null][Integer 3 | Integer 30]
+getResultSet(2,9) -> REFUSED PSQLException 22000: The array index is out of range: 10, number of elements: 4.
+getResultSet type -> Integer 1004
+getResultSet statement -> PgStatement org.postgresql.jdbc.PgStatement@7ca48474
+2d getArray(2,1) -> Integer[][]{Integer[]{Integer 3, Integer 4}}
+2d getResultSet -> String INDEX:int4:4 VALUE:_int4:2003 [Integer 1 | PgArray {"1","2"}][Integer 2 | PgArray {"3","4"}][Integer 3 | PgArray {"5","6"}]
+empty getArray -> Integer[]{}
+empty getResultSet -> String INDEX:int4:4 VALUE:int4:4 
+text getResultSet -> String INDEX:int4:4 VALUE:text:12 [Integer 1 | String a][Integer 2 | String b]
+getObject(Array.class) -> PgArray {10,NULL,30,40}
+getObject(Integer[].class) -> REFUSED PSQLException 22023: conversion to class [Ljava.lang.Integer; from _int4 not supported
+getObject(int[].class) -> REFUSED PSQLException 22023: conversion to class [I from _int4 not supported
+getObject(String.class) -> REFUSED PSQLException 22023: conversion to class java.lang.String from _int4 not supported
+getObject(Object.class) -> REFUSED PSQLException 22023: conversion to class java.lang.Object from _int4 not supported
+getObject(List.class) -> REFUSED PSQLException 22023: conversion to interface java.util.List from _int4 not supported
+toString -> String {10,NULL,30,40}
+equals -> Boolean false
+freed getArray -> null
+freed getBaseType -> REFUSED NullPointerException: Cannot invoke "org.postgresql.core.BaseConnection.getTypeInfo()" because the return value of "org.postgresql.jdbc.PgArray.getConnection()" is null
+freed getBaseTypeName -> REFUSED NullPointerException: Cannot invoke "org.postgresql.core.BaseConnection.getTypeInfo()" because the return value of "org.postgresql.jdbc.PgArray.getConnection()" is null
+freed getResultSet -> REFUSED NullPointerException: Cannot invoke "org.postgresql.core.BaseConnection.getTypeInfo()" because the return value of "org.postgresql.jdbc.PgArray.getConnection()" is null
+freed toString -> null
+freed free -> String ok
+== made by the program
+int4 Object[]{Integer 1, null, Integer 3} -> String 4 int4 {"1",NULL,"3"} Integer[]{Integer 1, null, Integer 3}
+   as parameter -> String {1,NULL,3} integer[]
+integer Integer[]{Integer 1} -> String 4 int4 {"1"} Integer[]{Integer 1}
+   as parameter -> String {1} integer[]
+INT4 Integer[]{Integer 1} -> String 4 int4 {"1"} Integer[]{Integer 1}
+   as parameter -> String {1} integer[]
+int Integer[]{Integer 1} -> String 4 int4 {"1"} Integer[]{Integer 1}
+   as parameter -> String {1} integer[]
+bigint Long[]{Long 1} -> String -5 int8 {"1"} Long[]{Long 1}
+   as parameter -> String {1} bigint[]
+text String[]{String a, null, String , String b c, String q"q, String b\s, String {}, String NULL, String null, String a,b, String  x, String タブ	} -> String 12 text {"a",NULL,"","b c","q\"q","b\\s","{}","NULL","null","a,b"," x","タブ	"} String[]{String a, null, String , String b c, String q"q, String b\s, String {}, String NULL, String null, String a,b, String  x, String タブ	}
+   as parameter -> String {a,NULL,"","b c","q\"q","b\\s","{}","NULL","null","a,b"," x","タブ	"} text[]
+varchar String[]{String a} -> String 12 varchar {"a"} String[]{String a}
+   as parameter -> String {a} character varying[]
+character varying String[]{String a} -> String 12 varchar {"a"} String[]{String a}
+   as parameter -> String {"a"} character varying[]
+numeric Object[]{BigDecimal 1E+3, Integer 2, Double 1.5} -> String 2 numeric {"1E+3","2","1.5"} BigDecimal[]{BigDecimal 1E+3, BigDecimal 2, BigDecimal 1.5}
+   as parameter -> String {1000,2,1.5} numeric[]
+float8 Double[]{Double 1.5, Double NaN, Double Infinity} -> String 8 float8 {"1.5","NaN","Infinity"} Double[]{Double 1.5, Double NaN, Double Infinity}
+   as parameter -> String {1.5,NaN,Infinity} double precision[]
+bool Boolean[]{Boolean true, Boolean false} -> String -7 bool {1,0} Boolean[]{Boolean true, Boolean false}
+   as parameter -> String {t,f} boolean[]
+boolean Boolean[]{Boolean true} -> String -7 bool {1} Boolean[]{Boolean true}
+   as parameter -> String {t} boolean[]
+bytea byte[][]{byte[]{1, 2}, byte[]{}} -> String -2 bytea {"\\x0102","\\x"} byte[][]{byte[]{1, 2}, byte[]{}}
+   as parameter -> String {"\\x0102","\\x"} bytea[]
+date Object[]{Date 2026-11-22, LocalDate 2026-11-23} -> String 91 date {"2026-11-22","2026-11-23"} Date[]{Date 2026-11-22, Date 2026-11-23}
+   as parameter -> String {2026-11-22,2026-11-23} date[]
+time Object[]{Time 08:06:59} -> String 92 time {"08:06:59"} Time[]{Time 08:06:59}
+   as parameter -> String {08:06:59} time without time zone[]
+timestamp Object[]{Timestamp 2026-11-22 08:06:00.25} -> String 93 timestamp {"2026-11-22 08:06:00.25"} Timestamp[]{Timestamp 2026-11-22 08:06:00.25}
+   as parameter -> String {"2026-11-22 08:06:00.25"} timestamp without time zone[]
+timestamptz Object[]{Timestamp 2026-11-22 08:06:00.25} -> String 93 timestamptz {"2026-11-22 08:06:00.25"} Timestamp[]{Timestamp 2026-11-22 08:06:00.25}
+   as parameter -> String {"2026-11-22 08:06:00.25+00"} timestamp with time zone[]
+uuid UUID[]{UUID 0f8fad5b-d9cb-469f-a165-70867728950e} -> String 1111 uuid {"0f8fad5b-d9cb-469f-a165-70867728950e"} UUID[]{UUID 0f8fad5b-d9cb-469f-a165-70867728950e}
+   as parameter -> String {0f8fad5b-d9cb-469f-a165-70867728950e} uuid[]
+jsonb String[]{String {"a": 1}} -> String 1111 jsonb {"{\"a\": 1}"} String[]{String {"a": 1}}
+   as parameter -> String {"{\"a\": 1}"} jsonb[]
+pg_temp.mood String[]{String sad, String hap,py} -> REFUSED PSQLException 42602: Unable to find server array type for provided name pg_temp.mood.
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name pg_temp.mood.
+mood String[]{String sad} -> String 12 mood {"sad"} String[]{String sad}
+   as parameter -> String {sad} mood[]
+nowhere String[]{String sad} -> REFUSED PSQLException 42602: Unable to find server array type for provided name nowhere.
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name nowhere.
+int4[] Object[]{Integer 1} -> REFUSED PSQLException 42602: Unable to find server array type for provided name int4[].
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name int4[].
+_int4 Object[]{Integer 1} -> REFUSED PSQLException 42602: Unable to find server array type for provided name _int4.
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name _int4.
+int4 Integer[][]{Integer[]{Integer 1, Integer 2}, Integer[]{Integer 3, null}} -> String 4 int4 {{"1","2"},{"3",NULL}} Integer[][]{Integer[]{Integer 1, Integer 2}, Integer[]{Integer 3, null}}
+   as parameter -> String {{1,2},{3,NULL}} integer[]
+text String[][]{String[]{String a, String b}, String[]{String c, null}} -> String 12 text {{"a","b"},{"c",NULL}} String[][]{String[]{String a, String b}, String[]{String c, null}}
+   as parameter -> String {{a,b},{c,NULL}} text[]
+int4 Object[]{int[]{1, 2}, int[]{3, 4}} -> String 4 int4 {{1,2},{3,4}} Integer[][]{Integer[]{Integer 1, Integer 2}, Integer[]{Integer 3, Integer 4}}
+   as parameter -> String {{1,2},{3,4}} integer[]
+int4 Object[]{} -> String 4 int4 {} Integer[]{}
+   as parameter -> String {} integer[]
+int4 null -> String 4 int4 null null
+   as parameter -> String null integer[]
+int4 Object[]{String x} -> REFUSED PSQLException 22003: Bad value for type int : x
+   as parameter -> REFUSED PSQLException 22P02: ERROR: invalid input syntax for type integer: "x"   Where: unnamed portal parameter $1 = '...'
+text Object[]{Integer 1, Character c, Long 2} -> String 12 text {"1","c","2"} String[]{String 1, String c, String 2}
+   as parameter -> String {1,c,2} text[]
+box String[]{String (1,1),(0,0), String (3,3),(2,2)} -> String 1111 box {"(1,1),(0,0)";"(3,3),(2,2)"} Object[]{PGbox (1.0,1.0),(0.0,0.0), PGbox (3.0,3.0),(2.0,2.0)}
+   as parameter -> String {(1,1),(0,0);(3,3),(2,2)} box[]
+inet String[]{String 10.0.0.1} -> String 1111 inet {"10.0.0.1"} Object[]{PGobject 10.0.0.1}
+   as parameter -> String {10.0.0.1} inet[]
+varchar(3) String[]{String abcdef} -> REFUSED PSQLException 42602: Unable to find server array type for provided name varchar(3).
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name varchar(3).
+numeric(4,1) Object[]{Double 1.25} -> REFUSED PSQLException 42602: Unable to find server array type for provided name numeric(4,1).
+   as parameter -> REFUSED PSQLException 42602: Unable to find server array type for provided name numeric(4,1).
+"char" String[]{String a} -> String 1 char {"a"} String[]{String a}
+   as parameter -> String {a} "char"[]
+== parameters
+setObject(array) -> String {1,2} integer[]
+setObject(array, ARRAY) -> String {"1","2"} integer[]
+setObject(array, OTHER) -> REFUSED PSQLException 42P18: ERROR: could not determine data type of parameter $2
+setObject(Integer[]) -> String {1,NULL} integer[]
+setObject(Integer[], ARRAY) -> String {"1",NULL} integer[]
+setObject(int[]) -> String {"1","2"} integer[]
+setObject(int[], ARRAY) -> String {"1","2"} integer[]
+setObject(long[]) -> String {1,2} bigint[]
+setObject(short[]) -> String {1,2} smallint[]
+setObject(double[]) -> String {1,2} double precision[]
+setObject(float[]) -> String {1,2} real[]
+setObject(boolean[]) -> String {t} boolean[]
+setObject(String[]) -> String {a,"b,c"} character varying[]
+setObject(String[], ARRAY) -> String {"a"} character varying[]
+setObject(UUID[]) -> String {0f8fad5b-d9cb-469f-a165-70867728950e} uuid[]
+setObject(Long[]) -> String {1} bigint[]
+setObject(Double[]) -> String {1} double precision[]
+setObject(Object[]) -> REFUSED PSQLException 07006: Cannot cast an instance of [Ljava.lang.Object; to type Types.ARRAY
+setObject(BigDecimal[]) -> String {1.5} numeric[]
+setObject(byte[][]) -> String {"\\x01"} bytea[]
+setObject(int[][]) -> String {{1,2},{3,4}} integer[]
+setObject(Date[]) -> String {2026-01-02} date[]
+setObject(Timestamp[]) -> String {"2026-01-02 03:04:05+00"} timestamp with time zone[]
+setObject(List) -> REFUSED PSQLException 07006: Can't infer the SQL type to use for an instance of java.util.ImmutableCollections$List12. Use setObject() with an explicit Types value to specify the type to use.
+setObject(Boolean[]) -> String {t} boolean[]
+setObject(Short[]) -> String {1} smallint[]
+setObject(Float[]) -> String {1} real[]
+setArray(null) -> String null real[]
+setNull(ARRAY) -> String null real[]
+setNull(ARRAY, _int4) -> String null integer[]
+insert -> String {1,2} {x}
+insert null -> String null null
+insert foreign -> String {7,8} null
+insert read -> String {1,2} {x}
+insert getObject -> String {1,2} {x}
+metadata -> String 2003 _int4 java.sql.Array
+any -> Integer 2
+unnest -> Integer 2

@@ -481,6 +481,9 @@ final class SpinPostgresPreparedStatement extends SpinPostgresStatement implemen
 		else if (x instanceof Array array) {
 			setArray(parameter, array);
 		}
+		else if (x.getClass().isArray()) {
+			setArray(parameter, SpinPostgresArray.of(x));
+		}
 		else {
 			throw Failures.unsupported("A parameter of the class " + x.getClass().getName());
 		}
@@ -500,8 +503,8 @@ final class SpinPostgresPreparedStatement extends SpinPostgresStatement implemen
 			set(parameter, null, type);
 			return;
 		}
-		if (x instanceof Array array) {
-			setArray(parameter, array);
+		if (x instanceof Array || x.getClass().isArray() && !(x instanceof byte[])) {
+			setObject(parameter, x);
 			return;
 		}
 		// The value as its own class is sent, then given the type asked for: of the
