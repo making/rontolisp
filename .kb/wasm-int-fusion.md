@@ -61,6 +61,12 @@ count) is made opaque. This backend's own:
   registered: an invalid module (`expected i64, found eqref`) on wasm, "leaf not registered" on
   the JVM. Pinned by the `read-again` lines of both backends'
   `fusedIntegerExpressionTreesMatchTheGenericPath`.
+- **Only a body that reads every parameter is substituted** (`ArgumentOrder.readsEach`, both
+  backends, 2027-01-01): an argument it reads nowhere went with what its operations signal
+  (`(+ x (one-of (aref v 9)))` with `(defun one-of (x) 1)` answered), and a literal body stored in an
+  unboxed local with the argument's calls too. Such a call is a call: +164 B in hello-ningle and
+  in httpbin-ningle at the default level, where the clock's offset under `--no-wasi`, a defun of a
+  literal, is handed a clamped time. Pinned by `DeclaredIntegerProgram`'s `one-of`.
 - **A call that is one element read is the read where nothing in it can bail**
   (`tryCompile`'s accessor arm, the speed levels, 2026-12-24): `(sha256-regs-a regs)` as an
   argument is no operand of a tree, so it stayed a call of the accessor, whose own read is the

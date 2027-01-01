@@ -44,9 +44,14 @@ public final class DeclaredIntegerProgram {
 	 * stores of what is wider than their element; and masks a shift down needs, the carry
 	 * past bit 31 being what they drop, beside those it does not. Handed's parameter, its
 	 * c and c's copy d are computed with and handed on, nothing assigning them, and its e
-	 * is assigned and handed on oftener than it is computed with. The values are the
-	 * interpreter's, a JDK's for the hash, the shifts, the masked quotients, rho and
-	 * sched, and unbounded integers' for turns.
+	 * is assigned and handed on oftener than it is computed with. Passed hands integers
+	 * to what reads them as numbers, and takes them back: on both sides of the fixnum
+	 * range and of 62 and 64 bits, by a call that returns, a tail call, its own and
+	 * another's in a cycle, funcall, apply and mapcar, behind what throws or leaves the
+	 * block, and where the answer is dropped, nil on some way, or the first of two
+	 * values. One-of reads nothing of what it is handed, which its callers still compute.
+	 * The values are the interpreter's, a JDK's for the hash, the shifts, the masked
+	 * quotients, rho and sched, and unbounded integers' for turns.
 	 */
 	public static final String PROGRAM = """
 			(deftype int32 () '(signed-byte 32))
@@ -242,6 +247,62 @@ public final class DeclaredIntegerProgram {
 			        (push e l)
 			        (push (list e i) l))
 			      (list a (+ a 1) (- a 1) (list a c) c (+ c 1) (- c 1) (list d d) (+ d 2) (- d 2) l))))
+			(defvar *notes* nil)
+			(defun note (x) (push x *notes*) x)
+			(defun one-of (x) 1)
+			(defun halves (x)
+			  (declare (type (signed-byte 64) x))
+			  (values (ash x -1) (logand x 1)))
+			(defun clamp (x lo hi)
+			  (declare (type (signed-byte 64) x lo hi))
+			  (cond ((< x lo) lo) ((> x hi) hi) ((= x 7) (note x)) (t x)))
+			(defun settle (x n)
+			  (declare (type (signed-byte 64) x) (type (signed-byte 32) n))
+			  (if (= n 0)
+			      (clamp x -4611686018427387905 4611686018427387904)
+			      (settle (%mask-signed-field 64 (+ (* x 3) n)) (%mask-signed-field 32 (- n 1)))))
+			(defun ping (x n)
+			  (declare (type (signed-byte 64) x) (type (signed-byte 32) n))
+			  (if (= n 0) x (pong (%mask-signed-field 64 (- x 9)) (%mask-signed-field 32 (- n 1)))))
+			(defun pong (x n)
+			  (declare (type (signed-byte 64) x) (type (signed-byte 32) n))
+			  (if (= n 0)
+			      (if (< x 0) nil (list x))
+			      (ping (%mask-signed-field 64 (* x 5)) (%mask-signed-field 32 (- n 1)))))
+			(defun kept (x k)
+			  (declare (type (signed-byte 32) x) (type (integer 0 3) k))
+			  (case k (0 nil) (1 (note x)) (2 (+ x 1)) (t (list x (typep x 'fixnum) x))))
+			(defun mixed-up (x y)
+			  (declare (type (signed-byte 32) x y))
+			  (let ((s (%mask-signed-field 32 (+ x y))))
+			    (declare (type (signed-byte 32) s))
+			    (dotimes (i 3) (setq s (%mask-signed-field 32 (+ (* s 31) i x))))
+			    (note s)
+			    s))
+			(defun passed (x)
+			  (declare (type (signed-byte 32) x))
+			  (let ((y (%mask-signed-field 64 (* x 4294967297)))
+			        (z 0)
+			        (w (make-array 3 :initial-element 0))
+			        (held (list x 7)))
+			    (declare (type (signed-byte 64) y z) (type (simple-array (signed-byte 64) (*)) w))
+			    (setq z (one-of (note x)))
+			    (setf (aref w (one-of (note 8))) (one-of (note 9)))
+			    (incf z (mixed-up x (the (signed-byte 32) (car held))))
+			    (incf z (mixed-up (the (signed-byte 32) (second held)) (progn (note 1) x)))
+			    (incf z (mixed-up 5 (mixed-up x -1)))
+			    (list z w (settle y 0) (settle y 3) (ping y 2) (ping y 3) (pong x 1) (pong x 0)
+			          (kept x 0) (kept x 1) (kept x 2) (kept x 3)
+			          (clamp (note y) (note -5) 5) (clamp 7 0 y)
+			          (funcall #'clamp y 0 x) (apply #'clamp (list x y 7)) (mapcar #'kept (list x 1) (list 2 3))
+			          (handler-case (clamp y (error "none") x) (error () :late))
+			          (handler-case (settle (if (< x 0) (error "below") y) 1) (error () (settle x 1)))
+			          (block out (clamp y x (if (evenp x) (return-from out (settle x 2)) 9)))
+			          (multiple-value-list (halves y)) (+ (halves x) 1)
+			          (progn (settle y 1) (mixed-up x x) z)
+			          (eq (settle y 0) (clamp y y y))
+			          (handler-case (+ y 2 (one-of (aref w x))) (error () :outside))
+			          (handler-case (flet ((five (q) 5)) (+ y (five (+ x (third held))))) (error () :none)))))
 			(print (hash32 "the quick brown fox jumps over the lazy dog"))
 			(print (lanes 9223372036854775807 3))
 			(print (lanes -9223372036854775808 63))
@@ -280,6 +341,8 @@ public final class DeclaredIntegerProgram {
 			(print (handed 2147483647 (list 1 -9223372036854775808)))
 			(print (handed -2147483648 (list 1 4294967296)))
 			(print (handed 5 (list 1 7)))
+			(dolist (x '(5 1073741823 1073741824 -1073741825 2147483647 -2147483648))
+			  (print (list (passed x) (shiftf *notes* nil))))
 			""";
 
 	/** Mix's stores as {@link #PROGRAM} writes them: through the struct's accessors. */
@@ -333,6 +396,12 @@ public final class DeclaredIntegerProgram {
 			(610839792 152709948 1164411171 39093746697 359 19088743 305419896 #(439041033 0 3989547400 0) #(1 136 0))
 			(2147483647 2147483648 2147483646 (2147483647 -9223372036854775808) -9223372036854775808 -9223372036854775807 -9223372036854775809 (-9223372036854775808 -9223372036854775808) -9223372036854775806 -9223372036854775810 ((0 1) 0 (-9223372036854775808 0) -9223372036854775808 1 -9223372036854775808))
 			(-2147483648 -2147483647 -2147483649 (-2147483648 4294967296) 4294967296 4294967297 4294967295 (4294967296 4294967296) 4294967298 4294967294 ((137438953472 1) 137438953472 (4294967296 0) 4294967296 1 4294967296))
-			(5 6 4 (5 7) 7 8 6 (7 7) 9 5 ((224 1) 224 (7 0) 7 1 7))""";
+			(5 6 4 (5 7) 7 8 6 (7 7) 9 5 ((224 1) 224 (7 0) 7 1 7))
+			((-595235816 #(0 1 0) 21474836485 579820585129 107374182380 (107374182371) 25 (5) NIL 5 6 (5 T 5) 5 7 5 21474836485 (6 (1 T 1)) :LATE 64424509456 9 (10737418242 1) 3 -595235816 T :OUTSIDE :NONE) (302908 7 -5 21474836485 5 -595903201 124162 364476 1 302908 9 8 5))
+			((-3950811228 #(0 1 0) 4611686015206162431 -4611686018427387905 4611686002321260494 (4611686002321260485) 5368709115 (1073741823) NIL 1073741823 1073741824 (1073741823 T 1073741823) 5 7 1073741823 4611686015206162431 (1073741824 (1 T 1)) :LATE -4611686018427387905 9 (2305843007603081215 1) 536870912 -3950811228 T :OUTSIDE :NONE) (-1073802366 7 -5 4611686015206162431 1073741823 -1803452769 -60542 -1073556094 1 -1073802366 9 8 1073741823))
+			((-3033634718 #(0 1 0) 4611686018427387904 -4611685989436358622 4611686023796096979 (4611686023796096970) 5368709120 (1073741824) NIL 1073741824 1073741825 (1073741824 T 1073741824) 5 7 1073741824 4611686019501129728 (1073741825 (1 T 1)) :LATE -4611686015206162431 9663676423 (2305843009750564864 0) 536870913 -3033634718 NIL :OUTSIDE :NONE) (-1073741791 7 -5 4611686019501129728 1073741824 -886366625 -29758 -1073526303 1 -1073741791 9 8 1073741824))
+			((344156068 #(0 1 0) -4611686018427387905 4611685873472241671 -4611686045270933554 NIL -5368709125 NIL NIL -1073741825 -1073741824 (-1073741825 T -1073741825) -5 -4611686023796097025 0 -1073741825 (-1073741824 (1 T 1)) :LATE -3221225474 -1073741825 (-2305843011898048513 1) -536870912 344156068 NIL :OUTSIDE :NONE) (1073681282 -5 -4611686023796097025 -1073741825 -1803452769 -60542 1073927554 1 1073681282 9 8 -1073741825))
+			((-1803327580 #(0 1 0) 4611686018427387904 4611686018427387904 9223372026117357518 (9223372026117357509) 10737418235 (2147483647) NIL 2147483647 2147483648 (2147483647 T 2147483647) 5 7 2147483647 9223372034707292159 (2147483648 (1 T 1)) :LATE 4611686018427387904 9 (4611686017353646079 1) 1073741824 -1803327580 NIL :OUTSIDE :NONE) (2147423106 7 -5 9223372034707292159 2147483647 -1803452769 -60542 -2147297918 1 2147423106 9 8 2147483647))
+			((-5181118366 #(0 1 0) 4611686018427387904 4611686018427387904 9223372026117357523 (9223372026117357514) -10737418240 NIL NIL -2147483648 -2147483647 (-2147483648 T -2147483648) 5 7 -2147483648 9223372034707292160 (-2147483647 (1 T 1)) :LATE -6442450943 -19327352825 (4611686017353646080 0) -1073741823 -5181118366 NIL :OUTSIDE :NONE) (-2147483615 7 -5 9223372034707292160 -2147483648 -886366625 -29758 -2147268127 1 -2147483615 9 8 -2147483648))""";
 
 }
