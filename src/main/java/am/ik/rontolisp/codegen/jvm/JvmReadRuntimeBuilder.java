@@ -102,6 +102,8 @@ final class JvmReadRuntimeBuilder {
 
 	private final MethodRefEntry stringReplace;
 
+	private final MethodRefEntry stringMatches;
+
 	private final ClassEntry bigIntegerClass;
 
 	private final MethodRefEntry bigIntegerInit;
@@ -379,6 +381,7 @@ final class JvmReadRuntimeBuilder {
 		this.isWhitespace = cp.methodRef(characterClass, "isWhitespace", "(C)Z");
 		ClassEntry doubleClass = cp.classEntry("java/lang/Double");
 		this.doubleParse = cp.methodRef(doubleClass, "parseDouble", "(Ljava/lang/String;)D");
+		this.stringMatches = cp.methodRef(stringClass, "matches", "(Ljava/lang/String;)Z");
 		this.stringReplace = cp.methodRef(stringClass, "replace",
 				"(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;");
 		this.bigIntegerClass = cp.classEntry("java/math/BigInteger");
@@ -1106,6 +1109,8 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label eof = a.newLabel();
 		MethodCode.Label unescaped = a.newLabel();
 		MethodCode.Label notComma = a.newLabel();
+		MethodCode.Label notBackquote = a.newLabel();
+		MethodCode.Label notGrouping = a.newLabel();
 		MethodCode.Label dotLoop = a.newLabel();
 		MethodCode.Label allDots = a.newLabel();
 		MethodCode.Label token = a.newLabel();
@@ -1113,12 +1118,26 @@ final class JvmReadRuntimeBuilder {
 		a.istore(0); // start
 		a.loadConstant(0);
 		a.istore(2); // escaped
+		// A comma outside a backquote, and a template, which only the frontend expands,
+		// are reader errors where a datum starts (CLHS 2.4.6, 2.4.7).
+		charAtPos(a);
+		a.istore(1); // ch
+		a.iload(1);
+		a.loadConstant(',');
+		a.if_icmpne(notComma);
+		err(a, "Comma not inside a backquote");
+		a.labelBinding(notComma);
+		a.iload(1);
+		a.loadConstant('`');
+		a.if_icmpne(notBackquote);
+		err(a, ReadFailure.BACKQUOTE_MESSAGE);
+		a.labelBinding(notBackquote);
 		a.labelBinding(aloop);
 		pos(a);
 		srcLen(a);
 		a.if_icmpge(aend);
 		charAtPos(a);
-		a.istore(1); // ch
+		a.istore(1);
 		a.iload(1);
 		a.invokestatic(this.isWhitespace);
 		a.ifne(aend);
@@ -1127,6 +1146,34 @@ final class JvmReadRuntimeBuilder {
 		stopIf(a, '\'', aend);
 		stopIf(a, '"', aend);
 		stopIf(a, ';', aend);
+		stopIf(a, '`', aend);
+		// a comma ends a token too, unless it groups the digits of a decimal integer
+		// part:
+		// as the frontend's readNumber, between two digits behind nothing but a sign and
+		// digits
+		a.iload(1);
+		a.loadConstant(',');
+		a.if_icmpne(notGrouping);
+		pos(a);
+		a.loadConstant(2);
+		a.iadd();
+		srcLen(a);
+		a.if_icmpgt(aend);
+		a.getstatic(this.readSrc);
+		a.iload(0);
+		pos(a);
+		a.loadConstant(2);
+		a.iadd();
+		a.invokevirtual(this.stringSubstring);
+		ldc(a, "[+-]?[0-9][0-9,]*,[0-9]");
+		a.invokevirtual(this.stringMatches);
+		a.ifeq(aend);
+		if (this.readBaseVar != null) {
+			a.invokestatic(java.util.Objects.requireNonNull(this.readBaseNow));
+			a.loadConstant(10);
+			a.if_icmpne(aend);
+		}
+		a.labelBinding(notGrouping);
 		advance(a);
 		// a single escape takes the next character, a multiple escape every character
 		// up to the next bar (CLHS 2.1.4.6, 2.1.4.7), terminators included
@@ -1188,29 +1235,11 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.rdEscaped);
 		a.areturn();
 		a.labelBinding(unescaped);
-		// A token of dots alone, and a comma outside a backquote, are reader errors
-		// (CLHS 2.3.3, 2.4.7); the runtime reader resolves no backquote.
+		// A token of dots alone is a reader error (CLHS 2.3.3).
 		a.astore(3);
 		a.aload(3);
 		a.invokevirtual(this.stringLength);
 		a.ifeq(token);
-		a.aload(3);
-		a.loadConstant(0);
-		a.invokevirtual(this.stringCharAt);
-		a.loadConstant(',');
-		a.if_icmpne(notComma);
-		err(a, "Comma not inside a backquote");
-		a.labelBinding(notComma);
-		// A backquote where a datum starts is a template, which only the frontend
-		// expands: refused, where the token scan would answer a symbol named by it.
-		MethodCode.Label notBackquote = a.newLabel();
-		a.aload(3);
-		a.loadConstant(0);
-		a.invokevirtual(this.stringCharAt);
-		a.loadConstant('`');
-		a.if_icmpne(notBackquote);
-		err(a, ReadFailure.BACKQUOTE_MESSAGE);
-		a.labelBinding(notBackquote);
 		// An uninterned symbol has no package: a package marker in its name is an error
 		// (CLHS 2.4.8.5).
 		MethodCode.Label notUninterned = a.newLabel();
@@ -2117,16 +2146,15 @@ final class JvmReadRuntimeBuilder {
 		a.istore(2);
 		a.iload(2);
 		a.ifeq(sym); // empty -> symbol
-		// Ratio N/D: exactly one '/', digits (with grouping commas) on both sides, an
-		// optional leading '-'; built through _rat so normalization (2/4 -> 1/2) and the
-		// integer demotion (4/2 -> 2) match the frontend. Any other '/'-bearing token
-		// falls through to the symbol path.
+		// Ratio N/D: exactly one '/', digits on both sides (the numerator's with grouping
+		// commas), an optional leading '-'; built through _rat so normalization (2/4 ->
+		// 1/2) and the integer demotion (4/2 -> 2) match the frontend. Any other
+		// '/'-bearing token falls through to the symbol path.
 		MethodCode.Label noRatio = a.newLabel();
 		MethodCode.Label rnumLoop = a.newLabel();
 		MethodCode.Label rnumNext = a.newLabel();
 		MethodCode.Label rnumDone = a.newLabel();
 		MethodCode.Label rdenLoop = a.newLabel();
-		MethodCode.Label rdenNext = a.newLabel();
 		MethodCode.Label rdenDone = a.newLabel();
 		MethodCode.Label rDivZero = a.newLabel();
 		a.aload(0);
@@ -2195,9 +2223,6 @@ final class JvmReadRuntimeBuilder {
 		a.invokevirtual(this.stringCharAt);
 		a.istore(6);
 		a.iload(6);
-		a.loadConstant(',');
-		a.if_icmpeq(rdenNext);
-		a.iload(6);
 		a.loadConstant('0');
 		a.if_icmplt(sym);
 		a.iload(6);
@@ -2205,7 +2230,6 @@ final class JvmReadRuntimeBuilder {
 		a.if_icmpgt(sym);
 		a.loadConstant(1);
 		a.istore(9);
-		a.labelBinding(rdenNext);
 		a.iinc(8, 1);
 		a.goto_(rdenLoop);
 		a.labelBinding(rdenDone);
@@ -2232,9 +2256,6 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant(1);
 		a.iadd();
 		a.invokevirtual(this.stringSubstringFrom);
-		ldc(a, ",");
-		ldc(a, "");
-		a.invokevirtual(this.stringReplace);
 		a.invokespecial(this.bigIntegerInit);
 		a.dup();
 		a.invokevirtual(this.bigIntegerSignum);
@@ -2609,14 +2630,14 @@ final class JvmReadRuntimeBuilder {
 		MethodCode.Label notDigit = a.newLabel();
 		MethodCode.Label dloop = a.newLabel();
 		MethodCode.Label dend = a.newLabel();
-		MethodCode.Label rankOverflow = a.newLabel();
+		MethodCode.Label badArgument = a.newLabel();
+		MethodCode.Label notVecN = a.newLabel();
 		MethodCode.Label notArrA = a.newLabel();
 		MethodCode.Label arrOpen = a.newLabel();
 		MethodCode.Label labelErr = a.newLabel();
 		MethodCode.Label radixN = a.newLabel();
 		MethodCode.Label notRadixN = a.newLabel();
 		MethodCode.Label badRadix = a.newLabel();
-		MethodCode.Label notBitsN = a.newLabel();
 		MethodCode.Label notX = a.newLabel();
 		MethodCode.Label notO = a.newLabel();
 		MethodCode.Label notB = a.newLabel();
@@ -2795,7 +2816,8 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readPacked);
 		a.areturn();
 		a.labelBinding(notDouble);
-		// "#<digits>" -> #nA( array, #n=/#n# labels (signaled), or a symbol
+		// "#<digits>" -> #n=/#n# labels (signaled), #nA array, #nR radix, #n* bit vector,
+		// #n( vector of a length
 		a.iload(0);
 		a.loadConstant('0');
 		a.if_icmplt(notDigit);
@@ -2807,7 +2829,7 @@ final class JvmReadRuntimeBuilder {
 		a.iadd();
 		a.istore(1); // probe
 		a.loadConstant(0);
-		a.istore(2); // rank
+		a.istore(2); // argument
 		a.labelBinding(dloop);
 		a.iload(1);
 		srcLen(a);
@@ -2822,13 +2844,14 @@ final class JvmReadRuntimeBuilder {
 		a.iload(0);
 		a.loadConstant('9');
 		a.if_icmpgt(dend);
-		// A rank past 20000 cannot denote a real array, so the accumulator stops there
-		// (it cannot wrap into a small, wrong rank) while the digits run on: the
-		// character behind them decides, and a label's number may be any size.
+		// The accumulator stops at an argument no syntax takes (it cannot wrap into a
+		// small, wrong one) while the digits run on: the character behind them decides,
+		// and a label's number may be any size.
 		MethodCode.Label saturated = a.newLabel();
 		a.iload(2);
-		a.loadConstant(20000);
-		a.if_icmpgt(saturated);
+		a.loadConstant(ReadFailure.ARGUMENT_BITS);
+		a.ishr();
+		a.ifne(saturated);
 		a.iload(2);
 		a.loadConstant(10);
 		a.imul();
@@ -2840,8 +2863,8 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(saturated);
 		a.iinc(1, 1);
 		a.goto_(dloop);
-		a.labelBinding(rankOverflow);
-		sbNew(a, "Invalid array rank: ");
+		a.labelBinding(badArgument);
+		sbNew(a, "Invalid # argument: ");
 		a.getstatic(this.readSrc);
 		a.getstatic(this.readPos);
 		a.iload(1);
@@ -2859,15 +2882,36 @@ final class JvmReadRuntimeBuilder {
 		a.invokevirtual(this.stringCharAt);
 		a.istore(0);
 		a.iload(0);
+		a.loadConstant('=');
+		a.if_icmpeq(labelErr);
+		a.iload(0);
+		a.loadConstant('#');
+		a.if_icmpeq(labelErr);
+		a.iload(2);
+		a.loadConstant(ReadFailure.ARGUMENT_BITS);
+		a.ishr();
+		a.ifne(badArgument);
+		// #n(: a vector of length n (CLHS 2.4.8.3), _readArrayN's complement
+		a.iload(0);
+		a.loadConstant('(');
+		a.if_icmpne(notVecN);
+		a.iload(1);
+		a.loadConstant(1);
+		a.iadd();
+		a.putstatic(this.readPos);
+		a.iload(2);
+		a.loadConstant(-1);
+		a.ixor();
+		a.invokestatic(this.readArrayN);
+		a.areturn();
+		a.labelBinding(notVecN);
+		a.iload(0);
 		a.loadConstant('A');
 		a.if_icmpeq(arrOpen);
 		a.iload(0);
 		a.loadConstant('a');
 		a.if_icmpne(notArrA);
 		a.labelBinding(arrOpen);
-		a.iload(2);
-		a.loadConstant(20000);
-		a.if_icmpgt(rankOverflow);
 		// #0A<datum>: a rank-0 array takes the one datum behind the A, parens or not
 		MethodCode.Label ranked = a.newLabel();
 		a.iload(2);
@@ -2936,10 +2980,7 @@ final class JvmReadRuntimeBuilder {
 		// #n*: a bit vector of length n (CLHS 2.4.8.4)
 		a.iload(0);
 		a.loadConstant('*');
-		a.if_icmpne(notBitsN);
-		a.iload(2);
-		a.loadConstant(20000);
-		a.if_icmpgt(rankOverflow);
+		a.if_icmpne(invalid);
 		a.iload(1);
 		a.loadConstant(1);
 		a.iadd();
@@ -2947,13 +2988,6 @@ final class JvmReadRuntimeBuilder {
 		a.iload(2);
 		a.invokestatic(this.readBits);
 		a.areturn();
-		a.labelBinding(notBitsN);
-		a.iload(0);
-		a.loadConstant('=');
-		a.if_icmpeq(labelErr);
-		a.iload(0);
-		a.loadConstant('#');
-		a.if_icmpne(invalid);
 		a.labelBinding(labelErr);
 		// recorded for the prelude scanner where the program has it, else refused
 		if (this.featureGuards) {
@@ -3601,6 +3635,8 @@ final class JvmReadRuntimeBuilder {
 	// as a list, computes/validates dims like the frontend, and builds the general
 	// runtime array (ArrayList + {dims, nil, nil} header). #( is rank 1. Rank 0: the
 	// cursor is past the A, and the one datum there is the element (no dimensions).
+	// ~n: a vector of length n (#n(), its last element repeated to fill (CLHS 2.4.8.3);
+	// more elements, or none to repeat, is an error. A recorded failure unwinds first.
 	private MethodCode buildReadArrayN() {
 		MethodCode a = new MethodCode();
 		MethodCode.Label okRank = a.newLabel();
@@ -3631,6 +3667,69 @@ final class JvmReadRuntimeBuilder {
 		a.labelBinding(okRank);
 		a.invokestatic(this.readList);
 		a.astore(1); // rows
+		MethodCode.Label read = a.newLabel();
+		MethodCode.Label filled = a.newLabel();
+		MethodCode.Label badLength = a.newLabel();
+		MethodCode.Label walk = a.newLabel();
+		MethodCode.Label fill = a.newLabel();
+		a.getstatic(this.readFail);
+		a.ifeq(read);
+		a.aconst_null();
+		a.areturn();
+		a.labelBinding(read);
+		a.iload(0);
+		a.ifge(filled);
+		a.iload(0);
+		a.loadConstant(-1);
+		a.ixor();
+		a.aload(1);
+		ldc(a, "#(");
+		a.invokestatic(this.rdLen);
+		a.isub();
+		a.istore(5); // elements due
+		a.loadConstant(1);
+		a.istore(0);
+		a.iload(5);
+		a.ifeq(filled);
+		a.iload(5);
+		a.iflt(badLength);
+		a.aload(1);
+		a.ifnull(badLength);
+		a.aload(1);
+		a.astore(4);
+		a.labelBinding(walk); // to the last cell
+		a.aload(4);
+		a.checkcast(this.objectArrayClass);
+		a.astore(3);
+		a.aload(3);
+		a.loadConstant(1);
+		a.aaload();
+		a.astore(4);
+		a.aload(4);
+		a.ifnonnull(walk);
+		a.labelBinding(fill);
+		a.loadConstant(2);
+		a.anewarray(this.objectClass);
+		a.astore(4);
+		a.aload(4);
+		a.loadConstant(0);
+		a.aload(3);
+		a.loadConstant(0);
+		a.aaload();
+		a.aastore();
+		a.aload(3);
+		a.loadConstant(1);
+		a.aload(4);
+		a.aastore();
+		a.aload(4);
+		a.astore(3);
+		a.iinc(5, -1);
+		a.iload(5);
+		a.ifne(fill);
+		a.goto_(filled);
+		a.labelBinding(badLength);
+		err(a, "#n(: more than n elements, or none to repeat");
+		a.labelBinding(filled);
 		sbNew(a, "#");
 		a.iload(0);
 		a.invokevirtual(this.sbAppendInt);

@@ -861,7 +861,7 @@ public final class LispReader {
 			case Token.CharToken ch -> new LispChar(ch.codePoint());
 			case Token.SymbolToken sym -> readSymbol(sym);
 			case Token.LeftParen ignored -> readList();
-			case Token.VectorOpen ignored -> readVector();
+			case Token.VectorOpen open -> readVector(open.length());
 			case Token.BitVectorToken bits -> readBitVector(bits.bits());
 			case Token.ArrayOpen array -> readArray(array.rank());
 			case Token.StructOpen ignored -> readStruct();
@@ -1145,9 +1145,27 @@ public final class LispReader {
 
 	// Reads a rank-1 vector literal #(e1 e2 ... en) into a self-evaluating LispArray.
 	// The elements are read as ordinary data (not evaluated), matching Common Lisp.
-	private LispVal readVector() {
-		List<LispVal> elements = readGroupedElements();
+	private LispVal readVector(int length) {
+		List<LispVal> elements = filled(readGroupedElements(), length);
 		return new LispArray(new int[] { elements.size() }, elements.toArray(new LispVal[0]));
+	}
+
+	// The elements of a #n( literal: the last one repeated to n (CLHS 2.4.8.3). More than
+	// n,
+	// or none to repeat, is an error. Negative is #(, as long as its elements.
+	private List<LispVal> filled(List<LispVal> elements, int length) {
+		if (length < 0 || elements.size() == length) {
+			return elements;
+		}
+		if (elements.size() > length) {
+			throw err("Too many elements in vector literal of length " + length);
+		}
+		if (elements.isEmpty()) {
+			throw err("No elements in vector literal of length " + length);
+		}
+		List<LispVal> all = new ArrayList<>(elements);
+		all.addAll(java.util.Collections.nCopies(length - elements.size(), elements.get(elements.size() - 1)));
+		return all;
 	}
 
 	// Builds a #*1010 bit-vector literal: the general vector holding the integers 0/1,
@@ -1921,12 +1939,12 @@ public final class LispReader {
 			}
 			// `#(a ,b) is `,(apply #'vector `(a ,b)) (CLHS 2.4.6.1), which needs the full
 			// processing; a vector holding no comma is constant data like an atom.
-			case Token.VectorOpen ignored when vectorHoldsComma() -> {
+			case Token.VectorOpen open when vectorHoldsComma() -> {
 				this.pos++;
 				this.rawNeedsFullProcessing = true;
 				return list2(BQ_COMMA,
 						new LispCons(ReaderSymbols.APPLY, list2(list2(ReaderSymbols.FUNCTION, ReaderSymbols.VECTOR),
-								list2(BQ_BACKQUOTE, readRawList()))));
+								list2(BQ_BACKQUOTE, readRawElements(open.length())))));
 			}
 			// Any other token (atoms, vectors, arrays) is constant template data: read it
 			// with the ordinary reader.
@@ -2016,6 +2034,25 @@ public final class LispReader {
 			}
 		}
 		return false;
+	}
+
+	// The elements of a raw vector template as a list. SBCL reads no dot in one.
+	private LispVal readRawElements(int length) {
+		int open = this.pos - 1;
+		List<LispVal> elements = new ArrayList<>();
+		while (this.pos < this.tokens.size() && !(this.tokens.get(this.pos) instanceof Token.RightParen)) {
+			elements.add(readRawTemplate());
+		}
+		if (this.pos >= this.tokens.size()) {
+			throw eofAtToken(open, "Unexpected end of input, expected ')'");
+		}
+		this.pos++; // consume ')'
+		List<LispVal> all = filled(elements, length);
+		LispVal result = LispNil.INSTANCE;
+		for (int i = all.size() - 1; i >= 0; i--) {
+			result = new LispCons(all.get(i), result);
+		}
+		return result;
 	}
 
 	// Reads the elements of a raw template list, preserving a dotted tail.
