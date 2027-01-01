@@ -19130,6 +19130,10 @@ cases:
         (ci-dsm-global *ci-dsm-made* (list 1 2)))
       (defun ci-dsm-grow () (push 0 *ci-dsm-made*) (length *ci-dsm-made*))
       (print (list (ci-dsm-grow) *ci-dsm-made*))
+      ;; Its value cell is the place it stands for, in a form made at run time too.
+      (defun ci-dsm-run (form) (eval form))
+      (print (list (ci-dsm-run (list 'setf '(symbol-value '*ci-dsm-made*) 6)) (ci-dsm-run '*ci-dsm-made*)
+                   (ci-dsm-run (list 'setq '*ci-dsm-made* 7)) *ci-dsm-made* (set '*ci-dsm-made* 8) *ci-dsm-made*))
       ;; A case key spelling the name is data (serapeum's internal definitions).
       (defun ci-dsm-kind (x) (case (car x) (define-symbol-macro :dsm) (t :other)))
       (print (list (ci-dsm-kind '(define-symbol-macro a b)) (ci-dsm-kind '(x))))
@@ -19165,6 +19169,7 @@ cases:
       7
       ((5 10) (3 6) (3 6))
       (3 (0 1 2))
+      (6 6 7 7 8 8)
       (:DSM :OTHER)
       (45 45 45)
       (5 5)
