@@ -8510,14 +8510,26 @@ public final class LispPreludeLibrary {
 	 * text it computes.
 	 */
 	private static boolean evaluatesWhatItReads(Spellings spelled) {
-		return loads(spelled) || spelled.spells(LispNames.EVAL)
+		return loads(spelled) || spelled.walkedAny("eval",
+				forms -> forms.stream()
+					.anyMatch(form -> !readsADesignator(form) && spells(form, LispNames.EVAL, spelled.canonical)),
+				LispNames.EVAL)
 				&& (spelled.spellsAny(LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE) || spelled.walkedAny(
 						"read-from-string-computed",
-						forms -> anyCall(forms,
+						forms -> anyCall(forms.stream().filter(form -> !readsADesignator(form)).toList(),
 								(call, head) -> matches(head.name(), LispNames.READ_FROM_STRING, spelled.canonical)
 										? !(call.cdr() instanceof LispCons text && text.car() instanceof LispString)
 										: namesFunction(call, head, LispNames.READ_FROM_STRING, spelled.canonical)),
 						LispNames.READ_FROM_STRING));
+	}
+
+	/**
+	 * Whether a form defines the UIOP function that takes a function by the text of its
+	 * name: the pathname operators reach it, and the text is a designator, no source.
+	 */
+	private static boolean readsADesignator(LispVal form) {
+		return form instanceof LispCons call && call.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && "UIOP/UTILITY:ENSURE-FUNCTION".equals(name.name());
 	}
 
 	// A backquote in front of what a template starts with -- prose quotes `a word' with
