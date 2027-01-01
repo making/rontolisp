@@ -1541,9 +1541,12 @@ class LispMacroExpanderTest {
 		ClosRegistry registry = new ClosRegistry();
 		List<LispVal> signalled = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString("""
 				(defun rontolisp::%raw-failure (datum) (%error "failed"))
+				(define-condition told (error) ((text :initarg :text :reader text-of))
+				  (:report (lambda (c) (%normalize-string (text-of c)))))
 				(defstruct p x)
 				(defun f (o) (handler-case (p-x o) (error (e) (princ e) (typep e 'type-error))))
 				(f 5)
+				(error 'told :text "told")
 				"""), new HashMap<>(), registry);
 		assertThat(LispMacroExpander.signalsRawFailures(signalled)).isTrue();
 		assertThat(signalled).filteredOn(form -> isDefunNamed(form, LispNames.STRUCT_TYPE_ERROR_INTERNAL))
@@ -1557,7 +1560,9 @@ class LispMacroExpanderTest {
 			.extracting(LispVal::print)
 			.asString()
 			.contains("%class-SIMPLE-ERROR")
-			.doesNotContain("%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO");
+			// a report of the run time's own that answers its text needs no stream
+			.contains("(LET ((C |__crv|)) (%NORMALIZE-STRING (TEXT-OF C)))")
+			.doesNotContain("%class-TYPE-ERROR", "%class-DIVISION-BY-ZERO", "STREAM");
 		assertThat(registry.isUnconstructed("%class-TYPE-ERROR")).isTrue();
 	}
 

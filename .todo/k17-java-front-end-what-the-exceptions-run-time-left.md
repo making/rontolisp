@@ -16,32 +16,16 @@ both in `deviations.md`, each waiting for a program that needs it: a later use a
 with no cause (nothing holds the error's text; holding it is the 31 KB of wasm a handler
 costs); an eager initialization raises such an error before `main`.
 
-- **What a program that throws one exception still carries** (2026-12-25; `init/size/Throws.java`
-  of the artefacts, raw / gzip -9: 9,375 / 4,823 B `--optimize=closed`, 10,658 / 5,161 by
-  default, 20,105 / 10,278 and 23,697 / 11,124 that morning, 33,093 raw 2026-12-05; `Fib`
-  2,126 / 1,277). A module that is Java alone signals its raw failures itself and carries no
-  print-object walk, no operand report and no list or structure printing
-  (`.kb/error-handling.md`, "A program that signals its raw failures itself"), so the lead this
-  item held for it -- the value printers calling the generated leaf, over a reentrant to-string
-  capture -- is a question of Common Lisp programs alone. Left, measured in that module (code
-  6,634 B, data 2,228 B):
-  - `_subseq` 509 B, `_string_concat` 479, `_str_search` 470 (`%java-uncaught-line` asks whether
-    the text begins with `java.`), `%condition-report-str` 412, `_princ_to_str` 339, `_tilde` 308
-    (an error's text is stored as a format control and undone by the report), `%signal-text` 230,
-    `%check-stream-runtime` 157.
-  - About 600 B of the data are layouts nothing refers to: `usedLayoutTags` keeps every tag that
-    is neither a class's nor a structure's (`%PATHNAME`, `%SYNONYM-STREAM`, `%STREAM`,
-    `%READTABLE`, `%RANDOM-STATE`) and, behind a landing pad, those the fixed landings build
-    (`TYPE-ERROR`, `PROGRAM-ERROR`, `UNBOUND-VARIABLE`), which here build none. Every module
-    holding an instance has them, Common Lisp's too.
-  - In a Spring Worker, the wrong-argument-count report: `_arity_err` 340 B, its message
-    pieces, and in each of five per-arity dispatchers (314-378 B) the code that tells the
-    callee's shape. A lambda of another count is, in Java, one called through an interface it
-    does not implement: a raw failure would do. The report switched off (`arityReport` null)
-    takes 1.7 KB more off hello-mvcfn-spring's Worker (547,759 B: 545,893 with
-    `_prin1_to_str` alone, 544,150 with both), but a dispatcher's no-match arm is then
-    `unreachable` and has to raise (`emitDispatchCases`, "End default block"; the spread
-    `_arity_chk` likewise).
+- **What a program that throws one exception still carries** (2027-01-01; `init/size/Throws.java` of
+  the artefacts, raw / gzip -9: 4,761 / 2,805 B `--optimize=closed`, 5,911 / 3,202 by default; 6,852 /
+  3,898 and 8,205 / 4,370 on `e02dc879a`, 9,375 / 4,823 and 10,658 / 5,161 on the tree of 2026-12-25). No
+  layout nothing makes is left, a wrong argument count is reported as a raw failure
+  (`.kb/error-handling.md`, "A program that signals its raw failures itself"), and a thrown object's text
+  takes no string stream. Left, by function (B): `%signal-text` 179, the guard under which a report that
+  fails is a text too; `FUNC_TILDE` 133, an error's text stored as a format control and undone by its
+  report; `%condition-report-str` 132; `%java-uncaught-thrown-line` 97. The rest the program's own line
+  takes: `FUNC_STRING_CONCAT` 376, `FUNC_PRINC_TO_STR` 316, `FUNC_SUBSEQ` 295,
+  `FUNC_STR_CHAR_BYTE_OFFSET` 264, `FUNC_WRITE_STR_GC` 225, `FUNC_STR_CHAR_COUNT` 173.
 - **What an unchecked cast let through** is not yet a `ClassCastException` everywhere
   (`deviations.md`, the artefacts' "raw/"): a call of a lambda of another count is a
   `RuntimeException`, a value read as a `boolean` a `NullPointerException`

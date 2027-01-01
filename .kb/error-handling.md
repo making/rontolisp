@@ -295,6 +295,9 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   SLOT-LAYOUT parent chain, else CLHS's `simple-condition` report. Groups are keyed by report owner /
   slot-index pair, NOT one clause per class: cl-postgres registers 100+ condition classes
   ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
+- **A report of the run time's own may answer its text**: `(lambda (c) (%normalize-string text))`, one
+  parameter, no stream to take it (`renderedReport`); `java.lisp`'s thrown object alone has one
+  ([java-frontend.md](java-frontend.md), "Exceptions").
 - **`%format-condition` renders through `%fmt-render`** ([format.md](format.md)). A FUNCTION control
   is called through FIXED-ARITY `funcall`s for 0-3 arguments: `apply` would drag the whole wasm eval
   runtime into every program that prints a condition. A control that is neither a string nor a

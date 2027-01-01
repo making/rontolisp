@@ -161,3 +161,8 @@ each called as a `Supplier`, a `Function`, a `BiFunction` and an interface of th
 another count a JDK throws a `ClassCastException` at the cast in front of the call; the four
 backends throw `java.lang.RuntimeException: Function expects N argument[s], got M`, before
 (`e02dc879a`) and after the report became its text alone, line for line.
+
+`NullText.java` (2027-01-01): an uncaught exception whose `toString()` is null. A JDK's standard
+error is `Exception in thread "main" null` and the frames; the four backends' is that line, and was
+`Exception in thread "main" #<error printing a %JAVA-THROWABLE: ..>` before the report answered its
+text.
