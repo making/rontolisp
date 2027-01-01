@@ -305,8 +305,10 @@ An exception is a condition on every backend.
   `usedExInfo`); its report IS the oracle's `toString`, so `str`, printing, the uncaught report
   and clojure.test need no reader of their own. Verbs call `C%E-NEW`/`C%E-PARTS` by name: a
   kept library function reaching them where the lowering did not set `usedExInfo` compiles as
-  an undefined call. The pruner keeps every non-defun definition, so the `define-condition`
-  stays.
+  an undefined call, with the compiler's warning. Every site naming such a function sets it
+  (2027-01-02: none of the 682 `clojure.core` names as a value, the spec cases and the doc
+  blocks reaches one undefined). The pruner keeps every non-defun definition, so the
+  `define-condition` stays.
 - `%clojure-exception-of` (`throw`, `ex-message`, `ex-cause`) makes a host `Throwable` an
   exception of its run-time class chain. `ex-message` of a `division-by-zero` is the oracle's
   `Divide by zero`, though `str` and the uncaught report keep the CL report (clojure-spec
@@ -1192,13 +1194,26 @@ every body, the namespace's own 19 included (on the interpreter only the ones a 
   51 s CPU. The same day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU,
   an open pass of 72-84 s (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall
   and 4 min 29 s CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
-- **The native binary refuses it**: `error reading field TYPE:
-  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the first go block it lowers, the
-  program's own since the late bodies (4 s in, 2027-01-01; the namespace's first, 7 s in,
-  2026-12-25). A program of channels and `thread` alone lowers in 3 s and stops as it runs, at
-  `(ThreadLocal.)` of `impl.dispatch`. Registering reflection does not suffice for a go block:
-  the analyzer proxies `ThreadLocal`, a class made at run time, and calls
-  `org.objectweb.asm.Type` of a dependency's jar.
+- **The native binary refuses it where the program requires it, naming the jar** (2027-01-02):
+  `main.clj:1:1: clojure.core.async needs java -jar rontolisp-exec.jar, not the native binary: it
+  requires ..., which requires clojure.tools.analyzer.jvm, which loads and defines Java classes
+  while the program lowers`, 2.0 s in for 1.6.681 and 1.1 s for 1.9.865.
+  - Why it is not run: the analyzer proxies `ThreadLocal`, a class made at run time, and calls
+    `org.objectweb.asm.Type` of a dependency's jar; no registration gives an image either. Nothing
+    that ran is refused: a program requiring the analyzer alone stopped at `Void/TYPE` as it ran,
+    one of channels and `thread` alone at `(ThreadLocal.)` of `impl.dispatch`, 5 s in, a go block
+    at `Void/TYPE`, 6 s in. No setting of core.async avoids the analyzer: 1.9.865 loads it with its
+    namespace under each `clojure.core.async.vthreads` (unset, `target`, `avoid`; clj 1.12.6).
+  - `ClojureNamespaceLowering.loadNamespace` throws `NeedsJvm` at the analyzer where
+    `ClojureFiles.loadsClasses` says no (`SourceLoader.javaClassLookup`, which an image alone has).
+    `positioned` gives it no position inside a library, so it stands at the program's require; a
+    `require` inside a form answers an `UnsupportedOperationException` where the form runs, as a
+    missing library's `FileNotFoundException`.
+  - Trap: following the `ns` forms to the analyzer before anything lowers misses 1.9.865, which
+    loads it from a form further down `clojure.core.async` (1.6.681 from an `ns` form). Only the
+    load itself knows the way.
+  - Pins: `ClojureDepsProjectTest#aLibraryLoadingJavaClassesIsRefusedWhereItIsRequiredInANativeImage`,
+    `ClojureNativeLoweringE2eTest#whatTheImageCannotDoIsARefusalTheProgramCatches` (the binary).
 - **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
   runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
   go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
@@ -1365,7 +1380,8 @@ interpreter and the JVM.** Why: reflection over a dependency's class compiled ag
   whose initializing `loadClass` throws where the interpreter's non-initializing one loads)
   and a direct call's `memberFailed` handler (`_junlinkable`; the resolver emits the call from
   class files alone, a clean signature needing no language). Only `NoClassDefFoundError`
-  converts; any other `LinkageError` propagates. The lowering keeps every host form over such a
+  converts, and in an image the interpreter's unregistered member (`.kb/java-interop.md`, "What an
+  image lacks"); any other `LinkageError` propagates. The lowering keeps every host form over such a
   class (its `LinkageError` guards), so the refusal comes at run time; a `reify`/`deftype` face
   over an unlinkable interface keeps it and refuses the same way (`ClojureJavaFaces.methods`,
   `plainThrowable`).
@@ -2390,8 +2406,8 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `getInterfaces`, `isAssignableFrom`, `isInstance`, `isPrimitive`, `getSimpleName`, `toString`
   beside `forName`/`getName`): without them the binary's interpreter stopped on each of
   `(isa? (class "a") ...)`, `parents`, `ancestors`, `class?` and `str` of a class literal
-  (`MissingReflectionRegistrationError`, an `Error` no `handler-case` takes; measured
-  2026-11-27). A `java:` program holds designators beside the host's class objects there (a
+  (`MissingReflectionRegistrationError`; measured 2026-11-27, a refusal since 2027-01-02).
+  A `java:` program holds designators beside the host's class objects there (a
   `class` call of a kind's value, a `clojure.lang` name, a fn's class), so the host walk reads
   a designator by the designator tables (`%clojure-designator-class-bases`), the way `supers`
   and `bases` already did: `isa?`, `parents` and `ancestors` answer it as the JVM's interpreter
@@ -4308,7 +4324,7 @@ byte-identical (wasm P1, `--optimize=size`, component, JVM class with its runtim
   verbs read the task like a host future's, except a failure, which `deref` wraps in
   `ExecutionException` over the stored body condition (the host's `get` would hand the
   converted crossing); `realized?` reads the done or delivered flag.
-  `ClojureArms.Family#FUTURE` folds the arms where the program makes neither. Pin:
+  `ClojureArms.Family#FUTURE` and `#PROMISE` fold the arms where the program makes none. Pin:
   `ClojureInteropTest#futuresPromisesAndDeliverMatchTheOracle`.
 - Host collections under the printer (user doc): `%clojure-write-host`, a clause ahead of
   `%clojure-write`'s fall-through, builds the Clojure value and writes it at the same depth, so
@@ -5235,9 +5251,14 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   function `bound-fn*` conveys through a host `FutureTask` on its own thread, so done, cancelled,
   `cancel(true)` and `get` are the oracle's own. The body's condition is stored before it crosses
   the host call, and `deref` wraps it in the oracle's `ExecutionException`; a cancelled task stays
-  cancelled whatever the runner stored while the interrupt arrived. The arms
-  (`ClojureArms.Family#FUTURE`) are made by the runner and the promise constructor; on wasm the
-  calls refuse at call time like every refusal of a construct the oracle accepts. A promise waits
+  cancelled whatever the runner stored while the interrupt arrived. That exception names the
+  cause's class, so a spawn brings the exception runtime and keeps the refusals' classes
+  (`ClojureArms.Family#REFUSAL`) in a program naming no exception: `(println @(future 5))` as a JVM
+  class 369,438 -> 378,538 B (2027-01-02). The arms are two families, `#FUTURE` made by the runner
+  and `#PROMISE` by the constructor, so a promise alone brings neither (148,812 -> 114,646 B). On
+  wasm the calls refuse at call time like every refusal of a construct the oracle accepts, and an
+  uncaught refusal is the silent trap of a program with no handler
+  ([error-handling.md](error-handling.md)). A promise waits
   on a condition variable its delivery notifies (`%condition-wait` with no limit, or with the
   time left for a timed `deref`), not by polling: in the browser playground's one thread that
   wait is refused in words (`Target_RontoConditionVariable`) where the poll spun for ever. Pins

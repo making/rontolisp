@@ -1,0 +1,37 @@
+week year < year, every field set: a number x12575 e.g.  set(4,4) set(4,5) set(1,1996) got
+week year < year, every field set: refused x59 e.g.  set(7,11) set(4,7) set(6,4) set(1,2016)
+week year < year, no day of the week: a number x6066 e.g. cleared timed
+week year < year, no day of the week: refused x12924 e.g. cleared
+week year < year, the day of the week set: a number x988 e.g. cleared set(7,2) set(7,7) set(5,2) set(10,2) timed
+week year < year, the day of the week set: refused x476 e.g. cleared set(7,5) set(11,9) set(7,-2)
+week year = year, every field set: a number x249649 e.g.  set(7,5) timed
+week year = year, no day of the week: a number x88988 e.g. cleared
+week year = year, the day of the week set: a number x20583 e.g. cleared set(5,6) set(9,9) set(3,7) set(7,9)
+week year > year, every field set: a number x3846 e.g.  timed
+week year > year, every field set: refused x66 e.g.  set(7,3) set(7,-2) set(6,0) set(1,2016)
+week year > year, no day of the week: a number x812 e.g. cleared set(9,-2) timed
+week year > year, no day of the week: refused x2544 e.g. cleared set(11,-2)
+week year > year, the day of the week set: a number x292 e.g. cleared set(4,10) set(7,11) set(6,1) set(9,-1) timed
+week year > year, the day of the week set: refused x132 e.g. cleared set(7,8) set(6,0) set(2,10) set(11,10)
+day of the week -3 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: -3
+day of the week -2 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: -2
+day of the week -1 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: -1
+day of the week 0 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 0
+day of the week 1 beside 2024-12-31: 52
+day of the week 2 beside 2024-12-31: 52
+day of the week 3 beside 2024-12-31: 52
+day of the week 4 beside 2024-12-31: 52
+day of the week 5 beside 2024-12-31: 52
+day of the week 6 beside 2024-12-31: 52
+day of the week 7 beside 2024-12-31: 52
+day of the week 8 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 8
+day of the week 9 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 9
+day of the week 10 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 10
+day of the week 11 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 11
+day of the week 12 beside 2024-12-31: java.lang.IllegalArgumentException: invalid dayOfWeek: 12
+way 0: 23 -18000000+3600000
+way 1: 12 32400000+0
+way 2: 12 32400000+0
+way 3: 23 -18000000+3600000
+way 4: 23 -18000000+3600000
+way 5: 23 -18000000+3600000

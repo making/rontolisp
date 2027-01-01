@@ -29,7 +29,6 @@ libraries were measured again on 2027-01-01.
 |---|---|---|
 | `usocket:wait-for-input` on a listener | hunchentoot and easy-routes serving (both load, and compile for the JVM) | r42 |
 | a library's own macros in the forms it evaluates at run time, compiled | fiveam, cl-markup, djula, petalisp | r43 |
-| what an `.asd` pushes and defines | closure-html, buildnode, stefil compiled | r44 |
 | `asdf-system-connections` | cl-graph, cl-containers | h79 |
 
 ## Left here

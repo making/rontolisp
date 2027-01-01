@@ -286,11 +286,8 @@ final class JavaInterop {
 					() -> JavaOverloads.filterByTag(type.constructors(), tagged ? member(classDesignator).tag() : null),
 					args, caller);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(name, ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(name, ex);
+		catch (LinkageError ex) {
+			throw unlinked(name, "constructing " + name, ex);
 		}
 		if (resolution == null) {
 			throw noMatch("constructing " + name, JavaOverloads.noMatchingCtor(name));
@@ -307,11 +304,8 @@ final class JavaInterop {
 		catch (ReflectiveOperationException ex) {
 			throw fail("constructing " + name, ex);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(name, ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(name, ex);
+		catch (LinkageError ex) {
+			throw unlinked(name, "constructing " + name, ex);
 		}
 	}
 
@@ -380,11 +374,8 @@ final class JavaInterop {
 				return JavaOverloads.filterByTag(statics ? JavaOverloads.staticMethods(candidates) : candidates, tag);
 			}, args, caller);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(type.name(), ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(type.name(), ex);
+		catch (LinkageError ex) {
+			throw unlinked(type.name(), "calling " + type.name() + "." + methodName, ex);
 		}
 		if (resolution == null) {
 			throw noMatch("calling " + type.name() + "." + methodName, JavaOverloads.noMatchingMethod(
@@ -404,11 +395,8 @@ final class JavaInterop {
 		catch (ReflectiveOperationException ex) {
 			throw fail("calling " + type.name() + "." + overload.executable().name(), ex);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(type.name(), ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(type.name(), ex);
+		catch (LinkageError ex) {
+			throw unlinked(type.name(), "calling " + type.name() + "." + overload.executable().name(), ex);
 		}
 	}
 
@@ -577,7 +565,7 @@ final class JavaInterop {
 		}
 		if (overload.packed()) {
 			JavaType component = java.util.Objects.requireNonNull(params.get(fixed).componentType());
-			Object packed = Array.newInstance(classOf(component), args.size() - fixed);
+			Object packed = newArray(classOf(component), args.size() - fixed);
 			@Nullable Object[] slot = new @Nullable Object[1];
 			for (int i = fixed; i < args.size(); i++) {
 				marshalSelected(args.get(i), component, caller, slot, 0);
@@ -612,7 +600,7 @@ final class JavaInterop {
 		}
 		if (overload.packed()) {
 			JavaType component = java.util.Objects.requireNonNull(params.get(fixed).componentType());
-			Object packed = Array.newInstance(classOf(component), args.size() - fixed);
+			Object packed = newArray(classOf(component), args.size() - fixed);
 			for (int i = fixed; i < args.size(); i++) {
 				Array.set(packed, i - fixed, convertForced(args.get(i), classOf(component), caller));
 			}
@@ -673,7 +661,7 @@ final class JavaInterop {
 		}
 		if (overload.packed()) {
 			JavaType component = java.util.Objects.requireNonNull(params.get(fixed).componentType());
-			Object packed = Array.newInstance(classOf(component), args.size() - fixed);
+			Object packed = newArray(classOf(component), args.size() - fixed);
 			for (int i = fixed; i < args.size(); i++) {
 				Array.set(packed, i - fixed, convertForced(args.get(i), classOf(component), caller, what));
 			}
@@ -684,6 +672,15 @@ final class JavaInterop {
 
 	private static Class<?> classOf(JavaType type) {
 		return ((ReflectiveJavaClasses.Type) type).type();
+	}
+
+	private static Object newArray(Class<?> component, int length) {
+		try {
+			return Array.newInstance(component, length);
+		}
+		catch (LinkageError ex) {
+			throw unlinked(component.getName(), "making an array of " + component.getName(), ex);
+		}
 	}
 
 	// The Java arguments for the member a site resolved before it ran, packing a
@@ -702,7 +699,7 @@ final class JavaInterop {
 			}
 			if (overload.packed()) {
 				JavaType component = java.util.Objects.requireNonNull(params.get(fixed).componentType());
-				Object packed = Array.newInstance(classOf(component), args.size() - fixed);
+				Object packed = newArray(classOf(component), args.size() - fixed);
 				for (int i = fixed; i < args.size(); i++) {
 					Array.set(packed, i - fixed, convertChecked(args.get(i), classOf(component), caller));
 				}
@@ -750,17 +747,11 @@ final class JavaInterop {
 		catch (ReflectiveOperationException ex) {
 			throw fail(what, ex);
 		}
-		catch (NoClassDefFoundError ex) {
+		catch (LinkageError ex) {
 			String name = classOrObject instanceof LispString s ? s.value()
 					: classOrObject instanceof LispJavaObject obj ? obj.ref().getClass().getName()
 							: classOrObject.print();
-			throw unlinkable(name, ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			String name = classOrObject instanceof LispString s ? s.value()
-					: classOrObject instanceof LispJavaObject obj ? obj.ref().getClass().getName()
-							: classOrObject.print();
-			throw initializerFailed(name, ex);
+			throw unlinked(name, what, ex);
 		}
 	}
 
@@ -871,11 +862,8 @@ final class JavaInterop {
 			catch (ReflectiveOperationException ex) {
 				throw fail("reading field " + resolvedField.name(), ex);
 			}
-			catch (NoClassDefFoundError ex) {
-				throw unlinkable(className, ex);
-			}
-			catch (ExceptionInInitializerError ex) {
-				throw initializerFailed(className, ex);
+			catch (LinkageError ex) {
+				throw unlinked(className, "reading field " + resolvedField.name(), ex);
 			}
 		}
 		List<JavaSite.Argument> promised = site.arguments();
@@ -925,11 +913,8 @@ final class JavaInterop {
 			throw fail(executable.isConstructor() ? "constructing " + className
 					: "calling " + className + "." + executable.name(), ex);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(className, ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(className, ex);
+		catch (LinkageError ex) {
+			throw unlinked(className, what, ex);
 		}
 	}
 
@@ -988,7 +973,7 @@ final class JavaInterop {
 	private static Field publicField(ReflectiveJavaClasses.Type type, String fieldName) throws NoSuchFieldException {
 		ReflectiveJavaClasses.FieldMember field = type.field(fieldName);
 		if (field == null) {
-			throw new NoSuchFieldException(fieldName);
+			throw new NoSuchFieldException(fieldName + heldNote());
 		}
 		return field.field();
 	}
@@ -1018,18 +1003,16 @@ final class JavaInterop {
 			types.add(type);
 			classes.add(type.type());
 		}
-		proxyClassNeeded(classes);
+		proxyClassNeeded(classes, false);
 		List<Object> key = List.of(classes, PROXY_KEY);
 		Dispatch dispatch = IMPLEMENTATIONS.get(key);
 		if (dispatch == null) {
 			try {
 				dispatch = new Dispatch(JavaImplementations.proxy(types, CLASSES));
 			}
-			catch (NoClassDefFoundError ex) {
-				throw unlinkable(String.join(",", interfaceNames), ex);
-			}
-			catch (ExceptionInInitializerError ex) {
-				throw initializerFailed(String.join(",", interfaceNames), ex);
+			catch (LinkageError ex) {
+				throw unlinked(String.join(",", interfaceNames), "implementing " + String.join(",", interfaceNames),
+						ex);
 			}
 			remember(IMPLEMENTATIONS, key, dispatch);
 		}
@@ -1078,6 +1061,10 @@ final class JavaInterop {
 			interfaces.add(type);
 			ifaceClasses.add(type.type());
 		}
+		if (IN_IMAGE) {
+			// before the implementation is resolved: an image answers no protected method
+			throw classMade("a subclass of " + superName.value());
+		}
 		List<Object> key = List.of(superclass.type(), ifaceClasses, methodNames);
 		SubclassDispatch dispatch = SUBCLASSES.get(key);
 		if (dispatch == null) {
@@ -1088,11 +1075,8 @@ final class JavaInterop {
 			catch (IllegalArgumentException ex) {
 				throw new LispEvalException(String.valueOf(ex.getMessage()));
 			}
-			catch (NoClassDefFoundError ex) {
-				throw unlinkable(superName.value(), ex);
-			}
-			catch (ExceptionInInitializerError ex) {
-				throw initializerFailed(superName.value(), ex);
+			catch (LinkageError ex) {
+				throw unlinked(superName.value(), "constructing " + superName.value(), ex);
 			}
 			dispatch = new SubclassDispatch(implementation, CLASSES.subclassOf(superclass, interfaces));
 			remember(SUBCLASSES, key, dispatch);
@@ -1101,11 +1085,8 @@ final class JavaInterop {
 		try {
 			overload = selectConstructor(superclass, ctorArgs, caller);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(superName.value(), ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(superName.value(), ex);
+		catch (LinkageError ex) {
+			throw unlinked(superName.value(), "constructing " + superName.value(), ex);
 		}
 		if (overload == null) {
 			throw new LispEvalException(
@@ -1118,11 +1099,8 @@ final class JavaInterop {
 			proxyClass = ClassProxyMaker.proxyClass(superclass.type(), ifaceClasses, dispatch.implementation,
 					constructor, caller.classes().loader());
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(superName.value(), ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(superName.value(), ex);
+		catch (LinkageError ex) {
+			throw unlinked(superName.value(), "constructing " + superName.value(), ex);
 		}
 		SUBCLASS_KINDS.putIfAbsent(proxyClass, dispatch.kind);
 		@Nullable Object[] javaArgs = marshalArguments(overload, ctorArgs, caller);
@@ -1136,11 +1114,8 @@ final class JavaInterop {
 		catch (ReflectiveOperationException ex) {
 			throw fail("constructing " + superName.value(), ex);
 		}
-		catch (NoClassDefFoundError ex) {
-			throw unlinkable(superName.value(), ex);
-		}
-		catch (ExceptionInInitializerError ex) {
-			throw initializerFailed(superName.value(), ex);
+		catch (LinkageError ex) {
+			throw unlinked(superName.value(), "constructing " + superName.value(), ex);
 		}
 	}
 
@@ -1331,7 +1306,7 @@ final class JavaInterop {
 			types.add(type);
 			classes.add(type.type());
 		}
-		proxyClassNeeded(classes);
+		proxyClassNeeded(classes, standIn != null);
 		List<Object> key = List.of(classes, designators);
 		Dispatch dispatch = IMPLEMENTATIONS.get(key);
 		if (dispatch == null) {
@@ -1341,11 +1316,8 @@ final class JavaInterop {
 			catch (IllegalArgumentException ex) {
 				throw new LispEvalException(String.valueOf(ex.getMessage()));
 			}
-			catch (NoClassDefFoundError ex) {
-				throw unlinkable(String.join(",", names), ex);
-			}
-			catch (ExceptionInInitializerError ex) {
-				throw initializerFailed(String.join(",", names), ex);
+			catch (LinkageError ex) {
+				throw unlinked(String.join(",", names), "implementing " + String.join(",", names), ex);
 			}
 			remember(IMPLEMENTATIONS, key, dispatch);
 		}
@@ -1416,10 +1388,40 @@ final class JavaInterop {
 		return implement(dispatch, List.of(function), caller, new StandIn(function, JavaImplementation.FUNCTION_CLASS));
 	}
 
-	// A java:proxy or java:reify is about to need a proxy class over the interfaces: a
-	// seam the browser playground's image refuses in words (Target_JavaInterop in
-	// src/web/java), as it defines no proxy class while it runs.
-	private static void proxyClassNeeded(List<Class<?>> interfaces) {
+	// A java:proxy or java:reify is about to need a proxy class over the interfaces (and
+	// RontoJavaValue, standing for a value): an image is asked for it before the
+	// implementation is resolved, as an interface it registers no method of answers none.
+	private static void proxyClassNeeded(List<Class<?>> interfaces, boolean standsIn) {
+		if (IN_IMAGE) {
+			newProxy(proxied(interfaces, standsIn), (proxy, method, args) -> null);
+		}
+	}
+
+	// The interfaces of the Proxy class of an implementation.
+	private static Class<?>[] proxied(List<Class<?>> interfaces, boolean standsIn) {
+		List<Class<?>> all = new ArrayList<>(interfaces);
+		if (standsIn) {
+			all.add(RontoJavaValue.class);
+		}
+		return all.toArray(Class<?>[]::new);
+	}
+
+	private static Object newProxy(Class<?>[] interfaces, InvocationHandler handler) {
+		try {
+			return Proxy.newProxyInstance(proxyLoader(interfaces), interfaces, handler);
+		}
+		catch (Error ex) {
+			if (!IN_IMAGE || ex instanceof VirtualMachineError) {
+				throw ex;
+			}
+			StringBuilder names = new StringBuilder();
+			for (Class<?> iface : interfaces) {
+				if (iface != RontoJavaValue.class) {
+					names.append(names.isEmpty() ? "" : ", ").append(iface.getName());
+				}
+			}
+			throw classMade("a proxy of " + names);
+		}
 	}
 
 	// The designators-list stand-in of a java:proxy's key.
@@ -1444,15 +1446,11 @@ final class JavaInterop {
 	// runtime/RontoJavaValue too, which every unmarshal answers the value of.
 	private static LispVal implement(Dispatch dispatch, List<LispVal> functions, Caller caller,
 			@Nullable StandIn standIn) {
-		List<JavaType> types = dispatch.implementation.interfaces();
-		Class<?>[] interfaces = new Class<?>[types.size() + (standIn != null ? 1 : 0)];
-		for (int i = 0; i < types.size(); i++) {
-			interfaces[i] = ((ReflectiveJavaClasses.Type) types.get(i)).type();
+		List<Class<?>> interfaces = new ArrayList<>();
+		for (JavaType type : dispatch.implementation.interfaces()) {
+			interfaces.add(classOf(type));
 		}
-		if (standIn != null) {
-			interfaces[types.size()] = RontoJavaValue.class;
-		}
-		return new LispJavaObject(Proxy.newProxyInstance(proxyLoader(interfaces), interfaces,
+		return new LispJavaObject(newProxy(proxied(interfaces, standIn != null),
 				new ImplementationHandler(dispatch, functions, caller, standIn)));
 	}
 
@@ -1841,11 +1839,35 @@ final class JavaInterop {
 		return fail(what, new IllegalArgumentException(oracleWords + heldNote()));
 	}
 
-	// What a refusal over a class or member reflection did not find adds: nothing here;
-	// in the browser playground's image (Target_JavaInterop in src/web/java), that it
-	// holds only the classes and members it was built with.
+	// A native image reflects only on what its build registered and defines no class
+	// while it runs. What that stops is refused in words naming the jar, which a handler
+	// of the program takes, where the image throws an Error of its own.
+	private static final boolean IN_IMAGE = System.getProperty("org.graalvm.nativeimage.imagecode") != null;
+
+	// The Error of a reflective access an image registers nothing for, by name: no class
+	// of GraalVM is on the class path here.
+	private static final String UNREGISTERED = "org.graalvm.nativeimage.MissingReflectionRegistrationError";
+
+	private static final String JAR = "java -jar rontolisp-exec.jar";
+
+	// The image this process is: a seam the browser playground fills with its own name
+	// (Target_JavaInterop in src/web/java).
+	private static String image() {
+		return "the native binary";
+	}
+
+	// What a refusal over a class or member reflection did not find adds in an image,
+	// which cannot tell one it does not hold from one there is none of.
 	private static String heldNote() {
-		return "";
+		return IN_IMAGE ? " (" + image() + " holds only the Java classes and members it was built with; " + JAR
+				+ " has them all)" : "";
+	}
+
+	// The refusal of a class made while the program runs, in an image.
+	private static LispEvalException classMade(String what) {
+		return fail("making " + what,
+				new UnsupportedOperationException(what + " is a class defined while the program runs, which " + image()
+						+ " cannot do: " + JAR + " runs this"));
 	}
 
 	// What a failed Java call throws when the failure is already a throwable (a
@@ -1861,10 +1883,16 @@ final class JavaInterop {
 				throw error;
 			}
 		}
+		Throwable reason = !isUnregistered(cause) ? cause : new UnsupportedOperationException(
+				what + " takes reflection " + image() + " was not built with: " + JAR + " runs this", cause);
 		LispEvalException failure = LispEvalException.ofClass(ClosRegistry.JAVA_EXCEPTION_CLASS_NAME,
-				"error " + what + ": " + cause);
-		failure.initCause(cause);
+				"error " + what + ": " + reason);
+		failure.initCause(reason);
 		return failure;
+	}
+
+	private static boolean isUnregistered(Throwable cause) {
+		return UNREGISTERED.equals(cause.getClass().getName());
 	}
 
 	private static ClassCastException castFailure(String from, String to) {
@@ -1967,7 +1995,7 @@ final class JavaInterop {
 			if (componentCost == NO_MATCH) {
 				return NO_MATCH;
 			}
-			Object array = Array.newInstance(classOf(component), elements.size());
+			Object array = newArray(classOf(component), elements.size());
 			int total = javaComponent != null ? componentCost : JavaOverloads.COST_CONVERT;
 			for (int i = 0; i < elements.size(); i++) {
 				int cost = marshal(elements.get(i), component, caller, slot, 0, proxies);
@@ -2620,10 +2648,24 @@ final class JavaInterop {
 	// a dependency's class compiled against a language that is not here
 	// (metosin/reitit-core's reitit.Trie over clojure.lang;
 	// .kb/clojure-frontend.md, "Classes compiled against `clojure.lang`"). The missing
-	// name is the error's own, slashes to dots. Any other LinkageError is not caught:
-	// it propagates as it did.
+	// name is the error's own, slashes to dots.
 	private static LispEvalException unlinkable(String className, NoClassDefFoundError ex) {
 		return new LispEvalException(JavaOverloads.unlinkableMessage(className, ex));
+	}
+
+	// What a LinkageError out of a reflective call is thrown as: a class that cannot link
+	// and a member an image registers nothing for are refusals; any other propagates.
+	private static RuntimeException unlinked(String className, String what, LinkageError ex) {
+		if (ex instanceof NoClassDefFoundError missing) {
+			return unlinkable(className, missing);
+		}
+		if (ex instanceof ExceptionInInitializerError failed) {
+			return initializerFailed(className, failed);
+		}
+		if (isUnregistered(ex)) {
+			return fail(what, ex);
+		}
+		throw ex;
 	}
 
 	private static RuntimeException initializerFailed(String className, ExceptionInInitializerError ex) {

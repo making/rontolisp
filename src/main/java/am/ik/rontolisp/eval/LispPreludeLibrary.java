@@ -343,16 +343,16 @@ public final class LispPreludeLibrary {
 				           h))
 				        ((symbolp obj) (sxhash (%symbol-name obj)))
 				        ((consp obj)
-				         ;; The spine is folded with a LOOP -- recursing on the cdr put one
-				         ;; frame per element on the stack. Each level combined as
-				         ;; (logand (+ (* 31 (sxhash car)) <rest>) most-positive-fixnum);
-				         ;; mod distributes over the +, so the fold can run leftward taking
-				         ;; the mod each step and answer exactly what the recursion did.
-				         (let ((h 0) (p obj))
-				           (while (consp p)
-				             (setq h (logand (+ h (* 31 (sxhash (car p)))) most-positive-fixnum))
-				             (setq p (cdr p)))
-				           (logand (+ h (sxhash p)) most-positive-fixnum)))
+				         ;; A walk of the conses in order that gives up at the hundredth: it ends over
+				         ;; circular structure too (CLHS), and equal objects are walked alike.
+				         (let ((h 0) (todo (list obj)))
+				           (dotimes (i 200 h)
+				             (if (null todo) (return h))
+				             (let ((x (car todo)))
+				               (setq todo (cdr todo))
+				               (if (consp x)
+				                   (setq todo (cons (car x) (cons (cdr x) todo)))
+				                   (setq h (logand (+ (* h 31) (sxhash x)) most-positive-fixnum)))))))
 				        (t 0)))
 				""");
 		SOURCES.put(LispNames.SBIT, """
@@ -563,7 +563,9 @@ public final class LispPreludeLibrary {
 		// expander they describe.
 		SOURCES.put(LispNames.SPECIAL_OPERATOR_P, """
 				(defun special-operator-p (symbol)
-				  (%%operator-named-p symbol "%s"))
+				  (if (symbolp symbol)
+				      (%%operator-named-p symbol "%s")
+				      (error 'type-error :datum symbol :expected-type 'symbol)))
 				""".formatted(nameTable(PackageRegistry.ansiSpecialOperatorNames().stream().sorted().toList())));
 		// A symbol is its spelling, and a printed name that holds a space is between
 		// bars, so the printed name between two spaces is in a table where the table
@@ -702,7 +704,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.OPERATOR_FUNCTION_INTERNAL, """
 				(defvar %operator-functions% nil)
 				(defun %operator-function (symbol)
-				  (if (or (special-operator-p symbol) (macro-function symbol))
+				  (if (and (symbolp symbol) (or (special-operator-p symbol) (macro-function symbol)))
 				      (let ((known (assoc symbol %operator-functions%)))
 				        (if known
 				            (cdr known)
@@ -2827,9 +2829,9 @@ public final class LispPreludeLibrary {
 						    (cond ((string= %rmo-op "IMPORT")
 						           (if %rmo-hit
 						               (unless (eq (cadr %rmo-hit) %rmo-x)
-						                 (error 'package-error :package (car %rmo-e)
-						                        :format-control (concatenate 'string "IMPORT: the symbol " (%prin1-to-string %rmo-x)
-						                                                     " conflicts with a symbol present in package " (%string (car %rmo-e)))))
+						                 (cerror "Leave the symbol out." 'package-error :package (car %rmo-e)
+						                         :format-control (concatenate 'string "IMPORT: the symbol " (%prin1-to-string %rmo-x)
+						                                                      " conflicts with a symbol present in package " (%string (car %rmo-e)))))
 						               (rplaca (nthcdr 3 %rmo-e) (cons (list %rmo-name %rmo-x :internal) %rmo-members))))
 						          (t
 						           (if (string= %rmo-op "SHADOW")
@@ -3110,17 +3112,18 @@ public final class LispPreludeLibrary {
 						                  (mapcar (lambda (%mp-e) (if (eq %mp-e %mp-b) (subseq %mp-e 0 7) %mp-e))
 						                          %baked-packages%))
 						            (return-from make-package (intern %mp-n :keyword)))))
-						    (if (or (%baked-package-find %mp-n) (%runtime-package-find %mp-n))
-						        (error 'package-error :package (intern %mp-n :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-n)))
+						    (when (or (%baked-package-find %mp-n) (%runtime-package-find %mp-n))
+						      (cerror "Return that package." 'package-error :package (intern %mp-n :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-n))
+						      (return-from make-package (intern %mp-n :keyword)))
 						    (setq %mp-u (mapcar (lambda (%mp-e)
 						                          (or (find-package %mp-e)
 						                              (%no-such-package "MAKE-PACKAGE" %mp-e)))
 						                        %mp-u))
-						    (setq %mp-nn (sort (mapcar (lambda (%mp-e)
+						    (setq %mp-nn (sort (mapcan (lambda (%mp-e)
 						                           (let ((%mp-k (string-upcase (%string %mp-e))))
 						                             (if (or (%baked-package-find %mp-k) (%runtime-package-find %mp-k))
-						                                 (error 'package-error :package (intern %mp-k :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-k))
-						                                 %mp-k)))
+						                                 (cerror "Leave the nickname out." 'package-error :package (intern %mp-k :keyword) :format-control (concatenate 'string "MAKE-PACKAGE: package already exists: " %mp-k))
+						                                 (list %mp-k))))
 						                         %mp-nn) #'string<))
 						    (push (list (intern %mp-n :keyword) %mp-u %mp-nn nil nil) %runtime-packages%)
 						    (intern %mp-n :keyword)))
@@ -4980,7 +4983,7 @@ public final class LispPreludeLibrary {
 				      ((atom %gp-p)
 				       (if (null %gp-p)
 				           (values nil nil nil)
-				           (error 'type-error :datum %gp-plist :expected-type 'list)))
+				           (error 'type-error :datum %gp-p :expected-type 'list)))
 				    (when (member (car %gp-p) %gp-indicators :test #'eq)
 				      (return (values (car %gp-p) (car (cdr %gp-p)) %gp-p)))))
 				""");
@@ -7862,7 +7865,7 @@ public final class LispPreludeLibrary {
 			(defun %set-macro-function (symbol function)
 			  (setf (macro-function symbol) function))
 			(defun %operator-function (symbol)
-			  (if (or (special-operator-p symbol) (macro-function symbol))
+			  (if (and (symbolp symbol) (or (special-operator-p symbol) (macro-function symbol)))
 			      (symbol-function symbol)
 			      nil))
 			""";

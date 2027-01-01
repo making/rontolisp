@@ -160,6 +160,11 @@ no known type and a dependency the oracle cannot resolve are errors in its words
 - A dependency's jar holding classes joins the program's Java class path: the interpreter
   and the JVM call its classes, and `-o app.jar` copies it beside the jar. WebAssembly keeps
   refusing Java when called.
+- The GraalVM native binary loads no class of a jar and defines none, so it refuses a library
+  that does either while the program lowers, where the program requires it:
+  `clojure.core.async`, whose `go` expands through `clojure.tools.analyzer.jvm`, needs the jar
+  (`java -jar rontolisp-exec.jar`). A `require` inside a form throws
+  `UnsupportedOperationException` when it runs.
 - The project resolves before the program runs, so a dependency that cannot be fetched
   stops it. A second run reads the local repository and the git cache, with no network.
   The command line fetches; an embedder (`JvmSourceCompiler`) and the browser playground

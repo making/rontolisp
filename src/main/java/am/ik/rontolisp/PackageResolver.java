@@ -1592,7 +1592,8 @@ public final class PackageResolver {
 			if (LispNames.BEGIN_SYSTEM.equals(member) || LispNames.END_SYSTEM.equals(member)
 					|| LispNames.BEGIN_FILE.equals(member) || LispNames.END_FILE.equals(member)
 					|| LispNames.ASDF_COMPONENT.equals(member) || LispNames.ASDF_COMPONENT_END.equals(member)
-					|| LispNames.ASDF_SYSTEM_OP.equals(member) || LispNames.ASDF_REGISTRY_MARK.equals(member)) {
+					|| LispNames.ASDF_SYSTEM_OP.equals(member) || LispNames.ASDF_REGISTRY_MARK.equals(member)
+					|| LispNames.ASDF_FEATURES.equals(member)) {
 				return quotedSymbol(current());
 			}
 			// The bundled-defstruct bookkeeping marker SURVIVES resolution -- unlike the
@@ -2092,6 +2093,33 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * What {@link #importSymbols} refuses one of the symbols for: a different symbol of
+	 * the same name present in the target package.
+	 * @param spelled the symbol's spelling
+	 * @param targetPackage the package that is to gain the symbol
+	 * @return the refusal, or null where the symbol can be imported
+	 */
+	public synchronized @Nullable RuntimePackageException importConflict(String spelled, String targetPackage) {
+		String target = operandPackage(targetPackage);
+		Accessible present = "keyword".equals(target) ? null : presentConflict(symbolId(spelled), target);
+		return present == null ? null : importRefusal(spelled, present, target);
+	}
+
+	/** The symbol present in the target under the name of {@code id}, where another. */
+	private @Nullable Accessible presentConflict(SymbolId id, String target) {
+		Accessible present = presentIn(target, id.name());
+		boolean own = id.home() == null || id.home().equals(target);
+		return present != null && !sameSymbol(present.spelling(), own ? new SymbolId(target, id.name()) : id) ? present
+				: null;
+	}
+
+	private static RuntimePackageException importRefusal(String spelled, Accessible present, String target) {
+		return new RuntimePackageException(LispNames.IMPORT + ": the symbol " + spelled + " conflicts with "
+				+ present.spelling() + ", which is present in package " + target.toUpperCase(java.util.Locale.ROOT),
+				target);
+	}
+
+	/**
 	 * Imports the given symbols into the target package SHADOWINGLY (the
 	 * {@code shadowing-import} function): a present symbol of the same name is uninterned
 	 * first -- an own one loses its home -- and each imported name joins the package's
@@ -2114,18 +2142,14 @@ public final class PackageResolver {
 		Set<String> externals = new HashSet<>(pkg.externals());
 		Map<String, String> imports = new HashMap<>(pkg.imports());
 		Set<String> shadows = new HashSet<>(pkg.shadows());
-		String operator = shadowing ? LispNames.SHADOWING_IMPORT : LispNames.IMPORT;
 		for (String spelled : spellings) {
 			SymbolId id = symbolId(spelled);
 			String name = id.name();
-			Accessible present = presentIn(target, name);
 			boolean own = id.home() == null || id.home().equals(target);
-			if (present != null && !sameSymbol(present.spelling(), own ? new SymbolId(target, name) : id)) {
+			Accessible present = presentConflict(id, target);
+			if (present != null) {
 				if (!shadowing) {
-					throw new RuntimePackageException(
-							operator + ": the symbol " + spelled + " conflicts with " + present.spelling()
-									+ ", which is present in package " + target.toUpperCase(java.util.Locale.ROOT),
-							target);
+					throw importRefusal(spelled, present, target);
 				}
 				// shadowing-import uninterns the present symbol: an own one loses its
 				// home, an imported one just its redirect; either way it stops being
@@ -3660,8 +3684,9 @@ public final class PackageResolver {
 	 * @param use the use-list entries as given (any case, nicknames allowed)
 	 * @param nicknames the nicknames as given (any case)
 	 * @return the canonical (upcased) package name
-	 * @throws RuntimePackageException when the name exists and is not the compile image's
-	 * to answer once, a use entry is unknown, or a nickname collides
+	 * @throws PackageNameTakenException when the name exists and is not the compile
+	 * image's to answer once, or a nickname collides
+	 * @throws RuntimePackageException when a use entry is unknown
 	 */
 	public synchronized String createRuntimePackage(String name, java.util.List<String> use,
 			java.util.List<String> nicknames) {
@@ -3677,7 +3702,7 @@ public final class PackageResolver {
 			if (this.registry.takeImagePackage(canonical)) {
 				return canonical;
 			}
-			throw new RuntimePackageException("MAKE-PACKAGE: package already exists: " + canonical, name);
+			throw new PackageNameTakenException("MAKE-PACKAGE: package already exists: " + canonical, name);
 		}
 		java.util.List<String> useList = new java.util.ArrayList<>();
 		for (String entry : use) {
@@ -3695,7 +3720,7 @@ public final class PackageResolver {
 		for (String nickname : nicknames) {
 			String nick = nickname.toUpperCase(java.util.Locale.ROOT);
 			if (namesPackage(nick)) {
-				throw new RuntimePackageException("MAKE-PACKAGE: package already exists: " + nick, nickname);
+				throw new PackageNameTakenException("MAKE-PACKAGE: package already exists: " + nick, nickname);
 			}
 			canonicalNicknames.add(nick);
 		}

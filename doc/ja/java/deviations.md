@@ -416,15 +416,18 @@ JDK と同じくそのテキストを追記しています。変換ごとに書�
 まで `Locale.US` です。ロケールなしの `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
 （[それ以外のロケール](#a-locale-of-any-language)）。
 
-**`MessageFormat` の書式型は `number` と `choice` だけです。** ほかの型（`{0,date}`、
-`{0,time}`、`{0,list}`、`{0,dtf_date}` と `java.time` の形式）とスタイル `compact_short`、
-`compact_long` を指定したパターンは、読んだ時点で名前を示す
-`UnsupportedOperationException` になります。`parse` と `parseObject` も同じです。`number`
-か `choice` のパターンを読めるのは、プログラムが渡せる場合です。プログラムの呼び出しが
-`MessageFormat` に渡すパターン、`Logger.log` か `logp` にパラメータとともに渡すメッセージ、
-そしてプログラムが `LogRecord` にパラメータを渡すなら、すべてのメッセージです。そうした
-呼び出しが渡さないパターン（JUnit のテストの名前）は同じように拒否します。`applyPattern` が拒否したパターンは
-書式を変えません。JDK では前後 2 つのパターンが混ざった状態が残ります。
+**`MessageFormat` の書式型は `number`、`choice`、`date`、`time` だけです。** ほかの型
+（`{0,list}`、`{0,dtf_date}` と `java.time` の形式）とスタイル `compact_short`、`compact_long` を
+指定したパターンは、読んだ時点で名前を示す `UnsupportedOperationException` になります。`parse` と
+`parseObject` も同じです。型を指定したパターンを読めるのは、プログラムが渡せる場合です。
+プログラムの呼び出しが `MessageFormat` に渡すパターン、`Logger.log` か `logp` にパラメータとともに
+渡すメッセージ、そしてプログラムが `LogRecord` にパラメータを渡すなら、すべてのメッセージです。
+そうした呼び出しが渡さないパターン（JUnit のテストの名前、リフレクションで渡すもの）は同じように
+拒否します。実行時に計算したパターンの `date` と `time` も、プログラムのどこかが `Date` を
+オブジェクトとして渡す（メッセージの引数、`Object[]` やコレクションの要素にする）のでなければ、
+同じように拒否します。リフレクションだけが渡す `Date` は、型のない引数では `toString` の結果に
+なります。JDK は日付と時刻を書きます。`applyPattern` が拒否したパターンは書式を変えません。JDK では
+前後 2 つのパターンが混ざった状態が残ります。
 
 **2^63 以上の `Double` は、読み戻すと同じ値になる最短の桁で書きます。** `DecimalFormat`、
 `NumberFormat`、`MessageFormat` に共通です。JDK は別の桁を書くことがあり、`1e23` はここでは
@@ -1698,17 +1701,23 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 
 **寛容でない暦は、JDK が拒否するものを JDK と同じ言葉で拒否します。** 例外は次の 2 つで、
 `UnsupportedOperationException` を投げます。月の週で指した 1582 年 10 月の日と、西暦 1 年より前の
-日付の `getWeekYear` です（その範囲の JDK の週の年には規則が見つかりませんでした）。
-`setWeekDate` と `getWeeksInWeekYear` は名前を示して拒否します。
+週の日付（`setWeekDate`）です。西暦 1 年より前の日付の `getWeekYear` と `getWeeksInWeekYear` は、
+寛容な暦でも同じように拒否します。その範囲の JDK の週の年には規則が見つかりませんでした。
 
-**`SimpleDateFormat` が書いて読むゾーンの名前は、UTC と GMT のものだけです。** 文字 `z` は
-`UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット（`GMT+09:00`、`Etc/GMT+5`）を書きます。
-ほかの ID のゾーン（`America/Los_Angeles` のような地域、独自の名前を持つ `SimpleTimeZone`）では
-`UnsupportedOperationException` を投げます。JDK は `PDT` や `GMT-07:00` を書きます。文字 `Z` と
-`X` は、どのゾーンでもオフセットを書きます。読むのは、オフセットが続く、または続かない `GMT`、
-オフセット、`UTC`、2 つの完全な名前です。地域の名前（`PST`、`Japan Standard Time`、イギリスの
-ロケールでロンドンの時刻を指す `Greenwich Mean Time`）は読まず、ほかのテキストと同じく読み取りに
-失敗します。JDK は、名前をまず既定のゾーンの名前から探します（既定のゾーンが `Etc/UTC` なら、
+**`SimpleDateFormat` が地域の名前（`z`）を書くのは、プログラム自身のソースがパターンを渡すとき
+です。** `PDT`、`Pacific Daylight Time`、独自の名前を持つ `SimpleTimeZone` の `GMT-07:00` を JDK と
+同じに書くのは、次のどちらかに当てはまるプログラムです。自身のソースが、`z` を含むパターンか
+スタイル、または実行時に計算するパターン（`MessageFormat` のものも含みます）を渡すプログラム。
+別のクラスのために名前を持っているプログラム（`DateTimeFormatter` の `z`、`Calendar` の `%tZ`）。
+地域の名前はモジュールの 11 KB を占めます。Spring や Jackson が RFC 1123 の日付を読むときのように、
+使うライブラリだけが `z` を含むパターンを渡すプログラムでは、`z` は `UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット
+（`GMT+09:00`、`Etc/GMT+5`）を書き、ほかのゾーンでは `UnsupportedOperationException` を投げます。
+文字 `Z` と `X` は、どのゾーンでもオフセットを書きます。
+
+**`SimpleDateFormat` が読むゾーンの名前は、UTC と GMT のものだけです。** 読むのは、オフセットが
+続く、または続かない `GMT`、オフセット、`UTC`、2 つの完全な名前です。地域の名前（`PST`、`Japan
+Standard Time`、イギリスのロケールでロンドンの時刻を指す `Greenwich Mean Time`）は読まず、ほかの
+テキストと同じく読み取りに失敗します。JDK は、名前をまず既定のゾーンの名前から探します（既定のゾーンが `Etc/UTC` なら、
 `UTC` を `Etc/UTC` として読みます）。ここでは既定のゾーンを見ません。
 
 **`SimpleDateFormat` の数値は、書式が自分で書いて読みます。** 書き方と読み方は、作られたときの
@@ -1718,8 +1727,8 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 protected の `numberFormat` は、プログラムのどこかが `getNumberFormat` を呼ぶときに設定されます。
 語は記号（`DateFormatSymbols`）のものを使い、プログラム独自の暦の `getDisplayName` は呼びません。
 
-**日付の書式にないもの。** 名前を示して拒否するのは、週の年の読み取り（文字 `Y`。書くことは
-西暦 1 年以降でできます）と、`DateFormatSymbols.getZoneStrings`、`setZoneStrings` です。
+**日付の書式にないもの。** 名前を示して拒否するのは、西暦 1 年より前の日付の週の年（文字 `Y`）を
+書くことと、`DateFormatSymbols.getZoneStrings`、`setZoneStrings` です。
 `DateFormat.Field` と `formatToCharacterIterator` はありません。`getAvailableLocales` は、
 ライブラリがテキストを書く 5 つのロケールを返します。`DateFormatSymbols.hashCode` は rontolisp
 独自の数値です。
@@ -1800,9 +1809,9 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 `Logger` のサブクラスは `UnsupportedOperationException` を投げます）、
 `updateConfiguration`、`FileHandler`、`SocketHandler`、`MemoryHandler`、`XMLFormatter`、
 `LoggingPermission` です。書式の型を持つメッセージの
-パラメータは `MessageFormat` が書きます。`{0,number}` と `{0,choice,...}` は JDK と同じに
-書き、`MessageFormat` にまだない型（`{0,date}`）は `UnsupportedOperationException` を投げ、
-ハンドラーはそれを `ErrorManager` で報告します。
+パラメータは `MessageFormat` が書きます。`{0,number}`、`{0,choice,...}`、`{0,date}`、`{0,time}` は
+JDK と同じに書き、`MessageFormat` にまだない型（`{0,list}`）は `UnsupportedOperationException` を
+投げ、ハンドラーはそれを `ErrorManager` で報告します。
 
 **Commons Logging が `Jdk14Logger` を見つけるのは、到達可能性メタデータが宣言している
 場合だけです**（[ログ](logging.md#commons-logging)）。宣言がなく、SLF4J もなければ、

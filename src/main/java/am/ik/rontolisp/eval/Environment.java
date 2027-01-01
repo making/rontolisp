@@ -10003,14 +10003,14 @@ public final class Environment implements Scope {
 		env.defineFunction(LispNames.CONSTANTP, new LispFunction(LispNames.CONSTANTP, args -> {
 			requireCallShape(LispNames.CONSTANTP, args);
 			LispVal v = args.get(0);
-			boolean constant = v instanceof LispInteger || v instanceof LispBigInteger || v instanceof LispRatio
-					|| v instanceof LispDouble || v instanceof LispString || v instanceof LispChar
-					|| v instanceof LispTrue || v instanceof LispNil
-					|| (v instanceof LispSymbol s && s.name().startsWith(":"))
-			// A constant variable ('pi, a defconstant's name) is constant too (SBCL
-			// answers t).
-					|| (v instanceof LispSymbol s && (ClConstants.isSpelling(s.name()) || env.isConstant(s.name())))
-					|| (v instanceof LispCons c && c.car() instanceof LispSymbol h && LispNames.QUOTE.equals(h.name()));
+			// Anything but a symbol and a cons evaluates to itself. A constant variable
+			// ('pi, a defconstant's name) is constant too (SBCL answers t).
+			boolean constant = switch (v) {
+				case LispSymbol s ->
+					s.name().startsWith(":") || ClConstants.isSpelling(s.name()) || env.isConstant(s.name());
+				case LispCons c -> c.car() instanceof LispSymbol h && LispNames.QUOTE.equals(h.name());
+				default -> true;
+			};
 			return constant ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		env.defineFunction(LispNames.MAKE_STRING, new LispFunction(LispNames.MAKE_STRING, args -> {

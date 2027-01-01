@@ -78,15 +78,17 @@ public class GregorianCalendar extends Calendar {
         TimeZone zone = getTimeZone();
         int[] split = new int[2];
         long offset = zone.offsets(time, split);
-        if (kept != 0) {
-            // an offset field the program set keeps its value, the other is the zone's
-            if ((kept & 1) != 0) {
-                split[0] = fields[ZONE_OFFSET];
+        if (Calendar.offsets()) {
+            if (kept != 0) {
+                // an offset field the program set keeps its value, the other is the zone's
+                if ((kept & 1) != 0) {
+                    split[0] = fields[ZONE_OFFSET];
+                }
+                if ((kept & 2) != 0) {
+                    split[1] = fields[DST_OFFSET];
+                }
+                offset = (long) split[0] + split[1];
             }
-            if ((kept & 2) != 0) {
-                split[1] = fields[DST_OFFSET];
-            }
-            offset = (long) split[0] + split[1];
         }
         // the local time, exactly: its day and its millisecond of the day
         long shifted = Math.floorMod(time, DAY) + offset;
@@ -257,15 +259,20 @@ public class GregorianCalendar extends Calendar {
                 day = day(by, year, month, true, wanted);
             }
         }
-        boolean zoneSet = order[ZONE_OFFSET] > 1;
-        boolean dstSet = order[DST_OFFSET] > 1;
+        int offsets = 0;
+        if (Calendar.offsets()) {
+            // the offset fields the program set
+            offsets = (order[ZONE_OFFSET] > 1 ? 1 : 0) | (order[DST_OFFSET] > 1 ? 2 : 0);
+        }
         if (Calendar.strict()) {
             if (order[FIELD_COUNT] != 0) {
-                agreed(read(day, timeOfDay, zoneSet, dstSet), (zoneSet ? 1 : 0) | (dstSet ? 2 : 0));
+                agreed(read(day, timeOfDay, offsets), offsets);
             }
         }
-        time = read(day, timeOfDay, zoneSet, dstSet);
-        kept = (zoneSet ? 1 : 0) | (dstSet ? 2 : 0);
+        time = read(day, timeOfDay, offsets);
+        if (Calendar.offsets()) {
+            kept = offsets;
+        }
     }
 
     /**
@@ -276,7 +283,9 @@ public class GregorianCalendar extends Calendar {
     private void agreed(long instant, int offsets) {
         GregorianCalendar copy = (GregorianCalendar) clone();
         copy.time = instant;
-        copy.kept = offsets;
+        if (Calendar.offsets()) {
+            copy.kept = offsets;
+        }
         copy.computeFields();
         for (int field = 0; field < FIELD_COUNT; field++) {
             if (order[field] > 1 && fields[field] != copy.fields[field]) {
@@ -299,6 +308,24 @@ public class GregorianCalendar extends Calendar {
                 at = NAMES.indexOf(',', at) + 1;
             }
             return NAMES.substring(at, NAMES.indexOf(',', at));
+        }
+
+        /**
+         * A week date, refused where the year numbers no such week (of as many as weeks says)
+         * and in the era BC; a JDK's answer before the year 1, and about it in that era,
+         * follows no rule found.
+         */
+        static void weekDate(int era, long year, int week, int weeks, long day) {
+            if (era == BC && (year < 0 || year > 1)) {
+                throw new IllegalArgumentException();
+            }
+            if (era == BC || year < 1 || day < CalendarDays.first(1, 0)) {
+                throw new UnsupportedOperationException("a week date before the year 1 in a calendar that is not lenient"
+                        + " is not supported by the experimental Java subset yet");
+            }
+            if (week < 1 || week > weeks) {
+                throw new IllegalArgumentException();
+            }
         }
 
         /**
@@ -353,18 +380,20 @@ public class GregorianCalendar extends Calendar {
     }
 
     /**
-     * The instant a local day and time of day name in the zone, with an offset field the
-     * program set where so: past the long, the exact local time less a multiple of 2^64.
+     * The instant a local day and time of day name in the zone, with the offset fields the
+     * program set (1 ZONE_OFFSET, 2 DST_OFFSET): past the long, the exact local time less a
+     * multiple of 2^64.
      */
-    private long read(long day, long timeOfDay, boolean zoneSet, boolean dstSet) {
+    private long read(long day, long timeOfDay, int offsets) {
         long whole = day + Math.floorDiv(timeOfDay, DAY);
         long ofDay = Math.floorMod(timeOfDay, DAY);
         // a long holds 106,751,991,167 days and 25,975,807 milliseconds either side of
         // 1970, and 60,424,192 more before it
         int past = whole > 106751991167L || whole == 106751991167L && ofDay > 25975807 ? 1
                 : whole < -106751991168L || whole == -106751991168L && ofDay < 60424192 ? -1 : 0;
-        return getTimeZone().instant(day * DAY + timeOfDay, past, zoneSet, fields[ZONE_OFFSET], dstSet,
-                fields[DST_OFFSET]);
+        long local = day * DAY + timeOfDay;
+        return getTimeZone().instant(local, past, Calendar.offsets() ? offsets : 0,
+                Calendar.offsets() ? fields[ZONE_OFFSET] : 0, Calendar.offsets() ? fields[DST_OFFSET] : 0);
     }
 
     /**
@@ -377,7 +406,7 @@ public class GregorianCalendar extends Calendar {
         if (year > 1581 && day + Math.floorDiv(timeOfDay, DAY) < CalendarDays.CUT) {
             day = CalendarDays.first(year, month, true) + dayOfMonth - 1;
         }
-        return read(day, timeOfDay, false, false);
+        return read(day, timeOfDay, 0);
     }
 
     /** The millisecond of the day the computed fields are at. */
@@ -711,14 +740,64 @@ public class GregorianCalendar extends Calendar {
         return week == 1 && month == DECEMBER ? year + 1 : week > 6 && month == JANUARY ? year - 1 : year;
     }
 
+    /**
+     * A day of the week in a week of a week year, of the era the fields as they stand are
+     * of: the days counted from the year's first week whatever the calendar, the weeks in 32
+     * bits. Every other field set is read with it, and the fields are computed at once.
+     */
     public void setWeekDate(int weekYear, int weekOfYear, int dayOfWeek) {
-        throw new UnsupportedOperationException(
-                "GregorianCalendar.setWeekDate(int,int,int) is not supported by the experimental Java subset yet");
+        if (dayOfWeek < SUNDAY || dayOfWeek > SATURDAY) {
+            throw new IllegalArgumentException("invalid dayOfWeek: " + dayOfWeek);
+        }
+        GregorianCalendar now = (GregorianCalendar) clone();
+        if (Calendar.strict()) {
+            now.setLenient(true);
+        }
+        int era = now.get(ERA);
+        long year = era == AD ? weekYear : 1 - weekYear;
+        int weekStart = getFirstDayOfWeek();
+        long named = CalendarDays.weekOne(CalendarDays.first(year, 0), weekStart, getMinimalDaysInFirstWeek())
+                + 7 * (weekOfYear - 1) + Math.floorMod(dayOfWeek - weekStart, 7);
+        // a day past the long's is the one its first instant wraps to
+        long day = Math.floorDiv(named * DAY, DAY);
+        if (Calendar.strict()) {
+            if (order[FIELD_COUNT] != 0) {
+                Strict.weekDate(era, year, weekOfYear, year < 1 || day != named ? 0 : weeks(year), named);
+            }
+        }
+        long[] date = new long[3];
+        CalendarDays.date(day, date);
+        set(ERA, date[0] >= 1 ? AD : BC);
+        set(YEAR, (int) (date[0] >= 1 ? date[0] : 1 - date[0]));
+        set(WEEK_OF_YEAR, weekOfYear);
+        set(MONTH, (int) date[1]);
+        set(DAY_OF_MONTH, (int) date[2]);
+        complete();
     }
 
+    /**
+     * The weeks the week year of the date numbers, read leniently: the fields set are left
+     * pending. Where that year is not the date's own, a pending day of the week that is none
+     * is refused, one never set too (the probe WeeksAsked).
+     */
     public int getWeeksInWeekYear() {
-        throw new UnsupportedOperationException(
-                "GregorianCalendar.getWeeksInWeekYear() is not supported by the experimental Java subset yet");
+        GregorianCalendar now = this;
+        if (!isTimeSet || !areFieldsSet) {
+            now = (GregorianCalendar) clone();
+            if (Calendar.strict()) {
+                now.setLenient(true);
+            }
+        }
+        int year = now.getWeekYear();
+        if (year < 1) {
+            throw new UnsupportedOperationException("GregorianCalendar.getWeeksInWeekYear() of a week year before the year 1"
+                    + " is not supported by the experimental Java subset yet");
+        }
+        int dayOfWeek = fields[DAY_OF_WEEK];
+        if (!isTimeSet && year != now.fields[YEAR] && (dayOfWeek < SUNDAY || dayOfWeek > SATURDAY)) {
+            throw new IllegalArgumentException("invalid dayOfWeek: " + dayOfWeek);
+        }
+        return weeks(year);
     }
 
     public String getCalendarType() {

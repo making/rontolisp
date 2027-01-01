@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -18,6 +19,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.JvmSourceCompiler;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
+import am.ik.rontolisp.compiler.ReflectiveJavaClasses;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.SourceLanguage;
 import am.ik.rontolisp.eval.SourceLoader;
@@ -67,6 +69,11 @@ class ClojureDepsProjectTest {
 			resources 42 jarlib/core.clj :jvm
 			[:simple 1]
 			""";
+
+	/** The files as a native image reads them: its Java classes are class files'. */
+	private static final SourceLoader NATIVE_IMAGE = SourceLoader.fileSystem(
+			ClojureDepsProjectTest.class.getClassLoader(), ReflectiveJavaClasses.instance(),
+			SourceLoader.JavaClassPathSink.NONE);
 
 	@BeforeAll
 	static void writeProject() throws IOException {
@@ -168,6 +175,49 @@ class ClojureDepsProjectTest {
 					+ " without its source, and only a namespace's source is read");
 	}
 
+	/**
+	 * A library expanding a macro through {@code clojure.tools.analyzer.jvm}, as
+	 * {@code clojure.core.async} does, over a stand-in for each, read where the process
+	 * loads no class -- a native image, whose Java classes are a lookup over class files.
+	 * The refusal stands at the program's own require, however the library comes to load
+	 * the analyzer: here a macro's body resolves a var of a namespace whose ns form names
+	 * it.
+	 */
+	@Test
+	void aLibraryLoadingJavaClassesIsRefusedWhereItIsRequiredInANativeImage() throws Exception {
+		write("analyzed/deps.edn", "{}\n");
+		write("analyzed/src/clojure/tools/analyzer/jvm.clj", "(ns clojure.tools.analyzer.jvm)\n(nowhere)\n");
+		write("analyzed/src/clojure/core/async/impl/go.clj",
+				"(ns clojure.core.async.impl.go\n  (:require [clojure.tools.analyzer [jvm :as ana]]))\n");
+		write("analyzed/src/clojure/core/async.clj", """
+				(ns clojure.core.async)
+				(defmacro go [& body]
+				  ((requiring-resolve 'clojure.core.async.impl.go/rewritten) body))
+				""");
+		write("analyzed/src/app/aliased.clj", """
+				(ns app.aliased
+				  (:require [clojure.core.async :as-alias a]))
+				(defn key-of [] ::a/taken)
+				""");
+		String why = "clojure.core.async needs java -jar rontolisp-exec.jar, not the native binary: it requires "
+				+ "clojure.core.async.impl.go, which requires clojure.tools.analyzer.jvm, which loads and defines "
+				+ "Java classes while the program lowers";
+		Path main = write("analyzed/main.clj", "(println :above)\n(require '[clojure.core.async :as a])\n");
+		assertThatThrownBy(() -> read(main, NATIVE_IMAGE)).isInstanceOf(LispReadException.class)
+			.hasMessage(main + ":2:1: " + why);
+		assertThatThrownBy(() -> read(main, SourceStandards.DEFAULT)).isInstanceOf(LispReadException.class)
+			.hasMessageContaining("nowhere");
+		// inside a form it fails where the form runs, each time, and naming it loads
+		// nothing
+		Path guarded = write("analyzed/guarded.clj", """
+				(require '[app.aliased :as aliased])
+				(println (try (require 'clojure.core.async) (catch UnsupportedOperationException e (ex-message e))))
+				(println (try (require 'clojure.core.async) (catch UnsupportedOperationException e (ex-message e))))
+				(println (aliased/key-of))
+				""");
+		assertThat(interpret(guarded, NATIVE_IMAGE)).isEqualTo(why + "\n" + why + "\n:clojure.core.async/taken\n");
+	}
+
 	@Test
 	void theBuiltInRingAndRiddleyNamespacesStandInForAnOlderVersionOnly() throws Exception {
 		standsInForAnOlderVersionOnly("ring/ring-core", List.of("1.15.5", "1.9.0"), "ring.util.response",
@@ -255,15 +305,31 @@ class ClojureDepsProjectTest {
 	}
 
 	private static List<LispVal> read(Path entry, SourceStandards standards) throws IOException {
+		return read(entry, standards, SourceLoader.fileSystem());
+	}
+
+	private static List<LispVal> read(Path entry, SourceLoader loader) throws IOException {
+		return read(entry, SourceStandards.DEFAULT, loader);
+	}
+
+	private static List<LispVal> read(Path entry, SourceStandards standards, SourceLoader loader) throws IOException {
 		return SourceLanguage.CLOJURE.read(Files.readString(entry), Features.INTERPRETER, entry.toString(), standards,
-				SourceLoader.fileSystem());
+				loader);
 	}
 
 	private static String interpret(Path entry, SourceStandards standards) throws Exception {
+		return interpret(() -> read(entry, standards));
+	}
+
+	private static String interpret(Path entry, SourceLoader loader) throws Exception {
+		return interpret(() -> read(entry, loader));
+	}
+
+	private static String interpret(Callable<List<LispVal>> program) throws Exception {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		CliStack.call("clojure-deps", () -> {
 			LispEvaluator evaluator = new LispEvaluator(new PrintStream(out, true, StandardCharsets.UTF_8));
-			for (LispVal form : evaluator.clojureProgram(read(entry, standards))) {
+			for (LispVal form : evaluator.clojureProgram(program.call())) {
 				evaluator.eval(form);
 			}
 			return null;

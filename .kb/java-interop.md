@@ -16,9 +16,8 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
 - Native image: template `.class` in `resource-config.json` — COMPILE works, INTERPRET as far as the
   image's reflection metadata reaches, which nothing promises (2027-01-01, the binary, the `lisp`
   blocks of the guide that a JVM runs): 31 of 47 print the same (`Math.max`, `java.time`, `HashMap`),
-  15 fail -- `No such class`, `No matching method`, `java:subclass` refused, and every proxy ends the
-  program with GraalVM's `MissingReflectionRegistrationError` -- and one answers another value, a
-  receiver declared `java.util.Collection`, not in the image, being taken as of its run-time class.
+  15 are refused and one answers another value, a receiver declared `java.util.Collection`, not in the
+  image, being taken as of its run-time class.
   A Clojure host form lowers there against class files, not the image's partial reflection
   (`.kb/clojure-frontend.md`, "Host classes"); the examples suite skips the interpreter leg of a
   `javaInterop: true` example under the binary (`.kb/running-backends.md`). A `-o prog.jar` whose
@@ -26,17 +25,29 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
   agent config, which covers only traced overloads (an untraced `Math.max(double,double)` is
   `MissingReflectionRegistrationError`). `ShippedBridgeNativeImageE2eTest`, opt-in
   `-Drontolisp.native-image.e2e=true`.
-- Browser playground (the web image, 2026-11-30): what reflection reaches beyond the image's
-  metadata is said in words, never thrown at the page -- `RontoPlayground.shown` catches a
-  `MissingReflectionRegistrationError` (naming the member, or the proxy's interfaces) and any
-  other `Error`; `JavaInterop.heldNote` adds to `No such class` and the no-match refusals that
-  the image holds only what it was built with; `JavaInterop.proxyClassNeeded` refuses a
-  `java:proxy`/`java:reify` (an image defines no proxy class while it runs, and answered "has no
-  method apply" of a JDK interface it holds no method data for) and `Target_ClassProxyMaker` a
-  `java:subclass` (which takes the classfile builder out of the wasm). The one proxy registered
-  is a function's own object (`ClojureHostImageTypesTest`). `proxyLoader` takes the bootstrap
-  loader only when every interface is the JDK's: an image finds a program's class by name
-  through it too, then refuses a proxy defined there.
+- **What an image lacks is a refusal the program catches, naming the jar** (2027-01-02, the binary;
+  the browser playground since 2026-11-30). GraalVM ends such a call with an `Error`, past
+  `handler-case` and Clojure's `(catch Exception e)`: `MissingReflectionRegistrationError`, a
+  `LinkageError` known here by its class's name (no GraalVM class on the class path), or
+  `UnsupportedFeatureError` for a class defined while it runs -- 11 of the guide's 47 blocks, none
+  since. In `JavaInterop`:
+  - `unlinked`, the one `LinkageError` handler of every `java:` entry point, makes the first a
+    `java:java-exception` over an `UnsupportedOperationException`; on a JVM it decides as before.
+  - `classMade` refuses a `java:subclass` and a proxy class, each before its implementation is
+    resolved: an image answers no protected method, and no method of an interface it registers none
+    of ("has no method apply"). A proxy is asked for, never ruled out: the one registered is a
+    function's own object (`ClojureHostImageTypesTest`), and an embedder's image may hold others.
+  - `heldNote` follows `No such class`, `NoSuchFieldException` and the no-match refusals, which
+    cannot tell a member the image lacks from a misspelt one: it says what holds them all, not that
+    the program would run.
+  - The playground's image differs in its name alone (`Target_JavaInterop.image`);
+    `Target_ClassProxyMaker` takes the classfile builder out of the wasm, and
+    `RontoPlayground.shown` catches the `Error` of what is no `java:` call.
+  - `proxyLoader` takes the bootstrap loader only when every interface is the JDK's: an image finds
+    a program's class by name through it too, then refuses a proxy defined there.
+  - Pins: `ClojureNativeLoweringE2eTest#whatTheImageCannotDoIsARefusalTheProgramCatches`,
+    `web/playground-check.js`. Neither the binary's size (271.98 MB before, 271.91 after) nor its
+    start grows for it.
 - WASM: rejected; no `BuiltinFunctionWrappers` entry, so `#'java:call` is a compile error while
   the interpreter allows it.
 - No host value is a Lisp hash table: a table is the travelling `runtime/RontoHashTable` (a
@@ -592,7 +603,7 @@ Java objects standing for Lisp values, ONE implementation for both backends: the
   interface, with exactly the extra interfaces -- as strict as the interpreter's identity check.
 - Interpreter (`eval/ClassProxyMaker`): defined at run time (`java.lang.classfile`, one child loader
   per class, the dispatch interface `eval/ClassProxyHandler` typed with JDK types only).
-  An interpreted native image refuses it (`UnsupportedFeatureError`).
+  A native image refuses it interpreted ("What an image lacks" above).
 - JVM: one `$Subclass<N>` per shape, overrides calling `_jsub$K(Object fn, Object self, Object[]
   args)`. A form left to run time is refused by name (the bridge's `javaSubclass` throws;
   `--java-static` at codegen) -- the interpreter resolves it when it runs, so computed names (and a
