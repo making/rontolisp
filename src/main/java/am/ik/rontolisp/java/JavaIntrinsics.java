@@ -275,6 +275,14 @@ final class JavaIntrinsics {
 
 		void tell(Context lowering, List<Typed> arguments);
 
+		/**
+		 * Whether a call reflection makes tells it too: not where what nothing told is
+		 * refused by name as the program runs.
+		 */
+		default boolean byReflection() {
+			return true;
+		}
+
 		/** A text given tells what it names. */
 		static Telling of(int index, JavaEmitter.Naming naming) {
 			return (lowering, arguments) -> lowering.names(arguments.get(index), naming);
@@ -300,8 +308,51 @@ final class JavaIntrinsics {
 
 	}
 
+	/**
+	 * The pattern of a message given, by its place among the arguments: {@code -1} for a
+	 * member past which a message of any pattern may be formatted.
+	 */
+	private record MessageTelling(int index) implements Telling {
+
+		@Override
+		public void tell(Context lowering, List<Typed> arguments) {
+			if (this.index < 0) {
+				lowering.namesMessage(null);
+			}
+			else {
+				lowering.names(arguments.get(this.index), MESSAGE_NAMING);
+			}
+		}
+
+		@Override
+		public boolean byReflection() {
+			return false;
+		}
+
+	}
+
 	/** A style of a date or a time computed where the program runs. */
 	private static final int ANY_STYLE = 4;
+
+	/**
+	 * Notes what the style of a message's date or time names: a keyword's pattern, or its
+	 * own.
+	 */
+	static void namesDateStyle(Context lowering, boolean time, String style) {
+		int known = switch (style.trim().toLowerCase(java.util.Locale.ROOT)) {
+			case "", "medium" -> 2;
+			case "short" -> 3;
+			case "long" -> 1;
+			case "full" -> 0;
+			default -> -1;
+		};
+		if (known < 0) {
+			lowering.namesDatePattern(style);
+		}
+		else {
+			namesDateStyles(lowering, time ? -1 : known, time ? known : -1);
+		}
+	}
 
 	/**
 	 * Notes the letters of the patterns the styles of a date and a time have in the
@@ -330,20 +381,17 @@ final class JavaIntrinsics {
 	 * pass on what a call of the program's told.
 	 */
 	private static final Map<String, Telling> TELLING = Map.ofEntries(
-			Map.entry("java.text.MessageFormat.<init>(String)", Telling.of(0, MESSAGE_NAMING)),
-			Map.entry("java.text.MessageFormat.<init>(String,java.util.Locale)", Telling.of(0, MESSAGE_NAMING)),
-			Map.entry("java.text.MessageFormat.applyPattern(String)", Telling.of(0, MESSAGE_NAMING)),
-			Map.entry("java.text.MessageFormat.format(String,Object[])", Telling.of(0, MESSAGE_NAMING)),
-			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object)",
-					Telling.of(1, MESSAGE_NAMING)),
-			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object[])",
-					Telling.of(1, MESSAGE_NAMING)),
+			Map.entry("java.text.MessageFormat.<init>(String)", new MessageTelling(0)),
+			Map.entry("java.text.MessageFormat.<init>(String,java.util.Locale)", new MessageTelling(0)),
+			Map.entry("java.text.MessageFormat.applyPattern(String)", new MessageTelling(0)),
+			Map.entry("java.text.MessageFormat.format(String,Object[])", new MessageTelling(0)),
+			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object)", new MessageTelling(1)),
+			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object[])", new MessageTelling(1)),
 			Map.entry("java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object)",
-					Telling.of(3, MESSAGE_NAMING)),
+					new MessageTelling(3)),
 			Map.entry("java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object[])",
-					Telling.of(3, MESSAGE_NAMING)),
-			Map.entry("java.util.logging.LogRecord.setParameters(Object[])",
-					(lowering, arguments) -> lowering.namesMessage(null)),
+					new MessageTelling(3)),
+			Map.entry("java.util.logging.LogRecord.setParameters(Object[])", new MessageTelling(-1)),
 			Map.entry("java.text.SimpleDateFormat.<init>(String)", Telling.of(0, DATE_NAMING)),
 			Map.entry("java.text.SimpleDateFormat.<init>(String,java.util.Locale)", Telling.of(0, DATE_NAMING)),
 			Map.entry("java.text.SimpleDateFormat.<init>(String,java.text.DateFormatSymbols)",
@@ -376,10 +424,25 @@ final class JavaIntrinsics {
 		return TELLING.get(member);
 	}
 
-	/**
-	 * Whether a pattern of the program can name a format type of {@code MessageFormat}.
-	 */
+	/** Whether a message's pattern can name the format type number or choice. */
 	private static final String MESSAGE_TYPED = "java.text.MessageFormat.typed()";
+
+	/**
+	 * Whether a message's pattern can name the format type date or time: a constant one
+	 * does, or one is computed where the program runs and a message may be given a date.
+	 */
+	private static final String MESSAGE_DATED = "java.text.MessageFormat.dated()";
+
+	/** Whether a message can hold a date format: one its pattern names, or one set. */
+	private static final String MESSAGE_DATES = "java.text.MessageFormat.dates()";
+
+	/** Whether a message may be given a date: the program hands one on as an object. */
+	private static final String MESSAGE_MOMENTS = "java.text.MessageFormat.moments()";
+
+	/** What sets a format of a message. */
+	private static final List<String> MESSAGE_FORMATS_SET = List.of("java.text.MessageFormat.setFormat",
+			"java.text.MessageFormat.setFormats", "java.text.MessageFormat.setFormatByArgumentIndex",
+			"java.text.MessageFormat.setFormatsByArgumentIndex");
 
 	/** The index of the control of a member of the library writing a format, or null. */
 	static @Nullable Integer formatControl(String member) {
@@ -969,7 +1032,8 @@ final class JavaIntrinsics {
 	private record DateAsked(String letters, boolean read, List<String> members) {
 
 		boolean answer(Context lowering) {
-			return (!this.read || lowering.reaches(DATE_READ)) && lowering.namesDateLetter(this.letters)
+			return (!this.read || lowering.reaches(DATE_READ))
+					&& (lowering.namesDateLetter(this.letters) || messagesComputeDates(lowering))
 					|| this.members.stream().anyMatch(lowering::reaches)
 					|| this.read && lowering.makesOther("java.text.DateFormat", "java.text.SimpleDateFormat");
 		}
@@ -984,7 +1048,8 @@ final class JavaIntrinsics {
 	private static final Map<String, DateAsked> DATE_LETTERS = Map.of("java.text.SimpleDateFormat.weekYears()",
 			new DateAsked("Y", false, List.of()), "java.text.SimpleDateFormat.zones()",
 			new DateAsked("zZX", false, List.of()), "java.text.SimpleDateFormat.words()",
-			new DateAsked("GEa" + WORDS, false, List.of("java.text.DateFormatSymbols.<init>")),
+			new DateAsked("GEa" + WORDS, false,
+					List.of("java.text.DateFormatSymbols.<init>", "java.text.MessageFormat.moment")),
 			"java.text.SimpleDateFormat.centuries()",
 			new DateAsked(String.valueOf(TWO_DIGITS), true, List.of("java.text.SimpleDateFormat.set2DigitYearStart",
 					"java.text.SimpleDateFormat.get2DigitYearStart", "java.text.DateFormat.getCalendar")));
@@ -1122,6 +1187,7 @@ final class JavaIntrinsics {
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
 				|| member.equals(OFFSET_READ) || FIELDS_SET.contains(member) || member.equals(DATE_READ)
+				|| MESSAGE_FORMATS_SET.contains(member)
 				|| DATE_LETTERS.values().stream().anyMatch(asked -> asked.members().contains(member))
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
 				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS)
@@ -1249,7 +1315,10 @@ final class JavaIntrinsics {
 			case ZONE_HOSTED -> lowering.hostNamesZone();
 			case TO_HOST -> lowering.hostLogs();
 			case TOLD_AT_ONCE -> lowering.threadsAtOnce();
-			case MESSAGE_TYPED -> lowering.messageTyped();
+			case MESSAGE_TYPED -> messageTyped(lowering);
+			case MESSAGE_DATED -> messageDated(lowering);
+			case MESSAGE_DATES -> messageDates(lowering);
+			case MESSAGE_MOMENTS -> lowering.handsDates();
 			case OFFSETS_SET -> offsetsSet(lowering);
 			case FIELDS_PENDING -> fieldsPending(lowering);
 			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
@@ -1266,6 +1335,30 @@ final class JavaIntrinsics {
 															? Boolean.valueOf(lowering.reaches(REACHES.get(member)))
 															: null;
 		};
+	}
+
+	/** The answer to {@link #MESSAGE_TYPED}. */
+	private static boolean messageTyped(Context lowering) {
+		return lowering.messageComputed() || lowering.namesMessageType("number", "choice");
+	}
+
+	/** The answer to {@link #MESSAGE_DATED}. */
+	private static boolean messageDated(Context lowering) {
+		return lowering.namesMessageType("date", "time") || messagesComputeDates(lowering);
+	}
+
+	/** The answer to {@link #MESSAGE_DATES}. */
+	private static boolean messageDates(Context lowering) {
+		return messageDated(lowering) || MESSAGE_FORMATS_SET.stream().anyMatch(lowering::reaches)
+				&& lowering.makesOther("java.text.SimpleDateFormat", "");
+	}
+
+	/**
+	 * Whether a message's pattern computed where the program runs can name a date's
+	 * style.
+	 */
+	private static boolean messagesComputeDates(Context lowering) {
+		return lowering.messageComputed() && lowering.handsDates();
 	}
 
 	/** The answer to {@link #OFFSETS_SET}. */
@@ -4522,7 +4615,10 @@ final class JavaIntrinsics {
 		// a MessageFormat makes a format of a type only where a pattern of the program
 		// can
 		// name one
-		natives.put(MESSAGE_TYPED, (lowering, call) -> lowering.messageTyped() ? JavaForms.T : JavaForms.NIL);
+		natives.put(MESSAGE_TYPED, (lowering, call) -> messageTyped(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(MESSAGE_DATED, (lowering, call) -> messageDated(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(MESSAGE_DATES, (lowering, call) -> messageDates(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(MESSAGE_MOMENTS, (lowering, call) -> lowering.handsDates() ? JavaForms.T : JavaForms.NIL);
 		// a record to the host's log: its level by its place, its context, its text
 		natives.put("java.util.logging.HostHandler.log0(int,String,String)", host("%host-log"));
 		natives.put("java.time.format.Step.held0()", library(ZONE_CHANGES, "held"));

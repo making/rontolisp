@@ -416,15 +416,18 @@ JDK と同じくそのテキストを追記しています。変換ごとに書�
 まで `Locale.US` です。ロケールなしの `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
 （[それ以外のロケール](#a-locale-of-any-language)）。
 
-**`MessageFormat` の書式型は `number` と `choice` だけです。** ほかの型（`{0,date}`、
-`{0,time}`、`{0,list}`、`{0,dtf_date}` と `java.time` の形式）とスタイル `compact_short`、
-`compact_long` を指定したパターンは、読んだ時点で名前を示す
-`UnsupportedOperationException` になります。`parse` と `parseObject` も同じです。`number`
-か `choice` のパターンを読めるのは、プログラムが渡せる場合です。プログラムの呼び出しが
-`MessageFormat` に渡すパターン、`Logger.log` か `logp` にパラメータとともに渡すメッセージ、
-そしてプログラムが `LogRecord` にパラメータを渡すなら、すべてのメッセージです。そうした
-呼び出しが渡さないパターン（JUnit のテストの名前）は同じように拒否します。`applyPattern` が拒否したパターンは
-書式を変えません。JDK では前後 2 つのパターンが混ざった状態が残ります。
+**`MessageFormat` の書式型は `number`、`choice`、`date`、`time` だけです。** ほかの型
+（`{0,list}`、`{0,dtf_date}` と `java.time` の形式）とスタイル `compact_short`、`compact_long` を
+指定したパターンは、読んだ時点で名前を示す `UnsupportedOperationException` になります。`parse` と
+`parseObject` も同じです。型を指定したパターンを読めるのは、プログラムが渡せる場合です。
+プログラムの呼び出しが `MessageFormat` に渡すパターン、`Logger.log` か `logp` にパラメータとともに
+渡すメッセージ、そしてプログラムが `LogRecord` にパラメータを渡すなら、すべてのメッセージです。
+そうした呼び出しが渡さないパターン（JUnit のテストの名前、リフレクションで渡すもの）は同じように
+拒否します。実行時に計算したパターンの `date` と `time` も、プログラムのどこかが `Date` を
+オブジェクトとして渡す（メッセージの引数、`Object[]` やコレクションの要素にする）のでなければ、
+同じように拒否します。リフレクションだけが渡す `Date` は、型のない引数では `toString` の結果に
+なります。JDK は日付と時刻を書きます。`applyPattern` が拒否したパターンは書式を変えません。JDK では
+前後 2 つのパターンが混ざった状態が残ります。
 
 **2^63 以上の `Double` は、読み戻すと同じ値になる最短の桁で書きます。** `DecimalFormat`、
 `NumberFormat`、`MessageFormat` に共通です。JDK は別の桁を書くことがあり、`1e23` はここでは
@@ -1800,9 +1803,9 @@ SLF4J を呼んだフレームが入ります。JDK では、`java.util.logging`
 `Logger` のサブクラスは `UnsupportedOperationException` を投げます）、
 `updateConfiguration`、`FileHandler`、`SocketHandler`、`MemoryHandler`、`XMLFormatter`、
 `LoggingPermission` です。書式の型を持つメッセージの
-パラメータは `MessageFormat` が書きます。`{0,number}` と `{0,choice,...}` は JDK と同じに
-書き、`MessageFormat` にまだない型（`{0,date}`）は `UnsupportedOperationException` を投げ、
-ハンドラーはそれを `ErrorManager` で報告します。
+パラメータは `MessageFormat` が書きます。`{0,number}`、`{0,choice,...}`、`{0,date}`、`{0,time}` は
+JDK と同じに書き、`MessageFormat` にまだない型（`{0,list}`）は `UnsupportedOperationException` を
+投げ、ハンドラーはそれを `ErrorManager` で報告します。
 
 **Commons Logging が `Jdk14Logger` を見つけるのは、到達可能性メタデータが宣言している
 場合だけです**（[ログ](logging.md#commons-logging)）。宣言がなく、SLF4J もなければ、

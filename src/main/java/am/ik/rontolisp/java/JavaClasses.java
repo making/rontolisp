@@ -694,10 +694,19 @@ final class JavaClasses {
 	boolean unseenFormat;
 
 	/**
-	 * Whether a pattern of {@code MessageFormat} the program gives can name a format
-	 * type: a constant one holding one, or one computed where it runs.
+	 * The format types the constant patterns of the program's {@code MessageFormat}s
+	 * name, trimmed and in lower case.
 	 */
-	boolean messageTyped;
+	final Set<String> messageTypes = new java.util.TreeSet<>();
+
+	/** Whether the program gives a message a pattern computed where it runs. */
+	boolean messageComputed;
+
+	/**
+	 * Whether the program hands a {@code java.util.Date} on as something that does not
+	 * say it is one: an object, an interface, a type variable.
+	 */
+	boolean datesHanded;
 
 	/**
 	 * Whether the program's own source takes a text apart into UTF-16 units: a call of

@@ -1574,9 +1574,12 @@ class JavaLoweringTest {
 		// A MessageFormat makes a NumberFormat or a ChoiceFormat only in a program whose
 		// patterns can name the type: a constant pattern given to a member taking one
 		// (MessageFormat's, Logger's with parameters) names its types, a computed one or
-		// a LogRecord given parameters all of them; and a DecimalFormat reads a
+		// a LogRecord given parameters all of them (not one reflection gives, which is
+		// refused where it runs); a SimpleDateFormat only where one names date or time,
+		// or where the program hands a date on as an object; and a DecimalFormat reads a
 		// BigDecimal only in a program that can ask it to.
 		String messaged = """
+				import java.util.List;
 				import java.util.logging.*;
 				class L20 {
 				    public static void main(String[] args) throws Exception {
@@ -1585,16 +1588,28 @@ class JavaLoweringTest {
 				    }
 				}
 				""";
-		assertThat(lower(messaged.formatted("\"{0} '{1,number}'\"", "\"{0, date}\"", ""), "L20.java"))
+		assertThat(lower(
+				messaged.formatted("\"{0} '{1,number}'\"", "\"{0}\"",
+						" java.text.MessageFormat.class.getConstructor(String.class).newInstance(\"{0}\");"),
+				"L20.java"))
 			.noneMatch(form -> form.contains("java.text.DecimalFormat") || form.contains("java.text.ChoiceFormat"));
+		assertThat(lower(messaged.formatted("args[0]", "\"{0,choice,0#{0}}\"",
+				" System.out.append(new StringBuilder().append(new java.util.Date(0)) + \"\" + new java.util.Date(1));"),
+				"L20.java"))
+			.noneMatch(form -> form.contains("java.text.SimpleDateFormat"));
+		for (String[] dated : new String[][] { { "\"{0}\"", "\"{0, Date}\"", "" },
+				{ "\"{0}\"", "\"{0,choice,0#a|1#{0,time,short}}\"", "" },
+				{ "\"{0}\"", "\"{0}\"", " Object date = new java.util.Date(0);" },
+				{ "args[0]", "\"{0}\"", " List.of(0L).stream().map(java.sql.Timestamp::new);" } }) {
+			assertThat(lower(messaged.formatted((Object[]) dated), "L20.java")).as(String.join(" ", dated))
+				.anyMatch(form -> form.startsWith("(DEFUN |java.text.MessageFormat.")
+						&& form.contains("java.text.SimpleDateFormat.new(String,java.util.Locale)"));
+		}
 		for (String[] typed : new String[][] { { "\"{0, Number,#.#}\"", "\"{0}\"", "" },
 				{ "\"{0}\"", "\"{1}{0,choice,0#a}\"", "" }, { "args[0]", "\"{0}\"", "" },
 				{ "\"{0}\"", "\"{0}\"", " new LogRecord(Level.INFO, \"x\").setParameters(args);" },
-				{ "\"{0}\"", "\"{0}\"", " new java.text.MessageFormat(\"{0,number}\") { };" },
-				{ "\"{0}\"", "\"{0}\"",
-						" class F extends java.text.MessageFormat { F() { super(\"{0,number}\"); } } new F();" },
-				{ "\"{0}\"", "\"{0}\"",
-						" java.text.MessageFormat.class.getConstructor(String.class).newInstance(\"{0}\");" } }) {
+				{ "\"{0}\"", "\"{0}\"", " new java.text.MessageFormat(\"{0,number}\") { };" }, { "\"{0}\"", "\"{0}\"",
+						" class F extends java.text.MessageFormat { F() { super(\"{0,number}\"); } } new F();" } }) {
 			assertThat(lower(messaged.formatted((Object[]) typed), "L20.java"))
 				.anyMatch(form -> form.startsWith("(DEFUN |java.text.MessageFormat.subformat(String,String)| ")
 						&& form.contains("java.text.DecimalFormat.new(String,java.text.DecimalFormatSymbols)"));

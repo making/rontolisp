@@ -7178,6 +7178,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (uncheckedConversion(value.type(), to)) {
 			pollutes(null);
 		}
+		hands(value.type(), to);
 		return assign(value, to, pos);
 	}
 
@@ -7188,6 +7189,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private LispVal assign(Typed value, JavaType to, int pos, Expression written, int since) {
 		LispVal form = assign(value, to, pos);
+		hands(value.type(), to);
 		pollutes(value.type(), to);
 		if (uncheckedConversion(value.type(), to)) {
 			pollutes(written);
@@ -10414,80 +10416,73 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	@Override
 	public void namesMessage(@Nullable String pattern) {
-		if (this.unit.source().library() || this.classes.messageTyped) {
+		if (this.unit.source().library() || this.classes.messageComputed) {
 			// the library's own calls pass on a pattern a call of the program's named
 			return;
 		}
-		if (pattern == null || namesMessageType(pattern)) {
-			this.classes.messageTyped = true;
+		if (pattern == null) {
+			this.classes.messageComputed = true;
 			// what was lowered for patterns naming no type is lowered again
 			this.classes.changed();
+			return;
 		}
+		messageArguments(pattern, (type, style) -> {
+			if (!type.isEmpty() && this.classes.messageTypes.add(type)) {
+				this.classes.changed();
+			}
+			if (type.equals("date") || type.equals("time")) {
+				JavaIntrinsics.namesDateStyle(this, type.equals("time"), style);
+			}
+			else if (type.equals("choice") && style.indexOf('{') >= 0) {
+				// a chosen text holding a brace is a pattern of the same arguments, once
+				// the choice's own quotes are taken out
+				namesMessage(style.indexOf('\'') < 0 ? style : null);
+			}
+		});
 	}
 
 	/**
-	 * Whether a pattern of {@code MessageFormat} holds an argument of the format type
-	 * {@code number} or {@code choice} (of either case, spaces around it): the text after
-	 * the first comma outside quotes of a closed argument. An unclosed one is refused.
+	 * Hands on the format type (trimmed, in lower case, empty for none) and the style of
+	 * each argument of a pattern of {@code MessageFormat}, up to one not closed, which is
+	 * refused.
 	 */
-	private static boolean namesMessageType(String pattern) {
+	private static void messageArguments(String pattern, java.util.function.BiConsumer<String, String> argument) {
 		boolean quoted = false;
 		for (int i = 0; i < pattern.length(); i++) {
 			char c = pattern.charAt(i);
 			if (c == '\'') {
 				quoted = !quoted;
 			}
-			else if (c == '{' && !quoted) {
-				StringBuilder type = null;
-				int depth = 0;
-				boolean held = false;
-				int end = i + 1;
-				for (; end < pattern.length(); end++) {
-					char d = pattern.charAt(end);
-					if (d == '\'') {
-						held = !held;
-					}
-					else if (held) {
-						// as it is
-					}
-					else if (d == '}' && depth == 0) {
+			if (c != '{' || quoted) {
+				continue;
+			}
+			// the index, the type and the style, by the first two commas outside quotes
+			StringBuilder[] parts = { new StringBuilder(), new StringBuilder(), new StringBuilder() };
+			int part = 0;
+			int depth = 0;
+			boolean held = false;
+			for (i++; i < pattern.length(); i++) {
+				char d = pattern.charAt(i);
+				if (d == '\'') {
+					held = !held;
+				}
+				else if (!held) {
+					if (d == '}' && depth == 0) {
 						break;
 					}
-					else if (d == '{') {
-						depth++;
-					}
-					else if (d == '}') {
-						depth--;
-					}
-					else if (d == ',' && depth == 0) {
-						if (type != null) {
-							break;
-						}
-						type = new StringBuilder();
+					if (d == ',' && part < 2) {
+						part++;
 						continue;
 					}
-					if (type != null) {
-						type.append(d);
-					}
+					depth += d == '{' ? 1 : d == '}' ? -1 : 0;
 				}
-				if (end >= pattern.length()) {
-					return false;
-				}
-				String name = type == null ? "" : type.toString().trim().toLowerCase(java.util.Locale.ROOT);
-				if (name.equals("number") || name.equals("choice")) {
-					return true;
-				}
-				// past the argument
-				while (end < pattern.length() && !(pattern.charAt(end) == '}' && !held)) {
-					if (pattern.charAt(end) == '\'') {
-						held = !held;
-					}
-					end++;
-				}
-				i = end;
+				parts[part].append(d);
 			}
+			if (i == pattern.length()) {
+				return;
+			}
+			argument.accept(parts[1].toString().trim().toLowerCase(java.util.Locale.ROOT), parts[2].toString());
 		}
-		return false;
 	}
 
 	/**
@@ -10506,14 +10501,15 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * argument.
 	 */
 	private void reflectionTells(Method method, List<Typed> arguments) {
-		if (this.classes.session) {
-			// every question's answer is that the program may
+		JavaIntrinsics.Telling telling = JavaIntrinsics.telling(method.owner.name + "." + method.signature());
+		if (telling == null || !telling.byReflection() || this.classes.session) {
+			// every question's answer of a session is that the program may
 			return;
 		}
 		JavaClasses.Unit around = this.unit;
 		this.unit = this.classes.unit(this.declared.get(0));
 		try {
-			tells(method, arguments);
+			telling.tell(this, arguments);
 		}
 		finally {
 			this.unit = around;
@@ -10581,8 +10577,57 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	@Override
-	public boolean messageTyped() {
-		return asked("messageTyped", () -> this.classes.session || this.classes.messageTyped);
+	public boolean namesMessageType(String type, String other) {
+		return asked("namesMessageType " + type + " " + other, () -> this.classes.session
+				|| this.classes.messageTypes.contains(type) || this.classes.messageTypes.contains(other));
+	}
+
+	@Override
+	public boolean handsDates() {
+		return asked("handsDates", () -> this.classes.session || this.classes.datesHanded);
+	}
+
+	/**
+	 * Notes a date handed on as something that does not say it is one, which a message
+	 * may then be given.
+	 */
+	private void hands(JavaType from, JavaType to) {
+		if (!this.classes.datesHanded && isDate(from) && !isDate(to)) {
+			this.classes.datesHanded = true;
+			this.classes.changed();
+		}
+	}
+
+	/** Whether the values of a type are dates, or arrays of them. */
+	private static boolean isDate(JavaType type) {
+		return switch (type) {
+			case ArrayType array -> isDate(array.element());
+			case Variable variable -> variable.parameter().bounds.stream().anyMatch(JavaLowering::isDate);
+			case ClassType named -> {
+				JavaClass each = named.declaration();
+				while (each != null && !each.name.equals("java.util.Date")) {
+					each = each.superclass;
+				}
+				yield each != null;
+			}
+			default -> false;
+		};
+	}
+
+	/**
+	 * Whether a member reads an object it is given and hands it on to nobody, but as what
+	 * it answers in the type it was given: one of the intrinsic classes taking any object
+	 * (a text appended to, a collection asked), an {@code equals}, a member of
+	 * {@code Objects}.
+	 */
+	private static boolean readsAlone(Method method, JavaType parameter) {
+		return method.owner.name.equals("java.util.Objects") || method.name.equals("equals") || method.owner.intrinsic
+				&& parameter instanceof ClassType named && named.declaration().name.equals("java.lang.Object");
+	}
+
+	@Override
+	public boolean messageComputed() {
+		return asked("messageComputed", () -> this.classes.session || this.classes.messageComputed);
 	}
 
 	@Override
@@ -13068,6 +13113,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				value = new Typed(testedAs(value.form(), this.types.erased(place.declared())), value.type(),
 						value.constant());
 			}
+			hands(value.type(), place.declared() == null ? place.stored() : place.declared());
 			stored = assign(value, place.stored(), assignment.pos(), assignment.value(), since);
 		}
 		else {
@@ -13872,6 +13918,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		LispVal converted = conversion(value, to, true, false);
 		if (converted != null) {
+			hands(from, to);
 			return new Typed(converted, to);
 		}
 		if (!from.isReference()) {
@@ -14742,6 +14789,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (inference != null && inferring) {
 			JavaType shared = null;
 			for (JavaType type : returned) {
+				hands(type, this.objectType);
 				shared = shared == null ? type : this.types.lub(shared, type);
 			}
 			if (shared != null) {
@@ -14837,6 +14885,8 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	/** A value as the function being lowered returns it. */
 	private LispVal returned(Typed value, JavaType wanted, int pos) {
+		// what a lambda answers is its interface's, which may say less than is inferred
+		hands(value.type(), this.lambdaBody ? this.objectType : wanted);
 		if (!this.lambdaBody) {
 			return assign(value, wanted, pos);
 		}
@@ -15011,6 +15061,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		else if (inference != null && inferring) {
 			Typed boxed = boxedValue(untested(value));
+			hands(boxed.type(), this.objectType);
 			inference.lowerBound(wanted, boxed.type());
 			body = boxed.form();
 		}
@@ -15018,6 +15069,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (uncheckedConversion(value.type(), wanted)) {
 				pollutes(null);
 			}
+			hands(value.type(), this.objectType);
 			// what the method answers is tested as no type argument says (measured)
 			body = conversion(wanted.isReference() ? untested(value) : value, wanted, true, false);
 			if (body == null) {
@@ -16433,6 +16485,9 @@ final class JavaLowering implements JavaEmitter.Context {
 					unchecked(caret(arguments.get(i)), "unchecked conversion",
 							List.of("required: " + declared, "found:    " + argument.type()),
 							List.of(declared, argument.type()));
+				}
+				if (!readsAlone(chosen, declared)) {
+					hands(argument.type(), declared);
 				}
 				Typed own = taken(new Typed(argument.form(), this.types.ground(argument.type()), argument.constant()),
 						parameter);
