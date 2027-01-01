@@ -16282,6 +16282,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	/** The function answering a class object's modifiers. */
 	private static final LispSymbol CLASS_MODIFIERS = new LispSymbol("%class-modifiers");
 
+	private static final String MODULE = "java.lang.Module";
+
 	private static final String METHOD = "java.lang.reflect.Method";
 
 	private static final String FIELD = "java.lang.reflect.Field";
@@ -17233,6 +17235,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!MEMBER_LOOKUPS.contains(lookup)) {
 			return;
 		}
+		asksMembers(declaration);
 		JavaJdkMembers.Type row = jdkRow(declaration);
 		if (name == null) {
 			return;
@@ -17342,6 +17345,61 @@ final class JavaLowering implements JavaEmitter.Context {
 			this.classes.grown();
 		}
 	}
+
+	/**
+	 * A call of a member of {@code Class} asking a class object its members or its
+	 * declaration, by what its type argument tells of the class: a class literal's,
+	 * {@code getClass()}'s of a value ({@link #asksMembers(JavaClass)}).
+	 */
+	private void asksMembers(JavaType receiver, String member) {
+		JavaType of = receiver instanceof ClassType type && type.arguments().size() == 1 ? type.arguments().get(0)
+				: null;
+		if ((of instanceof Wildcard wildcard ? wildcard.upper() : of) instanceof ClassType named) {
+			asksMembers(named.declaration());
+		}
+		if (!(of instanceof ClassType) && (member.equals("getMethods") || member.equals("getMethod"))
+				&& !this.classes.publicMethodsAsked && programClass(this.currentClass)) {
+			this.classes.publicMethodsAsked = true;
+			this.classes.grown();
+		}
+	}
+
+	/**
+	 * Notes a class a call asks the members of, where it is one of reflection's own or
+	 * has one above it, and those above it ({@link JavaClasses#membersAsked}): as
+	 * GraalVM's native image keeps what such a call names. A call that tells no class
+	 * notes none: a library walking the class of any value is one, and describing
+	 * reflection's own for it cost {@code examples/java/spring-di} 44 KB of IR.
+	 */
+	private void asksMembers(JavaClass declaration) {
+		if (!underReflection(declaration) || !this.classes.membersAsked.add(declaration)) {
+			return;
+		}
+		this.classes.grown();
+		if (declaration.superclass != null) {
+			asksMembers(declaration.superclass);
+		}
+		declaration.interfaces.forEach(this::asksMembers);
+	}
+
+	/** Whether a class is one of reflection's own or has one above it. */
+	private static boolean underReflection(JavaClass declaration) {
+		if (isReflection(declaration) || declaration.name.equals(MODULE)) {
+			return true;
+		}
+		return declaration.superclass != null && underReflection(declaration.superclass)
+				|| declaration.interfaces.stream().anyMatch(JavaLowering::underReflection);
+	}
+
+	/**
+	 * The members of {@code Class} that ask for the members or the declaration of the
+	 * class it stands for.
+	 */
+	private static final Set<String> ASKING_MEMBERS = Set.of("getMethod", "getDeclaredMethod", "getConstructor",
+			"getDeclaredConstructor", "getField", "getDeclaredField", "getMethods", "getDeclaredMethods",
+			"getConstructors", "getDeclaredConstructors", "getFields", "getDeclaredFields", "getAnnotations",
+			"getDeclaredAnnotations", "getInterfaces", "getTypeParameters", "getGenericSuperclass",
+			"getGenericInterfaces", "toGenericString", "getAnnotatedSuperclass", "getAnnotatedInterfaces");
 
 	/** The lookups of a member by a name a class object answers. */
 	private static final Set<String> MEMBER_LOOKUPS = Set.of("getMethod", "getDeclaredMethod", "getConstructor",
@@ -17651,6 +17709,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (implementation.emitter != null) {
 				this.classes.intrinsicsCalled.add(implementation);
+				this.classes.intrinsicsNamed.add(implementation);
 				if (JavaIntrinsics.isFormat(implementation)) {
 					formatsAny();
 				}
@@ -18043,6 +18102,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			forms.add(list(cl("defvar"), JDK_TYPES, NIL));
 			inits.add(call("setq", JDK_TYPES, form(cl("vector"), named)));
 		}
+		else if ((tables & 0b11) != 0 && !this.jdkMembers.isEmpty()) {
+			// the texts of the members name no type: Object's fields, which getFields()
+			// of a class of the program reads
+			forms.add(list(cl("defvar"), JDK_TYPES, NIL));
+		}
 
 		if (!this.classes.arrayClassesAsked.isEmpty()) {
 			forms.add(arrayClass, arrayClassFunction(arrays, made));
@@ -18266,7 +18330,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		facts.asked = this.making;
 		JavaReachabilityMetadata.Declared declared = this.classes.declared.get(declaration.binaryName);
 		int is = (reflected(declaration) ? 1 : 0) | (jdkRow(declaration) != null ? 2 : 0)
-				| (declaration.methods.size() + declaration.fields.size()) << 2;
+				| (this.classes.membersAsked.contains(declaration) ? 4 : 0) | (this.classes.publicMethodsAsked ? 8 : 0)
+				| (declaration.methods.size() + declaration.fields.size()) << 4;
 		if (is != facts.is) {
 			facts.is = is;
 			facts.shown = this.making;
@@ -20240,6 +20305,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (factory != null && factory.absent == null && this.classes.findable.add(factory)) {
 			this.classes.grown();
 		}
+		this.declaredOfTheJdk.clear();
 		for (Map.Entry<String, JavaReachabilityMetadata.Declared> entry : entries.entrySet()) {
 			JavaClass type = found || this.classes.isPlatform(entry.getKey())
 					? this.classes.metadataClass(entry.getKey()) : null;
@@ -20251,11 +20317,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			JavaJdkMembers.Type row = jdkRow(type);
 			if (row != null) {
-				if (type.binaryName.equals(JavaMocks.MODULE) && this.classes.mocks.any()
-						&& types.contains(JavaMocks.FACTORY)) {
-					// Mockito names it by the type of a member reflection found alone
-					classValue(raw(type));
-				}
+				this.declaredOfTheJdk.add(type);
 				jdkMetadataMembers(row, entry.getValue());
 			}
 		}
@@ -24979,7 +25041,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (type instanceof ArrayType) {
 					JavaJdkMembers.Type objects = Objects.requireNonNull(jdkRow(this.objectType.declaration()));
 					arms.add(list(test, call("if", call("eql", kind, integer(3)),
-							jdkPublicMethods(objects, reached, made, inits, forms).form(), call("vector"))));
+							jdkPublicMethods(objects, false, reached, made, inits, forms).form(), call("vector"))));
 					continue;
 				}
 				if (!(type instanceof ClassType named)) {
@@ -25814,7 +25876,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		Gathered gathered = null;
 		if ((kinds & 1 << 3) != 0) {
-			gathered = jdkPublicMethods(row, reached, made, inits, forms);
+			gathered = jdkPublicMethods(row, answersInFull(declaration), reached, made, inits, forms);
 			answer.add(list(integer(3), gathered.form()));
 		}
 		this.jdkMembers.put(((LispSymbol) object).name(),
@@ -25979,13 +26041,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * A new vector of the public methods a class of the JDK has, as the JDK's table
 	 * gathers them, each the one its declaring class's table answers -- which that class
 	 * answers in full for it ({@link #jdkTabled}) --, then the name of a declaring class
-	 * the library does not have, or {@code NIL}.
+	 * the library does not have, or {@code NIL}. Where the class is not answered in full
+	 * ({@link #answersInFull}) and a declaring class is one of reflection's own the
+	 * program keeps no member of ({@code Module}, under {@code AnnotatedElement}), that
+	 * class's name alone, which is refused, if the program's own source can ask for it: a
+	 * list of other bytes packs up to 100 B apart either way, and a library's walk of
+	 * every class it meets is no such question.
 	 */
-	private Gathered jdkPublicMethods(JavaJdkMembers.Type row, Set<String> reached, Map<JavaType, LispVal> made,
-			List<LispVal> inits, List<LispVal> forms) {
+	private Gathered jdkPublicMethods(JavaJdkMembers.Type row, boolean inFull, Set<String> reached,
+			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
 		Gathered gathered = new Gathered();
+		for (JavaJdkMembers.Member member : inFull || !this.classes.publicMethodsAsked
+				? List.<JavaJdkMembers.Member>of() : row.publicMethods) {
+			JavaClass owner = this.classes.jdkClass(member.owner().name);
+			if (owner != null && isReflection(owner) && jdkRow(owner) == null) {
+				gathered.outside(owner.name);
+				return gathered;
+			}
+		}
 		for (JavaJdkMembers.Member member : row.publicMethods) {
-			Integer place = declaredList(member, gathered, reached, made, inits, forms);
+			Integer place = declaredList(member, inFull, gathered, reached, made, inits, forms);
 			if (place == null) {
 				gathered.outside(member.owner().name);
 				continue;
@@ -26000,15 +26075,17 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * of a member of the JDK declares, or {@code null} where the library does not have
 	 * that class.
 	 */
-	private @Nullable Integer declaredList(JavaJdkMembers.Member member, Gathered gathered, Set<String> reached,
-			Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
+	private @Nullable Integer declaredList(JavaJdkMembers.Member member, boolean inFull, Gathered gathered,
+			Set<String> reached, Map<JavaType, LispVal> made, List<LispVal> inits, List<LispVal> forms) {
 		JavaClass owner = this.classes.jdkClass(member.owner().name);
 		if (owner == null) {
 			return null;
 		}
 		Integer place = gathered.places.get(owner);
 		if (place == null) {
-			this.jdkTabled.add(owner);
+			if (inFull || !isReflection(owner)) {
+				this.jdkTabled.add(owner);
+			}
 			place = gathered.declared(owner,
 					library(CLASS, "declaredListed", List.of(classObject(raw(owner), reached, made, inits, forms))));
 		}
@@ -26129,7 +26206,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Gathered publicMethods(JavaClass declaration, Asked asked, Set<String> reached, Map<JavaType, LispVal> made,
 			List<LispVal> inits, List<LispVal> forms) {
 		List<Method> union = new ArrayList<>();
-		gather(declaration, true, union, new HashSet<>());
+		boolean inFull = this.classes.membersAsked.contains(declaration);
+		gather(declaration, true, inFull, union, new HashSet<>());
 		List<Method> kept = new ArrayList<>();
 		for (Method method : union) {
 			boolean hidden = false;
@@ -26149,7 +26227,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		for (Method method : kept) {
 			JavaJdkMembers.Member member = this.jdkMembersOf.get(method);
 			if (member != null) {
-				Integer place = declaredList(member, gathered, reached, made, inits, forms);
+				Integer place = declaredList(member, inFull, gathered, reached, made, inits, forms);
 				if (place == null) {
 					gathered.outside(member.owner().name);
 				}
@@ -26179,11 +26257,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * above, then of its interfaces; a class of the JDK the public methods its table
 	 * gathers, the classes above it included.
 	 */
-	private void gather(JavaClass type, boolean own, List<Method> union, Set<JavaClass> seen) {
+	private void gather(JavaClass type, boolean own, boolean inFull, List<Method> union, Set<JavaClass> seen) {
 		if (!seen.add(type)) {
 			return;
 		}
-		JavaJdkMembers.Type row = reflected(type) ? null : jdkRow(type);
+		JavaJdkMembers.Type row = reflected(type) ? null
+				: inFull && isReflection(type) ? JavaJdkMembers.shipped().of(type.binaryName) : jdkRow(type);
 		if (row != null && row.listed) {
 			for (JavaJdkMembers.Member member : row.publicMethods) {
 				if (own || !member.isStatic()) {
@@ -26203,11 +26282,11 @@ final class JavaLowering implements JavaEmitter.Context {
 					: type.intrinsicSuperclass != null ? type.intrinsicSuperclass
 							: type == this.objectType.declaration() ? null : this.objectType.declaration();
 			if (above != null) {
-				gather(above, true, union, seen);
+				gather(above, true, inFull, union, seen);
 			}
 		}
 		for (JavaClass implemented : type.interfaces) {
-			gather(implemented, false, union, seen);
+			gather(implemented, false, inFull, union, seen);
 		}
 	}
 
@@ -26245,6 +26324,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * classes above them where the program reads those ({@link #held(Set)}).
 	 */
 	private Set<JavaClass> held = Set.of();
+
+	/**
+	 * The classes of the JDK's reachability metadata names ({@link #declare}), which
+	 * answer their members wherever the program has their class objects from: the type of
+	 * a member reflection found too.
+	 */
+	private final Set<JavaClass> declaredOfTheJdk = new LinkedHashSet<>();
 
 	/**
 	 * Of {@link #held}, the classes a lookup by a name alone answers the members of: an
@@ -26450,21 +26536,29 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * The row of the JDK's table for a class of the library, or {@code null} for a class
 	 * of the program or of a library the program uses, and for one of the library's own
-	 * that is no public class of the JDK. One of reflection's own classes has it where
-	 * metadata declares the class; where another's list names it ({@link #jdkTabled}) in
-	 * a program with mocks alone, for which Mockito asks {@code Module} for a method: 157
-	 * B of a Spring application no reflection of it asks for.
+	 * that is no public class of the JDK. One of reflection's own classes has it where it
+	 * answers in full ({@link #answersInFull}) or the public methods of another that does
+	 * are its ({@link #jdkTabled}).
 	 */
 	private JavaJdkMembers.@Nullable Type jdkRow(JavaClass declaration) {
 		if (programClass(declaration) || (declaration.source != null && declaration.source.dependency())
 				|| (isReflection(declaration) && !this.classes.proxies.declaring.contains(declaration)
 						&& !(declaration.name.equals(PROXY) && !this.classes.proxies.membered.isEmpty())
-						&& !this.classes.declared.containsKey(declaration.binaryName) && !(this.classes.mocks.any()
-								&& (this.jdkTabled.contains(declaration) || this.held.contains(declaration))))) {
+						&& !answersInFull(declaration) && !this.jdkTabled.contains(declaration))) {
 			return null;
 		}
 		JavaJdkMembers.Type row = JavaJdkMembers.shipped().of(declaration.binaryName);
 		return row != null && row.listed ? row : null;
+	}
+
+	/**
+	 * Whether a class of the JDK answers its members though reflection's own are among
+	 * them, and has those of reflection's own its public methods name answer theirs:
+	 * reachability metadata names it or a call asks it ({@link #asksMembers}).
+	 */
+	private boolean answersInFull(JavaClass declaration) {
+		return this.classes.membersAsked.contains(declaration)
+				|| this.classes.declared.containsKey(declaration.binaryName);
 	}
 
 	/**
@@ -26613,6 +26707,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
+		seen.addAll(this.declaredOfTheJdk);
+		seen.addAll(this.classes.membersAsked);
 		return seen;
 	}
 
@@ -26655,9 +26751,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * bring its implementation into every program that can look it up by a computed name.
 	 * A format is held where the program writes one of a control only the run knows: a
 	 * program whose controls the lowering reads holds no walk of any other. An intrinsic
-	 * of the library's source the program calls is no such body but where the program has
-	 * mocks, for which Mockito calls {@code Class.getModule()} so: three members and 285
-	 * B of a Spring application no reflection of it calls.
+	 * of the library's source is such a body where a lookup by constants or an entry of
+	 * reachability metadata names it ({@link JavaClasses#intrinsicsNamed}); one a
+	 * computed name alone finds is refused, though a call of the program's reaches it:
+	 * three members and 285 B of a Spring application no reflection of it calls.
 	 */
 	private boolean inProgram(JavaClass declaration, Method method) {
 		if (ALWAYS_HELD.contains(method.owner.name + "." + method.signature())) {
@@ -26674,7 +26771,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<Body> bodies = bodies(declaration, method);
 		for (Body body : bodies) {
 			if (isPartial(body.method().owner) && !this.loweredMethods.contains(body.method())
-					&& (body.method().emitter == null || !this.classes.mocks.any())) {
+					&& !this.classes.intrinsicsNamed.contains(body.method())) {
 				return false;
 			}
 		}
@@ -28135,7 +28232,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	 */
 	private boolean listsInterface(JavaClass declaration, JavaClass implemented) {
 		if (declaration.source == null || !declaration.source.library()
-				|| !REFLECTION_INTERFACES.contains(implemented.name)) {
+				|| !REFLECTION_INTERFACES.contains(implemented.name)
+				|| this.classes.membersAsked.contains(declaration)) {
 			return true;
 		}
 		Set<String> asked = this.classes.nativeReflection;
@@ -28785,6 +28883,10 @@ final class JavaLowering implements JavaEmitter.Context {
 					forwardsName(call.arguments().get(passed.index()));
 				}
 			}
+		}
+		if (!method.isStatic && receiver != null && method.owner.name.equals(CLASS)
+				&& ASKING_MEMBERS.contains(method.name)) {
+			asksMembers(receiver.type(), method.name);
 		}
 		if (!method.isStatic && method.owner.name.equals(CLASS) && MEMBER_LOOKUPS.contains(method.name)) {
 			forwardsLookup(call, resolved.arguments());

@@ -1088,6 +1088,12 @@ final class JavaClasses {
 	final Set<JavaClass.Method> intrinsicsCalled = new java.util.LinkedHashSet<>();
 
 	/**
+	 * Those of them a lookup by constants or an entry of reachability metadata names,
+	 * which reflection calls in a class of the library's source too.
+	 */
+	final Set<JavaClass.Method> intrinsicsNamed = new java.util.LinkedHashSet<>();
+
+	/**
 	 * The classes standing for a JDK's type the library does not have, which a member
 	 * reflection found names, by binary name: a class object's name and kind, no more.
 	 */
@@ -5149,6 +5155,21 @@ final class JavaClasses {
 	 * lookup names.
 	 */
 	final Map<String, JavaReachabilityMetadata.Declared> folded = new LinkedHashMap<>();
+
+	/**
+	 * The classes a call asks the members or the declaration of by a class object whose
+	 * type tells the class ({@code Method.class.getMethods()}), of those that are one of
+	 * reflection's own or have one above them: they answer though no metadata names them,
+	 * and so does one of reflection's own that declares a public method of theirs.
+	 */
+	final Set<JavaClass> membersAsked = new java.util.LinkedHashSet<>();
+
+	/**
+	 * Whether a call of the program's own source asks the public methods of a class
+	 * object whose type does not tell the class ({@code type.getMethods()}), which can be
+	 * any the program has.
+	 */
+	boolean publicMethodsAsked;
 
 	/**
 	 * The names a lookup of a method of no parameter gives as a constant where the class

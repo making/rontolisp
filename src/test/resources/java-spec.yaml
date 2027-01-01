@@ -23686,6 +23686,7 @@ standalone:
       import java.util.List;
       import java.util.Map;
       import java.util.Set;
+      import java.util.TreeMap;
       import java.util.TreeSet;
       import java.util.function.Function;
 
@@ -24230,6 +24231,21 @@ standalone:
               reflect("Failure.nothing", () -> Failure.class.getMethod("nothing"));
               reflect("Bag.nothing", () -> Bag.class.getMethod("nothing"));
               reflect("Bag field nothing", () -> Bag.class.getField("nothing"));
+              // one of reflection's own classes, or Module under one, answers a call whose class
+              // object is a literal, a method the compiler answers in its place running too
+              reflect("Class.getModule", () -> Class.class.getMethod("getModule").invoke(Classes.class) == Classes.class.getModule());
+              reflect("Class.isInterface", () -> Class.class.getDeclaredMethod("isInterface").invoke(List.class));
+              reflect("Module.isNamed", () -> Module.class.getMethod("isNamed").invoke(String.class.getModule()));
+              reflect("Module.getAnnotation", () -> Module.class.getMethod("getAnnotation", Class.class));
+              reflect("Method.invoke", () -> Method.class.getMethod("invoke", Object.class, Object[].class));
+              for (Method[] methods : List.of(Module.class.getMethods(), Class.class.getMethods(), Method.class.getMethods())) {
+                  Map<String, Integer> owners = new TreeMap<>();
+                  for (Method method : methods) {
+                      owners.merge(method.getDeclaringClass().getSimpleName(), 1, Integer::sum);
+                  }
+                  System.out.print(owners + " ");
+              }
+              System.out.println(listed(Method.class.getFields()) + "/ " + Method.class.getInterfaces().length);
               // a reference array a JDK's method answers is of its class
               reflect("String.split", () -> {
                   Object parts = String.class.getMethod("split", String.class).invoke("a,b", ",");
@@ -25505,6 +25521,12 @@ standalone:
       Failure.nothing: java.lang.NoSuchMethodException: Classes$Failure.nothing()
       Bag.nothing: java.lang.NoSuchMethodException: Classes$Bag.nothing()
       Bag field nothing: java.lang.NoSuchFieldException: nothing
+      Class.getModule: true (Boolean)
+      Class.isInterface: true (Boolean)
+      Module.isNamed: true (Boolean)
+      Module.getAnnotation: public java.lang.annotation.Annotation java.lang.Module.getAnnotation(java.lang.Class) (Method)
+      Method.invoke: public java.lang.Object java.lang.reflect.Method.invoke(java.lang.Object,java.lang.Object[]) throws java.lang.IllegalAccessException,java.lang.reflect.InvocationTargetException (Method)
+      {AnnotatedElement=4, Module=22, Object=8} {Class=83, Object=8} {AccessibleObject=8, Executable=6, Method=26, Object=6} public static final int java.lang.reflect.Member.DECLARED | public static final int java.lang.reflect.Member.PUBLIC/ 0
       String.split: [Ljava.lang.String; 2 NEW State[] (String)
       [Z true true false 2 false; [S true true false 2 0; [J true true false 2 0; [D true true false 2 0.0; [Ljava.lang.String; true true true 2 null; [LClasses$Shape; true true true 2 null; [[I true true true 2 null; 
       true true false true
@@ -31573,9 +31595,15 @@ standalone:
               System.out.println(Class.forName(named("java.util.LinkedList")).getDeclaredConstructor().newInstance() + " "
                       + String.class.getMethod(named("isBlank")).invoke("  "));
               // one of reflection's own classes an entry names answers its members too; a
-              // name it has none of is none of the interfaces above it either
-              System.out.println(Class.class.getMethod(named("isRecord")) + " "
-                      + tried(() -> Class.class.getMethod(named("isRecorded"))));
+              // name it has none of is none of the interfaces above it either; a method an
+              // entry names runs where the compiler answers it in its place, and the class
+              // it answers, which another names, lists an interface of reflection's too
+              Class<?> itself = Class.forName(named("java.lang.Class"));
+              java.lang.reflect.Method inModule = itself.getMethod(named("getModule"));
+              System.out.println(itself.getMethod(named("isRecord")) + " "
+                      + tried(() -> itself.getMethod(named("isRecorded"))) + " "
+                      + (inModule.invoke(Main.class) == Main.class.getModule()) + " "
+                      + inModule.getReturnType().getMethods().length);
               // a library's class no metadata names: its own generic signature, a type token's
               System.out.println(Arrays.toString(geo.Sized.class.getTypeParameters()) + " "
                       + Arrays.toString(geo.Sized.class.getTypeParameters()[0].getBounds()) + " "
@@ -32204,7 +32232,8 @@ standalone:
             },
             { "type": "java.util.LinkedList", "methods": [ { "name": "<init>", "parameterTypes": [] } ] },
             { "type": "java.lang.String", "methods": [ { "name": "isBlank", "parameterTypes": [] } ] },
-            { "type": "java.lang.Class" },
+            { "type": "java.lang.Class", "methods": [ { "name": "getModule", "parameterTypes": [] } ] },
+            { "type": "java.lang.Module" },
             { "type": "geo.Shelf", "methods": [ { "name": "name", "parameterTypes": [] } ] },
             { "type": "geo.Shelf$Slot", "methods": [ { "name": "toString", "parameterTypes": [] } ] },
             { "type": "geo.Racks", "methods": [ { "name": "count", "parameterTypes": [] } ] },
@@ -33361,7 +33390,7 @@ standalone:
       [count, greet1, label, toString0] extended greets you extended NoSuchMethodException: geo.Extended.greet(java.lang.String)
       legacy hello gated run Folded folded run 5
       [] true
-      public boolean java.lang.Class.isRecord() NoSuchMethodException: java.lang.Class.isRecorded()
+      public boolean java.lang.Class.isRecord() NoSuchMethodException: java.lang.Class.isRecorded() true 34
       [T] [interface java.lang.CharSequence] [java.util.function.Supplier<java.util.List<T>>] class java.lang.Object java.util.List<java.lang.Integer>
       NoSuchMethodException: geo.Rect.close() NoSuchMethodException: geo.Rect.shutdown()
       loaded run ClassNotFoundException: geo.Absent

@@ -2262,13 +2262,14 @@ class JavaLoweringTest {
 		// (isBlank: a), as is one the library lacks: a member added to the library moves
 		// nothing of a program that does not call it; the type a member answers is a
 		// class object, whose own members are not answered. Reflection's own classes
-		// answer none of theirs.
+		// answer none of theirs to a call whose class object does not tell them.
 		List<String> reflecting = lower("""
 				class L14 {
 				    public static void main(String[] args) throws Exception {
 				        String name = args.length > 0 ? args[0] : "length";
+				        Class<?> own = Class.class;
 				        System.out.println("text".length() + " " + String.class.getDeclaredMethod(name).getReturnType()
-				                + Class.class.getDeclaredMethod(name));
+				                + own.getDeclaredMethod(name));
 				    }
 				}
 				""", "L14.java");
@@ -2367,6 +2368,38 @@ class JavaLoweringTest {
 					+ "(|Class.declaredListed(Class)| |L16.Kept%class|) (|Class.declaredListed(Class)| |Object%class|)) "
 					+ "\"0 0 3 1 3 3 1 5 6 1 8 10\" " + "NIL))")
 				.doesNotContain("(AREF "));
+		// The texts of the members may name no type (Object's fields, which getFields()
+		// reads): none are bound then. One of reflection's own classes answers its
+		// members
+		// to a call whose class object tells it; where it does not, a method one of them
+		// declares for another class is refused by its name (Module's, under
+		// AnnotatedElement)
+		assertThat(lower("""
+				class L18 {
+				    public static void main(String[] args) {
+				        System.out.println(L18.class.getFields().length);
+				    }
+				}
+				""", "L18.java")).contains("(DEFVAR |%jdk-types| NIL)");
+		assertThat(lower("""
+				class L19 {
+				    public static void main(String[] args) throws Exception {
+				        System.out.println(Class.class.getDeclaredMethod(args[0]));
+				    }
+				}
+				""", "L19.java"))
+			.anyMatch(form -> form.startsWith("(SETQ |%jdk-named-methods| \"") && form.contains(";isRecord 1a "));
+		assertThat(lower("""
+				class L20 {
+				    public static void main(String[] args) {
+				        Object module = L20.class.getModule();
+				        System.out.println(module.getClass().getMethods().length);
+				    }
+				}
+				""", "L20.java").stream()
+			.filter(form -> form.startsWith("(DEFUN |%class-members%placed| "))
+			.findFirst()).hasValueSatisfying(
+					members -> assertThat(members).contains("(3 (VECTOR \"java.lang.reflect.AnnotatedElement\"))"));
 		// Where 64 classes of the JDK or more answer their members, each one's arm is its
 		// line of one text, by the place of its object, read by one arm for all of them,
 		// its constructors too where 64 such classes or more have any (one the program
