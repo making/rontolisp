@@ -35199,15 +35199,33 @@ public final class LispMacroExpander {
 	 * method writes under the current {@code *print-escape*}.
 	 * @param value the form of the value
 	 * @param walks whether the program carries the walk ({@code %pos-default})
+	 * @param reports whether the value can be a condition
+	 * ({@link ClosRegistry#printObjectDefaultReports})
 	 * @return the equivalent expression
 	 */
-	public static LispVal expandPrintObjectDefault(LispVal value, boolean walks) {
+	public static LispVal expandPrintObjectDefault(LispVal value, boolean walks, boolean reports) {
 		LispSymbol escape = new LispSymbol(LispNames.PRINT_ESCAPE_VAR);
-		if (walks) {
-			return callOf(POS_DEFAULT, value, escape);
+		LispVal text = walks ? callOf(POS_DEFAULT, value, escape) : makeIf(escape,
+				callOf(LispNames.PRIN1_TO_STRING_RAW, value), callOf(LispNames.PRINC_TO_STRING_RAW, value));
+		if (!reports) {
+			return text;
 		}
-		return makeIf(escape, callOf(LispNames.PRIN1_TO_STRING_RAW, value),
-				callOf(LispNames.PRINC_TO_STRING_RAW, value));
+		LispSymbol report = new LispSymbol("__por");
+		return makeLet(report.name(),
+				makeIf(escape, LispNil.INSTANCE, makeIf(callOf(LispNames.OBJ_P, value),
+						callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, value), LispNil.INSTANCE)),
+				makeIf(report, report, text));
+	}
+
+	/**
+	 * Whether a form calls {@code print-object} itself, or holds its name for something
+	 * that may.
+	 */
+	private static boolean callsPrintObject(LispVal form) {
+		return CallSiteWalk.anyCall(form,
+				(call, head) -> isNamed(head, LispNames.PRINT_OBJECT)
+						|| (LispNames.isQuote(head.name()) || isNamed(head, LispNames.FUNCTION))
+								&& call.cdr() instanceof LispCons name && isNamed(name.car(), LispNames.PRINT_OBJECT));
 	}
 
 	/** The walk's entry for the system method; see {@link #printObjectInstanceDefun}. */
@@ -39252,6 +39270,9 @@ public final class LispMacroExpander {
 				out.addAll(conditionReportDefuns(closRegistry, narrowing, functionControls));
 			}
 		}
+		closRegistry.setPrintObjectDefaultReports(
+				closRegistry.printsConditionReports() && (closRegistry.printsConditionsPastAMethod()
+						|| census.anyHolding(LispMacroExpander::callsPrintObject, LispNames.PRINT_OBJECT)));
 		// The print-object renderer, once per program that defines a print-object method
 		// or routes condition reports. Emitted here so the tag list is the COMPLETE
 		// method set, whatever order the defmethods came in.

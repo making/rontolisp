@@ -1244,7 +1244,8 @@ final class JvmExprCompiler {
 					ctx, className);
 			case LispNames.PRINT_OBJECT_DEFAULT_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPrintObjectDefault(cons.toList().get(1),
-						ctx.functions.containsKey(LispMacroExpander.POS_DEFAULT)), ctx, className);
+						ctx.functions.containsKey(LispMacroExpander.POS_DEFAULT),
+						ctx.closRegistry.printObjectDefaultReports()), ctx, className);
 			case LispNames.MAKE_SYMBOL -> JvmSymbolApiCompiler.compileMakeSymbol(cons, ctx, className);
 			case LispNames.BOUNDP -> JvmSymbolApiCompiler.compileBoundp(cons, ctx, className);
 			case LispNames.FBOUNDP -> JvmSymbolApiCompiler.compileFboundp(cons, ctx, className);

@@ -2919,6 +2919,9 @@ public final class ClosRegistry {
 	 */
 	private boolean routesConditionReports;
 
+	/** See {@link #printObjectDefaultReports()}. */
+	private boolean printObjectDefaultReports;
+
 	/** What reads the text of a signal nothing caught (see {@link #readsErrorText()}). */
 	private boolean readsErrorText = true;
 
@@ -4353,6 +4356,54 @@ public final class ClosRegistry {
 	 */
 	public boolean printsConditionReports() {
 		return this.printsConditionReports;
+	}
+
+	/**
+	 * Whether {@code print-object}'s system method writes what a condition reports under
+	 * a nil {@code *print-escape*}, as CL's does: where the program can hand it one,
+	 * which a print of a condition with no method does not.
+	 * @return whether the method asks for the report
+	 */
+	public boolean printObjectDefaultReports() {
+		return this.printObjectDefaultReports;
+	}
+
+	/**
+	 * Records {@link #printObjectDefaultReports()}.
+	 * @param reports whether the method asks for the report
+	 */
+	public void setPrintObjectDefaultReports(boolean reports) {
+		this.printObjectDefaultReports = reports;
+	}
+
+	/**
+	 * Whether a {@code print-object} method a condition runs leaves the object to the
+	 * next method, or stands beside the primary one: the system method is then what
+	 * prints the condition.
+	 * @return whether one does
+	 */
+	public boolean printsConditionsPastAMethod() {
+		for (GenericInfo generic : this.generics.values()) {
+			if (LispNames.PRINT_OBJECT.equals(plainNameOf(generic.name()))) {
+				return generic.methods().values().stream().anyMatch(this::leavesConditions);
+			}
+		}
+		return false;
+	}
+
+	private boolean leavesConditions(MethodInfo method) {
+		List<Specializer> specializers = method.specializers();
+		if (method.isPrimary() && !method.usesNext()
+				&& specializers.subList(1, specializers.size())
+					.stream()
+					.allMatch(specializer -> specializer.kind() == SpecializerKind.DEFAULT)) {
+			return false;
+		}
+		Specializer object = specializers.get(0);
+		ClassInfo cls = object.name() == null ? null : findClass(object.name());
+		return cls == null ? object.kind() != SpecializerKind.TYPE
+				: cls.ancestors().contains("CONDITION") || classes().get("CONDITION") instanceof ClassInfo condition
+						&& condition.ancestors().contains(cls.name());
 	}
 
 	/**

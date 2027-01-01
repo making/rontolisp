@@ -7,11 +7,6 @@ reports and the class hierarchy are there on every backend but `--no-gc` (`.kb/e
 from the ANSI `conditions` chapter of 2027-01-01 (suite `ca06bd9`; 657 / 673 on the interpreter, the JVM and wasm)
 and probes against SBCL 2.2.9. In the order of what a program meets:
 
-- **`print-object` of a condition with `*print-escape*` nil writes the instance**, where `princ` writes the
-  report: `condition-16`- to `condition-18-report.1`. The system method (`%pos-default`, or
-  `LispMacroExpander.expandPrintObjectDefault` where there is no walk) has to ask `%condition-report-str` first.
-  Every program with a `print-object` method carries it: only one that calls `print-object`, or
-  `call-next-method` in a method of it, should pay.
 - **A condition object with further arguments is signalled without a word** by `error`, `signal`, `warn` and
   `cerror` (`(warn c :x 1)`; `warn.14`): SBCL signals a `simple-type-error` whose datum is the arguments.
 - **`invoke-restart`, `abort` and `muffle-warning` of no active restart signal a `simple-error`**, SBCL a

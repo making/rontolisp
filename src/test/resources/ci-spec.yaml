@@ -38121,8 +38121,18 @@ cases:
         (:report (lambda (c s) (format s "base ~a" (cri-n c)))))
       (define-condition cri-sub (cri-base) ())
       (print (handler-case (error 'cri-sub :n 3) (error (e) (princ-to-string e))))
+      ;; print-object's system method writes it too, on a direct call and behind a method
+      ;; that leaves it the unescaped text.
+      (define-condition cri-own (error) ((n :initarg :n)) (:report (lambda (c s) (format s "own ~a" (slot-value c 'n)))))
+      (defmethod print-object ((c cri-own) s)
+        (if *print-escape* (write-string "#<OWN>" s) (call-next-method)))
+      (let ((base (make-condition 'cri-sub :n 4)) (own (make-condition 'cri-own :n 5)))
+        (print (list (let ((*print-escape* nil)) (with-output-to-string (s) (print-object base s)))
+                     (let ((*print-escape* nil)) (with-output-to-string (s) (print-object "other" s)))
+                     (princ-to-string own) (format nil "~a ~s" own (list own)))))
     expected: |
       "base 3"
+      ("base 4" "other" "own 5" "own 5 (#<OWN>)")
   - name: simple-condition-family-reports-through-format-control
     source: |
       (define-condition cr-pg (simple-warning) ())

@@ -1612,7 +1612,8 @@ final class WasmExprCompiler {
 						ctx, tail);
 			case LispNames.PRINT_OBJECT_DEFAULT_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandPrintObjectDefault(cons.toList().get(1),
-						ctx.functions.containsKey(LispMacroExpander.POS_DEFAULT)), ctx, tail);
+						ctx.functions.containsKey(LispMacroExpander.POS_DEFAULT),
+						ctx.closRegistry.printObjectDefaultReports()), ctx, tail);
 			case LispNames.MAKE_SYMBOL -> WasmSymbolApiCompiler.compileMakeSymbol(cons, ctx);
 			case LispNames.BOUNDP -> WasmSymbolApiCompiler.compileBoundp(cons, ctx);
 			case LispNames.FBOUNDP -> WasmSymbolApiCompiler.compileFboundp(cons, ctx);

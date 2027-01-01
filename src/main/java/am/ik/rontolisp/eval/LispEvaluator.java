@@ -4349,7 +4349,11 @@ public final class LispEvaluator {
 					requireSingleArg(LispNames.PRINT_OBJECT_DEFAULT_INTERNAL, args);
 					// A direct call can be this program's first use of the printer.
 					ensurePrintObjectRuntimeLoaded(printControlsInEffect());
-					return eval(LispMacroExpander.expandPrintObjectDefault(quoteValue(args.get(0)), true),
+					boolean reports = this.closRegistry.routesConditionReports();
+					if (reports) {
+						ensureConditionReportRuntimeLoaded();
+					}
+					return eval(LispMacroExpander.expandPrintObjectDefault(quoteValue(args.get(0)), true, reports),
 							this.globalEnv);
 				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL,
