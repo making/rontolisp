@@ -10139,6 +10139,26 @@ cases:
           (print (list a b (symbol-name 'ci-slit))))
         (print (ci-slit)))
       (ci-string-literal-write)
+      ;; A macro's store through the place's setf expansion reaches the variable too. A
+      ;; literal a call answers has none: the store signals, whatever operator makes it.
+      (define-modify-macro ci-slit-up () char-upcase)
+      (defmacro ci-slit-put (place value)
+        (multiple-value-bind (temps vals stores store) (get-setf-expansion place)
+          `(let* (,@(mapcar #'list temps vals) (,(car stores) ,value)) ,store)))
+      (defmacro ci-slit-signals (&rest forms)
+        `(list ,@(mapcar (lambda (form)
+                           `(let ((l (list (ci-slit)))) (handler-case ,form (error () (list :signals (car l))))))
+                         forms)))
+      (print (let ((a (ci-slit)) (b (ci-slit)) (c (list (copy-seq "abc"))))
+               (ci-slit-put (char a 0) #\Z)
+               (ci-slit-up (schar b 1))
+               (rotatef (char (car c) 0) (char (car c) 2))
+               (ci-slit-put (schar (car c) 1) #\Y)
+               (list a b c (ci-slit))))
+      (print (ci-slit-signals (setf (char (car l) 0) #\Z) (rotatef (char (car l) 0) (schar (car l) 1))
+                              (shiftf (schar (car l) 0) #\Z) (psetf (char (car l) 0) #\Z)))
+      (print (ci-slit-signals (setf (values (char (car l) 0)) #\Z) (ci-slit-up (char (car l) 0))
+                              (ci-slit-put (char (car l) 0) #\Z)))
     expected: |
       (T T)
       "Zbc"
@@ -10155,6 +10175,9 @@ cases:
       ("ZYc" "ZYc")
       ("CI+sLIT" "CI+sLIT" "CI-SLIT")
       "abc"
+      ("Zbc" "aBc" ("cYa") "abc")
+      ((:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc"))
+      ((:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc"))
   # The BULK destructive writes into the same literal. replace / fill / the
   # (setf (subseq ...)) that lowers to replace are FUNCTION calls, so unlike
   # (setf (char a i) c) above there is no place to rebind: the write lands on a fresh copy

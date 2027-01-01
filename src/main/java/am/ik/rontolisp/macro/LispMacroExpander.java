@@ -5538,8 +5538,10 @@ public final class LispMacroExpander {
 				case LispNames.SCHAR, LispNames.CHAR ->
 					// (setf (schar s i) c) / (setf (char s i) c) -> (%schar-set s i c
 					// 'schar): in-place string mutation returning the stored character,
-					// a wrong-type string or subscript reported under (SETF SCHAR).
-					scharSetOf(placeParts.get(1), placeParts.get(2), value, accessor);
+					// a wrong-type string or subscript reported under (SETF SCHAR). No
+					// variable is given the changed copy of a literal a temporary holds.
+					scharSetOf(isPlaceTemp(placeParts.get(1)) ? callOf(LispNames.PROGN, placeParts.get(1))
+							: placeParts.get(1), placeParts.get(2), value, accessor);
 				case LispNames.SUBSEQ -> {
 					// (setf (subseq seq start [end]) val) -> replace in place; copies
 					// min(len(val), end-start) elements like CL, returns val. Subforms
@@ -7847,6 +7849,17 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether the place is a character of a string, which no array is stored through: a
+	 * store into a literal no variable holds signals there, without a byte of cost where
+	 * an array is the place.
+	 * @param accessor the place's operator
+	 * @return whether it is
+	 */
+	public static boolean isCharacterPlace(String accessor) {
+		return LispNames.CHAR.equals(accessor) || LispNames.SCHAR.equals(accessor);
+	}
+
+	/**
 	 * A form answering what the variable holds, a string constant made the variable's own
 	 * mutable copy first: every store through the answer is then one in place, whatever
 	 * the variable holds by then.
@@ -7856,6 +7869,14 @@ public final class LispMacroExpander {
 	public static LispVal ownString(LispSymbol variable) {
 		return makeIf(callOf(LispNames.STRINGP, variable), setqOf(variable, callOf(LispNames.STR_FRESH, variable)),
 				variable);
+	}
+
+	/**
+	 * Whether the form is a temporary of {@link PlaceTemps}, which is no variable of the
+	 * program to give the changed copy of a string literal.
+	 */
+	private static boolean isPlaceTemp(LispVal form) {
+		return form instanceof LispSymbol symbol && symbol.name().startsWith(PLACE_SUBFORM_VAR);
 	}
 
 	/**
