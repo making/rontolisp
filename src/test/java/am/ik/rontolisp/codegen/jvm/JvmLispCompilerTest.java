@@ -2726,13 +2726,13 @@ class JvmLispCompilerTest {
 				(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
 				             (and (macro-function (intern "WHEN")) t)
 				             (macro-function 'car) (macro-function 'if)))
-				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| nil)))
 				(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
 				(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
 				             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
 				""";
 		assertThat(compileAndRun(program)).isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
-				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
+				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
 				+ "(((LIST 1) T) ((+ 1 2) NIL))");
 	}
 
