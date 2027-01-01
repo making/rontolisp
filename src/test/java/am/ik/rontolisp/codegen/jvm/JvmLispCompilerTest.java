@@ -4242,7 +4242,14 @@ class JvmLispCompilerTest {
 				      (list a b *depth* (funcall peek)))))
 				(print (spine 7))
 				(print *depth*)
+				(defun dead (n)
 				""");
+		// Past a statement that never returns there is no value to pop: the split must
+		// not come between that statement and its pop.
+		for (int k = 1; k <= rounds; k++) {
+			sb.append("  (when (eql n ").append(k).append(") (print n))\n  (error \"round ").append(k).append("\")\n");
+		}
+		sb.append("  n)\n(print (handler-case (dead 1) (error (e) (princ-to-string e))))\n");
 		String program = sb.toString();
 		byte[] classBytes = compile(program);
 		java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
@@ -4253,7 +4260,8 @@ class JvmLispCompilerTest {
 		assertThat(sizes).as("the split actually happened").containsKey("_k$0");
 		assertThat(sizes.get("SPINE")).as("the body kept the callable half under the cliff").isLessThan(8000);
 		assertThat(sizes.get("_k$0")).isLessThan(8000);
-		assertThat(compileAndRun(program)).isEqualTo("(" + a + " " + b + " 107 " + (1000 * a + b) + ")\n0");
+		assertThat(compileAndRun(program))
+			.isEqualTo("(" + a + " " + b + " 107 " + (1000 * a + b) + ")\n0\n1\n\"round 1\"");
 	}
 
 	@Test
