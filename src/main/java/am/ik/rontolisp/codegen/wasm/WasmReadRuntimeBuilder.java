@@ -72,7 +72,7 @@ final class WasmReadRuntimeBuilder {
 	 * blobs: the character-name table and the {@code #S} struct directory.
 	 */
 	record ReadCtx(int nilOffset, int emptyNameOffset, int quoteOffset, int functionOffset, boolean ehMode,
-			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, boolean identityHash,
+			boolean simd, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat, IdentitySlots identityHash,
 			int structDirBase, int structDirCount, int charNamesBase, int charNamesCount, int aokBase,
 			int pathnameLayoutAddr, Msg msgEndOfFile, Msg msgUnmatchedClose, Msg msgNothingBeforeDot,
 			Msg msgMoreThanOneAfterDot, Msg msgCharName, Msg msgRadix, Msg msgRank, Msg msgRagged, Msg msgNested,
@@ -140,7 +140,7 @@ final class WasmReadRuntimeBuilder {
 	 * @return the reader context
 	 */
 	static ReadCtx buildReadCtx(WasmLispCompiler.StringTable st, int nilOffset, int emptyNameOffset, int quoteOffset,
-			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, boolean identityHash,
+			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, IdentitySlots identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
 			ReadBaseVar readBase, int readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
 			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean complexReads) {

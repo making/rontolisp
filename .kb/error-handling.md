@@ -58,7 +58,11 @@ A cleanup that signals replaces the pending unwind (CL: newer exit wins).
   (`UnwindScope.namedTargets`, `WasmReturnFromCompiler.exit`). Cleanups that throw nothing are still
   inlined; `go` keeps the inlining. Pinned by `ci-spec.yaml`
   `a-cleanup-a-return-from-runs-is-outside-every-handler-it-left` and `java-spec.yaml`
-  `try-with-resources-finally-exits-and-causes`.
+  `try-with-resources-finally-exits-and-causes`. A resumable body's region has it too: a cleanup
+  cannot await, so no suspend site lies between the exit and its target and none keeps the
+  selector or the value (`AsyncResume.deadSlots`). Pinned for a Lisp async body by
+  `OwnHandlerStacksPrograms.SUSPENDING` (`own-exit`), for a Java thread by java-spec's `Turns`
+  (`closes`).
 - **A cleanup's VALUES are discarded, its value COUNT included**: save/restore of the `%mv-spill`
   channel in each backend's SHARED cleanup emitter, so `return`/`go`-inlined copies get it too
   ([multiple-values.md](multiple-values.md)).

@@ -559,7 +559,7 @@ final class WasmEvalRuntimeBuilder {
 	 * in {@code return}.
 	 */
 	private static void emitFunctionLookupReturn(WasmWriter w, EvalHooks hooks, int nameSlot, int offSlot, int tmpSlot,
-			int numberSlot, boolean identityHash, int funcrefFuncIndex) {
+			int numberSlot, IdentitySlots identityHash, int funcrefFuncIndex) {
 		w.write(Instruction.BLOCK, 0x40); // the name is undefined
 		// runtime defun binding in $fenv?
 		emitEnvLookup(w, offSlot, () -> emitGetGlobalFenv(w), tmpSlot);
@@ -726,10 +726,10 @@ final class WasmEvalRuntimeBuilder {
 	 * registry the gate mispredicted can produce one) boxes fresh per call.
 	 * @param tableSize the number of funcIds the array covers, from 0
 	 * @param tableGlobal the {@code (mut (ref null eq))} = null global holding the array
-	 * @param identityHash whether the module's closures carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the encoded function body
 	 */
-	static byte[] buildFuncrefBody(int tableSize, int tableGlobal, boolean identityHash) {
+	static byte[] buildFuncrefBody(int tableSize, int tableGlobal, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int FUNC_ID = 0, BOX = 1;
@@ -897,7 +897,7 @@ final class WasmEvalRuntimeBuilder {
 	 * binds, each registered in {@code off}: their forwarder defun is in no registry, so
 	 * a call of one with no {@code $fenv} binding is reported undefined instead of
 	 * answering nil
-	 * @param identityHash whether hash tables hash by identity
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param funcrefFuncIndex the function index of {@code _funcref}, the canonical box a
 	 * registry hit answers through, or -1 when this module carries none: then the hit
 	 * boxes fresh per resolution, as it always did
@@ -907,7 +907,7 @@ final class WasmEvalRuntimeBuilder {
 	 * @return the encoded function body
 	 */
 	static byte[] buildEvalBody(SpecialFormOffsets off, CountChecks counts, int globalAccessIndex,
-			java.util.List<String> fenvForwarders, boolean identityHash, int funcrefFuncIndex,
+			java.util.List<String> fenvForwarders, IdentitySlots identityHash, int funcrefFuncIndex,
 			WasmRuntimeBuilder.@Nullable UnboundVariableReport unbound, EvalHooks hooks) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -1561,7 +1561,7 @@ final class WasmEvalRuntimeBuilder {
 	 * answers to {@code eval}, with its function in {@code fnSlot} to {@code apply}.
 	 */
 	private static void emitLocalOperatorBranches(WasmWriter w, EvalHooks hooks, SpecialFormOffsets off, int offSlot,
-			int envSlot, int tmpSlot, int fnSlot, int formSlot, boolean identityHash, int eval, int apply) {
+			int envSlot, int tmpSlot, int fnSlot, int formSlot, IdentitySlots identityHash, int eval, int apply) {
 		if (hooks.localMacros()) {
 			emitOpenLocalFunction(w, offSlot, envSlot, tmpSlot, off.of(LispNames.EVAL_LOCAL_MACROS));
 			emitCdrOf(w, tmpSlot);
@@ -1804,7 +1804,7 @@ final class WasmEvalRuntimeBuilder {
 	 * {@code tailSlot} and {@code cellSlot}.
 	 */
 	private static void emitBuildArgList(WasmWriter w, int restSlot, int envSlot, int headSlot, int tailSlot,
-			int cellSlot, boolean identityHash) {
+			int cellSlot, IdentitySlots identityHash) {
 		// The list grows behind a cell of its own.
 		emitNull(w);
 		emitNull(w);
@@ -1851,11 +1851,11 @@ final class WasmEvalRuntimeBuilder {
 	 * wrong count is reported (or trapped) through, or -1 where the module carries none
 	 * @param lambdaListKeywordOffsets the string-table offsets of the names in
 	 * {@code lambda-list-keywords}, a parameter the closure's count check must recognize
-	 * @param identityHash whether conses and closures carry an identity hash
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the encoded function body
 	 */
 	static byte[] buildApplyBody(boolean usesEval, int arityChkIndex, List<Integer> lambdaListKeywordOffsets,
-			boolean identityHash, int valueChannel) {
+			IdentitySlots identityHash, int valueChannel) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -2052,10 +2052,10 @@ final class WasmEvalRuntimeBuilder {
 	/**
 	 * Builds {@code _store} for a module that never runs {@code _eval}: its place is a
 	 * variable's name, which no symbol macro is bound to.
-	 * @param identityHash whether conses carry an identity hash
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the encoded function body
 	 */
-	static byte[] buildVariableStoreBody(boolean identityHash) {
+	static byte[] buildVariableStoreBody(IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: 0 = PLACE, 1 = VALUE, 2 = ENV
@@ -2081,7 +2081,7 @@ final class WasmEvalRuntimeBuilder {
 	}
 
 	/** Prepends a binding to the global environment and returns the value. */
-	private static void emitBindGlobal(WasmWriter w, int placeSlot, int valueSlot, boolean identityHash) {
+	private static void emitBindGlobal(WasmWriter w, int placeSlot, int valueSlot, IdentitySlots identityHash) {
 		getLocal(w, placeSlot);
 		getLocal(w, valueSlot);
 		WasmEmitHelper.emitNewCons(w, identityHash);
@@ -2112,8 +2112,8 @@ final class WasmEvalRuntimeBuilder {
 	 * @param operatorIds the operator table's rows, by name
 	 * @return the encoded function body
 	 */
-	static byte[] buildStoreBody(SpecialFormOffsets off, boolean identityHash, EvalHooks hooks, int operatorGlobal,
-			Map<String, Integer> operatorIds) {
+	static byte[] buildStoreBody(SpecialFormOffsets off, IdentitySlots identityHash, EvalHooks hooks,
+			int operatorGlobal, Map<String, Integer> operatorIds) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 

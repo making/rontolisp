@@ -13791,6 +13791,16 @@ public final class LispNames {
 	public static final String IDENTITY_HASH = "%IDENTITY-HASH";
 
 	/**
+	 * {@code (%identity-slot object)} -- the number a Java object is known by, kept in
+	 * the slot {@link #IDENTITY_HASH} reads on wasm: that of a vector or other array, a
+	 * function or an instance, the next of {@code java.lisp}'s sequence where it has none
+	 * yet; -1 for a value without the slot, a cons among them, and the next of the
+	 * sequence for nil. WASM only, in a program that hashes nothing by identity, whose
+	 * {@code %java-identity-number} reads it in place of a table (.kb/hash-tables.md).
+	 */
+	public static final String IDENTITY_SLOT = "%IDENTITY-SLOT";
+
+	/**
 	 * {@code rontolisp:bfloat16-bits} -- the bfloat16 bit pattern of a real, as an
 	 * integer 0..65535, rounded to nearest even. Unlike the {@code %ieee754-*} quartet
 	 * this pair is portable to every backend: sixteen bits fit a fixnum everywhere.

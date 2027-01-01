@@ -188,6 +188,25 @@ class as a `String[]`, which is not told from an `Object[]`, and 143 hands `Stri
 `NullPointerException`, a `.wasm` trapped at an `int` and at an interface's method, and a value no
 operation failed on was used as it was.
 
+`fuzz/` (2027-01-02) holds generated programs that break what they read through a type argument:
+`polluted.py K95FUZZ WHICH SEED PROGRAMS TESTS OUT [P]` writes the programs of k95's `functions.py`,
+`results.py`, `inside.py`, `generics.py` or `streams.py` with a share `P` of the leaves handed on by an
+unchecked cast, a batch for k95's `Four.java`; `poldiff.py WORK LEG` reads the answers, the words about
+modules taken out.
+
+| Generator | Seeds | Lines, of a `ClassCastException` | Differ |
+|---|---|---|---|
+| `functions` | 41 to 44, 61; 42 on the JVM and wasm | 2,014, 887 | none |
+| `results` | 41 to 44, 61; 43 on the JVM and wasm | 2,020, 705 | 14, each a number made of a message's length |
+| `inside` | 51, 61; 61 on the JVM and wasm | 1,123, 326 | none |
+| `generics` | 51, 61; 61 on the JVM and wasm | 843, 262 | none |
+| `streams` | 61, on the three | 426, 60 | 2: `toArray(Integer[]::new)` of a `String` (a JDK's `ArrayStoreException`), a `sorted()` in front of a `limit(0)`, which a JDK runs |
+
+The values of the right class, with the tests forced (`JavaClasses.pollutes` true from the start): k95's
+`results`, `inside`, `functions`, `streams`, `wild`, `gather`, `generics`, `patterns`, `matching`, `layers`,
+`futures`, `arms` and `expressions` at seed 31 on the interpreter, five of them on the JVM and wasm, and the
+414 legs of java-spec's standalone cases: nothing a JDK does not refuse is refused.
+
 `NullText.java` (2027-01-01): an uncaught exception whose `toString()` is null. A JDK's standard
 error is `Exception in thread "main" null` and the frames; the four backends' is that line, and was
 `Exception in thread "main" #<error printing a %JAVA-THROWABLE: ..>` before the report answered its

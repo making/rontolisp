@@ -2224,8 +2224,9 @@ final class WasmExprCompiler {
 			case LispNames.SINGLE_FLOAT_P_INTERNAL -> WasmSingleFloatCompiler.compileSingleFloatP(cons, ctx);
 			case LispNames.SINGLE_FLOAT_INTERNAL -> WasmSingleFloatCompiler.compileSingleFloat(cons, ctx);
 			// The identity-hash slot an eq table places an aggregate by: a module
-			// calling this carries the slot (LispMacroExpander.programHashesByIdentity).
-			case LispNames.IDENTITY_HASH -> {
+			// calling this carries the slot (LispMacroExpander.programHashesByIdentity),
+			// as one asking for a Java object's number does (programAsksIdentitySlots).
+			case LispNames.IDENTITY_HASH, LispNames.IDENTITY_SLOT -> {
 				WasmExprCompiler.compileExpr(cons.toList().get(1), ctx);
 				ctx.writer.write(Instruction.CALL);
 				ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_IHASH);

@@ -14,9 +14,9 @@ import am.ik.wasm.WasmWriter;
  * <p>
  * A wasm-GC reference has no address, so an object's identity hash has to live IN the
  * object: in a module that makes an {@code eq}/{@code eql} table
- * ({@code Ctx.usesIdentityHashTables}) every {@code TYPE_CONS}, {@code TYPE_CELL} (a
- * general array or a hash table), {@code TYPE_CLOSURE} and {@code TYPE_INSTANCE} carries
- * a trailing {@code (mut i32)} slot, {@code 0} until the object is first keyed. This
+ * ({@link IdentitySlots#EVERY}) every {@code TYPE_CONS}, {@code TYPE_CELL} (a general
+ * array or a hash table), {@code TYPE_CLOSURE} and {@code TYPE_INSTANCE} carries a
+ * trailing {@code (mut i32)} slot, {@code 0} until the object is first keyed. This
  * function reads the slot and, on {@code 0}, assigns the next value of a module-wide
  * sequence global mixed through murmur3's {@code fmix32} -- a bijection on i32, so a
  * sequence value of 1 or more never mixes to the unassigned {@code 0}, and consecutive
@@ -31,8 +31,11 @@ import am.ik.wasm.WasmWriter;
  * to {@code _hash}'s constant 0.
  *
  * <p>
- * A module with no identity table has no slot to read and carries the stub: nothing calls
- * it, and the fixed function index stays where every other index expects it.
+ * A module that makes no such table and asks for the numbers of its Java objects
+ * ({@link IdentitySlots#OBJECTS}) keeps those in the slot, and the body at the index
+ * answers them ({@link #buildNumbers}). Every other module has no slot to read and
+ * carries the stub: nothing calls it, and the fixed function index stays where every
+ * other index expects it.
  */
 final class WasmIdentityHashRuntimeBuilder {
 
@@ -137,6 +140,119 @@ final class WasmIdentityHashRuntimeBuilder {
 		w.write(Instruction.END); // end cons if
 		w.write(Instruction.END); // end function
 		return body.toByteArray();
+	}
+
+	// The sequence of java.lisp's %java-identity-number, which a program asking for its
+	// objects' numbers prints and orders by: n * SEQUENCE_BY + SEQUENCE_ON modulo 2^31,
+	// from 0. Its period is 2^31, so no number is given twice and none is the unassigned
+	// 0 before the last.
+	private static final int SEQUENCE_BY = 1103515245;
+
+	private static final int SEQUENCE_ON = 12345;
+
+	/**
+	 * The body of a module that keeps the numbers of its Java objects in the slot
+	 * ({@code %identity-slot}) and places nothing by it: the number a cell, a closure or
+	 * an instance keeps, the next of the sequence kept there first where it keeps none;
+	 * that next one for nil, for an object with no slot whose number is kept beside it;
+	 * -1 for such an object.
+	 * @param seqGlobalIndex the {@code (mut i32)} global holding the last number given
+	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index, or -1 when the module has
+	 * no instances
+	 * @return the function body
+	 */
+	static byte[] buildNumbers(int seqGlobalIndex, int instanceTypeIndex) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		final int number = 1, next = 2;
+		w.write(1); // 1 local group
+		w.write(2); // the number answered and the next of the sequence
+		w.write(Type.I32);
+		w.write(Instruction.GET_GLOBAL);
+		w.writeUnsignedLeb128(seqGlobalIndex);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(SEQUENCE_BY);
+		w.write(Instruction.I32_MUL);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(SEQUENCE_ON);
+		w.write(Instruction.I32_ADD);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(Integer.MAX_VALUE);
+		w.write(Instruction.I32_AND);
+		set(w, next);
+		emitSlotNumber(w, WasmLispCompiler.TYPE_CELL, CELL_HASH_FIELD, number, next);
+		w.write(Instruction.ELSE);
+		emitSlotNumber(w, WasmLispCompiler.TYPE_CLOSURE, CLOSURE_HASH_FIELD, number, next);
+		w.write(Instruction.ELSE);
+		if (instanceTypeIndex >= 0) {
+			emitSlotNumber(w, instanceTypeIndex, INSTANCE_HASH_FIELD, number, next);
+			w.write(Instruction.ELSE);
+		}
+		// no slot: -1, and the next number for nil
+		get(w, next);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(-1);
+		get(w, 0);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.SELECT);
+		set(w, number);
+		if (instanceTypeIndex >= 0) {
+			w.write(Instruction.END); // end instance if
+		}
+		w.write(Instruction.END); // end closure if
+		w.write(Instruction.END); // end cell if
+		// given now: the sequence goes on from it
+		get(w, number);
+		get(w, next);
+		w.write(Instruction.I32_EQ);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		get(w, next);
+		w.write(Instruction.SET_GLOBAL);
+		w.writeUnsignedLeb128(seqGlobalIndex);
+		w.write(Instruction.END);
+		get(w, number);
+		w.write(Instruction.END); // end function
+		return body.toByteArray();
+	}
+
+	// if (object is of the type) { number = its slot; if (number == 0) { number = next;
+	// its slot = number } } -- the if left open for its else
+	private static void emitSlotNumber(WasmWriter w, int typeIndex, int field, int number, int next) {
+		refTest(w, typeIndex);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		refCast(w, typeIndex);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(typeIndex);
+		w.writeUnsignedLeb128(field);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(number);
+		w.write(Instruction.I32_EQZ);
+		w.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+		refCast(w, typeIndex);
+		get(w, next);
+		w.write(Instruction.TEE_LOCAL);
+		w.writeUnsignedLeb128(number);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_SET);
+		w.writeUnsignedLeb128(typeIndex);
+		w.writeUnsignedLeb128(field);
+		w.write(Instruction.END);
+	}
+
+	private static void get(WasmWriter w, int local) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	private static void set(WasmWriter w, int local) {
+		w.write(Instruction.SET_LOCAL);
+		w.writeUnsignedLeb128(local);
+	}
+
+	// the object (local 0) as the given struct type
+	private static void refCast(WasmWriter w, int typeIndex) {
+		get(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(typeIndex);
 	}
 
 	// i32 = 1 when the key (local 0) is of the given struct type.

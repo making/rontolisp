@@ -40284,6 +40284,17 @@ public final class LispMacroExpander {
 		return false;
 	}
 
+	/**
+	 * Whether the program asks for the number an object keeps in its identity-hash slot,
+	 * {@code %identity-slot}. The wasm gate of the slot of a program that hashes nothing
+	 * by identity ({@link #programHashesByIdentity}).
+	 * @param forms the program to scan
+	 * @return whether an object of this program is asked for its slot
+	 */
+	public static boolean programAsksIdentitySlots(List<LispVal> forms) {
+		return forms.stream().anyMatch(form -> calls(form, LispNames.IDENTITY_SLOT));
+	}
+
 	private static boolean callsIdentityHash(LispVal form) {
 		while (form instanceof LispCons cons) {
 			if (cons.car() instanceof LispSymbol head && LispNames.IDENTITY_HASH.equals(head.name())) {

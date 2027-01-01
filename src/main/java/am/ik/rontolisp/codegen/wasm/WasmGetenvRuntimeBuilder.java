@@ -48,10 +48,10 @@ final class WasmGetenvRuntimeBuilder {
 	 * The helper's body.
 	 * @param listing whether a NIL name answers the whole environment (the program
 	 * references {@code %host-environ})
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the encoded function body
 	 */
-	static byte[] build(boolean listing, boolean identityHash) {
+	static byte[] build(boolean listing, IdentitySlots identityHash) {
 		final ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		final WasmWriter w = new WasmWriter(body);
 

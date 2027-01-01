@@ -133,6 +133,7 @@ class SourceLanguageSeamTest {
 			Map.entry("am.ik.rontolisp.macro.EvalMacroRows", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.macro.FormatRenderer", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.macro.GenericFunctions", SHIPPED_SOURCE),
+			Map.entry("am.ik.rontolisp.macro.JavaIdentitySlots", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.macro.LispMacroExpander", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.macro.MopProtocol", SHIPPED_SOURCE),
 			Map.entry("am.ik.rontolisp.macro.SlotProtocol", SHIPPED_SOURCE));

@@ -56,11 +56,11 @@ class WasmDispatchPagingTest {
 		// the tree shaker cannot read one as an address into the string blob.
 		WasmLispCompiler.StringTable st = new WasmLispCompiler.StringTable(0, false, false);
 		byte[] one = WasmRuntimeBuilder.buildDispatchBody(1, List.of(), lambdas(417, java.util.Set.of(416)), 0, st,
-				false, 0, false);
+				false, 0, IdentitySlots.NONE);
 		byte[] two = WasmRuntimeBuilder.buildDispatchBody(1, List.of(), lambdas(417, java.util.Set.of(100, 416)), 0, st,
-				false, 0, false);
+				false, 0, IdentitySlots.NONE);
 		byte[] dense = WasmRuntimeBuilder.buildDispatchBody(1, List.of(),
-				lambdas(6, java.util.Set.of(0, 1, 2, 3, 4, 5)), 0, st, false, 0, false);
+				lambdas(6, java.util.Set.of(0, 1, 2, 3, 4, 5)), 0, st, false, 0, IdentitySlots.NONE);
 		// 42 live ids in four 256-id pages of 2,000: the page digit selects a page and
 		// the page's own selector the case, where a table would spend a label on each of
 		// the 2,000 ids and a chain some 7 bytes on each live one (a Java program's
@@ -70,7 +70,7 @@ class WasmDispatchPagingTest {
 			clustered.add(id);
 		}
 		byte[] wide = WasmRuntimeBuilder.buildDispatchBody(1, List.of(), lambdas(2000, clustered), 0, st, false, 0,
-				false);
+				IdentitySlots.NONE);
 
 		// i64.extend_i32_u; i64.const 416; i64.sub; i32.wrap_i64; br_table 1
 		assertThat(indexOf(one, new byte[] { (byte) 0xAD, 0x42, (byte) 0xA0, 0x03, 0x7D, (byte) 0xA7, 0x0E, 1 }))
@@ -120,10 +120,10 @@ class WasmDispatchPagingTest {
 			all.add(id);
 		}
 		WasmLispCompiler.StringTable st = new WasmLispCompiler.StringTable(0, false, false);
-		WasmRuntimeBuilder.ArityReport report = new WasmRuntimeBuilder.ArityReport(st, 0, 0, 8, 0, false,
+		WasmRuntimeBuilder.ArityReport report = new WasmRuntimeBuilder.ArityReport(st, 0, 0, 8, 0, IdentitySlots.NONE,
 				new java.util.TreeMap<>(), new java.util.TreeMap<>(), new java.util.TreeMap<>(), 4242, false);
 		WasmRuntimeBuilder.DispatchFunctions routed = WasmRuntimeBuilder.buildDispatch(1, List.of(), lambdas(513, all),
-				0, st, false, false, 0, true, null, 1_000_000, report, 77, false, null, false, -1, null,
+				0, st, false, false, 0, true, null, 1_000_000, report, 77, false, null, IdentitySlots.NONE, -1, null,
 				new java.util.TreeSet<>(java.util.Set.of(1)), -1);
 		assertThat(routed.pages()).as("routed, flat").isEmpty();
 		assertThat(indexOf(routed.body(), returnCall(WasmLispCompiler.FUNC_DISPATCH_BASE + 1)))
@@ -166,7 +166,7 @@ class WasmDispatchPagingTest {
 			java.util.Set<Integer> ids, boolean spread, boolean usesEval, WasmLispCompiler.StringTable st,
 			WasmRuntimeBuilder.ArityReport report) {
 		return WasmRuntimeBuilder.buildDispatch(arity, List.of(), lambdas, 0, st, usesEval, false, 0, spread, ids,
-				1_000_000, report, 77, false, null, false, -1, null,
+				1_000_000, report, 77, false, null, IdentitySlots.NONE, -1, null,
 				new java.util.TreeSet<>(java.util.Set.of(0, 1, 2, 3)), -1, true, true, WasmValueNumbers.FUNC_IDS);
 	}
 
@@ -197,7 +197,7 @@ class WasmDispatchPagingTest {
 		}
 		return WasmRuntimeBuilder.buildDispatch(1, List.of(), lambdas(count, all), 0,
 				new WasmLispCompiler.StringTable(0, false, false), false, false, 0, spread, null, 1_000_000, null, -1,
-				false, null, false, -1);
+				false, null, IdentitySlots.NONE, -1);
 	}
 
 	// The arity-1 ladder over count lambdas of one parameter and, behind them, some of a
@@ -210,7 +210,7 @@ class WasmDispatchPagingTest {
 		}
 		return WasmRuntimeBuilder.buildDispatch(1, List.of(), lambdas, 0,
 				new WasmLispCompiler.StringTable(0, false, false), false, false, 0, false, null, 1_000_000, null, -1,
-				false, null, false, -1, null, null, -1, true);
+				false, null, IdentitySlots.NONE, -1, null, null, -1, true);
 	}
 
 	// count lambdas, funcIds 0..count-1; those in arityOne take one parameter, the rest
@@ -241,7 +241,7 @@ class WasmDispatchPagingTest {
 				false, List.of(), List.of(), 0);
 		assertTimeoutPreemptively(Duration.ofSeconds(30),
 				() -> assertThatThrownBy(() -> WasmRuntimeBuilder.buildDispatchBody(1, List.of(), List.of(corrupt), 0,
-						new WasmLispCompiler.StringTable(0, false, false), false, 0, false))
+						new WasmLispCompiler.StringTable(0, false, false), false, 0, IdentitySlots.NONE))
 					.isInstanceOf(IllegalStateException.class)
 					.hasMessageContaining(String.valueOf(1 << 24))
 					.hasMessageContaining("outside [0, 1)"));
