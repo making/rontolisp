@@ -23952,11 +23952,26 @@ cases:
       (print (itb-countdown 4))
       ;; A prog's tags in a lambda are tags, not variables it captures.
       (print (funcall (lambda () (prog () (go itb-end) itb-done (return 1) itb-end (go itb-done)))))
+      ;; The tags are read off the body as written: what a macro's call expands to is a
+      ;; statement, a symbol or an integer too.
+      (defmacro itb-out () 'itb-out)
+      (defmacro itb-ten () 10)
+      (print (let ((x 0))
+               (tagbody
+                (tagbody (go itb-out) (itb-out) (incf x))
+                (dolist (i '(1 2)) (go itb-out) (itb-out) (incf x i))
+                (macrolet ((itb-here () 'itb-out)) (prog () (go itb-out) (itb-here) (incf x)))
+                itb-out
+                (tagbody (go 10) (itb-ten) (incf x))
+                10)
+               (symbol-macrolet ((itb-out (incf x))) (tagbody (itb-out) (itb-out)))
+               x))
     expected: |
       OK
       3
       (4 3 2 1)
       1
+      2
   - name: catch-throw
     sbcl: 'extension: the rontolisp package'
     source: |

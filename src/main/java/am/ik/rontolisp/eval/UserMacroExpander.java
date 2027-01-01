@@ -13,6 +13,7 @@ import java.util.function.Predicate;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
@@ -3637,8 +3638,46 @@ public final class UserMacroExpander {
 				ahead.leaveBinder();
 			}
 		}
+		if (walked != cons && holdsTags(cons)) {
+			walked = withStatementsKept(cons, walked);
+		}
 		// A store left beside a place is no rewrite of the text around it.
 		return stores.count() == left ? walked : SourceProvenance.inherit(cons, walked);
+	}
+
+	/** Whether the body of the form is a {@code tagbody}'s. */
+	private static boolean holdsTags(LispCons form) {
+		return form.car() instanceof LispSymbol operator && switch (operator.name()) {
+			case LispNames.TAGBODY, LispNames.PROG, LispNames.PROG_STAR, LispNames.DO, LispNames.DO_STAR,
+					LispNames.DOLIST, LispNames.DOTIMES, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
+					LispNames.DO_ALL_SYMBOLS ->
+				true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * The walked form with each statement still one. Which elements of a {@code tagbody}
+	 * are tags is read off the form as written (CLHS tagbody): an atom a macro answered
+	 * in the place of its call is evaluated, and no tag of its name.
+	 * @param form the form as written, whose body holds tags
+	 * @param walked what its walk made of it
+	 * @return the walked form
+	 */
+	private static LispVal withStatementsKept(LispCons form, LispVal walked) {
+		if (!(walked instanceof LispCons cons) || cons.properLength() != form.properLength()) {
+			return walked;
+		}
+		List<LispVal> written = form.toList();
+		List<LispVal> parts = cons.toList();
+		List<LispVal> kept = new ArrayList<>(parts);
+		for (int i = 1; i < parts.size(); i++) {
+			if (written.get(i) instanceof LispCons
+					&& (parts.get(i) instanceof LispSymbol || parts.get(i) instanceof LispInteger)) {
+				kept.set(i, properList(List.of(new LispSymbol(LispNames.PROGN), parts.get(i))));
+			}
+		}
+		return kept.equals(parts) ? walked : LispCons.rebuiltList(cons, kept);
 	}
 
 	/**
