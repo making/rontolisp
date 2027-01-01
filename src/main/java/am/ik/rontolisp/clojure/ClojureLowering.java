@@ -7001,6 +7001,9 @@ public final class ClojureLowering {
 		}
 	}
 
+	/** The worker answering a core name's program-wide value ({@link #sharedValue}). */
+	static final String SHARED_VALUE = "RONTOLISP::%CLOJURE-SHARED-VALUE";
+
 	/**
 	 * The program-wide value of a core name whose value is site-independent (a predicate,
 	 * {@code not}, {@code boolean}): one call to the
@@ -7023,7 +7026,7 @@ public final class ClojureLowering {
 	 * @return the shared-value call
 	 */
 	LispVal sharedValue(String name, LispVal lambda) {
-		return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-SHARED-VALUE"), LispString.literal(name),
+		return ClojureLowerUtil.list(new LispSymbol(SHARED_VALUE), LispString.literal(name),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(), lambda));
 	}
 
@@ -7125,7 +7128,7 @@ public final class ClojureLowering {
 		if (items == null || items.isEmpty() || !(items.get(0) instanceof LispSymbol head)) {
 			return false;
 		}
-		return head.name().equals("RONTOLISP::%CLOJURE-SHARED-VALUE") || head.name().equalsIgnoreCase("function");
+		return head.name().equals(SHARED_VALUE) || head.name().equalsIgnoreCase("function");
 	}
 
 	/**

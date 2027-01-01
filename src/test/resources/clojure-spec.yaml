@@ -2426,7 +2426,9 @@ cases:
     # defmulti is a method table plus a dispatcher defun; defmethod stores,
     # remove-method drops, get-method reads (past a miss, the default's method,
     # like the oracle's MultiFn.getMethod), and a miss falls back to the
-    # default dispatch value (:default without an option) or signals.
+    # default dispatch value (:default without an option) or signals. What the
+    # dispatch expression answers is taken once, where the defmulti runs, so a later
+    # root of a name it reads dispatches nothing (clj 1.12.6).
     source: |
       (defmulti m05 :shape)
       (defmethod m05 :circle [m] 1)
@@ -2446,6 +2448,20 @@ cases:
       (remove-method m05 :circle)
       (println (= (get-method m05 :circle) (get-method m05 :default)))
       (println (m05 {:shape :circle}))
+      (defmulti m05d (let [n (atom 0)] (fn [_] (swap! n inc))))
+      (defmethod m05d 1 [_] :one)
+      (defmethod m05d 2 [_] :two)
+      (println (m05d 0) (m05d 0))
+      (def m05-by :shape)
+      (defmulti m05e m05-by)
+      (defmethod m05e :circle [_] :by-shape)
+      (defmethod m05e :default [_] :default)
+      (def m05-by :other)
+      (defn m05-of [m] (:shape m))
+      (defmulti m05f m05-of)
+      (defmethod m05f :circle [_] :by-shape)
+      (defmethod m05f :default [_] :default)
+      (println (m05e {:shape :circle}) (with-redefs [m05-of :other] (m05f {:shape :circle})))
     expected: |
       1
       2
@@ -2456,6 +2472,8 @@ cases:
       1
       true
       0
+      :one :two
+      :by-shape :by-shape
   - name: defmethod-takes-every-fn-shape
     # Oracle clj 1.12.6.1673: defmethod's tail is fn's, so several arities, a name
     # before them (visible in the body for recursion) and a & rest arity beside a
@@ -2835,6 +2853,11 @@ cases:
       (println (by-class :nil))
       (println ((get-method both nil) nil))
       (println ((get-method both :nil) :nil))
+      (defmulti in-vector (fn [x] [x [(class x)]]))
+      (defmethod in-vector [nil [nil]] [_] "was-nil")
+      (defmethod in-vector [:nil [clojure.lang.Keyword]] [_] "was-kw")
+      (defmethod in-vector :default [_] "dflt")
+      (println (in-vector nil) (in-vector :nil) (in-vector 1))
     expected: |
       was-nil
       dflt
@@ -2845,6 +2868,7 @@ cases:
       dflt
       was-nil
       was-kw
+      was-nil was-kw dflt
   - name: wrapped-class-dispatch-still-hits-the-nil-method
     # A `class` call wrapped in another function answers nil itself for nil (like
     # the bare dispatch and the oracle), so the nil method answers it while a
@@ -2853,11 +2877,6 @@ cases:
     # 1.12.6.1673.
     source: |
       (defmulti inline-class-mm (fn [x] (class x)))
-      (defmulti in-vector (fn [x] [x [(class x)]]))
-      (defmethod in-vector [nil [nil]] [_] "was-nil")
-      (defmethod in-vector [:nil [clojure.lang.Keyword]] [_] "was-kw")
-      (defmethod in-vector :default [_] "dflt")
-      (println (in-vector nil) (in-vector :nil) (in-vector 1))
       (defmethod inline-class-mm nil [_] "was-nil")
       (defmethod inline-class-mm :default [x] "dflt")
       (println (inline-class-mm nil))
@@ -2868,7 +2887,6 @@ cases:
       (defmethod inline-kw-mm :default [x] "dflt")
       (println (inline-kw-mm nil))
       (println (inline-kw-mm :foo))
-      was-nil was-kw dflt
       (println (inline-kw-mm :nil))
       (println (inline-kw-mm "a"))
     expected: |
@@ -10415,6 +10433,9 @@ cases:
       (println (clojure.string/replace "abc" #"b" {"b" "X"}) (let [r {"b" "Y"}] (clojure.string/replace "abc" #"b" r)))
       (let [g inc h ifn-s xf (map inc)] (println (map g [1]) (map h [1 2]) (update {:a 1} :a g) (into [] xf [1 2]) (transduce xf + [1 2])))
       (println (apply map [ifn-s [1 2]]) (apply filter [ifn-s [1 2 3]]) (apply mapv [ifn-m [1]]) (apply transduce [(map ifn-m) conj [1]]))
+      (let [n (atom 0)] (println (map #{(swap! n inc) 3} [1 2 3]) (map {(swap! n inc) :two} [2 3]) (map [(swap! n inc)] [0 0]) @n))
+      (def ^:dynamic *ifn-x* 0)
+      (println (binding [*ifn-x* 1] (map #{*ifn-x*} [0 1])))
     expected: |
       (1 nil 3) (:one :two) (1 nil) (:one :two) (1 nil)
       (1 3) [1] [:two] (7 8) (1 :one)
@@ -10425,6 +10446,8 @@ cases:
       aXc aYc
       (2) (1 nil) {:a 2} [2 3] 5
       (1 nil) (1 3) [:one] [:one]
+      (1 nil 3) (:two nil) (3 3) 3
+      (nil 1)
   - name: a-symbol-as-a-function-looks-itself-up-like-a-keyword
     # Oracle clj 1.12.6.1673 prints the same. A symbol is an IFn: a set answers
     # the member, a map/sorted map the value, anything else the default; in call
@@ -10433,9 +10456,6 @@ cases:
       (println ('a {'a 1}) ('a {'b 1}) ('a {'b 1} :d) ('a #{'a}) ('a #{'b}) ('a #{'b} :d) ('a [1]) ('a nil) ('a 1) ('a "s") ('a '(a)))
       (println (map 'a [{'a 2} {'b 3}]) (apply 'a [{'a 1}]) (let [f 'a] (f {'a 9})) (filter 'a [{'a 1} {}]))
       (println ('a (sorted-map 'a 1)) ('a (sorted-set 'a)) ('a {'a false}) ('a/b {'a/b 3}) ('a {'a/b 3}) ('a {'a nil} :d))
-      (let [n (atom 0)] (println (map #{(swap! n inc) 3} [1 2 3]) (map {(swap! n inc) :two} [2 3]) (map [(swap! n inc)] [0 0]) @n))
-      (def ^:dynamic *ifn-x* 0)
-      (println (binding [*ifn-x* 1] (map #{*ifn-x*} [0 1])))
       (def sy-a 'a)
       (defn sy-call [f m] (f m))
       (println (sy-a {'a 5}) ((first '[a b]) {'a 6}) (some 'a [{'b 1} {'a 2}]) (sy-call 'a {'a 7}) (ifn? 'a))
@@ -10446,8 +10466,6 @@ cases:
       5 6 2 7 true
   - name: a-record-is-no-function
     # Oracle clj 1.12.6.1673 prints the same: a record is no IFn, so calling one
-      (1 nil 3) (:two nil) (3 3) 3
-      (nil 1)
     # (directly, through a local or a seq worker) throws; a keyword reads it.
     source: |
       (defrecord NfR [a])
