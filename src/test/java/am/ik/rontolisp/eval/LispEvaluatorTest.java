@@ -22232,10 +22232,15 @@ class LispEvaluatorTest {
 				      (typep 1.5 (find-class 'real))
 				      (typep '(1) (find-class 'list))
 				      (subtypep 'vector (find-class 'array))
-				      (subtypep (find-class 'vector) 'array))
+				      (subtypep (find-class 'vector) 'array)
+				      (make-sequence (find-class 'list) 2 :initial-element 0)
+				      (coerce '(1 2) (find-class 'vector))
+				      (concatenate (find-class 'bit-vector) '(1) #*01)
+				      (map (find-class 'vector) #'1+ '(1 2))
+				      (merge (find-class 'list) (list 1 3) (list 2) #'<))
 				""").print())
 			.isEqualTo("((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS)"
-					+ " T T NIL T T T T T)");
+					+ " T T NIL T T T T T (0 0) #(1 2) #*101 #(2 3) (1 2 3))");
 	}
 
 	@Test

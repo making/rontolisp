@@ -47,6 +47,6 @@ public final class SubtypepFixture {
 
 	/** What {@link #PROGRAM} prints. */
 	public static final String EXPECTED = String.join("\n", "(1 0 1 0 1 ? ?)", "(1 0 1 0 ? 1)", "(1 0 1 1)",
-			"(1 0 1 1 0)", "(1 0 ? 1 ? 1)", "(1 0 1 0)", "(1 1 1 1)", "(T T)");
+			"(1 0 1 1 0)", "(1 0 1 1 ? 1)", "(1 0 1 0)", "(1 1 1 1)", "(T T)");
 
 }

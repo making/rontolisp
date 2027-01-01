@@ -33954,7 +33954,7 @@ cases:
       ;; Pairs the rules do not decide, whose truth is either.
       (print (list (scu '(integer 2 99) '(or (integer 0 1) (integer 100 200))) (scu 'rational '(or integer float))
                    (scu '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol)) (scu '(and) 'number)
-                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 2) 'integer)
+                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 3) '(satisfies oddp))
                    (scu '(rational 5 5) 'integer) (scu '(integer 4611686018427387904) 'bignum)))
     expected: |
       (? 1 ? ? ? ? 1 1 1 ? 0)
@@ -40950,6 +40950,14 @@ cases:
       (sty ((member :a) (member :a :b)) ((eql :a) (member :a :b)) ((member :a :b) (eql :a)) ((member 1 2) (member 2 1 3))
            ((eql 1) (eql 1)) ((member :a) sty-keys) (sty-keys (member :a :b :c :d))
            ((member :d) sty-keys) (sty-keys (member :a :b)))
+      ;; A type of another kind holds it when it holds each element; a type of finitely many
+      ;; objects is in it when each of them is.
+      (sty ((member 1 2) integer) ((member 1 2) (integer 0 1)) ((member 1 a) (or symbol integer)) ((member 1 a) integer)
+           ((member 1 1/2) rational) ((member 1 1/2) (rational 0 1/2)) ((eql #\a) character) ((eql #\a) standard-char)
+           (sty-keys keyword) ((member a 1) keyword) ((member 1 2) (not symbol)) ((member a 1) (not integer))
+           ((member 1 2) (not (member 3))) ((member) nil) ((member 1) nil) ((eql nil) sequence))
+      (sty (null (member t nil)) (boolean (member t nil)) (boolean (member nil)) ((integer 1 3) (member 1 2 3))
+           ((integer 1 3) (member 1 3)) (bit (member 0 1)) (integer (member 1 2)) (symbol (member a)) (null (or (eql nil) cons)))
       (sty (sty-num number) ((or float integer) sty-num) (rational (or ratio integer))
            ((and integer ratio) number) (fixnum (and integer real)) (fixnum (and integer string)) (fixnum (and)) ((or) integer)
            ((vector t 3) (or array hash-table)) ((not number) (not integer)) ((not integer) (not number))
@@ -40973,6 +40981,8 @@ cases:
       (1 0 1 0 1 1 1 1 1 0 0)
       (1 0 1 0 1 1 0 0 0)
       (1 1 0 1 1 1 1 0 0)
+      (1 0 1 0 1 0 1 1 1 0 1 0 1 1 0 1)
+      (1 1 0 1 0 1 0 0 1)
       (1 1 1 1 1 0 1 1 1 1 0 1 1 1 1 1 0 1)
       (1 1 0 1 1 1 1 1 1 1)
   - name: type-specifier-of-a-declaration-is-no-macro-call
@@ -47621,6 +47631,13 @@ standalone:
       (el-line (make-sequence '(array bit 1) 3))
       ;; an alias of another type is that type too
       (el-line (list (= 1 (coerce 1 'el-real)) (= 1 (el-coerce 'el-real 1))))
+      ;; a class object is the type of its name
+      (dolist (name '(list vector bit-vector))
+        (let ((class (find-class name)))
+          (el-line (el-same (list (coerce (vector 1 0) class) (el-coerce class '(1 0)) (concatenate class '(1) #(0)) (el-join class '(1) #(0))
+                                  (map class #'identity '(1 0)) (el-map class #'identity '(1 0)) (merge class (list 1) (list 0) (constantly nil))
+                                  (el-merge class (list 1) (list 0)) (replace (make-sequence class 2 :initial-element 0) '(1))
+                                  (replace (el-make class 2) '(1 0)))))))
       ;; make-array, typep and subtypep read the element type alike, whether the type is
       ;; literal or computed
       (defun el-array (element) (make-array 2 :element-type element))
@@ -47666,6 +47683,9 @@ standalone:
       (3 (EQL 2))
       (#*000 BIT)
       (T T)
+      (1 0)
+      (#(1 0) T)
+      (#*10 BIT)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)

@@ -39549,22 +39549,17 @@ public final class LispMacroExpander {
 			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, rare));
 			out.add(runtimeTypepCompoundDefun(deftypes.namesElementType(), compoundTypeParts(program)));
 			out.addAll(0, typepTagTableForms(closRegistry, rare));
-			if (resolvesDeftypes) {
-				// The user-deftype alias resolver the dispatch above normalizes its
-				// designator through, gated on the program registering one: without an
-				// alias the module must compile to the bytes it did before.
-				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes));
-			}
+			// The user-deftype alias resolver the dispatch above normalizes its
+			// designator through, gated on the program registering one: without an
+			// alias the module must compile to the bytes it did before.
+			addDeftypeResolver(out, deftypes, closRegistry,
+					readsSequenceTypesAtRunTime(census) || coercesToComputedType(out));
 		}
 		else if (readsSequenceTypesAtRunTime(census)) {
 			// The computed result type of a map or a make-sequence is read through the
 			// resolver alone, for the aliases of a sequence type.
-			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences();
-			if (!deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty()) {
-				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes));
-			}
+			addDeftypeResolver(out, narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences(),
+					closRegistry, true);
 		}
 		if (elementTypeResolver != null) {
 			// The element-type alias resolver, complete now that the walk above has
@@ -60675,19 +60670,23 @@ public final class LispMacroExpander {
 
 	// The type a (quote TYPE) result type finally names.
 	private static LispVal literalSequenceType(LispVal quoted, @Nullable ClosRegistry registry) {
-		LispVal type = ((LispCons) ((LispCons) quoted).cdr()).car();
-		return registry == null ? type : followDeftypeHops(type, registry);
+		return followedType(((LispCons) ((LispCons) quoted).cdr()).car(), registry);
+	}
+
+	// A deftype's expansion, a class object's name, any other type itself.
+	private static LispVal followedType(LispVal type, @Nullable ClosRegistry registry) {
+		return registry == null ? type : followDeftypeHops(classMetaobjectDesignator(type, registry), registry);
 	}
 
 	/**
 	 * What a type names: a {@code deftype} followed to its expansion, and so a vector's
-	 * element type.
+	 * element type; a class object its class.
 	 * @param type the type
 	 * @param registry the registry holding the {@code deftype} expansions, or null
-	 * @return the type spelled out, {@code type} itself where it names no {@code deftype}
+	 * @return the type spelled out, {@code type} itself where it names neither
 	 */
 	public static LispVal sequenceTypeNamed(LispVal type, @Nullable ClosRegistry registry) {
-		LispVal named = registry == null ? type : followDeftypeHops(type, registry);
+		LispVal named = followedType(type, registry);
 		LispVal elementType = LispNames.packedVectorElementType(named);
 		LispVal spelled = resolveElementTypeAlias(elementType, registry);
 		if (spelled == null || spelled == elementType
@@ -62515,16 +62514,24 @@ public final class LispMacroExpander {
 		if (!(sub instanceof LispCons) && !(sup instanceof LispCons)) {
 			return namedSubtyping(sub, sup, closRegistry);
 		}
-		if (isEnumeration(subHead) && isEnumeration(superHead)) {
-			List<LispVal> members = typeArguments(sup);
-			return Subtyping.of(typeArguments(sub).stream()
-				.allMatch(element -> members.stream().anyMatch(member -> LispEquality.eql(element, member))));
+		if (isEnumeration(subHead)) {
+			return Subtyping.ofEvery(typeArguments(sub), value -> typeOfValue(value, sup, closRegistry));
+		}
+		if (sub instanceof LispSymbol name && ENUMERATED_TYPES.get(name.standardTypeName()) instanceof LispVal values
+				&& (isEnumeration(superHead) || LispNames.OR.equals(superHead) || LispNames.NOT.equals(superHead))) {
+			return subtyping(values, sup, closRegistry);
 		}
 		if (LispNames.NOT.equals(subHead) && LispNames.NOT.equals(superHead)) {
 			return subtyping(typeArgument(sup, 0, LispNil.INSTANCE), typeArgument(sub, 0, LispNil.INSTANCE),
 					closRegistry);
 		}
 		RealTypeRange subRange = RealTypeRange.of(sub);
+		if (isEnumeration(superHead) && (subRange != null || !(sub instanceof LispCons))) {
+			// No list holds every value of a type with a name, unless it is a small one.
+			return subRange != null ? subRange.among(typeArguments(sup))
+					: sub instanceof LispSymbol name && "STANDARD-CHAR".equals(name.standardTypeName())
+							? Subtyping.UNKNOWN : namedSubtyping(sub, LispNil.INSTANCE, closRegistry);
+		}
 		RealTypeRange superRange = subRange == null ? null : RealTypeRange.of(sup);
 		if (subRange != null && superRange != null) {
 			return subRange.within(superRange);
@@ -62609,6 +62616,50 @@ public final class LispMacroExpander {
 
 	private static boolean isEnumeration(@Nullable String head) {
 		return LispNames.MEMBER.equals(head) || LispNames.EQL.equals(head);
+	}
+
+	/** The named types of one value and of two, as the enumerations they are. */
+	private static final java.util.Map<String, LispVal> ENUMERATED_TYPES = java.util.Map.of("NULL",
+			listToCons(List.of(new LispSymbol(LispNames.EQL), LispNil.INSTANCE)), "BOOLEAN",
+			listToCons(List.of(new LispSymbol(LispNames.MEMBER), LispNil.INSTANCE, LispTrue.INSTANCE)));
+
+	/**
+	 * Whether a value an enumeration lists is of a type, by the least type that holds it,
+	 * the twin of {@code %subtypep-value}. One value is in a union when it is in a part,
+	 * and in a complement when it is not in the type.
+	 */
+	private static Subtyping typeOfValue(LispVal value, LispVal type, ClosRegistry closRegistry) {
+		LispVal only = listToCons(List.of(new LispSymbol(LispNames.EQL), value));
+		String head = compoundTypeHead(type);
+		if (isEnumeration(head)) {
+			return Subtyping.of(typeArguments(type).stream().anyMatch(element -> LispEquality.eql(value, element)));
+		}
+		if (LispNames.OR.equals(head)) {
+			return typeArguments(type).stream()
+				.map(part -> subtyping(only, part, closRegistry))
+				.reduce(Subtyping.NO, Subtyping::or);
+		}
+		if (LispNames.NOT.equals(head)) {
+			return subtyping(only, typeArgument(type, 0, LispNil.INSTANCE), closRegistry).complement();
+		}
+		RealTypeRange range = value instanceof LispRatio || value instanceof LispDouble ? RealTypeRange.of(type) : null;
+		if (range != null) {
+			return Subtyping.of(range.holds(value));
+		}
+		LispVal least = switch (value) {
+			case LispInteger small -> listToCons(List.of(new LispSymbol("INTEGER"), small, small));
+			case LispBigInteger big -> listToCons(List.of(new LispSymbol("INTEGER"), big, big));
+			case LispRatio ratio -> new LispSymbol("RATIO");
+			case LispDouble real -> new LispSymbol("FLOAT");
+			case LispNil nil -> new LispSymbol("NULL");
+			case LispTrue t -> new LispSymbol("BOOLEAN");
+			case LispSymbol symbol -> new LispSymbol(symbol.isKeyword() ? "KEYWORD" : "SYMBOL");
+			case LispChar character ->
+				new LispSymbol(eqlLiteralHasType(character, "STANDARD-CHAR") ? "STANDARD-CHAR" : "CHARACTER");
+			default -> null;
+		};
+		return least != null ? subtyping(least, type, closRegistry)
+				: type instanceof LispNil ? Subtyping.NO : Subtyping.UNKNOWN;
 	}
 
 	/** What follows the head of a compound specifier. */
@@ -63118,7 +63169,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the {@code %deftype-alias-table%} data-table forms backing
-	 * {@link #deftypeAliasDefun}: each entry maps the name of one registered
+	 * {@link #addDeftypeResolver}: each entry maps the name of one registered
 	 * {@code deftype} to the specifier it expands to. Pure quoted data, emitted through
 	 * {@link #chunkedTableForms}.
 	 */
@@ -63226,15 +63277,46 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the shared {@code (defun %deftype-alias (x) ...)} the compile paths route a
-	 * runtime {@code typep} designator through before the dispatch: a scan of the
+	 * Adds {@code %deftype-alias} and its table to a program that has a use of them: a
+	 * {@code deftype} whose name its run time can hold, or a sequence type it reads there
+	 * that can be a class object.
+	 * @param out the program's forms
+	 * @param deftypes the deftypes
+	 * @param closRegistry the class registry
+	 * @param readsSequenceTypes whether the program makes or converts to a sequence of a
+	 * type it computes
+	 */
+	private static void addDeftypeResolver(List<LispVal> out, RuntimeDeftypeTable deftypes, ClosRegistry closRegistry,
+			boolean readsSequenceTypes) {
+		boolean aliases = !deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty();
+		LispSymbol x = new LispSymbol("%dta_x");
+		LispVal classNames = readsSequenceTypes ? metaobjectNameNormalization(x, closRegistry) : null;
+		if (!aliases && classNames == null) {
+			return;
+		}
+		List<LispVal> defun = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.DEFUN),
+				new LispSymbol(LispNames.DEFTYPE_ALIAS_RUNTIME), listToCons(List.of(x))));
+		if (classNames != null) {
+			defun.add(classNames);
+		}
+		defun.add(aliases ? deftypeAliasScan(x, !deftypes.instances().isEmpty()) : x);
+		out.add(listToCons(defun));
+		if (aliases) {
+			out.addAll(0, deftypeAliasTableForms(deftypes));
+		}
+	}
+
+	/**
+	 * The body of the shared {@code (defun %deftype-alias (x) ...)} the compile paths
+	 * route a runtime {@code typep} designator through before the dispatch: a scan of the
 	 * {@code %deftype-alias-table%} data table answering the expansion of an alias name,
 	 * and the designator itself otherwise. One scan, whatever the alias count -- the
 	 * per-alias data lives in the table, so the defun's size is fixed.
-	 * @return the defun form
+	 * @param x the designator's variable
+	 * @param compoundKeys whether the table has compound specifiers
+	 * @return the scan
 	 */
-	private static LispVal deftypeAliasDefun(boolean compoundKeys) {
-		LispSymbol x = new LispSymbol("%dta_x");
+	private static LispVal deftypeAliasScan(LispSymbol x, boolean compoundKeys) {
 		LispSymbol entry = new LispSymbol("%dta_e");
 		// (dolist (e table x) (if (member x (car e)) (return (car (cdr e))) nil)); a
 		// table holding compound-specifier keys compares by equal.
@@ -63243,13 +63325,11 @@ public final class LispMacroExpander {
 						new LispSymbol(":TEST"),
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.EQUAL)))))
 				: mvCall(LispNames.MEMBER, x, mvCall(LispNames.CAR, entry));
-		LispVal scan = listToCons(List.of(new LispSymbol(LispNames.DOLIST),
+		return listToCons(List.of(new LispSymbol(LispNames.DOLIST),
 				listToCons(List.of(entry, new LispSymbol(LispNames.DEFTYPE_ALIAS_TABLE), x)),
 				makeIf(keyTest, listToCons(
 						List.of(new LispSymbol(LispNames.RETURN), mvCall(LispNames.CAR, mvCall(LispNames.CDR, entry)))),
 						LispNil.INSTANCE)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.DEFTYPE_ALIAS_RUNTIME),
-				listToCons(List.of(x)), scan));
 	}
 
 	/**
@@ -63394,6 +63474,8 @@ public final class LispMacroExpander {
 	 * <li>{@code subtypep-arrays}: {@link ArrayTypeShape}, as
 	 * {@code (element dimensions . simple)}.
 	 * <li>{@code subtypep-parts}: {@code (cons a b)} and {@code (complex a)}.
+	 * <li>{@code subtypep-members}: {@code (member ...)} and {@code (eql x)} against
+	 * another kind of type; with {@code subtypep-intervals} where one can list a number.
 	 * <li>{@code subtypep-deftypes}: a deftype that stands for a compound specifier. In a
 	 * program without, a name leads to no compound one, which is what
 	 * {@code WasmRefTypeFolder} has to see to drop {@code %subtypep-compound}.
@@ -63538,6 +63620,49 @@ public final class LispMacroExpander {
 			               (and (car %st-j) %st-hi (%subtypep-bound-in (list %st-lo) %st-f t)))
 			           :none)
 			          (t nil))))
+			#+(and subtypep-members subtypep-intervals)
+			(defun %subtypep-listed (%st-i %st-l)
+			  (let ((%st-lo (car (cdr %st-i))) (%st-hi (car (cdr (cdr %st-i)))))
+			    (cond ((not (and %st-lo %st-hi)) nil)
+			          ((eq (car %st-i) 'integer)
+			           (do ((%st-n %st-lo (+ %st-n 1)))
+			               ((> %st-n %st-hi) t)
+			             (if (member %st-n %st-l) nil (return nil))))
+			          ((eq (%subtypep-interval-in %st-i '(nil)) t) t)
+			          (t :none))))
+			#+subtypep-members
+			(defun %subtypep-value (%st-v %st-b)
+			  (let ((%st-k (if (consp %st-b) (car %st-b) nil)) (%st-y (if (consp %st-b) (cdr %st-b) nil))
+			        #+subtypep-intervals
+			        (%st-j (if (and (realp %st-v) (not (integerp %st-v))) (%subtypep-interval %st-b) nil))
+			        #+subtypep-intervals
+			        (%st-n (if (typep %st-v 'single-float) 'single-float (if (floatp %st-v) 'float 'ratio))))
+			    (cond ((member %st-k '(member eql)) (if (member %st-v %st-y) t nil))
+			          ((eq %st-k 'or)
+			           (let ((%st-r nil))
+			             (dolist (%st-e %st-y %st-r)
+			               (let ((%st-d (%subtypep-decide (list 'eql %st-v) %st-e)))
+			                 (if (eq %st-d t) (return t) (if %st-d (setq %st-r :none) nil))))))
+			          ((eq %st-k 'not)
+			           (let ((%st-d (%subtypep-decide (list 'eql %st-v) (car %st-y))))
+			             (if (eq %st-d :none) :none (not %st-d))))
+			          #+subtypep-intervals
+			          (%st-j
+			           (and (eq (%subtypep-decide %st-n (car %st-j)) t)
+			                (%subtypep-bound-in %st-v (car (cdr %st-j)) t)
+			                (%subtypep-bound-in %st-v (car (cdr (cdr %st-j))) nil)))
+			          (t
+			           (let ((%st-t (cond #+subtypep-intervals
+			                              ((integerp %st-v) (list 'integer %st-v %st-v))
+			                              #+subtypep-intervals
+			                              ((realp %st-v) (if (floatp %st-v) 'float 'ratio))
+			                              ((null %st-v) 'null)
+			                              ((eq %st-v t) 'boolean)
+			                              ((keywordp %st-v) 'keyword)
+			                              ((symbolp %st-v) 'symbol)
+			                              ((characterp %st-v) (if (typep %st-v 'standard-char) 'standard-char 'character))
+			                              (t nil))))
+			             (if %st-t (%subtypep-decide %st-t %st-b) (if %st-b :none nil)))))))
 			(defun %subtypep-decide (%st-a %st-b)
 			  #+subtypep-deftypes
 			  (progn (setq %st-a (%subtypep-plain %st-a)) (setq %st-b (%subtypep-plain %st-b)))
@@ -63561,9 +63686,24 @@ public final class LispMacroExpander {
 			      ((eq %st-h 'or) (%subtypep-parts %st-x %st-b t t))
 			      ((eq %st-k 'and) (%subtypep-parts %st-y %st-a nil t))
 			      ((not (or %st-h %st-k)) :none)
+			      #-subtypep-members
 			      ((and (member %st-h '(member eql)) (member %st-k '(member eql)))
 			       (dolist (%st-e %st-x t) (if (member %st-e %st-y) nil (return nil))))
+			      #+subtypep-members
+			      ((member %st-h '(member eql))
+			       (let ((%st-r t))
+			         (dolist (%st-e %st-x %st-r)
+			           (let ((%st-v (%subtypep-value %st-e %st-b)))
+			             (if %st-v (if (eq %st-v :none) (setq %st-r :none) nil) (return nil))))))
+			      #+subtypep-members
+			      ((and (member %st-a '(null boolean)) (member %st-k '(member eql or not)))
+			       (%subtypep-decide (if (eq %st-a 'null) '(eql nil) '(member nil t)) %st-b))
 			      ((and (eq %st-h 'not) (eq %st-k 'not)) (%subtypep-decide (car %st-y) (car %st-x)))
+			      #+(and subtypep-members subtypep-intervals)
+			      ((and %st-i (member %st-k '(member eql))) (%subtypep-listed %st-i %st-y))
+			      #+subtypep-members
+			      ((and (null %st-h) (member %st-k '(member eql)))
+			       (if (eq %st-a 'standard-char) :none (%subtypep-decide %st-a nil)))
 			      #+subtypep-intervals
 			      ((and %st-i %st-j) (%subtypep-interval-in %st-i %st-j))
 			      #+subtypep-arrays
@@ -63709,6 +63849,12 @@ public final class LispMacroExpander {
 					"SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
 				parts.add("subtypep-arrays");
 			case "CONS", "COMPLEX" -> parts.add("subtypep-parts");
+			case LispNames.MEMBER, LispNames.EQL -> {
+				parts.add("subtypep-members");
+				if (first == null || listsNumber(arguments)) {
+					parts.add("subtypep-intervals");
+				}
+			}
 			case "UNSIGNED-BYTE", "SIGNED-BYTE", "INTEGER", "MOD", "RATIONAL", "REAL", "FLOAT", "SINGLE-FLOAT",
 					"DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" -> {
 				if (first == null || isIntervalBound(first)) {
@@ -63724,6 +63870,15 @@ public final class LispMacroExpander {
 			default -> {
 			}
 		}
+	}
+
+	private static boolean listsNumber(LispVal values) {
+		for (LispVal rest = values; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (!(cell.car() instanceof LispCons) && isIntervalBound(cell.car())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Whether a part of a specifier is a bound: a {@code *}, a real or a list of one. */
