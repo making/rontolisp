@@ -112,7 +112,7 @@
 ;;;; as the socket transports do (http-serve.lisp).
 ;;;;
 ;;;; Unlike http-server.lisp this library is NOT self-contained: it names
-;;;; rontolisp:json-parse / json-stringify / plist-hash-table (the JsonLibrary
+;;;; rontolisp:json-parse and rontolisp::%json-stringify-head (the JsonLibrary
 ;;;; splice picks the call sites up downstream) and http-server.lisp's
 ;;;; %http-make-env / %http-normalize-response / %http-body-stream (the
 ;;;; HttpServerLibrary splice runs after this one).
@@ -549,13 +549,15 @@
   ;; the body crossed out of band, and a host has to be able to tell the two
   ;; apart. Without one the key is the whole body, as it always was. REPORT,
   ;; a failed application's, rides under "error": the host's, not the client's.
-  (let ((head
-         (list :status status
-               :headers (rontolisp::%http-reactor-header-pairs headers))))
-    (rontolisp::%json-stringify-head
-     (rontolisp:plist-hash-table
-      (append (if sink head (append head (list :body body)))
-              (if report (list :error report)))))))
+  ;; The table is an EQUAL one, which the headers' table is too: under EQL it
+  ;; would be the one table of most programs hashing by identity.
+  (let ((head (make-hash-table :test 'equal)))
+    (setf (gethash :status head) status)
+    (setf (gethash :headers head)
+          (rontolisp::%http-reactor-header-pairs headers))
+    (unless sink (setf (gethash :body head) body))
+    (when report (setf (gethash :error head) report))
+    (rontolisp::%json-stringify-head head)))
 
 (defun rontolisp::%http-reactor-bind-source (id thunk)
   ;; The envelope's "call-id" key is the host's declaration of PER-CALL

@@ -302,7 +302,37 @@ class LispPreludeLibraryTest {
 
 	@Test
 	void splicesTheReferencedPreludeDefun() {
-		assertThat(splicedNames("(print (rl:alist-hash-table '((\"a\" . 1))))")).contains("RONTOLISP:ALIST-HASH-TABLE");
+		assertThat(splicedNames("(print (rl:plist-alist '(:a 1)))")).contains("RONTOLISP:PLIST-ALIST");
+	}
+
+	// plist-hash-table and alist-hash-table hand their tail to #'make-hash-table, a test
+	// computed at run time, for which a program carries the run time of every test. A
+	// call
+	// that writes its test goes to a function of that test, unless the program needs the
+	// helper anyway: the function would only join it, and no program grows.
+	@Test
+	void aTableWhoseTestItsCallWritesBringsNoOther() {
+		Map<String, List<String>> literal = Map.of("(print (rl:plist-hash-table x))", List.of("PLIST-HASH-TABLE-EQL"),
+				"(print (rl:plist-hash-table x :test 'equal)) (f (rl:plist-hash-table y :size 4 :test #'equal))",
+				List.of("PLIST-HASH-TABLE-EQUAL"),
+				"(print (rl:plist-hash-table (list :a (rl:alist-hash-table x :test 'cl:eq) :b (rl:plist-hash-table y))))",
+				List.of("PLIST-HASH-TABLE-EQL", "ALIST-HASH-TABLE-EQ"),
+				"(print (intern (read-line) :rl)) (print (rl:alist-hash-table x :test 'equalp)) (print \"plist\")",
+				List.of("ALIST-HASH-TABLE-EQUALP"));
+		literal.forEach((program, tables) -> assertThat(splicedNames(program)).as(program)
+			.contains(tables.stream().map(table -> "RONTOLISP::%" + table).toArray(String[]::new))
+			.noneMatch(name -> name.contains("LIST-HASH-TABLE") && !tables.contains(name.replace("RONTOLISP::%", "")))
+			.doesNotContain("%MAKE-HASH-TABLE-BY-TEST"));
+		for (String beside : List.of("(defun f (test) (rl:plist-hash-table y :test test))",
+				"(print (mapcar #'rl:alist-hash-table y))", "(print (apply 'rl:plist-hash-table y '(:test eq)))",
+				"(print (rl:plist-hash-table y :weakness :key))", "(print (rl:plist-hash-table y :test))",
+				"(defun f (test) (make-hash-table :test test))", "(print (eval '(rl:plist-hash-table y)))",
+				"(print (funcall (find-symbol \"PLIST-HASH-TABLE\" :rl) y))",
+				"(print (eval (read-from-string \"(rl:alist-hash-table y)\")))")) {
+			assertThat(splicedNames("(print (rl:plist-hash-table x :test 'equal)) " + beside)).as(beside)
+				.contains("RONTOLISP:PLIST-HASH-TABLE", "%MAKE-HASH-TABLE-BY-TEST")
+				.noneMatch(name -> name.startsWith("RONTOLISP::%PLIST-HASH-TABLE"));
+		}
 	}
 
 	@Test
@@ -310,7 +340,7 @@ class LispPreludeLibraryTest {
 		assertThat(splicedNames("""
 				(defun rontolisp:alist-hash-table (alist) alist)
 				(print (rl:alist-hash-table '(("a" . 1))))
-				""")).doesNotContain("RONTOLISP:ALIST-HASH-TABLE");
+				""")).isEmpty();
 	}
 
 	@Test
@@ -324,7 +354,7 @@ class LispPreludeLibraryTest {
 				(defun alist-hash-table (alist) alist)
 				(in-package :cl-user)
 				(print (rl:alist-hash-table '(("a" . 1))))
-				""")).contains("RONTOLISP:ALIST-HASH-TABLE");
+				""")).contains("RONTOLISP::%ALIST-HASH-TABLE-EQL");
 	}
 
 	@Test

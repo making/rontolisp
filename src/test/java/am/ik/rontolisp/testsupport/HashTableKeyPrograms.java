@@ -7,7 +7,9 @@ package am.ik.rontolisp.testsupport;
  * every reader ({@code maphash}, {@code with-hash-table-iterator},
  * {@code loop ... being the hash-keys}), across a rehash, after a {@code remhash} and a
  * {@code clrhash}; and re-storing under a key the table already has keeps the first key
- * object, under every test. The answers are SBCL's.
+ * object, under every test. The answers are SBCL's. And which keys are one key of the
+ * tables {@code rontolisp:plist-hash-table}, whose last value wins, and
+ * {@code alist-hash-table}, whose first does, make under each test a call writes.
  */
 public final class HashTableKeyPrograms {
 
@@ -51,6 +53,22 @@ public final class HashTableKeyPrograms {
 			  (setf (gethash a h) 1)
 			  (setf (gethash b h) 2)
 			  (maphash (lambda (k v) (print (list (eq k a) (eq k b) v))) h))
+			(let* ((a (list 1 "x")) (b (list 1 "x"))
+			       (plist (list a 1 b 2 "ab" 3 (copy-seq "ab") 4 "AB" 5 2 6 2.0 7 'k 8 'k 9))
+			       (alist (rontolisp:plist-alist plist)))
+			  (dolist (h (list (rontolisp:plist-hash-table plist)
+			                   (rontolisp:plist-hash-table plist :test 'eq)
+			                   (rontolisp:plist-hash-table plist :test #'eql)
+			                   (rontolisp:plist-hash-table plist :size 9 :test 'equal)
+			                   (rontolisp:plist-hash-table plist :test #'equalp)
+			                   (rontolisp:alist-hash-table alist)
+			                   (rontolisp:alist-hash-table alist :test #'eq)
+			                   (rontolisp:alist-hash-table alist :test 'eql)
+			                   (rontolisp:alist-hash-table alist :test #'equal)
+			                   (rontolisp:alist-hash-table alist :test 'equalp)))
+			    (print (list (hash-table-test h) (hash-table-count h) (gethash a h) (gethash b h)
+			                 (gethash (list 1 "X") h) (gethash "ab" h) (gethash "AB" h)
+			                 (gethash "Ab" h) (gethash 2 h) (gethash 2.0 h) (gethash 'k h)))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
@@ -62,6 +80,16 @@ public final class HashTableKeyPrograms {
 			("(\\"HeLLo\\" 7)" "(#\\\\b 6)" "((\\"ab\\" #\\\\c) 4)" "(0.5 3)" "(2.0 2)")
 			("(\\"aBc\\" 8)")
 			(20 190 T)
-			(T NIL 2)""";
+			(T NIL 2)
+			(EQL 8 1 2 NIL 3 5 NIL 6 7 9)
+			(EQ 8 1 2 NIL 3 5 NIL 6 7 9)
+			(EQL 8 1 2 NIL 3 5 NIL 6 7 9)
+			(EQUAL 6 2 2 NIL 4 5 NIL 6 7 9)
+			(EQUALP 4 2 2 2 5 5 5 7 7 9)
+			(EQL 8 1 2 NIL 3 5 NIL 6 7 8)
+			(EQ 8 1 2 NIL 3 5 NIL 6 7 8)
+			(EQL 8 1 2 NIL 3 5 NIL 6 7 8)
+			(EQUAL 6 1 1 NIL 3 5 NIL 6 7 8)
+			(EQUALP 4 1 1 1 3 3 3 6 6 8)""";
 
 }

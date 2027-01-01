@@ -87,14 +87,13 @@ import am.ik.rontolisp.reader.LispReader;
  * <p>
  * Consumers: {@code RontoLispCli} calls {@link #process(List, HostBoundary)} under
  * {@code --no-wasi --host-fetch} (before {@code UserMacroExpander}, so
- * {@code JsonLibrary} and the prelude pick up the splice's {@code json-parse} /
- * {@code json-stringify} / {@code plist-hash-table} call sites), and compiler tests
- * mirror it. The import rides the ordinary {@code rontolisp:wasm-import} synthetic-defun
- * machinery, appended after the program so a program's own import ordinals are unchanged
- * (the {@code --host-random} appended-LAST precedent); a variable of the lowering is
- * defined ahead of the program ({@link #spliced}). No splice happens when the program
- * never references {@code rontolisp:fetch}: a build that does not fetch still imports
- * nothing.
+ * {@code JsonLibrary} picks up the splice's {@code json-parse} and
+ * {@code %json-stringify-head} call sites), and compiler tests mirror it. The import
+ * rides the ordinary {@code rontolisp:wasm-import} synthetic-defun machinery, appended
+ * after the program so a program's own import ordinals are unchanged (the
+ * {@code --host-random} appended-LAST precedent); a variable of the lowering is defined
+ * ahead of the program ({@link #spliced}). No splice happens when the program never
+ * references {@code rontolisp:fetch}: a build that does not fetch still imports nothing.
  */
 public final class HostFetchLibrary {
 
@@ -781,52 +780,55 @@ public final class HostFetchLibrary {
 					          (t (error "fetch: ~a expects a positive integer of milliseconds" name)))))
 					""");
 		}
-		src.append("(defun rontolisp::%host-fetch-request (url options)\n");
-		src.append("  (let ((method (rontolisp::%host-fetch-check url options)))\n");
+		// The table is an equal one, which the headers' of a transport are: under eql it
+		// would be the one table of most programs hashing by identity.
+		src.append("""
+				(defun rontolisp::%host-fetch-request (url options)
+				  (let ((method (rontolisp::%host-fetch-check url options))
+				        (head (make-hash-table :test 'equal)))
+				""");
 		if (timed && !agent) {
 			src.append("""
-					  (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
+					    (rontolisp::%host-fetch-timeout options :connect-timeout ":connect-timeout")
 					""");
 		}
-		// a transport's head, as the response's is: no instance is in it, and
-		// json-stringify's arm for one is a dispatch over every class of the program
-		src.append("    (rontolisp::%json-stringify-head\n     (rontolisp:plist-hash-table\n      (append (list");
-		StringBuilder optional = new StringBuilder();
 		for (FetchResponseShape.Field field : FetchResponseShape.requestFields()) {
+			String place = "(gethash " + field.keyword() + " head)";
 			switch (field.name()) {
-				case "url" -> src.append(' ').append(field.keyword()).append(" url");
-				case "method" -> src.append(' ').append(field.keyword()).append(" method");
-				case "headers" -> src.append(' ')
-					.append(field.keyword())
+				case "url" -> src.append("    (setf ").append(place).append(" url)\n");
+				case "method" -> src.append("    (setf ").append(place).append(" method)\n");
+				case "headers" -> src.append("    (setf ")
+					.append(place)
 					.append(agent
-							? " (rontolisp::%host-fetch-pairs (rontolisp::%host-fetch-agent (getf options :headers)))"
-							: " (rontolisp::%host-fetch-pairs (getf options :headers))");
+							? " (rontolisp::%host-fetch-pairs (rontolisp::%host-fetch-agent (getf options :headers))))\n"
+							: " (rontolisp::%host-fetch-pairs (getf options :headers)))\n");
 				// option<bool>: whether a body crosses beside the request. No :body is
 				// an ABSENT key -- a GET given a body, even an empty one, is a TypeError
 				// in the host's fetch.
-				case "body" -> optional.append("\n              (if (getf options :body) (list ")
-					.append(field.keyword())
-					.append(" t) nil)");
+				case "body" -> src.append("    (when (getf options :body) (setf ").append(place).append(" t))\n");
 				// option<u32>: a deadline in milliseconds, carried by a program that
 				// names
 				// the option and absent from every other request; a reactor's host is
 				// handed the first byte's alone.
 				case "connect-timeout", "first-byte-timeout" -> {
 					if (timed && (agent || field.name().equals("first-byte-timeout"))) {
-						optional.append("\n              (let ((timeout (rontolisp::%host-fetch-timeout options ")
-							.append(field.keyword().toLowerCase(java.util.Locale.ROOT))
+						String option = field.keyword().toLowerCase(java.util.Locale.ROOT);
+						src.append("    (let ((timeout (rontolisp::%host-fetch-timeout options ")
+							.append(option)
 							.append(" \"")
-							.append(field.keyword().toLowerCase(java.util.Locale.ROOT))
-							.append("\")))\n                (if timeout (list ")
-							.append(field.keyword())
-							.append(" timeout) nil))");
+							.append(option)
+							.append("\")))\n      (when timeout (setf ")
+							.append(place)
+							.append(" timeout)))\n");
 					}
 				}
 				default -> throw new IllegalStateException(
 						"The http-plist request record grew a field this lowering does not carry: " + field.name());
 			}
 		}
-		src.append(')').append(optional).append(")))))\n");
+		// a transport's head, as the response's is: no instance is in it, and
+		// json-stringify's arm for one is a dispatch over every class of the program
+		src.append("    (rontolisp::%json-stringify-head head)))\n");
 	}
 
 	// (defun rontolisp::%host-fetch-parse (response-json) ...) -> the result plist, its

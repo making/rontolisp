@@ -4102,6 +4102,7 @@ public final class LispPreludeLibrary {
 				        ((null tail) table)
 				      (setf (gethash (car tail) table) (cadr tail)))))
 				""");
+		putTablesOfOneTest(LispNames.PLIST_HASH_TABLE);
 		SOURCES.put(LispNames.HASH_TABLE_PLIST, """
 				(defun rontolisp:hash-table-plist (table)
 				  (let ((%htp-acc nil))
@@ -4116,6 +4117,7 @@ public final class LispPreludeLibrary {
 				        (setf (gethash (car cell) table) (cdr cell))))
 				    table))
 				""");
+		putTablesOfOneTest(LispNames.ALIST_HASH_TABLE);
 		SOURCES.put(LispNames.HASH_TABLE_ALIST, """
 				(defun rontolisp:hash-table-alist (table)
 				  (let ((%hta-acc nil))
@@ -7265,6 +7267,15 @@ public final class LispPreludeLibrary {
 		.setfFunctionName(LispNames.COMPILER_MACRO_FUNCTION);
 
 	/**
+	 * Adds the functions a call that writes the test of its table goes to
+	 * ({@link LiteralTestTables}).
+	 * @param maker the function that takes the test, added before
+	 */
+	private static void putTablesOfOneTest(String maker) {
+		SOURCES.putAll(LiteralTestTables.sources(maker, String.valueOf(SOURCES.get(maker))));
+	}
+
+	/**
 	 * Adds the {@code (setf name)} function of an accessor: its place, stored in.
 	 * @param accessor the accessor
 	 * @param parameters its parameters, behind the new value
@@ -8404,6 +8415,12 @@ public final class LispPreludeLibrary {
 			program = canonical ? PathnameDefaults.settle(program, census, true) : settled;
 			resolved = settled;
 			census = SymbolCensus.of(resolved);
+		}
+		LiteralTestTables.Sent sent = canonical ? LiteralTestTables.send(program, resolved, census) : null;
+		if (sent != null) {
+			program = sent.program();
+			resolved = sent.resolved();
+			census = sent.census();
 		}
 		java.util.Set<String> programDefines = new java.util.HashSet<>();
 		for (LispVal form : resolved) {
