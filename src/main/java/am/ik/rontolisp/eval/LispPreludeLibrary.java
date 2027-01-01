@@ -18,6 +18,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispPackageException;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
@@ -5846,18 +5847,34 @@ public final class LispPreludeLibrary {
 				(defun %rt-make ()
 				  (%obj-new '%READTABLE :upcase (make-hash-table :test 'equal)))
 				""");
-		// A random-state is a value of the fixed LispLayout.RANDOM_STATE layout and
-		// carries
-		// no generator (.kb/random.md).
+		// A random-state is a value of the fixed LispLayout.RANDOM_STATE layout: the seed
+		// of
+		// its next draw, or nil before the first one, which (make-random-state t) leaves
+		// it
+		// at (.kb/random.md). A copy of a state nothing has drawn from draws once, and
+		// with
+		// the seed that gives both go on alike.
+		SOURCES.put(LispNames.RANDOM_IN_INTERNAL, """
+				(defun %random-in (%rn-limit %rn-state)
+				  (if (%obj-is %rn-state '%RANDOM-STATE)
+				      (let ((%rn-drawn (%random-from %rn-limit (%obj-ref %rn-state 0))))
+				        (%obj-set %rn-state 0 (cdr %rn-drawn))
+				        (car %rn-drawn))
+				      (error 'type-error :datum %rn-state :expected-type 'random-state)))
+				""");
 		SOURCES.put(LispNames.RANDOM_STATE_P, """
 				(defun random-state-p (object)
 				  (%obj-is object '%RANDOM-STATE))
 				""");
 		SOURCES.put(LispNames.MAKE_RANDOM_STATE, """
 				(defun make-random-state (&optional state)
-				  (if (or (null state) (eq state t) (%obj-is state '%RANDOM-STATE))
-				      (%obj-new '%RANDOM-STATE)
-				      (error 'type-error :datum state :expected-type '(or random-state boolean))))
+				  (if (eq state t)
+				      (%obj-new '%RANDOM-STATE nil)
+				      (let ((%rn-state (or state *random-state*)))
+				        (if (and (%obj-is %rn-state '%RANDOM-STATE) (%obj-ref %rn-state 0))
+				            nil
+				            (%random-in 1 %rn-state))
+				        (%obj-new '%RANDOM-STATE (%obj-ref %rn-state 0)))))
 				""");
 		SOURCES.put(LispNames.READTABLEP, """
 				(defun readtablep (object)
@@ -7938,14 +7955,15 @@ public final class LispPreludeLibrary {
 	 * @param runsSavingForms whether its {@code eval} is to run the form that answers
 	 * @param expandsPlaces whether a form its {@code eval} runs can name a place a setf
 	 * expander defines
+	 * @param copiesRandomStates whether it can make a random-state of another
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
 			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
-			boolean runsSavingForms, boolean expandsPlaces) {
+			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false);
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7963,7 +7981,7 @@ public final class LispPreludeLibrary {
 					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
 					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
 					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT),
-					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION));
+					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -7980,6 +7998,9 @@ public final class LispPreludeLibrary {
 			}
 			if (this.expandsPlaces && LispNames.GET_SETF_EXPANSION.equals(key)) {
 				return WRITTEN_EXPANSION_SOURCE;
+			}
+			if (!this.copiesRandomStates && LispNames.MAKE_RANDOM_STATE.equals(key)) {
+				return FRESH_RANDOM_STATE_SOURCE;
 			}
 			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
 			if (source == null && this.writesCompilerMacros) {
@@ -8018,6 +8039,31 @@ public final class LispPreludeLibrary {
 					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
+	}
+
+	/**
+	 * {@code make-random-state} for a program whose every mention of it is a
+	 * {@code (make-random-state t)}: no {@code *random-state*} to copy, which a
+	 * {@code random} without a state would then draw from.
+	 */
+	private static final String FRESH_RANDOM_STATE_SOURCE = """
+			(defun make-random-state (&optional state)
+			  (declare (ignore state))
+			  (%obj-new '%RANDOM-STATE nil))
+			""";
+
+	private static boolean makesCopiesOfRandomStates(Spellings spelled) {
+		// A form or a name made at run time calls it as it likes.
+		return spelled.spells(LispNames.MAKE_RANDOM_STATE) && (spelled.spellsAny(READS)
+				|| spelled.spellsAny(LispNames.EVAL, LispNames.COMPILE, LispNames.LOAD, LispNames.INTERN,
+						LispNames.FIND_SYMBOL)
+				|| spelled.walkedAny("random-state-copies",
+						forms -> anyCall(forms,
+								(call, head) -> matches(head.name(), LispNames.MAKE_RANDOM_STATE, spelled.canonical)
+										? !(call.cdr() instanceof LispCons state && state.car() instanceof LispTrue
+												&& state.cdr() instanceof LispNil)
+										: namesFunction(call, head, LispNames.MAKE_RANDOM_STATE, spelled.canonical)),
+						LispNames.MAKE_RANDOM_STATE));
 	}
 
 	/**
@@ -8536,6 +8582,19 @@ public final class LispPreludeLibrary {
 			}
 			default -> {
 			}
+		}
+		// %random-in: a call of random with a state is one of it, and where the program
+		// can
+		// name or copy *random-state*, one without is too. The expression compilers write
+		// the call, after this pass.
+		if (LispNames.RANDOM_IN_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.RANDOM)
+					&& (spelled.spells(LispNames.RANDOM_STATE_VAR) || spelled.spells(LispNames.MAKE_RANDOM_STATE)
+							|| spelled.walkedAny("random-in",
+									forms -> anyCall(forms,
+											(call, head) -> call.properLength() == 3
+													&& matches(head.name(), LispNames.RANDOM, canonical)),
+									LispNames.RANDOM));
 		}
 		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
 		// expression compilers, after this pass, for a specifier it cannot read; the

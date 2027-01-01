@@ -256,12 +256,13 @@ public record LispLayout(String tag, String printName, Kind kind, List<String> s
 	public static final String RANDOM_STATE_TAG = "%RANDOM-STATE";
 
 	/**
-	 * The layout of every random-state value ({@code .kb/random.md}): no slot, because
-	 * the generator is the backend's own and a state only has to be told from every other
-	 * value. {@link Kind#OPAQUE} and a LAYOUT ONLY like {@link #READTABLE}.
+	 * The layout of every random-state value ({@code .kb/random.md}): cell 0 is the seed
+	 * its next draw starts from, an integer, or nil before the first one. A cell and no
+	 * slot, whose name every module that reads would hold. {@link Kind#OPAQUE} and a
+	 * LAYOUT ONLY like {@link #READTABLE}.
 	 */
 	public static final LispLayout RANDOM_STATE = new LispLayout(RANDOM_STATE_TAG, "RANDOM-STATE", Kind.OPAQUE,
-			List.of(), List.of(), 0);
+			List.of(), List.of(), 1);
 
 	/**
 	 * The names of the {@link Kind#OPAQUE} layouts: what their values print, whether the

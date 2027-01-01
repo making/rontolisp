@@ -78,7 +78,11 @@ final class WasmRandomCompiler {
 				emitPositiveFloatCheck(ctx, limitSlot);
 			}
 			int savedI64 = ctx.nextI64Local;
-			emitRandomI32(ctx);
+			emitRandomDraw(ctx, true);
+			ctx.writer.write(Instruction.I32_WRAP_I64);
+			ctx.writer.write(Instruction.I32_CONST);
+			ctx.writer.writeSignedLeb128(RANDOM_MASK);
+			ctx.writer.write(Instruction.I32_AND);
 			ctx.nextI64Local = savedI64;
 			emitFloatLimitProduct(ctx, () -> {
 				ctx.writer.write(Instruction.GET_LOCAL);
@@ -93,92 +97,154 @@ final class WasmRandomCompiler {
 			WasmExprCompiler.compileExpr(args.get(1), ctx);
 			ctx.writer.write(Instruction.SET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(limitSlot);
-			// ONE draw, taken before the test and parked, so both branches spend the
-			// same step and a call advances the generator exactly once.
-			int savedI64 = ctx.nextI64Local;
-			int drawSlot = ctx.allocI64Temp();
-			emitRandomDraw(ctx);
-			ctx.writer.write(Instruction.SET_LOCAL);
-			ctx.writeI64LocalIndex(drawSlot);
+			drawBelow(limitSlot, true, ctx);
+		}
+	}
+
+	/**
+	 * Compiles {@code (%random-from limit seed)}: the draw the generator gives with the
+	 * seed for its state, consed onto the state it leaves. The module's own state is set
+	 * aside meanwhile; where the seed is nil it makes one, by a draw of its own, which is
+	 * what the host's entropy and the seed hook of a {@code --no-wasi} module reach.
+	 * @param cons the call
+	 * @param ctx the compilation context
+	 */
+	static void compileFrom(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		List<LispVal> args = cons.toList();
+		WasmWriter w = ctx.writer;
+		int limitSlot = ctx.allocTemp();
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		set(w, limitSlot);
+		int seedSlot = ctx.allocTemp();
+		WasmExprCompiler.compileExpr(args.get(2), ctx);
+		set(w, seedSlot);
+		int savedI64 = ctx.nextI64Local;
+		int seed = ctx.allocI64Temp();
+		int outer = ctx.allocI64Temp();
+		get(w, seedSlot);
+		w.write(Instruction.REF_IS_NULL);
+		w.write(Instruction.IF, Type.I64.code());
+		emitRandomDraw(ctx, true);
+		w.write(Instruction.ELSE);
+		get(w, seedSlot);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_VAL);
+		w.write(Instruction.END);
+		w.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(seed);
+		emitState(ctx);
+		w.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(outer);
+		emitSetState(ctx, seed);
+		drawBelow(limitSlot, false, ctx);
+		emitState(ctx);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
+		emitSetState(ctx, outer);
+		WasmEmitHelper.emitNewCons(ctx);
+		ctx.nextI64Local = savedI64;
+	}
+
+	// Leaves the generator's state, an i64, on the stack.
+	private static void emitState(WasmLispCompiler.Ctx ctx) {
+		i32(ctx.writer, WasmLispCompiler.RANDOM_STATE_ADDR);
+		ctx.writer.write(Instruction.I64_LOAD, 0x03, 0x00);
+	}
+
+	private static void emitSetState(WasmLispCompiler.Ctx ctx, int i64Slot) {
+		i32(ctx.writer, WasmLispCompiler.RANDOM_STATE_ADDR);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(i64Slot);
+		ctx.writer.write(Instruction.I64_STORE, 0x03, 0x00);
+	}
+
+	// Leaves a draw below the limit in the slot, whose type is asked at run time.
+	private static void drawBelow(int limitSlot, boolean hostSeeded, WasmLispCompiler.Ctx ctx) {
+		// ONE draw, taken before the test and parked, so both branches spend the
+		// same step and a call advances the generator exactly once.
+		int savedI64 = ctx.nextI64Local;
+		int drawSlot = ctx.allocI64Temp();
+		emitRandomDraw(ctx, hostSeeded);
+		ctx.writer.write(Instruction.SET_LOCAL);
+		ctx.writeI64LocalIndex(drawSlot);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(limitSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.writeRefType(true, Type.EQ);
+		// Float limit: reject <= 0.0 first under EH mode, then
+		// (rand / 2^31) * limit, a TYPE_FLOAT struct. The fraction spends the
+		// draw's low 32 bits, masked to [0, 2^31).
+		if (WasmEmitHelper.checksConsFields(ctx)) {
+			emitPositiveFloatCheck(ctx, limitSlot);
+		}
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(drawSlot);
+		ctx.writer.write(Instruction.I32_WRAP_I64);
+		ctx.writer.write(Instruction.I32_CONST);
+		ctx.writer.writeSignedLeb128(RANDOM_MASK);
+		ctx.writer.write(Instruction.I32_AND);
+		emitFloatLimitProduct(ctx, () -> {
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(limitSlot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_FLOAT);
-			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ);
-			// Float limit: reject <= 0.0 first under EH mode, then
-			// (rand / 2^31) * limit, a TYPE_FLOAT struct. The fraction spends the
-			// draw's low 32 bits, masked to [0, 2^31).
-			if (WasmEmitHelper.checksConsFields(ctx)) {
-				emitPositiveFloatCheck(ctx, limitSlot);
-			}
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writeI64LocalIndex(drawSlot);
-			ctx.writer.write(Instruction.I32_WRAP_I64);
-			ctx.writer.write(Instruction.I32_CONST);
-			ctx.writer.writeSignedLeb128(RANDOM_MASK);
-			ctx.writer.write(Instruction.I32_AND);
-			emitFloatLimitProduct(ctx, () -> {
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(limitSlot);
-				WasmEmitHelper.castFloatGetF64(ctx);
-			});
-			ctx.writer.write(Instruction.ELSE);
-			// A limb-tier limit draws in _rand_big, which no i64 remainder can serve.
+			WasmEmitHelper.castFloatGetF64(ctx);
+		});
+		ctx.writer.write(Instruction.ELSE);
+		// A limb-tier limit draws in _rand_big, which no i64 remainder can serve.
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(limitSlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGINT);
+		ctx.writer.write(Instruction.IF);
+		ctx.writer.writeRefType(true, Type.EQ);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(limitSlot);
+		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_RAND_BIG);
+		ctx.writer.write(Instruction.ELSE);
+		if (WasmEmitHelper.checksConsFields(ctx)) {
+			// EH mode: a limit that is no real is RANDOM's type-error, through
+			// _as_f64 under the operator's register.
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(limitSlot);
-			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_BIGINT);
-			ctx.writer.write(Instruction.IF);
-			ctx.writer.writeRefType(true, Type.EQ);
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writer.writeUnsignedLeb128(limitSlot);
-			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_RAND_BIG);
-			ctx.writer.write(Instruction.ELSE);
-			if (WasmEmitHelper.checksConsFields(ctx)) {
-				// EH mode: a limit that is no real is RANDOM's type-error, through
-				// _as_f64 under the operator's register.
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(limitSlot);
-				WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_AS_F64);
-				ctx.writer.write(Instruction.DROP);
-				// A ratio passes _as_f64 (float contagion) but is neither integer nor
-				// float: _int_val rejects it too, now under the SAME register so it
-				// reports RANDOM's own REAL type instead of an unnamed INTEGER one.
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(limitSlot);
-				WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_VAL);
-				ctx.writer.write(Instruction.I64_CONST);
-				ctx.writer.writeSignedLeb128(0);
-				ctx.writer.write(Instruction.I64_LE_S);
-				ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
-				ctx.writer.write(Instruction.GET_LOCAL);
-				ctx.writer.writeUnsignedLeb128(limitSlot);
-				WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_TYPE_ERR_REAL);
-				ctx.writer.write(Instruction.UNREACHABLE);
-				ctx.writer.write(Instruction.END);
-			}
-			// Integer limit: rand mod limit in i64, normalized through _int_new. The
-			// masked value is non-negative and the limit is positive (checked above
-			// under EH mode; outside it a non-positive limit still traps or wraps, like
-			// any other unrecoverable failure there), so the unsigned remainder stays
-			// in [0, limit); _int_val accepts an i31 or boxed limit and is pure, so
-			// calling it again here (after the check above) draws nothing extra.
-			ctx.writer.write(Instruction.GET_LOCAL);
-			ctx.writeI64LocalIndex(drawSlot);
-			ctx.writer.write(Instruction.I64_CONST);
-			ctx.writer.writeSignedLeb128(Long.MAX_VALUE);
-			ctx.writer.write(Instruction.I64_AND);
+			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_AS_F64);
+			ctx.writer.write(Instruction.DROP);
+			// A ratio passes _as_f64 (float contagion) but is neither integer nor
+			// float: _int_val rejects it too, now under the SAME register so it
+			// reports RANDOM's own REAL type instead of an unnamed INTEGER one.
 			ctx.writer.write(Instruction.GET_LOCAL);
 			ctx.writer.writeUnsignedLeb128(limitSlot);
 			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_VAL);
-			ctx.writer.write(Instruction.I64_REM_U);
-			ctx.writer.write(Instruction.CALL);
-			ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
-			ctx.writer.write(Instruction.END); // limb-tier if
-			ctx.writer.write(Instruction.END); // float if
-			ctx.nextI64Local = savedI64;
+			ctx.writer.write(Instruction.I64_CONST);
+			ctx.writer.writeSignedLeb128(0);
+			ctx.writer.write(Instruction.I64_LE_S);
+			ctx.writer.write(Instruction.IF, WasmLispCompiler.BLOCKTYPE_EMPTY);
+			ctx.writer.write(Instruction.GET_LOCAL);
+			ctx.writer.writeUnsignedLeb128(limitSlot);
+			WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_TYPE_ERR_REAL);
+			ctx.writer.write(Instruction.UNREACHABLE);
+			ctx.writer.write(Instruction.END);
 		}
+		// Integer limit: rand mod limit in i64, normalized through _int_new. The
+		// masked value is non-negative and the limit is positive (checked above
+		// under EH mode; outside it a non-positive limit still traps or wraps, like
+		// any other unrecoverable failure there), so the unsigned remainder stays
+		// in [0, limit); _int_val accepts an i31 or boxed limit and is pure, so
+		// calling it again here (after the check above) draws nothing extra.
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writeI64LocalIndex(drawSlot);
+		ctx.writer.write(Instruction.I64_CONST);
+		ctx.writer.writeSignedLeb128(Long.MAX_VALUE);
+		ctx.writer.write(Instruction.I64_AND);
+		ctx.writer.write(Instruction.GET_LOCAL);
+		ctx.writer.writeUnsignedLeb128(limitSlot);
+		WasmOperandTypes.emitCall(ctx, WasmLispCompiler.FUNC_INT_VAL);
+		ctx.writer.write(Instruction.I64_REM_U);
+		ctx.writer.write(Instruction.CALL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.FUNC_INT_NEW);
+		ctx.writer.write(Instruction.END); // limb-tier if
+		ctx.writer.write(Instruction.END); // float if
+		ctx.nextI64Local = savedI64;
 	}
 
 	/**
@@ -410,20 +476,11 @@ final class WasmRandomCompiler {
 		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_FLOAT);
 	}
 
-	// Leaves a non-negative random i32 in [0, 2^31) on the stack: the low 32 bits of one
-	// generator step, masked.
-	private static void emitRandomI32(WasmLispCompiler.Ctx ctx) {
-		emitRandomDraw(ctx);
-		ctx.writer.write(Instruction.I32_WRAP_I64);
-		ctx.writer.write(Instruction.I32_CONST);
-		ctx.writer.writeSignedLeb128(RANDOM_MASK);
-		ctx.writer.write(Instruction.I32_AND);
-	}
-
 	// Leaves one SplitMix64 draw (a u64) on the stack, seeding the generator from the
-	// host's entropy on the first draw of the instance when there IS a host to ask.
-	private static void emitRandomDraw(WasmLispCompiler.Ctx ctx) {
-		if (!ctx.noWasi || ctx.hostRandom) {
+	// host's entropy on the first draw of the instance when there IS a host to ask and
+	// the state is the module's own.
+	private static void emitRandomDraw(WasmLispCompiler.Ctx ctx, boolean hostSeeded) {
+		if (hostSeeded && (!ctx.noWasi || ctx.hostRandom)) {
 			// if (mem32[RANDOM_SEEDED_ADDR] == 0) { flag = 1; state = random_get(8) }
 			// -- one host call per INSTANCE, not per draw. A --no-wasi module without
 			// --host-random skips this entirely: it has no host, so its generator keeps

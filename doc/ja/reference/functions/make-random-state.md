@@ -2,8 +2,11 @@
 
 `(make-random-state &optional state)`
 
-新しい random-state を返します。`state` は `nil`、`t`、random-state のいずれかで、それ以外は `type-error` をシグナルします。ここでの random-state は生成器を持ちません。[`random`](random.md) はこれを受け取ってバックエンド自身の生成器から乱数を取り出すため、`(make-random-state t)` を変数に保存して `random` に渡し直す一般的なイディオムは動きます(uuid の `*uuid-random-state*` が動機となった利用例です)。一方、コピーが元の state と同じ列を返すことはありません。
+[`random`](random.md) が乱数を取り出して進める生成器である random-state を新しく返します。`t` を渡すと新しいシードから始まります。random-state、または `*random-state*` を表す `nil` を渡すとそのコピーになり、コピーは元の state がそれ以降に返すのと同じ列を返します。それ以外は `type-error` をシグナルします。
 
 ```lisp
-(random-state-p (make-random-state t)) ; => T
+(let* ((s (make-random-state t)) (copy (make-random-state s)))
+  (= (random 1000000 s) (random 1000000 copy))) ; => T
 ```
+
+random-state は `#<RANDOM-STATE>` と表示され、リーダーはこれを読み戻せません。
