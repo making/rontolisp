@@ -1575,8 +1575,9 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
   the tildes of the test it quotes (`.kb/pure-builtin-fold.md`).
 - **lisp-binary**: loads on all four backends, the WASM pair with `--feature lisp-binary/no-cffi`
   (cffi needs `ffi:`, which no `.wasm` has).
-- **`(setf class-name)`** renames the METAOBJECT (AMOP) and leaves the class table alone. ci-spec
-  `classes-made-at-run-time`.
+- **`(setf class-name)`** renames the METAOBJECT (AMOP) and leaves the class table alone: a later
+  `defclass` of the old name redefines the class, where SBCL makes another (`class-0309.1`,
+  `class-0310.1`, `class-0311.1`). ci-spec `classes-made-at-run-time`.
 - **A slot-definition metaobject's name is the slot's SYMBOL** (`SlotSpec.name`), not `baseName`
   (`ClosRegistry.slotDefinitionInstance`, `LispMacroExpander.slotDataRow`): lisp-binary's
   `bind-class-slots` binds those names. Slot LOOKUP stays by base name. Pin: ci-spec
@@ -1584,6 +1585,17 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
 - eql specializers on strings. The `:type` slot option is RECORDED only (`SlotSpec.type`). Compiled
   runtime `eval` cannot define classes/methods or use `make-instance`/`slot-value`
   (doc/en/guides/eval-limitations.md). `--no-gc` rejects via its generic top-level error.
+- **What the ANSI `objects` chapter still finds is decided** (863 tests, 2027-01-01: the interpreter
+  passes 803, the JVM and wasm 773, no form lost). On every path: a generic's value is no
+  `generic-function` and `#'(setf class-name)` no function (18), `compile-file` (15), an initarg
+  nothing declares and a keyword no method takes are accepted (11), `ensure-generic-function` checks
+  no name, no odd or incongruent keyword list, and reorders no precedence of a generic with static
+  methods (6), the renamed classes above (3), `defgeneric.error.1`/`.2` and
+  `call-next-method.error.1`/`.2` (both above), `allocate-instance` of a structure's class,
+  `:initarg nil`, and `class-04.error.3`, which calls a function the suite does not define. On the
+  compile paths also a definition or a call `eval` is handed computed (29), and two literals: one is
+  compiled ahead of the form it stands in and does not see what that form defined before it
+  (`defgeneric.error.22`), one of an uninterned name is not compiled ahead (`defgeneric.34`).
 - `defclass`/`defgeneric`/`defmethod` are in `PackageRegistry.CL_SPECIAL_FORMS`;
   `make-instance`/`slot-value`/`with-slots`/`with-accessors`/`change-class` in `CL_MACROS` — pinned in
   ci-spec (`rontolisp-package-introspection`), the three backend tests and the doc pages; update all
