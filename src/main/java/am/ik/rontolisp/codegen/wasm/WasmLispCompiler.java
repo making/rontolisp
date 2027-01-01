@@ -14383,7 +14383,7 @@ public final class WasmLispCompiler implements LispCompiler {
 							switch (qn.member()) {
 								case LispNames.USOCKET_WITH_CLIENT_SOCKET, LispNames.USOCKET_WITH_CONNECTED_SOCKET,
 										LispNames.USOCKET_WITH_SERVER_SOCKET, LispNames.USOCKET_WITH_SOCKET_LISTENER,
-										LispNames.USOCKET_GUARD -> {
+										LispNames.USOCKET_WITH_MAPPED_CONDITIONS, LispNames.USOCKET_GUARD -> {
 									return true;
 								}
 								default -> {

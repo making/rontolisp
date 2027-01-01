@@ -50796,6 +50796,8 @@ standalone:
       (print (ssl-refusal (lambda () (cl+ssl:make-ssl-client-stream 99))))
       (print (ssl-refusal (lambda () (cl+ssl:use-certificate-chain-file "c.pem"))))
       (print (ssl-refusal (lambda () (cl+ssl:make-context :verify-location "/etc/ssl/certs"))))
+      (print (ssl-refusal (lambda () (cl+ssl:make-ssl-server-stream 99 :certificate "c.pem" :key "k.pem"))))
+      (print (ssl-refusal (lambda () (cl+ssl:ssl-stream-x509-certificate 99))))
     stdout: |
       T
       (T NIL T T)
@@ -50803,3 +50805,5 @@ standalone:
       "cl+ssl:make-ssl-client-stream: :hostname is required (the name the server certificate is verified against, and the SNI sent)"
       "cl+ssl:use-certificate-chain-file: client certificates are not supported (rontolisp:tls-upgrade has no client-identity support)"
       "cl+ssl:make-context: :verify-location has no backing here; point the javax.net.ssl.trustStore system properties at your trust store instead (they are re-read on every connection)"
+      "cl+ssl:make-ssl-server-stream: TLS is supported for a client only (rontolisp:tls-upgrade has no server side)"
+      "cl+ssl:ssl-stream-x509-certificate: the peer's certificate is not available"

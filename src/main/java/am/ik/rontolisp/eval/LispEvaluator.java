@@ -13268,6 +13268,8 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithConnectedSocket);
 			case LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithSocketListener);
+			case LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithMappedConditions);
 			case LispNames.USOCKET_GUARD_QUALIFIED:
 				return builtinMacroExpansion(cons, c -> LispMacroExpander.expandUsocketGuard(c, true));
 			case LispNames.DEFINE_MODIFY_MACRO:

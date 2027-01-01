@@ -9796,6 +9796,19 @@ public final class LispNames {
 			+ USOCKET_WITH_SOCKET_LISTENER;
 
 	/**
+	 * The {@code usocket:with-mapped-conditions} macro:
+	 * {@code (with-mapped-conditions (&optional socket host) body...)} runs the body with
+	 * the implementation's own socket conditions signalled as usocket's.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS = "WITH-MAPPED-CONDITIONS";
+
+	/**
+	 * The canonical package-qualified spelling of {@code usocket:with-mapped-conditions}.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED = USOCKET_PKG + ":"
+			+ USOCKET_WITH_MAPPED_CONDITIONS;
+
+	/**
 	 * The {@code wasm-export} directive provided by the {@code rontolisp} package. Used
 	 * as {@code (rontolisp:wasm-export 'name :params '(...) :returns ...)} to mark a
 	 * function for direct WASM export. A no-op on the interpreter and the JVM backend.

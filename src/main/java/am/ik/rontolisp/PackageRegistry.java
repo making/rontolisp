@@ -810,7 +810,8 @@ public final class PackageRegistry {
 	private static final Set<String> USOCKET_FUNCTIONS = Set.of(LispNames.USOCKET_SOCKET_CONNECT, "SOCKET-LISTEN",
 			"SOCKET-ACCEPT", "SOCKET-CLOSE", "SOCKET-STREAM", "SOCKET-OPTION", "WAIT-FOR-INPUT", "GET-LOCAL-PORT",
 			"GET-LOCAL-ADDRESS", "GET-LOCAL-NAME", "GET-PEER-PORT", "GET-PEER-ADDRESS", "GET-PEER-NAME",
-			LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME, LispNames.USOCKET_HOST_OR_IP);
+			"VECTOR-QUAD-TO-DOTTED-QUAD", LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME,
+			LispNames.USOCKET_HOST_OR_IP);
 
 	/**
 	 * The macros exported by the {@code usocket} package: built-in
@@ -819,7 +820,7 @@ public final class PackageRegistry {
 	 */
 	private static final Set<String> USOCKET_MACROS = Set.of(LispNames.USOCKET_WITH_CLIENT_SOCKET,
 			LispNames.USOCKET_WITH_CONNECTED_SOCKET, LispNames.USOCKET_WITH_SERVER_SOCKET,
-			LispNames.USOCKET_WITH_SOCKET_LISTENER);
+			LispNames.USOCKET_WITH_SOCKET_LISTENER, LispNames.USOCKET_WITH_MAPPED_CONDITIONS);
 
 	/**
 	 * The variables exported by the {@code usocket} package ({@code usocket.lisp}
@@ -1663,11 +1664,12 @@ public final class PackageRegistry {
 		// usocket+cl+ssl client stacks) import: make-ssl-client-stream upgrades an
 		// already-connected stream; make-context / with-global-context /
 		// ssl-check-verify-p carry the verify mode; ensure-initialized is a no-op;
-		// use-certificate-chain-file (a client certificate, no backing) signals. The
-		// global-context special stays INTERNAL, as upstream.
+		// use-certificate-chain-file (a client certificate, no backing) signals, and so
+		// do the two a server calls. The global-context special stays INTERNAL, as
+		// upstream.
 		Set<String> clSslExternals = Set.of("ENSURE-INITIALIZED", "MAKE-CONTEXT", "WITH-GLOBAL-CONTEXT",
 				"+SSL-VERIFY-NONE+", "+SSL-VERIFY-PEER+", "SSL-CHECK-VERIFY-P", "USE-CERTIFICATE-CHAIN-FILE",
-				"MAKE-SSL-CLIENT-STREAM");
+				"MAKE-SSL-CLIENT-STREAM", "MAKE-SSL-SERVER-STREAM", "SSL-STREAM-X509-CERTIFICATE");
 		Set<String> clSslSymbols = new HashSet<>(clSslExternals);
 		clSslSymbols.add("*SSL-GLOBAL-CONTEXT*");
 		define(new LispPackage(LispNames.CL_SSL_PKG, List.of(), clSslSymbols, clSslExternals));

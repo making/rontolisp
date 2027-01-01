@@ -748,8 +748,8 @@ rontolisp のソケットはストリームハンドルそのものなので、�
 `usocket:*auto-port*`(`0`)は usocket と同じように動き、`get-local-*` /
 `get-peer-*` アクセサでポートとアドレスを読み戻せます。`with-*` 便利マクロ
 ([`with-client-socket` / `with-connected-socket` / `with-server-socket` /
-`with-socket-listener`](../reference/macros/usocket-with-macros.md))は
-本体の前後でソケットを束縛して閉じます。パッケージは最初の使用時に
+`with-socket-listener` / `with-mapped-conditions`](../reference/macros/usocket-with-macros.md))は
+本体の前後でソケットを束縛して閉じ、本体の中で usocket のコンディションを通知します。パッケージは最初の使用時に
 ロードされ、組み込み ASDF システム `"usocket"` でもあります:
 `(asdf:load-system "usocket")`、`(ql:quickload :usocket)`、サードパーティ
 `.asd` の `:depends-on ("usocket")` はいずれもネットワークに触れずに
@@ -793,8 +793,9 @@ rontolisp のソケットはストリームハンドルそのものなので、�
   インタープリタ、JVM、WASM コンポーネント、ネイティブ実行ファイルのいずれでも
   実際のソケット単位の読み取りデッドラインを設定します
   ([`rontolisp:tcp-set-timeout`](../reference/functions/rontolisp-tcp-set-timeout.md)
-  経由)。タイムアウトした読み取りは `usocket:timeout-error` ではなく通常の
-  捕捉可能な `error` を通知し、ゲッターは設定した秒数を読み返せます。
+  経由)。タイムアウトした読み取りは通常の捕捉可能な `error` を通知し、
+  `usocket:with-mapped-conditions` の中では `usocket:timeout-error` を通知します。
+  ゲッターは設定した秒数を読み返せます。
   その他のオプションは黙って無視されることなくエラーを通知します。
 - **`wait-for-input` は `listen` ベースのポーリングです**: データが届くか
   `:timeout` が経過するまで 10 ms ごとに `listen` をポーリングします
@@ -810,11 +811,9 @@ rontolisp のソケットはストリームハンドルそのものなので、�
   許可が要らず、Preview 1 でも答えます)。アドレスのない名前は
   `usocket:ns-host-not-found-error` を通知します。上流のその他の `ns-` エラーは
   定義していません([リファレンス](../reference/functions/usocket-host-names.md))。
-- **`with-*` マクロはインタープリタと JVM ではあらゆる脱出時にソケットを
-  閉じます**([`unwind-protect`](../reference/special-forms/unwind-protect.md)
-  に展開されます)。これは WASM コンポーネントバックエンドでも成り立ちます
-  (tcp コンポーネントは常に exception-handling モードでコンパイルされます)。互換性の
-  ためのキーワード引数(`:element-type`、`:timeout`、`:nodelay`、
+- **`with-*` マクロはあらゆる脱出時にソケットを閉じます**
+  ([`unwind-protect`](../reference/special-forms/unwind-protect.md)
+  に展開されます)。互換性のためのキーワード引数(`:element-type`、`:timeout`、`:nodelay`、
   `:reuse-address` など)は受理して無視します。
 - **バックエンド**: インタープリタ、JVM、ネイティブ実行ファイルはフル対応。
   `.wasm` は tcp 組み込みと

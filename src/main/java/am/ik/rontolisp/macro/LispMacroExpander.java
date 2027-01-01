@@ -15660,6 +15660,8 @@ public final class LispMacroExpander {
 
 	private static final String USOCKET_RESIGNAL_QUALIFIED = LispNames.USOCKET_PKG + "::%USOCK-RESIGNAL";
 
+	private static final String USOCKET_MAP_CONDITION_QUALIFIED = LispNames.USOCKET_PKG + "::%USOCK-MAP-CONDITION";
+
 	private static final String USOCKET_RESULT_VAR = "__usocket_result";
 
 	/**
@@ -15687,6 +15689,7 @@ public final class LispMacroExpander {
 			case LispNames.USOCKET_WITH_SOCKET_LISTENER ->
 				List.of(USOCKET_SOCKET_LISTEN_QUALIFIED, USOCKET_SOCKET_CLOSE_QUALIFIED);
 			case LispNames.USOCKET_GUARD -> List.of(USOCKET_RESIGNAL_QUALIFIED);
+			case LispNames.USOCKET_WITH_MAPPED_CONDITIONS -> List.of(USOCKET_MAP_CONDITION_QUALIFIED);
 			default -> List.of();
 		};
 	}
@@ -15807,6 +15810,30 @@ public final class LispMacroExpander {
 		LispVal bindings = new LispCons(listToCons(List.of(var, listToCons(listenCall))), LispNil.INSTANCE);
 		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings,
 				usocketCloseBody(var, parts.subList(2, parts.size()), unwindProtect)));
+	}
+
+	/**
+	 * Expands {@code (usocket:with-mapped-conditions (&optional socket host) body...)}
+	 * into {@code (handler-bind ((error #'usocket::%usock-map-condition)) body...)}: the
+	 * function signals usocket's condition for one of the implementation's and declines
+	 * the rest. The socket and the host are evaluated where a condition is mapped, as
+	 * upstream's are, and name nothing in this shim's conditions.
+	 * @param cons the with-mapped-conditions expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandUsocketWithMappedConditions(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
+			throw new UnsupportedOperationException(
+					LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED + " expects (&optional socket host)");
+		}
+		LispVal mapper = listToCons(
+				List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(USOCKET_MAP_CONDITION_QUALIFIED)));
+		List<LispVal> form = new java.util.ArrayList<>();
+		form.add(new LispSymbol(LispNames.HANDLER_BIND));
+		form.add(listToCons(List.of(listToCons(List.of(new LispSymbol("ERROR"), mapper)))));
+		form.addAll(parts.subList(2, parts.size()));
+		return listToCons(form);
 	}
 
 	/**
@@ -58982,7 +59009,9 @@ public final class LispMacroExpander {
 					LispNames.WITH_LOCK_HELD_QUALIFIED, LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED,
 					LispNames.WITH_ARENA_QUALIFIED, LispNames.USOCKET_WITH_CLIENT_SOCKET_QUALIFIED,
 					LispNames.USOCKET_WITH_CONNECTED_SOCKET_QUALIFIED, LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED,
-					LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED, LispNames.OBJC_WITH_AUTORELEASE_POOL_QUALIFIED ->
+					LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED,
+					LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED,
+					LispNames.OBJC_WITH_AUTORELEASE_POOL_QUALIFIED ->
 				settleLast(cons, parts, 2, mode, restartMode);
 			case LispNames.TORCH_NO_GRAD_QUALIFIED -> settleLast(cons, parts, 1, mode, restartMode);
 			// A name in the body may stand for a form answering several values, and the

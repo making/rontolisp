@@ -621,7 +621,9 @@ seconds)` rides it.
 
 - Interpreter/JVM: `Socket.setSoTimeout`. A timed-out read throws `SocketTimeoutException` out of
   the ORDINARY stream built-in, so it surfaces as a catchable plain `error`, NOT
-  `usocket:timeout-error`. The deadline lives on the raw socket, so it keeps governing a
+  `usocket:timeout-error` -- which it is inside `usocket:with-mapped-conditions` (upstream's rule
+  too): its handler tells the deadline by the text every backend ends with `timed out`. The
+  deadline lives on the raw socket, so it keeps governing a
   `tls-upgrade`d connection.
 - WASM component (wasi:sockets@0.3.0 has no receive timeout): REAL. Only a read the host could not
   answer at once races a `wait-for` timer through `%future-race`
@@ -724,7 +726,9 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
   provider, which a usocket MENTION splices before the pruner runs: `(print 1) 'usocket::zz` is
   6,381 B, `(print 'usocket::zz)` 168,227 (the provider's arrays turn the printer's vector walk
   on); a program that connects carries it anyway (a bare `tcp-connect`: 190,976).
-- The four `with-*` macros are backend-parameterized expansions: no `unwind-protect` on WASM.
+- The four `with-*` macros that bind a socket are backend-parameterized expansions: `unwind-protect`
+  under `ctx.ehMode` on WASM, which their presence turns on. `with-mapped-conditions` is a
+  `handler-bind` of `%usock-map-condition` on every backend (hunchentoot and toot spell it).
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
   an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before
   `PackageResolver`.
@@ -754,10 +758,11 @@ included, a call-time error). Its one consumer measured end to end is dexador
   its retry loop reconnected until `call stack exhausted`. Pinned by
   `componentTlsUpgradeAttemptsARealHandshakeAndRejectsAnUntrustedServer`.
 - What has no backing SIGNALS: client certificates (`:key`/`:certificate`/`:password`,
-  `use-certificate-chain-file`) and `make-context :verify-location` CA paths (only `:default`/nil
-  pass). **Triggers**: wire `:verify-location` the day the primitive takes a CA path, client certs
+  `use-certificate-chain-file`), `make-context :verify-location` CA paths (only `:default`/nil
+  pass), and the server's side (`make-ssl-server-stream`, `ssl-stream-x509-certificate`), exported so
+  that a server that can serve TLS loads (hunchentoot). **Triggers**: wire `:verify-location` the day the primitive takes a CA path, client certs
   the day `tls-upgrade` grows a client identity.
-- dexador's exact `(:import-from :cl+ssl ...)` list is the export set.
+- dexador's exact `(:import-from :cl+ssl ...)` list and those two are the export set.
 - The context, the verify default and the refusals are pure Lisp, pinned on all four backends by
   the standalone ci-spec case `cl-ssl-shim-verify-context-and-refusals` -- standalone because
   loading cl+ssl makes a component import `wasi:tls` (the standalone component run passes
