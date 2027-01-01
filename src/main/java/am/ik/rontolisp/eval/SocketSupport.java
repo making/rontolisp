@@ -3,6 +3,8 @@ package am.ik.rontolisp.eval;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,6 +12,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketAddress;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.io.FileInputStream;
 import java.security.GeneralSecurityException;
@@ -23,6 +27,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
@@ -45,9 +50,12 @@ import org.jspecify.annotations.Nullable;
  * accept and connect on ANY socket ({@link #flushAll}), by
  * {@code force-output}/{@code finish-output}, by {@code close} and at the program's end:
  * written through, each piece of a message waited for the peer's delayed ACK of the one
- * before under the host's Nagle. This is the seam the browser playground substitutes (see
- * {@code src/web/java/.../eval/Target_SocketSupport.java}), where every operation signals
- * an error: the browser sandbox provides no host TCP sockets.
+ * before under the host's Nagle. A wait on a socket -- a connect, an accept, a read, a
+ * write -- ends when {@code destroy-thread} interrupts its thread ({@link #interrupt}),
+ * as it does on the virtual threads of the JVM backend. This is the seam the browser
+ * playground substitutes (see {@code src/web/java/.../eval/Target_SocketSupport.java}),
+ * where every operation signals an error: the browser sandbox provides no host TCP
+ * sockets.
  */
 final class SocketSupport {
 
@@ -63,7 +71,145 @@ final class SocketSupport {
 	 */
 	private static final Map<Socket, OutputStream> OUTPUT_BUFFERS = new ConcurrentHashMap<>();
 
+	/** The socket each thread waits on, which {@link #interrupt} closes. */
+	private static final Map<Thread, Closeable> WAITS = new ConcurrentHashMap<>();
+
 	private SocketSupport() {
+	}
+
+	/**
+	 * Interrupts a thread ({@code rontolisp:destroy-thread}, a program's end) and ends
+	 * the wait it is in on a socket by closing that socket. The JDK does so itself for a
+	 * virtual thread ({@link Socket}, {@link ServerSocket}), whose stack nobody can size
+	 * ({@code .kb/interpreter-stack.md}); the interpreter's are platform threads, which
+	 * an interrupt leaves in the wait.
+	 * @param thread the thread
+	 */
+	static void interrupt(Thread thread) {
+		thread.interrupt();
+		Closeable waited = WAITS.remove(thread);
+		if (waited != null) {
+			try {
+				waited.close();
+			}
+			catch (IOException ex) {
+				// the socket is gone, and the wait with it
+			}
+		}
+	}
+
+	/** An operation on a socket. */
+	private interface Operation<T> {
+
+		T run() throws IOException;
+
+	}
+
+	/**
+	 * Runs a socket operation that may wait, answering an interrupt as the JDK's virtual
+	 * threads do: the socket closes and the operation fails with "Closed by interrupt",
+	 * also when the interrupt came before it, unless it need not wait.
+	 * @param socket what {@link #interrupt} closes
+	 * @param atOnce whether the operation would not wait, asked of an interrupted thread
+	 * @param operation the operation
+	 */
+	private static <T> T waitOn(Closeable socket, Operation<Boolean> atOnce, Operation<T> operation)
+			throws IOException {
+		Thread thread = Thread.currentThread();
+		WAITS.put(thread, socket);
+		try {
+			if (thread.isInterrupted() && !atOnce.run()) {
+				interrupt(thread);
+			}
+			return operation.run();
+		}
+		catch (IOException ex) {
+			throw WAITS.containsKey(thread) ? ex : new SocketException("Closed by interrupt");
+		}
+		finally {
+			WAITS.remove(thread);
+		}
+	}
+
+	/** A socket whose waits {@link #interrupt} ends. */
+	private static final class InterruptibleSocket extends Socket {
+
+		@Override
+		public void connect(SocketAddress endpoint, int timeout) throws IOException {
+			waitOn(this, () -> false, () -> {
+				super.connect(endpoint, timeout);
+				return this;
+			});
+		}
+
+		@Override
+		public InputStream getInputStream() throws IOException {
+			InputStream in = super.getInputStream();
+			return new FilterInputStream(in) {
+
+				@Override
+				public int read() throws IOException {
+					return waitOn(InterruptibleSocket.this, () -> in.available() > 0, in::read);
+				}
+
+				@Override
+				public int read(byte[] octets, int offset, int length) throws IOException {
+					return waitOn(InterruptibleSocket.this, () -> in.available() > 0,
+							() -> in.read(octets, offset, length));
+				}
+
+			};
+		}
+
+		@Override
+		public OutputStream getOutputStream() throws IOException {
+			OutputStream out = super.getOutputStream();
+			return new FilterOutputStream(out) {
+
+				@Override
+				public void write(int octet) throws IOException {
+					write(new byte[] { (byte) octet }, 0, 1);
+				}
+
+				@Override
+				public void write(byte[] octets, int offset, int length) throws IOException {
+					// a write waits only for a peer that does not read, so an
+					// interrupted thread's last words go out
+					waitOn(InterruptibleSocket.this, () -> true, () -> {
+						out.write(octets, offset, length);
+						return this;
+					});
+				}
+
+			};
+		}
+
+	}
+
+	/**
+	 * A listener whose connections are {@link InterruptibleSocket}s, under TLS when it
+	 * has the factory of its server-mode sockets.
+	 */
+	private static final class InterruptibleListener extends ServerSocket {
+
+		@Nullable private final SSLSocketFactory tls;
+
+		InterruptibleListener(@Nullable SSLSocketFactory tls) throws IOException {
+			this.tls = tls;
+		}
+
+		@Override
+		public Socket accept() throws IOException {
+			if (this.tls == null && isClosed()) {
+				// "Socket is closed", where implAccept says a TLS listener's "Socket
+				// closed"
+				return super.accept();
+			}
+			Socket socket = new InterruptibleSocket();
+			implAccept(socket);
+			return (this.tls == null) ? socket : this.tls.createSocket(socket, null, true);
+		}
+
 	}
 
 	/**
@@ -178,11 +324,18 @@ final class SocketSupport {
 	static Socket connect(String host, int port) {
 		flushAll();
 		try {
-			return new Socket(host, port);
+			return connected(host, port);
 		}
 		catch (IOException ex) {
 			throw new LispEvalException("tcp-connect: cannot connect to " + host + ":" + port + ": " + ex.getMessage());
 		}
+	}
+
+	private static Socket connected(String host, int port) throws IOException {
+		InetSocketAddress address = new InetSocketAddress(InetAddress.getByName(host), port);
+		Socket socket = new InterruptibleSocket();
+		socket.connect(address, 0);
+		return socket;
 	}
 
 	/**
@@ -311,7 +464,7 @@ final class SocketSupport {
 		flushAll();
 		Socket socket = null;
 		try {
-			socket = new Socket(host, port);
+			socket = connected(host, port);
 			socket.setSoTimeout(LispNames.TLS_CONNECT_HANDSHAKE_TIMEOUT_MS);
 			Socket tls = handshake(socket, host, insecure);
 			socket.setSoTimeout(0);
@@ -405,7 +558,7 @@ final class SocketSupport {
 	 */
 	static ServerSocket listen(int port, @Nullable String host) {
 		try {
-			ServerSocket listener = new ServerSocket();
+			ServerSocket listener = new InterruptibleListener(null);
 			listener.setReuseAddress(true);
 			InetAddress address = (host == null) ? null : InetAddress.getByName(host);
 			listener.bind(new InetSocketAddress(address, port));
@@ -419,10 +572,10 @@ final class SocketSupport {
 
 	/**
 	 * Binds a listening TLS socket serving the certificate from a PKCS12 keystore file.
-	 * The listener is a {@code ServerSocket} subclass, so it lives in the stream table
-	 * like a plain listener and {@code tcp-accept}/{@code tcp-local-port}/{@code close}
-	 * work on it unchanged; an accepted {@code SSLSocket} performs its TLS handshake
-	 * lazily on the first read/write.
+	 * The listener is a {@code ServerSocket}, so it lives in the stream table like a
+	 * plain listener and {@code tcp-accept}/{@code tcp-local-port}/{@code close} work on
+	 * it unchanged; an accepted {@code SSLSocket} performs its TLS handshake lazily on
+	 * the first read/write.
 	 * @param keyStorePath a PKCS12 keystore file holding the server key and certificate
 	 * @param password the keystore (and key) password
 	 * @param port the local port (0 picks an ephemeral port)
@@ -441,12 +594,24 @@ final class SocketSupport {
 			kmf.init(keyStore, password.toCharArray());
 			SSLContext context = SSLContext.getInstance("TLS");
 			context.init(kmf.getKeyManagers(), null, null);
-			InetAddress address = (host == null) ? null : InetAddress.getByName(host);
-			return context.getServerSocketFactory().createServerSocket(port, 50, address);
+			return listenTls(context, port, host);
 		}
 		catch (IOException | GeneralSecurityException ex) {
 			throw new LispEvalException("tls-listen: cannot listen on " + ((host == null) ? "*" : host) + ":" + port
 					+ ": " + ex.getMessage());
+		}
+	}
+
+	private static ServerSocket listenTls(SSLContext context, int port, @Nullable String host) throws IOException {
+		InetAddress address = (host == null) ? null : InetAddress.getByName(host);
+		ServerSocket listener = new InterruptibleListener(context.getSocketFactory());
+		try {
+			listener.bind(new InetSocketAddress(address, port), 50);
+			return listener;
+		}
+		catch (IOException | RuntimeException ex) {
+			listener.close();
+			throw ex;
 		}
 	}
 
@@ -549,8 +714,7 @@ final class SocketSupport {
 			kmf.init(keyStore, PEM_KEYSTORE_PASSWORD);
 			SSLContext context = SSLContext.getInstance("TLS");
 			context.init(kmf.getKeyManagers(), null, null);
-			InetAddress address = (host == null) ? null : InetAddress.getByName(host);
-			return context.getServerSocketFactory().createServerSocket(port, 50, address);
+			return listenTls(context, port, host);
 		}
 		catch (IOException | GeneralSecurityException ex) {
 			throw new LispEvalException("tls-listen-pem: cannot listen on " + ((host == null) ? "*" : host) + ":" + port
@@ -581,8 +745,7 @@ final class SocketSupport {
 			kmf.init(keyStore, password.toCharArray());
 			SSLContext context = SSLContext.getInstance("TLS");
 			context.init(kmf.getKeyManagers(), null, null);
-			InetAddress address = (host == null) ? null : InetAddress.getByName(host);
-			return context.getServerSocketFactory().createServerSocket(port, 50, address);
+			return listenTls(context, port, host);
 		}
 		catch (IOException | GeneralSecurityException ex) {
 			throw new LispEvalException("tls-listen-pem: cannot listen on " + ((host == null) ? "*" : host) + ":" + port
@@ -599,7 +762,7 @@ final class SocketSupport {
 	static Socket accept(ServerSocket listener) {
 		flushAll();
 		try {
-			return listener.accept();
+			return waitOn(listener, () -> false, listener::accept);
 		}
 		catch (IOException ex) {
 			throw new LispEvalException("tcp-accept: " + ex.getMessage());
@@ -620,7 +783,7 @@ final class SocketSupport {
 		try {
 			socket.setSoTimeout(milliseconds);
 		}
-		catch (java.net.SocketException ex) {
+		catch (SocketException ex) {
 			throw new LispEvalException("tcp-set-timeout: " + ex.getMessage());
 		}
 	}
@@ -636,7 +799,7 @@ final class SocketSupport {
 		try {
 			listener.setSoTimeout(milliseconds);
 		}
-		catch (java.net.SocketException ex) {
+		catch (SocketException ex) {
 			throw new LispEvalException("tcp-set-timeout: " + ex.getMessage());
 		}
 	}

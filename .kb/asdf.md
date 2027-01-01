@@ -498,15 +498,16 @@ for a WASM target (`.kb/cffi.md`).
 
 ### Tier 1: built-in shim systems
 Bundled shims (`src/main/resources/am/ik/rontolisp/eval/*.lisp`) resolved instead of downloading.
-`BuiltinSystems.DEPENDENCIES`: `flexi-streams -> trivial-gray-streams`. `ShimLibraries.forms` takes the
-TARGET backend's `Features`.
-- `usocket`; `trivial-gray-streams` (`.kb/gray-streams.md`); `closer-mop` (`.kb/clos.md`);
-  `flexi-streams`; `float-features` (interpreter + JVM, no WASM); `bordeaux-threads` (`bt`,
-  `.kb/mutexes.md`); `trivial-garbage` (`finalize` registers nothing: a leaked prepared statement lives
-  until the connection closes); `trivial-cltl2` (`declaration-information` always nil, routing trivia's
-  match2*+ onto `:trivial`; `function-information` global kind only, for typo); `cl+ssl`
-  (`.kb/tcp-sockets.md`); `mgl-pax-bootstrap`; `swank` (`create-server` on the interpreter,
-  `.kb/swank.md`; SIGNALS in a compiled program -- clack's `.asd` hard-depends on it).
+`BuiltinSystems.DEPENDENCIES`: `flexi-streams -> trivial-gray-streams`, `usocket-server -> usocket,
+bordeaux-threads`. `ShimLibraries.forms` takes the TARGET backend's `Features`.
+- `usocket`; `usocket-server` (no form of its own, `.kb/tcp-sockets.md`); `trivial-gray-streams`
+  (`.kb/gray-streams.md`); `closer-mop` (`.kb/clos.md`); `flexi-streams`; `float-features`
+  (interpreter + JVM, no WASM); `bordeaux-threads` (`bt`, `.kb/mutexes.md`); `trivial-garbage`
+  (`finalize` registers nothing: a leaked prepared statement lives until the connection closes);
+  `trivial-cltl2` (`declaration-information` always nil, routing trivia's match2*+ onto `:trivial`;
+  `function-information` global kind only, for typo); `cl+ssl` (`.kb/tcp-sockets.md`);
+  `mgl-pax-bootstrap`; `swank` (`create-server` on the interpreter, `.kb/swank.md`; SIGNALS in a
+  compiled program -- clack's `.asd` hard-depends on it).
 - **`trivial-features`** — its whole content IS the announcement (`BuiltinSystems.DECLARED_FEATURES`
   + generated `pushnew`s from the same list, so read-time and run-time cannot drift): **`:unix`**,
   **`:little-endian`**, **`:64-bit`** (cffi's `types.lisp`). **The HOST half is a probe, not a table**

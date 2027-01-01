@@ -30,8 +30,10 @@ class LibraryDefunPrunerTest {
 	}
 
 	private static List<LispVal> splice(String source) {
-		return UsocketLibrary.process(VecLibrary.process(LispPreludeLibrary.process(UrlLibrary.process(LinalgLibrary
-			.process(TorchLibrary.process(JsonLibrary.process(LispReader.readAllFromString(source))))))));
+		return UsocketLibrary.process(
+				VecLibrary.process(LispPreludeLibrary.process(UrlLibrary.process(LinalgLibrary
+					.process(TorchLibrary.process(JsonLibrary.process(LispReader.readAllFromString(source))))))),
+				Features.JVM);
 	}
 
 	// The geom nesting CompileFrontend uses: GeomLibrary INSIDE LinalgLibrary (the
@@ -77,7 +79,7 @@ class LibraryDefunPrunerTest {
 			}
 			return src;
 		});
-		return UsocketLibrary.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(loaded)));
+		return UsocketLibrary.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(loaded)), Features.JVM);
 	}
 
 	// The surviving names by MEMBER. A form UserMacroExpander rebuilt comes back
@@ -265,6 +267,11 @@ class LibraryDefunPrunerTest {
 		assertThat(printed.stream().map(LispVal::print))
 			.anyMatch(form -> form.startsWith("(DEFINE-CONDITION USOCKET:NS-ERROR "));
 		assertThat(definedNames(printed)).isEmpty();
+		// The server, which starts threads, comes only with one of its own names.
+		assertThat(definedNames(splice("(print (usocket:socket-listen nil 0))")))
+			.doesNotContain("USOCKET:SOCKET-SERVER");
+		assertThat(definedNames(spliceAndPrune("(print #'usocket:echo-tcp-handler)")))
+			.containsExactly("USOCKET:ECHO-TCP-HANDLER");
 	}
 
 	@Test
@@ -1095,11 +1102,14 @@ class LibraryDefunPrunerTest {
 		// Pins the vendored src/test/resources/cl-ppcre snapshot, not upstream. Both dead
 		// names occur exactly once in that tree (their own defun) and neither is
 		// exported, so no program can reach them.
-		List<String> names = memberNames(LibraryDefunPruner.prune(UserMacroExpander
-			.expand(UsocketLibrary.process(GrayStreamsLibrary.process(LispPreludeLibrary.process(LoadInliner.inline(
-					LispReader.readAllFromString("(asdf:load-system :cl-ppcre) (print (cl-ppcre:scan \"a\" \"a\"))"),
-					SourceLoader.fileSystem(), null, List.of("src/test/resources/cl-ppcre")))))))
-			.whole());
+		List<String> names = memberNames(
+				LibraryDefunPruner.prune(UserMacroExpander.expand(UsocketLibrary.process(
+						GrayStreamsLibrary.process(LispPreludeLibrary.process(LoadInliner.inline(
+								LispReader.readAllFromString(
+										"(asdf:load-system :cl-ppcre) (print (cl-ppcre:scan \"a\" \"a\"))"),
+								SourceLoader.fileSystem(), null, List.of("src/test/resources/cl-ppcre")))),
+						Features.JVM)))
+					.whole());
 		// scan itself is a defgeneric, so the defuns on its path are what this asserts.
 		assertThat(names).contains("CREATE-SCANNER-AUX", "PARSE-STRING")
 			.doesNotContain("CHARMAP-CONTENTS", "STRING-LIST-TO-SIMPLE-STRING");

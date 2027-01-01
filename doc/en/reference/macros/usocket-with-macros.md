@@ -46,6 +46,7 @@ condition goes on unchanged -- the socket operations signal
 
 ## Backend support
 
-- **Interpreter**, **JVM** and **WASM component**: wherever the underlying
-  socket functions work.
+- **Interpreter**, **JVM**, **WASM component** and **native executable**
+  (`--native`): wherever the underlying socket functions work (the expansion is
+  shared by all backends).
 - **Browser playground**: not supported.

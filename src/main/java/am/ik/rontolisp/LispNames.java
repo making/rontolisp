@@ -301,10 +301,36 @@ public final class LispNames {
 	public static final String EVAL_GLOBAL_SYMBOL_MACROS = "%EVAL-SYMBOL-MACROS%";
 
 	/**
-	 * The table row of {@code define-symbol-macro}: its presence makes a name no variable
-	 * answers look in that alist.
+	 * {@code (%place-definition n)}: what the macro-expansion pass leaves of a global
+	 * symbol macro's or a setf expander's top-level definition, the {@code n}th of
+	 * {@code UserMacroRows.places}, until {@code EvalReferences.placed} has put what
+	 * hands it to the compiled {@code eval} there, or nothing.
 	 */
-	public static final String EVAL_ROW_DEFINE_SYMBOL_MACRO = "%EVAL-ROW-DEFINE-SYMBOL-MACRO";
+	public static final String PLACE_DEFINITION = "%PLACE-DEFINITION";
+
+	/**
+	 * What defines a global symbol macro for the forms evaluated after it,
+	 * {@code (name expansion)}: an eval'd {@code define-symbol-macro} and the program's
+	 * own, where such a form can name it. Its presence makes a name no variable answers
+	 * look in that alist.
+	 */
+	public static final String EVAL_DEFINE_SYMBOL_MACRO = "%EVAL-DEFINE-SYMBOL-MACRO";
+
+	/**
+	 * What defines the setf expander of an accessor for the forms evaluated after it,
+	 * {@code (name function)}: an eval'd {@code defsetf} or {@code define-setf-expander}
+	 * and the program's own, where such a form can name the accessor.
+	 */
+	public static final String EVAL_DEFINE_SETF_EXPANDER = "%EVAL-DEFINE-SETF-EXPANDER";
+
+	/** The function of a short {@code defsetf}, {@code (accessor update)}. */
+	public static final String EVAL_SHORT_EXPANDER = "%EVAL-SHORT-EXPANDER";
+
+	/**
+	 * The function of a long {@code defsetf}, {@code (accessor stores body)}: its body is
+	 * a function of the temporaries and the store variables.
+	 */
+	public static final String EVAL_LONG_EXPANDER = "%EVAL-LONG-EXPANDER";
 
 	/**
 	 * What an eval'd assignment of a place no table row holds evaluates:
@@ -3297,9 +3323,10 @@ public final class LispNames {
 	 * The function a program that signals the raw failures of its wasm-GC module itself
 	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
 	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
-	 * landing of a value of the wrong type calls it and constructs no condition. The
-	 * program is written in one language whose run time reports a failure by an exception
-	 * of its own ({@code .kb/error-handling.md}).
+	 * landing of a value of the wrong type, one called that is no function of the call's
+	 * argument count among them, calls it and constructs no condition. The program is
+	 * written in one language whose run time reports a failure by an exception of its own
+	 * ({@code .kb/error-handling.md}).
 	 */
 	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
 
@@ -9834,6 +9861,25 @@ public final class LispNames {
 	 * ({@code usocket-names.lisp}).
 	 */
 	public static final String USOCKET_HOST_OR_IP = "HOST-OR-IP";
+
+	/**
+	 * {@code usocket:socket-server}: a TCP server calling a handler with each
+	 * connection's stream ({@code usocket-server.lisp}). Named as a constant for
+	 * {@code UsocketLibrary}'s dedup guard, as {@link #USOCKET_SOCKET_CONNECT} is.
+	 */
+	public static final String USOCKET_SOCKET_SERVER = "SOCKET-SERVER";
+
+	/** {@code usocket:*remote-host*}: the octets of a handler's peer. */
+	public static final String USOCKET_REMOTE_HOST = "*REMOTE-HOST*";
+
+	/** {@code usocket:*remote-port*}: the port of a handler's peer. */
+	public static final String USOCKET_REMOTE_PORT = "*REMOTE-PORT*";
+
+	/** {@code usocket:default-tcp-handler stream}: upstream's greeting handler. */
+	public static final String USOCKET_DEFAULT_TCP_HANDLER = "DEFAULT-TCP-HANDLER";
+
+	/** {@code usocket:echo-tcp-handler stream}: upstream's line echo handler. */
+	public static final String USOCKET_ECHO_TCP_HANDLER = "ECHO-TCP-HANDLER";
 
 	/**
 	 * The {@code usocket::%usock-guard} internal form: wraps a socket-operation body so

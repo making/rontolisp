@@ -15,6 +15,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.clojure.ClojureLowering;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.reader.Features;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -249,6 +250,7 @@ final class BundledDefinitions {
 					collectNames(UrlLibrary.forms(), read);
 					collectNames(UsocketLibrary.forms(), read);
 					collectNames(UsocketLibrary.nameForms(), read);
+					collectNames(UsocketLibrary.serverForms(Features.INTERPRETER, false), read);
 					collectNames(InflateLibrary.forms(), read);
 					collectNames(LocalTimeLibrary.forms(), read);
 					collectNames(LocalTimeLibrary.utcForms(), read);

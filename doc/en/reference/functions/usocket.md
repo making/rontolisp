@@ -9,10 +9,9 @@ handle here, so `socket-stream` is the identity function and the standard
 stream functions work on sockets directly. The package is loaded on first use
 and is also the built-in ASDF system `"usocket"` (satisfying
 `asdf:load-system`, `ql:quickload` and `:depends-on ("usocket")` without a
-download). TCP only -- UDP (`socket-send` / `socket-receive`) and
-`socket-server` are not supported. The variables
-`usocket:*wildcard-host*` (`"0.0.0.0"`) and `usocket:*auto-port*` (`0`) are
-provided. See the
+download). TCP only -- UDP (`socket-send` / `socket-receive`) is not
+supported. The variables `usocket:*wildcard-host*` (`"0.0.0.0"`) and
+`usocket:*auto-port*` (`0`) are provided. See the
 [TCP Sockets guide](../../guides/tcp-sockets.md#the-usocket-compatible-shim) for
 a worked overview and the full limitation list.
 
@@ -21,6 +20,7 @@ a worked overview and the full limitation list.
 | `usocket:socket-connect` | `(usocket:socket-connect "localhost" 5432 :element-type '(unsigned-byte 8))` | open a blocking TCP connection; `:protocol :datagram` signals, the other options are accepted and ignored |
 | `usocket:socket-listen` | `(usocket:socket-listen usocket:*wildcard-host* usocket:*auto-port*)` | bind a listening TCP socket (host first, usocket-style) |
 | `usocket:socket-accept` | `(usocket:socket-accept listener)` | wait for a client connection (blocking) |
+| `usocket:socket-server` | `(usocket:socket-server "127.0.0.1" 7777 #'usocket:echo-tcp-handler nil :in-new-thread t)` | serve TCP connections with a handler, in the calling thread or in threads of their own |
 | `usocket:socket-stream` | `(read-line (usocket:socket-stream sock))` | the stream of a socket (the identity function in this shim) |
 | `usocket:socket-close` | `(usocket:socket-close sock)` | close a socket or listener |
 | `usocket:get-local-port` | `(usocket:get-local-port listener)` | the locally bound port (read an ephemeral port back) |

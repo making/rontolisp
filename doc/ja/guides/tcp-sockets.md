@@ -805,7 +805,11 @@ rontolisp のソケットはストリームハンドルそのものなので、�
   ソケットは読み取り可能とは報告されません(そこでは `listen` が `nil` を
   答えます)。ストリームソケット限定で(リストにリスナーがあるとエラーを通知します)、
   wait-list オブジェクトは存在しません。
-- **`socket-server` は存在しません**(accept ループは自分で書いてください)。
+- **`socket-server` が扱うのは TCP です**
+  ([リファレンス](../reference/functions/usocket-socket-server.md))。インタープリタと JVM では
+  専用のスレッドでも動きます。WASM コンポーネントとネイティブ実行ファイルのスレッドは
+  1 つなので、サーバーは呼び出したスレッドで動き、`:in-new-thread` と
+  `:multi-threading` はエラーを通知します。
 - **`get-host-by-name` はターゲットのリゾルバで名前を解決します。** ただし数値の
   アドレスと `localhost` はシムが自分で読みます(そのためコンポーネントでも名前解決の
   許可が要らず、Preview 1 でも答えます)。アドレスのない名前は
@@ -813,8 +817,8 @@ rontolisp のソケットはストリームハンドルそのものなので、�
   定義していません([リファレンス](../reference/functions/usocket-host-names.md))。
 - **`with-*` マクロはあらゆる脱出時にソケットを閉じます**
   ([`unwind-protect`](../reference/special-forms/unwind-protect.md)
-  に展開されます)。互換性のためのキーワード引数(`:element-type`、`:timeout`、`:nodelay`、
-  `:reuse-address` など)は受理して無視します。
+  に展開されます)。互換性のためのキーワード引数(`:element-type`、`:timeout`、
+  `:nodelay`、`:reuse-address` など)は受理して無視します。
 - **バックエンド**: インタープリタ、JVM、ネイティブ実行ファイルはフル対応。
   `.wasm` は tcp 組み込みと
   同じくコンポーネント専用で、アドレス系・peer 系アクセサはそこでも実際の
