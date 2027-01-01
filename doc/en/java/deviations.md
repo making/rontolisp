@@ -57,21 +57,29 @@ true false true
 
 A JDK prints `false false true`.
 
-**A type argument is not checked where the program runs.** The language checks a value read
-through a type argument where it is used; rontolisp trusts the type. A value of another
-class gets there only through a raw type or a cast a compiler warns of as unchecked, and it
-is then used as it is, where the language throws `ClassCastException`. An operation the value
-cannot serve, as `length()` of an `Integer` or a call of it as a lambda, does throw one. So
-does a call of a lambda of another interface that takes another number of arguments, but once
-the arguments are evaluated: a JDK throws where the lambda is read, before them. One that takes
-as many is called. A value read as a `boolean` is a `NullPointerException` instead, and a
-`.wasm` module may stop with a trap. In a module
+**A type argument is checked only in a program that can break it.** The language checks a value
+read through a type argument where it is used. A value of another class gets there only through
+an operation a compiler warns of as unchecked, its warning silenced or not, or through an array
+of a generic type assigned to an `Object[]`. When the program's own source has one, rontolisp
+checks what that source reads through a type argument where a JDK does, and throws
+`ClassCastException`; but it does not tell two arrays of references apart (a `String[]` and an
+`Integer[]`). An operation on an object made with no argument or on an array made empty
+(`(T[]) new Object[n]`) puts no value there, and does not count.
+
+The source of a library, a Java file a Lisp program loads and a program with no such operation
+of its own are trusted: a value of another class that a library let through is used as it is.
+An operation the value cannot serve, as `length()` of an `Integer` or a call of it as a lambda,
+throws `ClassCastException` all the same. So does a call of a lambda that takes another number
+of arguments, but once the arguments are evaluated, where a JDK throws before them; one that
+takes as many is called. A value read as a `boolean` is a `NullPointerException`, and a `.wasm`
+module may stop with a trap. In a module
 [whose start-up ran where the program was compiled](../compiling/wasm.md#the-start-up-run-where-the-program-is-compiled---optimizeclosed)
-a method given such a value may stop with an error instead. A cast to a type variable tests
-its bound, a cast to a parameterized type its class. A method taking a narrower type than the
-one a call names tests its argument as a JDK's bridge method does when the call can go to
-more than one class: `((Comparable) 1).compareTo("a")` throws `ClassCastException`. A lambda
-tests nothing, nor does the one method a call can go to.
+a method given such a value may stop with an error instead.
+
+A cast to a type variable tests its bound, a cast to a parameterized type its class. A method
+taking a narrower type than the one a call names tests its argument as a JDK's bridge method
+does: `((Comparable) 1).compareTo("a")` throws `ClassCastException`. In a program whose type
+arguments are not checked it does so only when the call can go to more than one class.
 
 **A store into an array is not checked.** A value stored through an array type above the
 array's own (`Object[] a = new String[1]; a[0] = 1;`) is stored, where the language throws
@@ -207,8 +215,8 @@ a mismatched `String.format` an `IllegalFormatException`. The messages are a JDK
 two. A `NullPointerException` the run time raises has none, where a JDK's describes the
 expression that was `null` by names that depend on how the class was compiled. A
 `ClassCastException`'s message names the two classes and leaves out what a JDK adds of
-their modules and class loaders; that of a value an unchecked type argument let through
-(above) has none. A stack overflow is no `StackOverflowError` a program can catch.
+their modules and class loaders; that of a lambda, whose class a JDK names as it runs, and of
+a value used where a type argument is trusted (above) has none. A stack overflow is no `StackOverflowError` a program can catch.
 
 **An uncaught exception is reported without a stack trace.** Standard error gets what a JDK
 writes but the frames: `Exception in thread "main"` and the exception's `toString()`, then

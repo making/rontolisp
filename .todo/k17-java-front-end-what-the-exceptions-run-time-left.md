@@ -26,11 +26,16 @@ costs); an eager initialization raises such an error before `main`.
   report; `%condition-report-str` 132; `%java-uncaught-thrown-line` 97. The rest the program's own line
   takes: `FUNC_STRING_CONCAT` 376, `FUNC_PRINC_TO_STR` 316, `FUNC_SUBSEQ` 295,
   `FUNC_STR_CHAR_BYTE_OFFSET` 264, `FUNC_WRITE_STR_GC` 225, `FUNC_STR_CHAR_COUNT` 173.
-- **What an unchecked cast let through** is not yet a `ClassCastException` everywhere
-  (`deviations.md`, the artefacts' "raw/"): a call of a lambda of another count is a
-  `RuntimeException`, a value read as a `boolean` a `NullPointerException`
-  (`%java-unbox-boolean`), both on the four backends; an unboxing as `int` and a call of an
-  interface's method trap on wasm alone.
+- **What an unchecked operation of a library let through** (2027-01-01) is used as it is: a value read
+  through a type argument is tested where a JDK casts it only in a program whose own source can put
+  another value there (`.kb/java-frontend.md`, "A value read through a type argument"). In any other
+  a value read as a `boolean` is a `NullPointerException` (a `ClassCastException` is +2 B in every
+  module that unboxes one), an unboxing as `int` and a call of an interface's method trap on wasm (the
+  tests forced on 12 examples are +1,222 B raw, +538 gzipped, together), a call of a lambda of another
+  count is a `ClassCastException` once its arguments are evaluated. It waits for a library that lets
+  one through. In a program that is tested, 7 of `raw/Reads.java`'s 161 contexts differ: one array of
+  references is not told from another (six), `String.replace` takes an `Integer` (an intrinsic's
+  parameter declared `Object`).
 - **`Object.toString()` of a class overriding `hashCode()` alone** writes the identity hash on
   the four backends, a JDK's `hashCode()`'s (the artefacts' `raw/Digits.java`).
 - **Not run with a native binary** since a module of Java alone signals its raw failures itself:

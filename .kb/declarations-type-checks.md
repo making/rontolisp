@@ -289,6 +289,39 @@ catchable `type-error`, and so does an integer past `long` an exact local stores
   operations left in a declared Java program's classes are mostly library Lisp, and a range used
   would need the range checked.
 
+### The run time's own Lisp
+**A library function of ours declares the numbers it holds where a program's loop runs over them, and
+speed 0 where none does** (`regex.lisp`, `java.lisp`, `localtime.lisp`, `uri.lisp`; 2027-01-01). At
+the speed levels an operation on an undeclared number is its arms in line, and a number handed on is a
+box.
+
+- **Which type.** `(signed-byte 31)` is the range of an `i31`, so its read is the cast alone, 6 B: a
+  position, a character's code, a group's number, a place in the compiler's own texts. Any other range
+  adds a check, and one past it a second arm (`(signed-byte 32)` 18 B). What can be any int of a program
+  is `(signed-byte 32)`: a repetition's bounds, a format's width.
+- **What is not declared**: a number a caller makes up -- Clojure hands a split's limit whatever its
+  program wrote, where a JDK's answer is an exception and a false declaration traps -- until a check in
+  front of it has told its range; a least length the study of a pattern multiplies (a bignum); the
+  seconds of an instant and the sizes a damaged zone file tells.
+- **Typed or speed 0.** Typed code stays in line and is no slower than the undeclared; speed 0 calls the
+  generic operations. An input's every position is typed, what runs once a pattern, a class, a zone or a
+  conversion is speed 0. Both: speed 0 for the maker of a closure, the closure typed (a lambda keeps its
+  own speed). A function of two or three reads can be larger at speed 0 (`%regex-matcher-group` 378 ->
+  743 B): `-Drontolisp.wasm.debug-func-sizes=true` tells.
+- **Measured**, raw / gzip -9 at the default level: spring-di 1,795,963 / 729,021 -> 1,739,243 / 718,549
+  (the engine's functions 70,432 B -> 54,002 and its closures 29,047 -> 25,216, `%java-*` 62,138 ->
+  43,506, the zones and the URIs 26,664 -> 10,282), Booking 408,369 / 156,441 -> 378,397 / 151,440, the
+  shop 83,466 / 34,873 -> 78,914 / 32,355, hello-servlet 208,388 / 83,619 -> 200,646 / 82,063. The ci-spec
+  corpus 5,448,554 -> 5,435,816 B, at off 18,148,923 -> 18,118,995. At size the corpus is the same file,
+  spring-di 847,181 / 501,607 -> 847,050 / 501,591, the other programs the same bytes or up to 120 B
+  less. A jar with the engine is 0.5 % larger. CPU of what was touched (`RegexBench`,
+  `RegexCompileBench`, `UniProbe`, `JavaCold` among the artefacts of spring-di): 0.84 to 1.00.
+- **Not declared though true: the state of a search as a `simple-vector`.** In spring-di, whose untyped
+  stores have an arm a representation (some 300 B), it is 7.4 KB less where the engine stores; in a program
+  of the engine alone 0.9 KB more, and 0.2 KB more at size, where the access is in line and the undeclared
+  one a call. And at size two declared numbers' midpoint is computed in line, 7 B longer than its calls:
+  one of the two in `%regex-uni-run-value` has no declaration.
+
 ## makeTypeTest (shared type-specifier tests)
 `LispMacroExpander.makeTypeTest(value, spec)` builds a truthy test form; `makeTypecaseTest`
 delegates to it, so `typecase`/`etypecase` heads accept the same specs as `check-type`. The value

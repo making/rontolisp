@@ -370,12 +370,20 @@ Measured on the tree of `1c74f1b7f` without and with it (raw / gzip -9 -n):
   848,119 / 501,703 -> 502,456. Their modules are the same bytes.
 - CPU of the artefacts' `bench/` (wasmtime, the least of 5): `SwitchBench` 0.64, `IntBench` 0.82,
   `NullBench` 0.86, `IntBig` 0.93, `Base64Bench` 0.96, `Macro` 0.99, none above 1.00.
-- **CPU of the compile**: spring-di 400 and 386 s -> 428 and 410 (55 and 53 s -> 59 and 58 by the
-  clock) at a load of 20 on 64 threads, 383 and 411 -> 466 and 463 at 30 to 45. The pass alone, in
-  one compile: 19 s, 2.7 by the clock.
-- **What is left** is a value that comes out of a slot, an array or a cons, which is read as an
-  integer only where something computes with it, the shadow of a dual local, and what the generic
-  arithmetic answers (`RawBlame.java` among the artefacts lists the places by what keeps them).
+- **CPU of the compile** (spring-di, the default level, 2027-01-01): the pass 3.8 s of its own threads and
+  15.9 of the process while it runs, 2.3 by the clock; alone in a JVM 15 to 19 s, 2.3 to 2.8 of them the JVM's. It was
+  8.4, 26.1, 4.4 and 28 to 33 with each fixpoint a sweep over the module's 169,439 places until nothing changed:
+  every one is a worklist now, a place asked again when one its answer hangs on changes, and the second bodies'
+  pass decodes only what the split wrote.
+- **What is left is what each place needs once** (2027-01-01). `RawBlame.java` among the artefacts weighs the boxes
+  and reads of the places a value keeps references: an `int` out of a field or an array 23 KB, what the generic
+  arithmetic answers 13.6, the shadow of a dual local 7.4. None can be had by moving the two: with every `array.get`
+  of references taken for an integer the pass's output (2,723,089 B) is 1.3 KB smaller on top of the finished pass and
+  3 KB **larger** in its place (the second bodies pay less), the whole module +624 B; with the answers of `_rat_add`,
+  `_rat_sub`, `_rat_mul` and `_limb_new` integers 175 B less than the pass applied twice, with every reference there
+  is an integer 575. 988 locals at 10.6 B are one read each, 443 shadows at 18 B too. What takes them away is a
+  declaration, which leaves no arm to bail to ([declarations-type-checks.md](declarations-type-checks.md), "The run
+  time's own Lisp").
 
 ## Tests
 

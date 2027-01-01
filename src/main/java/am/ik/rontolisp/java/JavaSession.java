@@ -62,6 +62,9 @@ public final class JavaSession {
 	/** Whether a buffer reached {@code Thread}: a monitor may be held. */
 	private boolean monitors;
 
+	/** Whether a buffer may have put a value of another class behind a type argument. */
+	private boolean pollutes;
+
 	/**
 	 * The regions of the tz database the buffers so far hold, and whether all of them.
 	 */
@@ -139,6 +142,7 @@ public final class JavaSession {
 		session.arrays.addAll(this.arrays);
 		session.regions.addAll(this.regions);
 		session.everyRegion = this.everyRegion;
+		session.pollutes = this.pollutes;
 		session.jdkNumbers.putAll(this.jdkNumbers);
 		session.jdkArms.copyFrom(this.jdkArms);
 		List<LispVal> forms = JavaLowering.lower(tree.unit(), text, null, this.files, session, false, null, false, null,
@@ -187,6 +191,7 @@ public final class JavaSession {
 		this.lambdas.addAll(session.lambdas);
 		this.arrays.addAll(session.arrays);
 		this.monitors = session.monitors;
+		this.pollutes = session.pollutes;
 		this.regions.addAll(session.regions);
 		this.everyRegion = session.everyRegion;
 		this.jdkNumbers.putAll(session.jdkNumbers);
