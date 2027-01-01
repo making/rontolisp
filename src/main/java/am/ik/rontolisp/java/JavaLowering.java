@@ -11627,7 +11627,10 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (forward(field)) {
 			this.effects.forward.add(field);
 		}
-		LispVal global = JavaNames.global(field);
+		LispSymbol global = JavaNames.global(field);
+		if (field.isFinal) {
+			this.resumable.settled.add(global.name());
+		}
 		LispVal read = isVolatile(field) ? ordered(global) : global;
 		LispVal first = initializationFor(field);
 		if (first != null) {
