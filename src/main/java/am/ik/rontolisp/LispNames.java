@@ -9064,6 +9064,24 @@ public final class LispNames {
 	public static final String TCP_OPTION_INTERNAL_QUALIFIED = "RONTOLISP::" + TCP_OPTION_INTERNAL;
 
 	/**
+	 * The internal {@code rontolisp::%tcp-pending} primitive, {@code (%tcp-pending x)}: 1
+	 * where an accept of the listener {@code x} would answer at once, 0 where it would
+	 * wait, and nil for anything that is no open listener. Asking loses no connection and
+	 * accepts none as far as the program sees: one a target can only ask by accepting is
+	 * kept for the next {@link #TCP_ACCEPT}, and ends with the listener. 0 while another
+	 * thread or task waits in an accept of the listener, whose connection the next is.
+	 * The interpreter's and the JVM's timed {@code ServerSocket.accept}
+	 * ({@code runtime/RontoListeners}), a component's accept stream read and withdrawn,
+	 * the {@code --native} runner's {@code poll}; nil under {@code --host-sockets}, where
+	 * nothing listens, and Preview 1's call-time refusal. {@code usocket:wait-for-input}
+	 * is its caller ({@code usocket-wait.lisp}).
+	 */
+	public static final String TCP_PENDING_INTERNAL = "%TCP-PENDING";
+
+	/** The canonical spelling of {@code rontolisp::%tcp-pending}. */
+	public static final String TCP_PENDING_INTERNAL_QUALIFIED = "RONTOLISP::" + TCP_PENDING_INTERNAL;
+
+	/**
 	 * The internal {@code rontolisp::%host-lookup} primitive,
 	 * {@code (%host-lookup name)}: the addresses the host's resolver gives NAME, a list
 	 * of {@code (unsigned-byte 8)} vectors of four or sixteen octets -- those of four
@@ -9928,6 +9946,13 @@ public final class LispNames {
 	 * ({@code usocket-names.lisp}).
 	 */
 	public static final String USOCKET_HOST_OR_IP = "HOST-OR-IP";
+
+	/**
+	 * {@code usocket:wait-for-input}: waits until one of some sockets has input, or a
+	 * listener a connection ({@code usocket-wait.lisp}). Named for the splices that go by
+	 * it ({@code UsocketLibrary}, {@code SocketsLibrary}).
+	 */
+	public static final String USOCKET_WAIT_FOR_INPUT = "WAIT-FOR-INPUT";
 
 	/**
 	 * {@code usocket:socket-server}: a TCP server calling a handler with each

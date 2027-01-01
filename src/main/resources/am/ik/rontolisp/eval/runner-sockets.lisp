@@ -1383,6 +1383,23 @@
                                          (rontolisp::%sock-millis millis))))
             (if (< r 0) nil r))))))
 
+;; Whether an accept of LISTENER would answer at once, 1 or 0, and nil for what is no
+;; open listener (LispNames.TCP_PENDING_INTERNAL), which the kernel says of a listener
+;; as of a connection: nothing is accepted. A --no-wasi module's host has none.
+#+rontolisp-tcp-pending
+(defun rontolisp::%tcp-pending (listener)
+  (declare (optimize (speed 0)))
+  #+rontolisp-host-sockets nil
+  #-rontolisp-host-sockets
+  (let ((e (rontolisp::%sock-entry listener)))
+    (if (and e (= (rontolisp::%sock-e-kind e) 2))
+        (let ((host (rontolisp::%sock-e-host e))
+              (octets (make-array 4 :element-type '(unsigned-byte 8))))
+          (dotimes (i 4)
+            (setf (aref octets i) (logand (ash host (* -8 i)) 255)))
+          (if (< (rontolisp::%rltcp-wait octets -1 0 0) 0) 0 1))
+        nil)))
+
 ;; %io-close marks the stream value of a socket it closes, as the native close marks
 ;; every other stream's.
 (defun rontolisp::%io-open-stream-p (s) (rontolisp::%open-stream-p-raw s))

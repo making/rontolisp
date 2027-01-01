@@ -708,7 +708,8 @@ final class JvmExprCompiler {
 						|| LispNames.TCP_SOCKET_INTERNAL.equals(qn.member())
 						|| LispNames.TCP_CONNECT_SOCKET_INTERNAL.equals(qn.member())
 						|| LispNames.TCP_SHUTDOWN_INTERNAL.equals(qn.member())
-						|| LispNames.TCP_OPTION_INTERNAL.equals(qn.member())) {
+						|| LispNames.TCP_OPTION_INTERNAL.equals(qn.member())
+						|| LispNames.TCP_PENDING_INTERNAL.equals(qn.member())) {
 					JvmTcpCompiler.compile(qn.member(), cons, ctx, className);
 					return;
 				}
