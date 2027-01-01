@@ -2,8 +2,8 @@
 
 Almost entirely frontend (`reader` package) -- no per-backend codegen. The exception is the
 RUN-TIME `*features*` variable: the reader decides its initial value, the backends hold it. The
-**runtime** readers emitted into compiled output know none of this, like backquote
-([[read-load-limitations]]).
+**runtime** readers emitted into compiled output know none of this: a program that may read it
+takes another route ([read-load-streams.md](read-load-streams.md)).
 
 ## `Features` (reader pkg)
 The active READ-time set, immutable for the duration of a read; the run-time `*features*` list is

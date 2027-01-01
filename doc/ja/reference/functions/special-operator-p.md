@@ -10,4 +10,4 @@
 (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)) ; => (T NIL NIL)
 ```
 
-ライト版: シンボル以外の引数は、Common Lisp が型エラーをシグナルするところで `nil` を返します。
+シンボルでない引数は `type-error` を通知します。

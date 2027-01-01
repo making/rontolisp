@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +23,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.AsdfExports;
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.DispatchChain;
 import am.ik.rontolisp.LambdaLists;
@@ -68,6 +70,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.StructLiteralFolder;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
+import am.ik.rontolisp.PackageNameTakenException;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.PackageResolver;
@@ -592,6 +595,13 @@ public final class LispEvaluator {
 	 * map.
 	 */
 	private final FormMemo<BuiltinExpansion> builtinMacroExpansions = new FormMemo<>();
+
+	/**
+	 * The arrays in the forms {@code eval} and {@code compile} were handed. They are
+	 * objects of the running program, which evaluate to themselves, where an array in
+	 * source just read is a constructor ({@link LiteralArrays}).
+	 */
+	private final Map<LispVal, Boolean> heldArrays = java.util.Collections.synchronizedMap(new WeakHashMap<>());
 
 	/**
 	 * Memo of the {@code setf} arm's expansions, keyed by the form's cons identity, each
@@ -1333,6 +1343,18 @@ public final class LispEvaluator {
 			symbol.evaluatorNote(notes[special ? 1 : 0]);
 		}
 		return special;
+	}
+
+	/**
+	 * Whether a name is a constant or special variable's, which no symbol macro can have.
+	 * @param name the name
+	 * @return whether it is a standard constant, a keyword, or proclaimed special or
+	 * constant
+	 */
+	boolean isGlobalVariable(LispVal name) {
+		return name instanceof LispSymbol symbol
+				? symbol.isKeyword() || ClConstants.isSpelling(symbol.name()) || isSpecial(symbol)
+				: name instanceof LispTrue || name instanceof LispNil;
 	}
 
 	/**
@@ -4517,7 +4539,21 @@ public final class LispEvaluator {
 			// A package that has the name already is the failure reported first.
 			List<String> use = this.packageResolver.findGlobalPackageName(name) != null ? List.of()
 					: existingPackages(LispNames.MAKE_PACKAGE, used);
-			return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
+			while (true) {
+				try {
+					return packageKeyword(this.packageResolver.createRuntimePackage(name, use, nicknames));
+				}
+				catch (PackageNameTakenException taken) {
+					// A correctable error (CLHS), which the compiled make-package signals
+					// with the same restart.
+					boolean nickname = !taken.designator().equals(name);
+					signalContinuablePackageError(taken, nickname ? "Leave the nickname out." : "Return that package.");
+					if (!nickname) {
+						return packageKeyword(name);
+					}
+					nicknames = nicknames.stream().filter(given -> !given.equals(taken.designator())).toList();
+				}
+			}
 		}));
 		this.globalEnv.defineFunction(LispNames.DELETE_PACKAGE, new LispFunction(LispNames.DELETE_PACKAGE, args -> {
 			requireSingleArg(LispNames.DELETE_PACKAGE, args);
@@ -4617,8 +4653,19 @@ public final class LispEvaluator {
 			List<LispVal> symbols = symbolOperands(args.get(0));
 			String target = targetPackage(LispNames.IMPORT, args);
 			// A symbol or a LIST of symbols, like CL; a different symbol of the same
-			// name already present in the target is a name conflict (package-error).
-			this.packageResolver.importSymbols(symbolSpellings(symbols, target), target);
+			// name already present in the target is a name conflict, a correctable
+			// package-error.
+			List<String> imported = new ArrayList<>();
+			for (String spelled : symbolSpellings(symbols, target)) {
+				am.ik.rontolisp.RuntimePackageException conflict = this.packageResolver.importConflict(spelled, target);
+				if (conflict == null) {
+					imported.add(spelled);
+				}
+				else {
+					signalContinuablePackageError(conflict, "Leave the symbol out.");
+				}
+			}
+			this.packageResolver.importSymbols(imported, target);
 			return LispTrue.INSTANCE;
 		}));
 		// symbol-package: the same keyword shape find-package yields, so the two are
@@ -5231,7 +5278,7 @@ public final class LispEvaluator {
 			LispVal key = args.get(0);
 			LispVal cur = args.get(1);
 			while (cur instanceof LispCons cell) {
-				if (cell.car() instanceof LispCons pair) {
+				if (pairOf(cell, LispNames.CAR) instanceof LispCons pair) {
 					LispVal elem = (keyFn == null) ? pair.car() : apply(keyFn, List.of(pair.car()), this.globalEnv);
 					if (testMatches(test, key, elem)) {
 						return pair;
@@ -5253,7 +5300,7 @@ public final class LispEvaluator {
 			LispVal value = args.get(0);
 			LispVal cur = args.get(1);
 			while (cur instanceof LispCons cell) {
-				if (cell.car() instanceof LispCons pair) {
+				if (pairOf(cell, LispNames.CDR) instanceof LispCons pair) {
 					LispVal elem = (keyFn == null) ? pair.cdr() : apply(keyFn, List.of(pair.cdr()), this.globalEnv);
 					if (testMatches(test, value, elem)) {
 						return pair;
@@ -6081,12 +6128,77 @@ public final class LispEvaluator {
 	public void evalSource(String source, @Nullable String file) {
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
 		noteDefinitionsAhead(source, sourceFeatures(), file);
-		SourceLanguage.Forms forms = SourceLanguage.readForms(source, sourceFeatures(), file)
+		Iterator<LispVal> forms = readingAsRun(source, sourceFeatures(), file);
+		while (forms.hasNext()) {
+			LispVal form = forms.next();
+			eval(markers ? resolveReadTimeEvalInCode(form) : form);
+		}
+	}
+
+	/**
+	 * The forms of a Common Lisp source, each read when it is asked for, with the
+	 * readtable and the {@code *features*} the forms run before it left.
+	 * @param source the program text
+	 * @param features the active reader features
+	 * @param file the origin file, or {@code null} when unknown
+	 * @return the forms; {@code hasNext} reads, and propagates a read error as it is
+	 */
+	Iterator<LispVal> readingAsRun(String source, Features features, @Nullable String file) {
+		SourceLanguage.Forms forms = SourceLanguage.readForms(source, features, file)
 			.readingTOrNil(this.packageResolver::readsClTOrNil);
 		Set<String> featuresAtOpen = printedFeatures(currentFeatures());
-		for (LispVal form = forms.next(sourceReadSyntax()); form != null; form = forms.next(sourceReadSyntax(),
-				featuresAddedSince(featuresAtOpen))) {
-			eval(markers ? resolveReadTimeEvalInCode(form) : form);
+		return new Iterator<>() {
+
+			private @Nullable LispVal form;
+
+			@Override
+			public boolean hasNext() {
+				if (this.form == null) {
+					this.form = forms.next(sourceReadSyntax(), featuresAddedSince(featuresAtOpen));
+				}
+				return this.form != null;
+			}
+
+			@Override
+			public LispVal next() {
+				if (!hasNext()) {
+					throw new java.util.NoSuchElementException();
+				}
+				LispVal next = java.util.Objects.requireNonNull(this.form);
+				this.form = null;
+				return next;
+			}
+
+		};
+	}
+
+	/**
+	 * Whether a typed text ends outside every datum under a readtable that reads as
+	 * another than the standard one: its data are skipped as a failed feature guard skips
+	 * one, a reader macro function running with {@code *read-suppress*} true.
+	 * @param text the text typed so far
+	 * @return the answer, or {@code null} under the standard readtable
+	 */
+	@Nullable Boolean endsOutsideADatum(String text) {
+		ReadSyntax syntax = sourceReadSyntax();
+		if (syntax == null) {
+			return null;
+		}
+		LispReader.Forms forms = LispReader.forms(text, sourceFeatures(), SourceLanguage.usesReadEvalMarkers(text),
+				null, this::resolveReadTimeEval, 0, false);
+		try {
+			while (forms.skip(syntax)) {
+				// the next one
+			}
+			return true;
+		}
+		catch (LispReadException error) {
+			return !error.isEndOfFile();
+		}
+		catch (LispEvalException error) {
+			// What else a function signals is the read's to report.
+			return !(error.condition() instanceof LispInstance condition
+					&& condition.hasTag(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.END_OF_FILE_CLASS_NAME));
 		}
 	}
 
@@ -6299,10 +6411,20 @@ public final class LispEvaluator {
 			.forms(text, currentReadFeatures(), markers, null, this::resolveReadTimeEval, start, false)
 			.homingSymbols(this.packageResolver::readSpelling)
 			.withinTemplates(this.readerMacroTemplateDepth);
+		if (this.readerMacroCalls == 0) {
+			forms.atRunTime();
+		}
 		if (standardAs && !sharpDatum) {
 			forms.readingFirstAs(((LispChar) args.get(1)).codePoint());
 		}
+		LispVal suppress = currentSpecialValue(LispNames.READ_SUPPRESS_VAR);
+		boolean suppressed = !standardAs && suppress != null && !(suppress instanceof LispNil);
 		try {
+			if (delimited && suppressed) {
+				forms.skipDelimited(syntax, ((LispChar) args.get(0)).codePoint());
+				table.moveTo(designator, reader, forms.position());
+				return LispNil.INSTANCE;
+			}
 			if (delimited) {
 				List<LispVal> items = forms.nextDelimited(syntax, ((LispChar) args.get(0)).codePoint());
 				table.moveTo(designator, reader, forms.position());
@@ -6313,7 +6435,7 @@ public final class LispEvaluator {
 				}
 				return list;
 			}
-			LispVal datum = forms.next(syntax);
+			LispVal datum = suppressed ? forms.skip(syntax) ? LispNil.INSTANCE : null : forms.next(syntax);
 			int end = forms.position();
 			if (datum == null) {
 				table.moveTo(designator, reader, end);
@@ -6323,9 +6445,11 @@ public final class LispEvaluator {
 				throw new LispEvalException(ClosRegistry.END_OF_FILE_MESSAGE,
 						ClosRegistry.newEndOfFileCondition(designator));
 			}
-			// CLHS 23.2: the whitespace character that ends the datum is consumed.
-			if (!LispNames.READ_PRESERVING_WHITESPACE.equals(name) && !standardAs && end < text.length()
-					&& Character.isWhitespace(text.charAt(end))) {
+			// CLHS 23.2: the whitespace character that ends the datum is consumed, but by
+			// a recursive read, which leaves it to the read around it.
+			boolean recursive = args.size() > 3 && !(args.get(3) instanceof LispNil);
+			if (!LispNames.READ_PRESERVING_WHITESPACE.equals(name) && !standardAs && !recursive && end < text.length()
+					&& syntax.isWhitespace(text.charAt(end))) {
 				end++;
 			}
 			table.moveTo(designator, reader, end);
@@ -10477,7 +10601,21 @@ public final class LispEvaluator {
 			// the condition CL names, never the end of the program.
 			throw packageError(ex);
 		}
+		noteHeldArrays(resolved);
 		return evalResolved(prepare.apply(resolved), false);
+	}
+
+	// Records each array a form holds outside a quote, which hands its datum out anyway.
+	private void noteHeldArrays(LispVal form) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons
+				&& !(cons.car() instanceof LispSymbol head && LispNames.QUOTE.equals(head.name()))) {
+			noteHeldArrays(cons.car());
+			rest = cons.cdr();
+		}
+		if (rest instanceof LispArray || rest instanceof LispFloatArray || rest instanceof LispIntVector) {
+			this.heldArrays.put(rest, Boolean.TRUE);
+		}
 	}
 
 	/**
@@ -10726,10 +10864,10 @@ public final class LispEvaluator {
 			case LispSymbol sym -> singleValue(evalSymbolRef(sym, env));
 			// An array literal is a CONSTRUCTOR, not a constant: each evaluation answers
 			// a fresh, independently mutable array, which is what both compile backends
-			// already emit at the site (LiteralArrays).
-			case LispArray a -> singleValue(LiteralArrays.materialize(a));
-			case LispFloatArray fa -> singleValue(LiteralArrays.materialize(fa));
-			case am.ik.rontolisp.LispIntVector iv -> singleValue(LiteralArrays.materialize(iv));
+			// already emit at the site (LiteralArrays). An array in a form eval was
+			// handed is no literal.
+			case LispArray _, LispFloatArray _, LispIntVector _ ->
+				singleValue(this.heldArrays.containsKey(expr) ? expr : LiteralArrays.materialize(expr));
 			// A #S(...) literal the top-level fold did not reach (one produced by a
 			// runtime read, say) is folded here, so evaluating it always yields the
 			// instance rather than a carrier leaking into user data.
@@ -13513,6 +13651,8 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.STEP:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandStep);
 			case LispNames.RANDOM_FROM_INTERNAL:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandRandomFrom);
 			case LispNames.TRACE:
@@ -18477,7 +18617,8 @@ public final class LispEvaluator {
 				// The correctable case (SBCL's "INTERN it."): a CONTINUE restart that
 				// interns the name in the source package, after which the definition
 				// is tried again and finds it.
-				eval(packageErrorForm(message, packageSlot(message, definition.designator()), true), this.globalEnv);
+				eval(packageErrorForm(message, packageSlot(message, definition.designator()), "INTERN it."),
+						this.globalEnv);
 				this.packageResolver.internSpellingIn(definition.designator(), missing, true);
 			}
 		}
@@ -18535,7 +18676,7 @@ public final class LispEvaluator {
 	 * backends' prelude path; never returns normally.
 	 */
 	private LispVal signalPackageError(String message, LispVal designator) {
-		return eval(packageErrorForm(message, designator, false), this.globalEnv);
+		return eval(packageErrorForm(message, designator, null), this.globalEnv);
 	}
 
 	/**
@@ -18551,11 +18692,22 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * The {@code (error 'package-error ...)} form {@link #signalPackageError} evaluates;
-	 * with {@code continuable} it is wrapped in a {@code restart-case} offering
-	 * {@code continue}, which returns normally.
+	 * Signals a refusal of the resolver that the program can go on past, as
+	 * {@code cerror} does: returns where the {@code continue} restart is taken.
+	 * @param refusal the refusal
+	 * @param restart what the restart does, its report
 	 */
-	private static LispVal packageErrorForm(String message, LispVal designator, boolean continuable) {
+	private void signalContinuablePackageError(am.ik.rontolisp.RuntimePackageException refusal, String restart) {
+		String message = String.valueOf(refusal.getMessage());
+		eval(packageErrorForm(message, packageSlot(message, refusal.designator()), restart), this.globalEnv);
+	}
+
+	/**
+	 * The {@code (error 'package-error ...)} form {@link #signalPackageError} evaluates;
+	 * with {@code restart} it is wrapped in a {@code restart-case} offering a
+	 * {@code continue} that reports so and returns normally.
+	 */
+	private static LispVal packageErrorForm(String message, LispVal designator, @Nullable String restart) {
 		List<LispVal> parts = new ArrayList<>();
 		parts.add(new LispSymbol(LispNames.ERROR));
 		parts.add(quoteValue(new LispSymbol(ClosRegistry.PACKAGE_ERROR_CLASS_NAME)));
@@ -18563,7 +18715,7 @@ public final class LispEvaluator {
 		parts.add(quoteValue(designator));
 		parts.add(new LispSymbol(":FORMAT-CONTROL"));
 		parts.add(quoteValue(new LispString(ClosRegistry.textControl(message))));
-		if (continuable) {
+		if (restart != null) {
 			LispVal form = LispNil.INSTANCE;
 			for (int i = parts.size() - 1; i >= 0; i--) {
 				form = new LispCons(parts.get(i), form);
@@ -18571,9 +18723,9 @@ public final class LispEvaluator {
 			parts.clear();
 			parts.add(new LispSymbol(LispNames.RESTART_CASE));
 			parts.add(form);
-			parts.add(new LispCons(new LispSymbol(LispNames.CONTINUE), new LispCons(LispNil.INSTANCE, new LispCons(
-					new LispSymbol(":REPORT"),
-					new LispCons(new LispString("INTERN it."), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))))));
+			parts.add(new LispCons(new LispSymbol(LispNames.CONTINUE),
+					new LispCons(LispNil.INSTANCE, new LispCons(new LispSymbol(":REPORT"),
+							new LispCons(new LispString(restart), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))))));
 		}
 		LispVal form = LispNil.INSTANCE;
 		for (int i = parts.size() - 1; i >= 0; i--) {
@@ -22401,11 +22553,17 @@ public final class LispEvaluator {
 		return false;
 	}
 
+	// The element of an association list: a pair, or the nil a search passes over (CLHS).
+	// Any other atom is the type-error of the reader the compiled scan hands it to.
+	private static LispVal pairOf(LispCons cell, String reader) {
+		return Environment.requireListArgument(reader, cell.car());
+	}
+
 	// Return the first pair whose car satisfies the predicate (Common Lisp assoc-if), or
 	// nil. Like assoc but tests with the predicate rather than eql.
 	private LispVal assocIfValues(LispVal predicate, LispVal alist, @Nullable LispVal keyFn) {
 		while (alist instanceof LispCons cell) {
-			if (cell.car() instanceof LispCons pair
+			if (pairOf(cell, LispNames.CAR) instanceof LispCons pair
 					&& isTruthy(apply(predicate, List.of(keyed(keyFn, pair.car())), this.globalEnv))) {
 				return pair;
 			}
@@ -22418,7 +22576,7 @@ public final class LispEvaluator {
 	// nil. The mirror of assocIfValues.
 	private LispVal rassocIfValues(LispVal predicate, LispVal alist, @Nullable LispVal keyFn) {
 		while (alist instanceof LispCons cell) {
-			if (cell.car() instanceof LispCons pair
+			if (pairOf(cell, LispNames.CDR) instanceof LispCons pair
 					&& isTruthy(apply(predicate, List.of(keyed(keyFn, pair.cdr())), this.globalEnv))) {
 				return pair;
 			}
@@ -23406,8 +23564,8 @@ public final class LispEvaluator {
 		// undefined-function the symbol arm above reports for any unbound name.
 		String standardName = standardSymbolName(function);
 		LispEvalException failure = standardName != null ? CellErrorException.undefinedFunction(standardName)
-				: LispEvalException.ofClass(ClosRegistry.TYPE_ERROR_CLASS_NAME,
-						ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX + function.print());
+				: OperandTypeException.reported(ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX + function.print(), "",
+						function, OperandTypes.FUNCTION_DESIGNATOR_TYPE);
 		throw failure;
 	}
 

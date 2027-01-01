@@ -2175,6 +2175,7 @@
 
 (defun rontolisp::%regex-state (program input)
   "A fresh search state over INPUT."
+  (declare (optimize (speed 0)))
   (let ((st (make-array (svref program 3) :initial-element -1)))
     (setf (svref st 0) input)
     (setf (svref st 1) (length input))

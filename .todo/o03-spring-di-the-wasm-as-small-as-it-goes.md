@@ -10,14 +10,14 @@ smaller module is also a shorter Cranelift compile, which is spring-di's start-u
 wasmtime's cache.
 
 By the compiler's classes, `-o x.wasm` (raw / gzip -9), the tree with the ninth round (2026-12-31), with the tenth and
-with the eleventh (both 2027-01-01, both the default level's alone):
+the eleventh (2027-01-01) and with the twelfth (2027-01-02), the last three the default level's, the size level's by chance:
 
-| flags | 2026-12-08 | the ninth round | the tenth round | the eleventh round |
-|---|---|---|---|---|
-| `--optimize=size` | 3,107,859 / 1,163,608 | 902,033 / 537,774 | 847,280 / 501,703 | 847,050 / 501,591 |
-| `--component --optimize=size` | 3,114,157 / 1,163,445 | 914,561 / 544,556 before the tables of runs | not measured | not measured |
-| default | 4,340,602 / 1,457,509 | 1,953,494 / 785,364 | 1,796,230 / 729,233 | 1,739,243 / 718,549 |
-| `--component` | 4,347,537 / 1,458,234 | not measured | not measured | not measured |
+| flags | 2026-12-08 | the ninth round | the tenth round | the eleventh round | the twelfth round |
+|---|---|---|---|---|---|
+| `--optimize=size` | 3,107,859 / 1,163,608 | 902,033 / 537,774 | 847,280 / 501,703 | 847,050 / 501,591 | 846,081 / 501,264 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 914,561 / 544,556 before the tables of runs | not measured | not measured | not measured |
+| default | 4,340,602 / 1,457,509 | 1,953,494 / 785,364 | 1,796,230 / 729,233 | 1,739,243 / 718,549 | 1,718,228 / 715,522 |
+| `--component` | 4,347,537 / 1,458,234 | not measured | not measured | not measured | not measured |
 
 Not measured with the tables of runs (`.kb/java-frontend.md`, "In a test position no tree"), to be done first: the
 two components, 132 of the 278 cases of `ci-spec.yaml` at the size level (from
@@ -69,21 +69,10 @@ their characters.
 
 ## Left at the default level
 
-1. **An untyped store's arms in a function.** A rank-1 `(setf (aref a i) v)` whose array nothing declares is some 300 B
-   in line at the speed levels (the float arms, the packed integers', the general one, the value written again in each),
-   some 90 of them in spring-di, two thirds the regex engine's; an untyped read is 53 B and a call of `_vec_ref`. Tried
-   on 2027-01-01 and not in the tree (`tools/vec-set.patch`): the array, the subscript and the value evaluated once, a
-   general vector in line, the rest a call of `_vec_set (array, subscript, value, given)`; where the value is an
-   integer's operation tree, a packed integer vector's arm stays in line in front of it, for it takes the tree with no
-   box (through the call such a store took 1.43 to 2.22 of its time).
-   - Bytes at the default level, raw / gzip -9: hello-ningle 1,199,058 / 348,358 -> 1,170,599 / 343,745, zlib 77,530 ->
-     77,070, hello-clack 238,011 -> 237,858, httpbin 105,823 -> 105,758; spring-di not measured. Where a module makes
-     general arrays alone the other arms are folded away today and little is left to take: a program of the regex
-     engine 147,574 -> 147,206. A module of one such store is 43 to 160 B larger.
-   - Time of a store (`bench/store-times.lisp`), the least of 6 in turn: 0.64 to 0.85 of what it was into a general
-     vector (1.00 where a hash's step is stored), 0.71 to 0.97 into a packed one.
-   - Left: the one-store module; every row and the corpus; the answers and messages by `bench/stores.lisp` on all four
-     backends (on wasm the same as now in all 3,591); a test.
+1. **What an untyped store calls** (`_vec_set`; `.kb/adjustable-arrays.md`, "The speed levels' store"): with its slow
+   paths tail calls the body has no reference to spill, and a store through it is 0.46 to 0.61 of its time into floats
+   and 0.69 to 0.97 into 32-bit integers, two of the kinds the shared function is slower for than the arms at the site
+   were. A module of one such store is 20 to 40 B larger by it, one of two or more was not sized.
    What an integer still crosses in a box is measured and is no lever of its own: moving a box or a read gives nothing
    (`.kb/wasm-unboxed-locals.md`, "An integer handed on as a number", its last bullet), a declaration does (4. below).
    An immutable global of a boxed `i64` is no number to `WasmRawIntegers` yet, and the JVM backend hands every `int` on
@@ -109,14 +98,18 @@ their characters.
    of four 15,316 B less, and a fifth more CPU of a loop over generic signatures, for a line is searched
    behind the others of its group; a line's place told by its group's and its own offset in it is not
    measured.
-4. **The run time's Lisp, declared or at speed 0** (`.kb/declarations-type-checks.md`, "The run time's own Lisp": what
-   to declare, what not, and how to choose). Done for the regex engine, the zones, the URIs and the scans and
-   conversions of `java.lisp`. Left, by what speed 0 for every function gives (`-Drontolisp.wasm.debug-func-sizes=true`;
-   which of them a loop runs over has to be told first): the `%` functions of `LispPreludeLibrary` and of the lowering
-   (`%jdk-tests` 4,827 -> 2,310 B, `%SUBSEQ-RUNTIME` 3,013 -> 1,450, `%REPLACE-RUNTIME-ARRAY` 2,756 -> 1,319: the last
-   two are copies' loops, to be typed); in `java.lisp` what takes a program's own numbers (`%java-file-read` 1,017,
-   `%java-arraycopy` 717, `%java-region-matches` 384, `%java-rotate` 463), `(signed-byte 32)` behind a check that they
-   are integers, for Clojure hands them whatever its program wrote. `clojure.lisp` was not looked at.
+4. **The library's Java at speed 0.** In spring-di's default module the library's Java is 366,466 B, and 1,350 of its
+   functions are 58,837 B smaller where their generic operations are calls (`Locale.parsed` 2,640 -> 1,537 B,
+   `Locale.made` 1,306 -> 564, `Locale.held` 840 -> 330, `Method.ranAll` 1,020 -> 554, `Field.ranAll` 914 -> 519,
+   `Yearly.same` 525 -> 141, `Constructor.made` 703 -> 349); the rest are larger by it. A Java method has no way to say
+   so: an annotation of the library's own the lowering reads, on what runs once a class, a locale or a reflective call.
+   Which of them a loop runs over has to be told first, as for the run time's Lisp
+   (`.kb/declarations-type-checks.md`, "The run time's own Lisp"). Of the program's own 717,928 B (Spring's) 2,299
+   functions are 80,774 B smaller, and nothing says which of them are hot.
+5. **The run time's Lisp, declared or at speed 0**: what is left is small. By what speed 0 for every function gives
+   (`-Drontolisp.wasm.debug-func-sizes=true`): `DELETE` 1,346 -> 951 B, `COUNT` 921 -> 598, `%CHECK-SEQUENCE-BOUNDS`
+   771 -> 463, `%FILL-RUNTIME-ARRAY` 479 -> 211 (nothing checks its bounds: a declaration would trap). `clojure.lisp`
+   was not looked at.
 
 ## Every change
 

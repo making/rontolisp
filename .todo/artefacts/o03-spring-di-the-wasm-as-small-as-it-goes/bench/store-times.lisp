@@ -45,6 +45,26 @@
     (timed "x into simple" (lambda () (fill-any (make-array n) n 'x)))
     (timed "7 into u8"
      (lambda () (fill-any (make-array n :element-type '(unsigned-byte 8)) n 7)))
+    (timed "7 into u16"
+           (lambda ()
+             (fill-any (make-array n :element-type '(unsigned-byte 16)) n 7)))
+    (timed "7 into u32"
+           (lambda ()
+             (fill-any (make-array n :element-type '(unsigned-byte 32)) n 7)))
+    (timed "big into u32"
+           (lambda ()
+             (fill-any (make-array n :element-type '(unsigned-byte 32)) n
+                       4000000000)))
+    (timed "1 into double"
+           (lambda ()
+             (fill-any
+              (make-array n :element-type 'double-float :initial-element 0d0) n
+              1)))
+    (timed "1d0 into double"
+           (lambda ()
+             (fill-any
+              (make-array n :element-type 'double-float :initial-element 0d0) n
+              1d0)))
     (timed "char into string" (lambda () (fill-any (make-string n) n #\b)))
     (timed "x into adjustable"
      (lambda () (fill-any (make-array n :adjustable t :fill-pointer n) n 'x)))))

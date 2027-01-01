@@ -183,6 +183,9 @@ qualification, not the constant, tells them apart.
   (`JvmTypedLoopCompiler`, `WasmDotimesCompiler`) hand such a body to the expansion; the do-symbols family goes
   through `expandDoSymbols`/`expandDoAllSymbols` and the interpreter's `evalDoSymbols`. A tag was `Cannot compile symbol` on
   the compilers and an uncaught `GoSignal` on the interpreter.
+- **The tags are read off the body as written** (CLHS tagbody): an atom a macro's call expands to is a
+  statement. `UserMacroExpander.withStatementsKept` leaves it as `(progn atom)`, in every body above; ci-spec
+  `integer-tagbody-tag`.
 - **A `go` nothing answers** reaches the interpreter's top-level entry as `GO: no enclosing tagbody holds the tag X`,
   like `return-from`'s; it was a raw `GoSignal`.
 - **A tag is a symbol OR an integer** (CLHS 5.3, compared with `eql` -- the ANSI suite's

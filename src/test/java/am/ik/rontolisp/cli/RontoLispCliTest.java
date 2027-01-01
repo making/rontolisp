@@ -683,6 +683,16 @@ class RontoLispCliTest {
 		assertThat(runCli("(progn (pushnew :repl-pushed *features*) t)\n#+repl-pushed :seen #-repl-pushed :unseen\n"))
 			.isEqualTo("T\n:SEEN\n");
 		assertThat(runCli("#+sbcl :declared #-sbcl :absent\n", "--feature", "sbcl")).isEqualTo(":DECLARED\n");
+		// With the readtable too, which says whether a line ends the form.
+		assertThat(
+				runCli("""
+						(set-macro-character #\\] (get-macro-character #\\)))
+						(set-macro-character #\\[ (lambda (s c) (declare (ignore c)) (cons 'list (read-delimited-list #\\] s t))))
+						[1 "]
+						" ; ]
+						  (+ 1 1)] :end
+						"""))
+			.isEqualTo("T\nT\n(1 \"]\n\" 2)\n:END\n");
 	}
 
 	@Test

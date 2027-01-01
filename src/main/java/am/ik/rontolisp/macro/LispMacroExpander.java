@@ -188,6 +188,7 @@ public final class LispMacroExpander {
 			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
 			case LispNames.TIME -> expandTimeAnsweringEveryValue(cons);
+			case LispNames.STEP -> expandStep(cons);
 			case LispNames.TRACE -> expandTrace(cons);
 			case LispNames.UNTRACE -> expandUntrace(cons);
 			case LispNames.LOOP -> expandLoop(cons);
@@ -1997,6 +1998,16 @@ public final class LispMacroExpander {
 		report.add(new LispSymbol(TIME_RESULT_VAR));
 		// (let ((__time_result form)) report)
 		return timed(makeLet(TIME_RESULT_VAR, cons.toList().get(1), makeProgn(report)));
+	}
+
+	/**
+	 * Expands {@code (step form)} to {@code form}: there is no stepper here, and what the
+	 * form answers is what CL asks of the macro.
+	 * @param cons the step expression
+	 * @return the form
+	 */
+	public static LispVal expandStep(LispCons cons) {
+		return cons.toList().get(1);
 	}
 
 	/**
@@ -3896,8 +3907,8 @@ public final class LispMacroExpander {
 						: setq(acc, call(LispNames.CONS, value, acc));
 				case "append" -> tail != null ? attachToTail(acc, tail, call(LispNames.COPY_LIST, value))
 						: setq(acc, call(LispNames.REVAPPEND, value, acc));
-				case "nconc" ->
-					tail != null ? attachToTail(acc, tail, value) : setq(acc, call(LispNames.NRECONC, value, acc));
+				case "nconc" -> tail != null ? attachToTail(acc, tail, value)
+						: setq(acc, call(LispNames.NCONC, nreverseListForm(value), acc));
 				case "sum" -> setq(acc, call(LispNames.ADD, acc, value));
 				case "count" ->
 					makeIf(value, setq(acc, call(LispNames.ADD, acc, new LispInteger(1))), LispNil.INSTANCE);
@@ -9889,6 +9900,7 @@ public final class LispMacroExpander {
 		LispSymbol radix = new LispSymbol("__pi_radix");
 		LispSymbol junk = new LispSymbol("__pi_junk");
 		LispSymbol i = new LispSymbol("__pi_i");
+		LispSymbol limit = new LispSymbol("__pi_limit");
 		LispSymbol sign = new LispSymbol("__pi_sign");
 		LispSymbol acc = new LispSymbol("__pi_acc");
 		LispSymbol saw = new LispSymbol("__pi_saw");
@@ -9898,10 +9910,10 @@ public final class LispMacroExpander {
 		LispVal atWhitespace = mvCall(LispNames.MEMBER, charAt,
 				listToCons(List.of(ReaderSymbols.QUOTE, listToCons(List.of(new LispChar(' '), new LispChar('\t'),
 						new LispChar('\n'), new LispChar('\r'), new LispChar((char) 12))))));
-		LispVal pastEnd = mvCall(LispNames.GE, i, end);
+		LispVal pastEnd = mvCall(LispNames.GE, i, limit);
 		LispVal skipWhitespace = piDo(mvCall(LispNames.OR, pastEnd, makeNot(atWhitespace)), advance);
-		// (if (< i end) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
-		LispVal signStep = makeIf(mvCall(LispNames.LT, i, end),
+		// (if (< i limit) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
+		LispVal signStep = makeIf(mvCall(LispNames.LT, i, limit),
 				makeIf(mvCall(LispNames.EQL, charAt, new LispChar('+')), advance,
 						makeIf(mvCall(LispNames.EQL, charAt, new LispChar('-')),
 								makeProgn(List.of(piSetq(sign, new LispInteger(-1)), advance)), LispNil.INSTANCE)),
@@ -9919,7 +9931,7 @@ public final class LispMacroExpander {
 		LispVal emptyError = callOf(LispNames.PARSE_ERROR_INTERNAL,
 				formatMessagePieces("parse-integer: no integer in string ~s", List.of(str)));
 		LispVal strictTail = makeProgn(
-				List.of(skipWhitespace, makeIf(mvCall(LispNames.LT, i, end), junkError, LispNil.INSTANCE),
+				List.of(skipWhitespace, makeIf(mvCall(LispNames.LT, i, limit), junkError, LispNil.INSTANCE),
 						makeIf(saw, LispNil.INSTANCE, emptyError), result));
 		LispVal junkTail = makeIf(saw, result, mvCall(LispNames.VALUES, LispNil.INSTANCE, i));
 		LispVal body = makeProgn(List.of(skipWhitespace, signStep, makeLet(digit.name(), LispNil.INSTANCE, digitLoop),
@@ -9927,7 +9939,10 @@ public final class LispMacroExpander {
 		LispVal expanded = makeLet(saw.name(), LispNil.INSTANCE, body);
 		expanded = makeLet(acc.name(), new LispInteger(0), expanded);
 		expanded = makeLet(sign.name(), new LispInteger(1), expanded);
-		expanded = makeLet(i.name(), start, expanded);
+		// both in the string, by the check or as the defaults
+		expanded = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of(listToCons(List.of(i, start)), listToCons(List.of(limit, end)))),
+				positionsDeclared(i, limit), expanded));
 		if (bounded != null) {
 			expanded = makeProgn(
 					List.of(makeIf(bounded, checkBoundsOf(str, start, endRaw), LispNil.INSTANCE), expanded));
@@ -11053,8 +11068,8 @@ public final class LispMacroExpander {
 	 * Rewrites a one-argument {@code load} on a compiled backend so a file it cannot open
 	 * signals a {@code file-error} carrying the designator as given (CLHS {@code load}),
 	 * the {@link #expandOpenFileErrorSignal} shape: the backend's {@code _load} answers
-	 * nil when the open fails and {@code t} otherwise, and the expansion tests that nil.
-	 * Returns null for the call {@code %load-source} makes over its own namestring
+	 * nil when the open fails and something true otherwise, and the expansion tests that
+	 * nil. Returns null for the call {@code %load-source} makes over its own namestring
 	 * parameter, which the backend compiles as the raw {@code _load} call; a program
 	 * without the prelude makes that call in place of {@code %load-source}.
 	 *
@@ -11288,14 +11303,15 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__assoc_key key) (__assoc_cur alist (cdr __assoc_cur)))
 		// ((atom __assoc_cur) (%check-list __assoc_cur 'assoc))
-		// (if (and (consp (car __assoc_cur)) (eql __assoc_key (car (car __assoc_cur))))
+		// (if (and (car __assoc_cur) (eql __assoc_key (car (car __assoc_cur))))
 		// (return (car __assoc_cur))))
+		// An element is a pair or nil, which is passed over (CLHS): any other atom is
+		// car's type-error.
 		LispVal bindings = listToCons(List.of(listToCons(List.of(key, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.ASSOC);
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CAR, pair)));
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, comparison));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -11355,15 +11371,14 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__associf_pred pred) (__associf_cur alist (cdr __associf_cur)))
 		// ((atom __associf_cur) (%check-list __associf_cur 'assoc-if))
-		// (if (and (consp (car __associf_cur))
+		// (if (and (car __associf_cur)
 		// (funcall __associf_pred (car (car __associf_cur))))
 		// (return (car __associf_cur))))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(pred, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.ASSOC_IF);
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
-					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, pair))))));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, listToCons(
+				List.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, pair))))));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -11484,15 +11499,14 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__rassocif_pred pred) (__rassocif_cur alist (cdr __rassocif_cur)))
 		// ((atom __rassocif_cur) (%check-list __rassocif_cur 'rassoc-if))
-		// (if (and (consp (car __rassocif_cur))
+		// (if (and (car __rassocif_cur)
 		// (funcall __rassocif_pred (cdr (car __rassocif_cur))))
 		// (return (car __rassocif_cur))))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(pred, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.RASSOC_IF);
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
-					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CDR, pair))))));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, listToCons(
+				List.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CDR, pair))))));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -17536,6 +17550,8 @@ public final class LispMacroExpander {
 				listToCons(List.of(r2, checkedSequenceOf(seq2, LispNames.REPLACE))), listToCons(List.of(vs1, s1)),
 				listToCons(List.of(ve1, e1)), listToCons(List.of(vs2, s2)), listToCons(List.of(ve2, e2)),
 				listToCons(List.of(n, nInit))));
+		// What a site spells of them it has checked (expandReplace).
+		LispVal declared = positionsDeclared(vs1, ve1, vs2, ve2, n);
 		LispVal head = fmtCall(LispNames.SUBSEQ, r1, new LispInteger(0), vs1);
 		LispVal mid = fmtCall(LispNames.SUBSEQ, r2, vs2, fmtCall(LispNames.ADD, vs2, n));
 		LispVal tail = fmtCall(LispNames.SUBSEQ, r1, fmtCall(LispNames.ADD, vs1, n), fmtCall(LispNames.LENGTH, r1));
@@ -17567,7 +17583,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(cellStep, kStep)),
 						listToCons(List
 							.of(fmtCall(LispNames.OR, fmtCall(LispNames.GE, k, n), callOf(LispNames.NULL, cell)), r1)),
-						fmtCall(LispNames.RPLACA, cell,
+						positionsDeclared(k), fmtCall(LispNames.RPLACA, cell,
 								readElementAdvancing(dstSrcCell, src, fmtCall(LispNames.ADD, o, k)))))));
 		LispVal nonArray = makeIf(callOf(LispNames.LISTP, r1), listLoop, functional);
 		if (!arraysExist && arms != SeqOpArms.ARRAY_ONLY) {
@@ -17575,7 +17591,7 @@ public final class LispMacroExpander {
 			// element loop is unreachable; emitting it would just drag the array
 			// runtime into every class through the injected #'replace wrapper. (The
 			// array helper is not built at all on a backend that answers false here.)
-			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, nonArray));
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared, nonArray));
 		}
 		// One loop over either source: aref reads an array (a string included: aref
 		// reads a string's character on every backend), a cursor walks a list's cons
@@ -17590,7 +17606,7 @@ public final class LispMacroExpander {
 				fmtCall(LispNames.ROW_MAJOR_ASET, r1, fmtCall(LispNames.ADD, vs1, k), element));
 		LispVal copyLoop = makeLet(srcCell.name(),
 				makeIf(callOf(LispNames.LISTP, src), fmtCall(LispNames.NTHCDR, o, src), LispNil.INSTANCE),
-				listToCons(List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(k, n)), store)));
+				countedLoop(k, n, LispNil.INSTANCE, store));
 		if (arms == SeqOpArms.ARRAY_ONLY) {
 			// The shared array helper's element loop is fronted by the backend's bulk
 			// copy (%replace-bulk): true = the elements were copied in one engine-level
@@ -17598,7 +17614,7 @@ public final class LispMacroExpander {
 			// (SeqOpArms.ALL) are rare and keep the plain loop, and the wide helper
 			// delegates its array arm to this body.
 			copyLoop = makeIf(fmtCall(LispNames.REPLACE_BULK, r1, src, vs1, o, n), LispNil.INSTANCE, copyLoop);
-			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared,
 					sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)))));
 		}
 		// Where the array arm is a call, a string literal's copy goes through it too. The
@@ -17609,7 +17625,7 @@ public final class LispMacroExpander {
 						fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, writableArray(r1), r2, vs1, ve1, vs2, ve2))
 				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1),
 						sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1))), nonArray);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared, body));
 	}
 
 	// (let* ((src (if (and (eq r1 r2) (< vs2 vs1)) (subseq r2 vs2 (+ vs2 n)) r2))
@@ -17629,7 +17645,8 @@ public final class LispMacroExpander {
 		LispVal srcInit = makeIf(overlaps, fmtCall(LispNames.SUBSEQ, r2, vs2, fmtCall(LispNames.ADD, vs2, n)), r2);
 		LispVal oInit = makeIf(fmtCall(LispNames.EQ_GENERAL, src, r2), vs2, new LispInteger(0));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(src, srcInit)), listToCons(List.of(o, oInit)))), body));
+				listToCons(List.of(listToCons(List.of(src, srcInit)), listToCons(List.of(o, oInit)))),
+				positionsDeclared(o), body));
 	}
 
 	/**
@@ -17923,13 +17940,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (constantp form [env])} into a runtime type test: true for numbers,
-	 * strings, characters, keywords, {@code t}/{@code nil}, {@code (quote x)} forms and
-	 * the symbols a {@code defconstant} of the program defines (lite -- false negatives
-	 * only push work to runtime). The optional environment argument is accepted and
-	 * ignored (there is no environment object; a macro's {@code &environment} parameter
-	 * is bound to nil). The interpreter calls its built-in function instead, which reads
-	 * the constants defined so far.
+	 * Expands {@code (constantp form [env])} into a runtime type test: true for a
+	 * self-evaluating object (any that is neither a symbol nor a cons), a keyword,
+	 * {@code t}/{@code nil}, a {@code (quote x)} form and the symbols a
+	 * {@code defconstant} of the program defines (lite -- false negatives only push work
+	 * to runtime). The optional environment argument is accepted and ignored (there is no
+	 * environment object; a macro's {@code &environment} parameter is bound to nil). The
+	 * interpreter calls its built-in function instead, which reads the constants defined
+	 * so far.
 	 * @param cons the constantp expression
 	 * @param constantNames the names the program's {@code defconstant} forms define
 	 * ({@code ClosRegistry.constantNames}), the seeded standard constants included
@@ -17950,19 +17968,18 @@ public final class LispMacroExpander {
 			return LispTrue.INSTANCE;
 		}
 		LispSymbol c = new LispSymbol("__cp");
-		LispVal quoteForm = fmtCall(LispNames.AND, callOf(LispNames.CONSP, c),
-				fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(ReaderSymbols.QUOTE)));
+		LispVal quoteForm = fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(ReaderSymbols.QUOTE));
 		List<LispVal> tests = new java.util.ArrayList<>(
-				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NUMBERP, c), callOf(LispNames.STRINGP, c),
-						callOf(LispNames.CHARACTERP, c), callOf(LispNames.KEYWORDP, c),
-						fmtCall(LispNames.EQ_GENERAL, c, LispTrue.INSTANCE), callOf(LispNames.NULL, c), quoteForm));
+				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.KEYWORDP, c),
+						fmtCall(LispNames.EQ_GENERAL, c, LispTrue.INSTANCE), callOf(LispNames.NULL, c)));
 		if (!constantNames.isEmpty()) {
 			// A computed designator naming a constant (alexandria's %reevaluate-constant
 			// probes the name it is redefining).
 			tests.add(fmtCall(LispNames.AND, fmtCall(LispNames.MEMBER, c, quotedSymbolList(List.copyOf(constantNames))),
 					LispTrue.INSTANCE));
 		}
-		LispVal answer = listToCons(tests);
+		LispVal answer = makeIf(callOf(LispNames.CONSP, c), quoteForm,
+				makeIf(callOf(LispNames.SYMBOLP, c), listToCons(tests), LispTrue.INSTANCE));
 		if (envObserved) {
 			// The environment is evaluated, and after the form.
 			return makeLet("__cp", parts.get(1),
@@ -24294,20 +24311,20 @@ public final class LispMacroExpander {
 		LispSymbol nVar = new LispSymbol("__ss_n");
 		LispSymbol outVar = new LispSymbol("__ss_out");
 		LispSymbol iVar = new LispSymbol("__ss_i");
+		LispSymbol fromVar = new LispSymbol("__ss_from");
 		// The resolved end, checked: 0 <= start <= end <= (length seq) before anything
 		// is allocated, or the interpreter's "SUBSEQ: invalid bounds" report
 		// (.kb/subseq-runtime.md, "Bounds check").
 		LispVal effectiveEnd = listToCons(
 				List.of(new LispSymbol(LispNames.SUBSEQ_END), startVar, endVar, callOf(LispNames.LENGTH, seqVar)));
-		LispVal length = listToCons(List.of(new LispSymbol(LispNames.SUB), lenVar, startVar));
+		LispVal length = listToCons(List.of(new LispSymbol(LispNames.SUB), lenVar, fromVar));
 		// %array-alike, not make-array: the output keeps the input's representation, so
 		// a subsequence of a packed integer vector stays packed at the same width.
 		LispVal makeOut = listToCons(List.of(new LispSymbol(LispNames.ARRAY_ALIKE), seqVar, nVar));
 		LispVal readSrc = listToCons(List.of(new LispSymbol(LispNames.AREF), seqVar,
-				listToCons(List.of(new LispSymbol(LispNames.ADD), startVar, iVar))));
+				listToCons(List.of(new LispSymbol(LispNames.ADD), fromVar, iVar))));
 		LispVal writeDst = listToCons(List.of(new LispSymbol(LispNames.ASET), outVar, iVar, readSrc));
-		LispVal fillLoop = listToCons(
-				List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(iVar, nVar, outVar)), writeDst));
+		LispVal fillLoop = countedLoop(iVar, nVar, outVar, writeDst);
 		// The element loop is fronted by the backend's bulk copy, as replace's is: the
 		// fresh %array-alike output has the source's representation, so a packed integer
 		// vector moves with one engine-level copy (wasm's array.copy) instead of an aref
@@ -24316,11 +24333,11 @@ public final class LispMacroExpander {
 		// vector, a backend with no bulk path) copied nothing, and the loop keeps owning
 		// the answer; the bounds were checked before either runs.
 		LispVal bulk = listToCons(
-				List.of(new LispSymbol(LispNames.REPLACE_BULK), outVar, seqVar, new LispInteger(0), startVar, nVar));
-		LispVal vectorBody = listToCons(List.of(
-				new LispSymbol(LispNames.LET_STAR), listToCons(List.of(listToCons(List.of(lenVar, effectiveEnd)),
+				List.of(new LispSymbol(LispNames.REPLACE_BULK), outVar, seqVar, new LispInteger(0), fromVar, nVar));
+		LispVal vectorBody = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(List.of(listToCons(List.of(lenVar, effectiveEnd)), listToCons(List.of(fromVar, startVar)),
 						listToCons(List.of(nVar, length)), listToCons(List.of(outVar, makeOut)))),
-				makeIf(bulk, outVar, fillLoop)));
+				positionsDeclared(fromVar, nVar), makeIf(bulk, outVar, fillLoop)));
 		List<LispVal> coreParts = new java.util.ArrayList<>();
 		coreParts.add(new LispSymbol(LispNames.SUBSEQ_CORE));
 		coreParts.add(seqVar);
@@ -24341,6 +24358,23 @@ public final class LispMacroExpander {
 		LispVal rank1Array = arrayTypeP(seqVar, ArrayElementTypes.KIND_VECTOR | ArrayElementTypes.KIND_NO_STRING);
 		LispVal arrayDispatch = makeIf(rank1Array, vectorBody, listDispatch);
 		return makeIf(callOf(LispNames.STRINGP, seqVar), coreCall, arrayDispatch);
+	}
+
+	// (declare (type (signed-byte 31) vars...)): places in a sequence, or lengths of one,
+	// that a check has passed (.kb/declarations-type-checks.md, "The run time's own
+	// Lisp").
+	private static LispVal positionsDeclared(LispSymbol... vars) {
+		List<LispVal> spec = new ArrayList<>(List.of(new LispSymbol("TYPE"),
+				listToCons(List.of(new LispSymbol("SIGNED-BYTE"), new LispInteger(31)))));
+		spec.addAll(List.of(vars));
+		return listToCons(List.of(new LispSymbol(LispNames.DECLARE), listToCons(spec)));
+	}
+
+	// (do ((var 0 (+ var 1))) ((>= var count) result) body) of a declared position.
+	private static LispVal countedLoop(LispSymbol var, LispVal count, LispVal result, LispVal body) {
+		LispVal step = listToCons(List.of(var, new LispInteger(0), callOf(LispNames.ADD, var, new LispInteger(1))));
+		return listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(step)),
+				listToCons(List.of(callOf(LispNames.GE, var, count), result)), positionsDeclared(var), body));
 	}
 
 	/**
@@ -39620,22 +39654,17 @@ public final class LispMacroExpander {
 			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, rare));
 			out.add(runtimeTypepCompoundDefun(deftypes.namesElementType(), compoundTypeParts(program)));
 			out.addAll(0, typepTagTableForms(closRegistry, rare));
-			if (resolvesDeftypes) {
-				// The user-deftype alias resolver the dispatch above normalizes its
-				// designator through, gated on the program registering one: without an
-				// alias the module must compile to the bytes it did before.
-				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes));
-			}
+			// The user-deftype alias resolver the dispatch above normalizes its
+			// designator through, gated on the program registering one: without an
+			// alias the module must compile to the bytes it did before.
+			addDeftypeResolver(out, deftypes, closRegistry,
+					readsSequenceTypesAtRunTime(census) || coercesToComputedType(out));
 		}
 		else if (readsSequenceTypesAtRunTime(census)) {
 			// The computed result type of a map or a make-sequence is read through the
 			// resolver alone, for the aliases of a sequence type.
-			RuntimeDeftypeTable deftypes = narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences();
-			if (!deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty()) {
-				out.add(deftypeAliasDefun(!deftypes.instances().isEmpty()));
-				out.addAll(0, deftypeAliasTableForms(deftypes));
-			}
+			addDeftypeResolver(out, narrowedDeftypeAliases(closRegistry, spelledSymbolNames(out)).ofSequences(),
+					closRegistry, true);
 		}
 		if (elementTypeResolver != null) {
 			// The element-type alias resolver, complete now that the walk above has
@@ -43596,7 +43625,7 @@ public final class LispMacroExpander {
 			FmtPass pass = new FmtPass(items, body, constant ? start : passStart, start);
 			LispVal loop = colon ? sublistLoopExpr(listSym, pass, maxExpr, forced, id)
 					: flatLoopExpr(listSym, pass, maxExpr, forced, id);
-			LispVal ran = forced ? LispTrue.INSTANCE : fmtCall(LispNames.CONSP, listSym);
+			LispVal ran = forced ? LispTrue.INSTANCE : listSym;
 			ops.add(new FmtString(loop, testChoice(ran, pass.lastEnd(), start), testChoice(ran,
 					opensFresh(body) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE, LispNil.INSTANCE)));
 		}
@@ -44450,7 +44479,7 @@ public final class LispMacroExpander {
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
 		bindings.add(listToCons(List.of(o, new LispString(""))));
-		LispVal test = fmtCall(LispNames.CONSP, l);
+		LispVal test = l;
 		List<LispVal> passEnd = new java.util.ArrayList<>();
 		if (forced) {
 			test = forcedPassTest(test, first, bindings, passEnd);
@@ -44493,7 +44522,7 @@ public final class LispMacroExpander {
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
 		bindings.add(listToCons(List.of(o, new LispString(""))));
-		LispVal test = fmtCall(LispNames.CONSP, l);
+		LispVal test = l;
 		List<LispVal> passEnd = new java.util.ArrayList<>();
 		if (forced) {
 			// The forced pass over an empty list runs against an empty sublist.
@@ -47760,8 +47789,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.RASSOC);
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CDR, pair)));
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, comparison));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -47846,14 +47874,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands (nreconc x y) into (nconc (nreverse x) y). Like {@code nreverse}, this
-	 * implementation is non-destructive.
+	 * Expands (nreconc x y) into (nconc (nreverse x) y), {@code x} being a proper list.
 	 * @param cons the nreconc expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandNreconc(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal rev = nreverseListForm(parts.get(1));
+		LispVal rev = nreverseListForm(parts.get(1), LispNames.NRECONC);
 		return listToCons(List.of(new LispSymbol(LispNames.NCONC), rev, parts.get(2)));
 	}
 
@@ -60764,19 +60791,23 @@ public final class LispMacroExpander {
 
 	// The type a (quote TYPE) result type finally names.
 	private static LispVal literalSequenceType(LispVal quoted, @Nullable ClosRegistry registry) {
-		LispVal type = ((LispCons) ((LispCons) quoted).cdr()).car();
-		return registry == null ? type : followDeftypeHops(type, registry);
+		return followedType(((LispCons) ((LispCons) quoted).cdr()).car(), registry);
+	}
+
+	// A deftype's expansion, a class object's name, any other type itself.
+	private static LispVal followedType(LispVal type, @Nullable ClosRegistry registry) {
+		return registry == null ? type : followDeftypeHops(classMetaobjectDesignator(type, registry), registry);
 	}
 
 	/**
 	 * What a type names: a {@code deftype} followed to its expansion, and so a vector's
-	 * element type.
+	 * element type; a class object its class.
 	 * @param type the type
 	 * @param registry the registry holding the {@code deftype} expansions, or null
-	 * @return the type spelled out, {@code type} itself where it names no {@code deftype}
+	 * @return the type spelled out, {@code type} itself where it names neither
 	 */
 	public static LispVal sequenceTypeNamed(LispVal type, @Nullable ClosRegistry registry) {
-		LispVal named = registry == null ? type : followDeftypeHops(type, registry);
+		LispVal named = followedType(type, registry);
 		LispVal elementType = LispNames.packedVectorElementType(named);
 		LispVal spelled = resolveElementTypeAlias(elementType, registry);
 		if (spelled == null || spelled == elementType
@@ -62257,6 +62288,7 @@ public final class LispMacroExpander {
 	 */
 	private static final String RUNTIME_COMPOUND_TYPEP_SOURCE = """
 			(defun %typep-compound-runtime (%tpc-v %tpc-s)
+			  (declare (optimize (speed 0)))
 			  (let* ((%tpc-h (car %tpc-s))
 			         (%tpc-a (cdr %tpc-s))
 			         (%tpc-x (car %tpc-a))
@@ -62604,16 +62636,24 @@ public final class LispMacroExpander {
 		if (!(sub instanceof LispCons) && !(sup instanceof LispCons)) {
 			return namedSubtyping(sub, sup, closRegistry);
 		}
-		if (isEnumeration(subHead) && isEnumeration(superHead)) {
-			List<LispVal> members = typeArguments(sup);
-			return Subtyping.of(typeArguments(sub).stream()
-				.allMatch(element -> members.stream().anyMatch(member -> LispEquality.eql(element, member))));
+		if (isEnumeration(subHead)) {
+			return Subtyping.ofEvery(typeArguments(sub), value -> typeOfValue(value, sup, closRegistry));
+		}
+		if (sub instanceof LispSymbol name && ENUMERATED_TYPES.get(name.standardTypeName()) instanceof LispVal values
+				&& (isEnumeration(superHead) || LispNames.OR.equals(superHead) || LispNames.NOT.equals(superHead))) {
+			return subtyping(values, sup, closRegistry);
 		}
 		if (LispNames.NOT.equals(subHead) && LispNames.NOT.equals(superHead)) {
 			return subtyping(typeArgument(sup, 0, LispNil.INSTANCE), typeArgument(sub, 0, LispNil.INSTANCE),
 					closRegistry);
 		}
 		RealTypeRange subRange = RealTypeRange.of(sub);
+		if (isEnumeration(superHead) && (subRange != null || !(sub instanceof LispCons))) {
+			// No list holds every value of a type with a name, unless it is a small one.
+			return subRange != null ? subRange.among(typeArguments(sup))
+					: sub instanceof LispSymbol name && "STANDARD-CHAR".equals(name.standardTypeName())
+							? Subtyping.UNKNOWN : namedSubtyping(sub, LispNil.INSTANCE, closRegistry);
+		}
 		RealTypeRange superRange = subRange == null ? null : RealTypeRange.of(sup);
 		if (subRange != null && superRange != null) {
 			return subRange.within(superRange);
@@ -62698,6 +62738,50 @@ public final class LispMacroExpander {
 
 	private static boolean isEnumeration(@Nullable String head) {
 		return LispNames.MEMBER.equals(head) || LispNames.EQL.equals(head);
+	}
+
+	/** The named types of one value and of two, as the enumerations they are. */
+	private static final java.util.Map<String, LispVal> ENUMERATED_TYPES = java.util.Map.of("NULL",
+			listToCons(List.of(new LispSymbol(LispNames.EQL), LispNil.INSTANCE)), "BOOLEAN",
+			listToCons(List.of(new LispSymbol(LispNames.MEMBER), LispNil.INSTANCE, LispTrue.INSTANCE)));
+
+	/**
+	 * Whether a value an enumeration lists is of a type, by the least type that holds it,
+	 * the twin of {@code %subtypep-value}. One value is in a union when it is in a part,
+	 * and in a complement when it is not in the type.
+	 */
+	private static Subtyping typeOfValue(LispVal value, LispVal type, ClosRegistry closRegistry) {
+		LispVal only = listToCons(List.of(new LispSymbol(LispNames.EQL), value));
+		String head = compoundTypeHead(type);
+		if (isEnumeration(head)) {
+			return Subtyping.of(typeArguments(type).stream().anyMatch(element -> LispEquality.eql(value, element)));
+		}
+		if (LispNames.OR.equals(head)) {
+			return typeArguments(type).stream()
+				.map(part -> subtyping(only, part, closRegistry))
+				.reduce(Subtyping.NO, Subtyping::or);
+		}
+		if (LispNames.NOT.equals(head)) {
+			return subtyping(only, typeArgument(type, 0, LispNil.INSTANCE), closRegistry).complement();
+		}
+		RealTypeRange range = value instanceof LispRatio || value instanceof LispDouble ? RealTypeRange.of(type) : null;
+		if (range != null) {
+			return Subtyping.of(range.holds(value));
+		}
+		LispVal least = switch (value) {
+			case LispInteger small -> listToCons(List.of(new LispSymbol("INTEGER"), small, small));
+			case LispBigInteger big -> listToCons(List.of(new LispSymbol("INTEGER"), big, big));
+			case LispRatio ratio -> new LispSymbol("RATIO");
+			case LispDouble real -> new LispSymbol("FLOAT");
+			case LispNil nil -> new LispSymbol("NULL");
+			case LispTrue t -> new LispSymbol("BOOLEAN");
+			case LispSymbol symbol -> new LispSymbol(symbol.isKeyword() ? "KEYWORD" : "SYMBOL");
+			case LispChar character ->
+				new LispSymbol(eqlLiteralHasType(character, "STANDARD-CHAR") ? "STANDARD-CHAR" : "CHARACTER");
+			default -> null;
+		};
+		return least != null ? subtyping(least, type, closRegistry)
+				: type instanceof LispNil ? Subtyping.NO : Subtyping.UNKNOWN;
 	}
 
 	/** What follows the head of a compound specifier. */
@@ -63234,7 +63318,7 @@ public final class LispMacroExpander {
 
 	/**
 	 * Builds the {@code %deftype-alias-table%} data-table forms backing
-	 * {@link #deftypeAliasDefun}: each entry maps the name of one registered
+	 * {@link #addDeftypeResolver}: each entry maps the name of one registered
 	 * {@code deftype} to the specifier it expands to. Pure quoted data, emitted through
 	 * {@link #chunkedTableForms}.
 	 */
@@ -63342,15 +63426,46 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the shared {@code (defun %deftype-alias (x) ...)} the compile paths route a
-	 * runtime {@code typep} designator through before the dispatch: a scan of the
+	 * Adds {@code %deftype-alias} and its table to a program that has a use of them: a
+	 * {@code deftype} whose name its run time can hold, or a sequence type it reads there
+	 * that can be a class object.
+	 * @param out the program's forms
+	 * @param deftypes the deftypes
+	 * @param closRegistry the class registry
+	 * @param readsSequenceTypes whether the program makes or converts to a sequence of a
+	 * type it computes
+	 */
+	private static void addDeftypeResolver(List<LispVal> out, RuntimeDeftypeTable deftypes, ClosRegistry closRegistry,
+			boolean readsSequenceTypes) {
+		boolean aliases = !deftypes.aliases().isEmpty() || !deftypes.instances().isEmpty();
+		LispSymbol x = new LispSymbol("%dta_x");
+		LispVal classNames = readsSequenceTypes ? metaobjectNameNormalization(x, closRegistry) : null;
+		if (!aliases && classNames == null) {
+			return;
+		}
+		List<LispVal> defun = new java.util.ArrayList<>(List.of(new LispSymbol(LispNames.DEFUN),
+				new LispSymbol(LispNames.DEFTYPE_ALIAS_RUNTIME), listToCons(List.of(x))));
+		if (classNames != null) {
+			defun.add(classNames);
+		}
+		defun.add(aliases ? deftypeAliasScan(x, !deftypes.instances().isEmpty()) : x);
+		out.add(listToCons(defun));
+		if (aliases) {
+			out.addAll(0, deftypeAliasTableForms(deftypes));
+		}
+	}
+
+	/**
+	 * The body of the shared {@code (defun %deftype-alias (x) ...)} the compile paths
+	 * route a runtime {@code typep} designator through before the dispatch: a scan of the
 	 * {@code %deftype-alias-table%} data table answering the expansion of an alias name,
 	 * and the designator itself otherwise. One scan, whatever the alias count -- the
 	 * per-alias data lives in the table, so the defun's size is fixed.
-	 * @return the defun form
+	 * @param x the designator's variable
+	 * @param compoundKeys whether the table has compound specifiers
+	 * @return the scan
 	 */
-	private static LispVal deftypeAliasDefun(boolean compoundKeys) {
-		LispSymbol x = new LispSymbol("%dta_x");
+	private static LispVal deftypeAliasScan(LispSymbol x, boolean compoundKeys) {
 		LispSymbol entry = new LispSymbol("%dta_e");
 		// (dolist (e table x) (if (member x (car e)) (return (car (cdr e))) nil)); a
 		// table holding compound-specifier keys compares by equal.
@@ -63359,13 +63474,11 @@ public final class LispMacroExpander {
 						new LispSymbol(":TEST"),
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.EQUAL)))))
 				: mvCall(LispNames.MEMBER, x, mvCall(LispNames.CAR, entry));
-		LispVal scan = listToCons(List.of(new LispSymbol(LispNames.DOLIST),
+		return listToCons(List.of(new LispSymbol(LispNames.DOLIST),
 				listToCons(List.of(entry, new LispSymbol(LispNames.DEFTYPE_ALIAS_TABLE), x)),
 				makeIf(keyTest, listToCons(
 						List.of(new LispSymbol(LispNames.RETURN), mvCall(LispNames.CAR, mvCall(LispNames.CDR, entry)))),
 						LispNil.INSTANCE)));
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.DEFTYPE_ALIAS_RUNTIME),
-				listToCons(List.of(x)), scan));
 	}
 
 	/**
@@ -63520,6 +63633,8 @@ public final class LispMacroExpander {
 	 * <li>{@code subtypep-arrays}: {@link ArrayTypeShape}, as
 	 * {@code (element dimensions . simple)}.
 	 * <li>{@code subtypep-parts}: {@code (cons a b)} and {@code (complex a)}.
+	 * <li>{@code subtypep-members}: {@code (member ...)} and {@code (eql x)} against
+	 * another kind of type; with {@code subtypep-intervals} where one can list a number.
 	 * <li>{@code subtypep-deftypes}: a deftype that stands for a compound specifier. In a
 	 * program without, a name leads to no compound one, which is what
 	 * {@code WasmRefTypeFolder} has to see to drop {@code %subtypep-compound}.
@@ -63664,6 +63779,49 @@ public final class LispMacroExpander {
 			               (and (car %st-j) %st-hi (%subtypep-bound-in (list %st-lo) %st-f t)))
 			           :none)
 			          (t nil))))
+			#+(and subtypep-members subtypep-intervals)
+			(defun %subtypep-listed (%st-i %st-l)
+			  (let ((%st-lo (car (cdr %st-i))) (%st-hi (car (cdr (cdr %st-i)))))
+			    (cond ((not (and %st-lo %st-hi)) nil)
+			          ((eq (car %st-i) 'integer)
+			           (do ((%st-n %st-lo (+ %st-n 1)))
+			               ((> %st-n %st-hi) t)
+			             (if (member %st-n %st-l) nil (return nil))))
+			          ((eq (%subtypep-interval-in %st-i '(nil)) t) t)
+			          (t :none))))
+			#+subtypep-members
+			(defun %subtypep-value (%st-v %st-b)
+			  (let ((%st-k (if (consp %st-b) (car %st-b) nil)) (%st-y (if (consp %st-b) (cdr %st-b) nil))
+			        #+subtypep-intervals
+			        (%st-j (if (and (realp %st-v) (not (integerp %st-v))) (%subtypep-interval %st-b) nil))
+			        #+subtypep-intervals
+			        (%st-n (if (typep %st-v 'single-float) 'single-float (if (floatp %st-v) 'float 'ratio))))
+			    (cond ((member %st-k '(member eql)) (if (member %st-v %st-y) t nil))
+			          ((eq %st-k 'or)
+			           (let ((%st-r nil))
+			             (dolist (%st-e %st-y %st-r)
+			               (let ((%st-d (%subtypep-decide (list 'eql %st-v) %st-e)))
+			                 (if (eq %st-d t) (return t) (if %st-d (setq %st-r :none) nil))))))
+			          ((eq %st-k 'not)
+			           (let ((%st-d (%subtypep-decide (list 'eql %st-v) (car %st-y))))
+			             (if (eq %st-d :none) :none (not %st-d))))
+			          #+subtypep-intervals
+			          (%st-j
+			           (and (eq (%subtypep-decide %st-n (car %st-j)) t)
+			                (%subtypep-bound-in %st-v (car (cdr %st-j)) t)
+			                (%subtypep-bound-in %st-v (car (cdr (cdr %st-j))) nil)))
+			          (t
+			           (let ((%st-t (cond #+subtypep-intervals
+			                              ((integerp %st-v) (list 'integer %st-v %st-v))
+			                              #+subtypep-intervals
+			                              ((realp %st-v) (if (floatp %st-v) 'float 'ratio))
+			                              ((null %st-v) 'null)
+			                              ((eq %st-v t) 'boolean)
+			                              ((keywordp %st-v) 'keyword)
+			                              ((symbolp %st-v) 'symbol)
+			                              ((characterp %st-v) (if (typep %st-v 'standard-char) 'standard-char 'character))
+			                              (t nil))))
+			             (if %st-t (%subtypep-decide %st-t %st-b) (if %st-b :none nil)))))))
 			(defun %subtypep-decide (%st-a %st-b)
 			  #+subtypep-deftypes
 			  (progn (setq %st-a (%subtypep-plain %st-a)) (setq %st-b (%subtypep-plain %st-b)))
@@ -63687,9 +63845,24 @@ public final class LispMacroExpander {
 			      ((eq %st-h 'or) (%subtypep-parts %st-x %st-b t t))
 			      ((eq %st-k 'and) (%subtypep-parts %st-y %st-a nil t))
 			      ((not (or %st-h %st-k)) :none)
+			      #-subtypep-members
 			      ((and (member %st-h '(member eql)) (member %st-k '(member eql)))
 			       (dolist (%st-e %st-x t) (if (member %st-e %st-y) nil (return nil))))
+			      #+subtypep-members
+			      ((member %st-h '(member eql))
+			       (let ((%st-r t))
+			         (dolist (%st-e %st-x %st-r)
+			           (let ((%st-v (%subtypep-value %st-e %st-b)))
+			             (if %st-v (if (eq %st-v :none) (setq %st-r :none) nil) (return nil))))))
+			      #+subtypep-members
+			      ((and (member %st-a '(null boolean)) (member %st-k '(member eql or not)))
+			       (%subtypep-decide (if (eq %st-a 'null) '(eql nil) '(member nil t)) %st-b))
 			      ((and (eq %st-h 'not) (eq %st-k 'not)) (%subtypep-decide (car %st-y) (car %st-x)))
+			      #+(and subtypep-members subtypep-intervals)
+			      ((and %st-i (member %st-k '(member eql))) (%subtypep-listed %st-i %st-y))
+			      #+subtypep-members
+			      ((and (null %st-h) (member %st-k '(member eql)))
+			       (if (eq %st-a 'standard-char) :none (%subtypep-decide %st-a nil)))
 			      #+subtypep-intervals
 			      ((and %st-i %st-j) (%subtypep-interval-in %st-i %st-j))
 			      #+subtypep-arrays
@@ -63835,6 +64008,12 @@ public final class LispMacroExpander {
 					"SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
 				parts.add("subtypep-arrays");
 			case "CONS", "COMPLEX" -> parts.add("subtypep-parts");
+			case LispNames.MEMBER, LispNames.EQL -> {
+				parts.add("subtypep-members");
+				if (first == null || listsNumber(arguments)) {
+					parts.add("subtypep-intervals");
+				}
+			}
 			case "UNSIGNED-BYTE", "SIGNED-BYTE", "INTEGER", "MOD", "RATIONAL", "REAL", "FLOAT", "SINGLE-FLOAT",
 					"DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" -> {
 				if (first == null || isIntervalBound(first)) {
@@ -63850,6 +64029,15 @@ public final class LispMacroExpander {
 			default -> {
 			}
 		}
+	}
+
+	private static boolean listsNumber(LispVal values) {
+		for (LispVal rest = values; rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (!(cell.car() instanceof LispCons) && isIntervalBound(cell.car())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Whether a part of a specifier is a bound: a {@code *}, a real or a list of one. */
@@ -67590,6 +67778,33 @@ public final class LispMacroExpander {
 
 	private static final CallSiteWalk.Rewriter ACCESSOR_VARIABLES = new Substitution(LispNames.WITH_ACCESSORS, 3,
 			LispMacroExpander::expandWithAccessors);
+
+	/** Puts the form of each {@code step} in its place. */
+	private static final CallSiteWalk.Rewriter STEPS = new CallSiteWalk.Rewriter() {
+
+		@Override
+		public @Nullable LispVal call(LispCons form, LispSymbol head) {
+			return LispNames.STEP.equals(head.name()) && form.properLength() == 2
+					? CallSiteWalk.walk(SourceProvenance.inherit(form, expandStep(form)), this) : null;
+		}
+
+		@Override
+		public LispVal rebuilt(LispCons original, LispVal rebuilt) {
+			return SourceProvenance.inherit(original, rebuilt);
+		}
+
+	};
+
+	/**
+	 * Expands each {@code step} of a program that the walk of its own macros leaves
+	 * alone: no backend compiles one, and none of the passes looks for values behind it.
+	 * @param program the flattened top-level forms
+	 * @return the flattened program without them, the same list where it has none
+	 */
+	public static List<LispVal> expandSteps(List<LispVal> program) {
+		return flattenTopLevel(
+				SymbolCensus.of(program).rewrite(program, form -> CallSiteWalk.walk(form, STEPS), LispNames.STEP));
+	}
 
 	/**
 	 * Replaces the forms of an operator that binds names to forms, each ahead of those in

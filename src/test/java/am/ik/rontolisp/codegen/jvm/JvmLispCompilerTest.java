@@ -2726,13 +2726,13 @@ class JvmLispCompilerTest {
 				(print (list (special-operator-p 'defun) (and (macro-function 'defun) t)
 				             (and (macro-function (intern "WHEN")) t)
 				             (macro-function 'car) (macro-function 'if)))
-				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| "IF" nil)))
+				(print (mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| nil)))
 				(print (mapcar #'macro-function (list :when '#:when '|WHEN UNLESS| '|when| "WHEN" nil)))
 				(print (list (multiple-value-list (macroexpand-1 '(mfp-mac 1)))
 				             (multiple-value-list (macroexpand-1 '(+ 1 2)))))
 				""";
 		assertThat(compileAndRun(program)).isEqualTo("(:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)\n"
-				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
+				+ "(NIL T T NIL NIL)\n(T NIL NIL NIL NIL NIL)\n(NIL NIL NIL NIL NIL NIL)\n"
 				+ "(((LIST 1) T) ((+ 1 2) NIL))");
 	}
 
@@ -12442,8 +12442,7 @@ class JvmLispCompilerTest {
 				;; texts the program does not spell, so it cannot know it reads them
 				(print (try (concatenate 'string "#" ".(+ 1 2)")))
 				(print (try (concatenate 'string "#1" "=(a b)")))
-				;; a backquote template is the frontend's: no symbol named by a backquote
-				(print (try "`(a ,b)"))
+				(print (try (format nil "~a(a ,b)" (code-char 96))))
 				""")).isEqualTo(
 				"""
 						"Unknown character name: #\\\\Foo"
@@ -18507,7 +18506,7 @@ class JvmLispCompilerTest {
 		String forms = """
 				(defun down (n) (if (= n 0) 'done (down (- n 1))))
 				(print (down 1000000))
-				(print (labels ((step (n acc) (if (= n 0) acc (step (- n 1) (+ acc 1))))) (step 1000000 0)))
+				(print (labels ((walk (n acc) (if (= n 0) acc (walk (- n 1) (+ acc 1))))) (walk 1000000 0)))
 				""";
 		byte[] classBytes = compile(forms);
 		assertThat(ownCallsIn(classBytes, "DOWN", "DOWN")).isZero();

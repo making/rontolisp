@@ -164,10 +164,9 @@ public final class PlaygroundRepl {
 		this.buffer.reset();
 		SourceSession session = session();
 		try {
-			List<SourceSession.Step> steps = session.read(source, this.evaluator.sourceFeatures());
 			List<LispVal> values = List.of();
-			for (int s = 0; s < steps.size(); s++) {
-				values = evalStep(steps.get(s), s == steps.size() - 1, source);
+			for (SourceSession.Step step : session.read(source, this.evaluator.sourceFeatures())) {
+				values = evalStep(step, source);
 			}
 			this.out.flush();
 			StringBuilder shown = new StringBuilder(output());
@@ -194,6 +193,10 @@ public final class PlaygroundRepl {
 	public String run(String source) {
 		this.buffer.reset();
 		try {
+			if (this.language == SourceLanguage.COMMON_LISP) {
+				this.evaluator.evalSource(source, null);
+				return output();
+			}
 			boolean markers = SourceLanguage.usesReadEvalMarkers(source);
 			List<LispVal> forms = this.language.read(source, this.evaluator.sourceFeatures(), null, STANDARDS,
 					this.loader);
@@ -224,7 +227,7 @@ public final class PlaygroundRepl {
 		SourceSession session = session();
 		try {
 			for (SourceSession.Step step : session.read(source, this.evaluator.sourceFeatures())) {
-				List<LispVal> values = evalStep(step, true, source);
+				List<LispVal> values = evalStep(step, source);
 				freshLine();
 				for (LispVal value : values) {
 					String echoed = session.echo(value, this.evaluator);
@@ -242,7 +245,7 @@ public final class PlaygroundRepl {
 
 	// Runs one step's forms; answers its last form's values when the step is echoed.
 	// Each form's #. markers resolve just before it runs, as the CLI REPL does.
-	private List<LispVal> evalStep(SourceSession.Step step, boolean echo, String source) {
+	private List<LispVal> evalStep(SourceSession.Step step, String source) {
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
 		List<LispVal> values = List.of();
 		// A buffer of a Java session runs on the interpreter, which on one stack cannot
@@ -256,7 +259,7 @@ public final class PlaygroundRepl {
 			for (int i = 0; i < step.forms().size(); i++) {
 				LispVal form = step.forms().get(i);
 				LispVal expr = markers ? this.evaluator.resolveReadTimeEvalInCode(form) : form;
-				if (echo && step.echoes() && i == step.forms().size() - 1) {
+				if (step.echoes() && i == step.forms().size() - 1) {
 					values = this.evaluator.evalValues(expr);
 				}
 				else {

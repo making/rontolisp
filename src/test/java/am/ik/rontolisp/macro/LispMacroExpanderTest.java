@@ -545,7 +545,13 @@ class LispMacroExpanderTest {
 				  (or) (and) (or integer string) (or float ratio integer) (or rational float complex) (or pa::circle string)
 				  (or (integer 0 3) (integer 7 20)) (and integer (not fixnum)) (and sequence (not list)) (and string integer)
 				  (not integer) (not number) (not pa::unknown) (not t) (not nil)
-				  (member) (member 1 2) (member 2 1.0) (eql 1) (eql pa::state) (member nil t) (satisfies oddp)))
+				  (member) (member 1 2) (member 2 1.0) (eql 1) (eql pa::state) (member nil t) (satisfies oddp)
+				  (eql nil) (eql t) (eql :key) (member #\\a #\\z) (eql #\\é) (eql "a") (eql (a b)) (eql #c(1 2))
+				  (eql 1/3) (member 1/3 5/2) (eql 0.5) (eql 0.1) (member 0.5 1/2 4) (eql -0.0) (eql 4611686018427387904)
+				  (member 0 1 2 3 4 5) (member nil pa::state) (member pa::state 1) (not (member 1)) (not (eql 0.5))
+				  (not symbol) (or null (eql 1)) (or (member 1) (integer 2 3)) (or character (not string))
+				  (and symbol (not null)) (and symbol (not (member t nil))) (not (or symbol character)) (integer 1 2)
+				  (integer 2 2) (integer 0 1)))
 				""";
 		ClosRegistry registry = new ClosRegistry();
 		LispEvaluator twin = runtimeSubtypep(definitions + quoting, registry);

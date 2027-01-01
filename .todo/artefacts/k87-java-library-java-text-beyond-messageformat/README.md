@@ -6,9 +6,9 @@ X.out`). Every behaviour of the library's `DecimalFormat`, `NumberFormat`,
 from one of these outputs; nothing from OpenJDK's source or from the documentation's prose.
 Each probe but `Digits`, `Strict`, `Currencies` and `Hashes` prints the same lines under
 rontolisp on the four backends, but for what the library refuses by name (a locale whose data
-it does not carry, `compact_short`, the date and time types), the count of available locales
-(a JDK's 1,158, the library's five), two `NullPointerException` messages naming a JDK's
-fields (`Setters`) and the older digits of `1e23` and `2e23` (`Rounding`).
+it does not carry, `compact_short`), the count of available locales (a JDK's 1,158, the
+library's five), the `NullPointerException` messages naming a JDK's own variables (two of
+`Setters`, one of `MessageDates`) and the older digits of `1e23` and `2e23` (`Rounding`).
 
 | Probe | What it settles |
 |---|---|
@@ -25,4 +25,6 @@ fields (`Setters`) and the older digits of `1e23` and `2e23` (`Rounding`).
 | `Symbols`, `Factories`, `Regions`, `Names` | the symbols and the formats of each locale, the currencies of a region, a format's `toString` |
 | `Currencies`, `Hashes` | the currency an international symbol sets; which settings each hash code follows (the symbols' moves with the `Currency`'s identity) |
 | `Choices`, `ChoicePatterns` | `ChoiceFormat`: patterns, limits written back, choosing, reading, the neighbours of a double, the arrays, equality and the hash code |
+| `MessageDates` | `MessageFormat`'s date and time types (2027-01-02): the format of each style (trimmed, of either case; any other is a pattern), what is written of a date, a number, a text and null; the pattern written back (the keyword where the format equals the locale's of it, a date's before a time's; `date` and the pattern else; nothing for a format of another class); a date of no type is the locale's short date and time by the default zone of the writing; formats set, changed and copied; a null locale |
+| `MessageQuotes` | how a style is written back: every text of up to five of `{ } ' y` as a date's and a number's pattern (1,364). **A brace and a text the style quotes stand in quotes opened and closed only where the next character needs it, a doubled quote stays doubled where it is: 1,426 styles, none differs** |
 | `Messages`, `MessageStyles` | `MessageFormat`'s number and choice types: the styles, the pattern written back, the formats got and set, a choice holding arguments, which styles are trimmed |

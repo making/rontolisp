@@ -4,7 +4,7 @@
 
 Binds each `var` as a symbol-macro-style place standing for `(accessor instance)` in the body -- the accessor-call twin of [`with-slots`](with-slots.md). The instance form is evaluated once. Reads call the accessor, and [`setf`](setf.md)/`push`/`incf` of a bound name writes through the accessor's `setf` place, so a class that exposes only accessors needs no `slot-value`.
 
-Lite: the substitution is textual over the body (quoted data is skipped); an inner binding shadowing one of the names is still substituted.
+An inner binding of a name stops it in its scope, and the names that are refused are those [`symbol-macrolet`](symbol-macrolet.md) refuses.
 
 [`macroexpand-1`](../functions/macroexpand-1.md) answers CL's expansion, a `let` of the instance around a [`symbol-macrolet`](symbol-macrolet.md) of the names, so a code walker that expands the body after it keeps them in scope.
 

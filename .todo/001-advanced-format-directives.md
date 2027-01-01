@@ -11,10 +11,10 @@ the same on all four backends:
 | shape | ANSI tests |
 |---|---|
 | the name of a control character: `(char-name (code-char 1))` is `U+0001`, SBCL `Soh`; `~:c`, `~@c` and `prin1` write the character itself. `char-name` also differs past 127 (SBCL `C80`, Unicode names) | `format.c.4a`/`.6`/`.6a` |
-| `~C`, `~A`, `~S` over every code below #x10000 stop at a lone surrogate (`.kb/error-handling.md`, "What still traps in EH mode") | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
+| a text a `formatter` writes that holds one of the layout's own markers, U+FDD0 to U+FDDF (`%pp-mark`) (`.todo/041`) | `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a` |
 | `*print-circle*` in a logical block (`.todo/041`) | `format.logical-block.circle.1`/`.2` |
 
-`format.f.5`/`.8`/`.45`/`.46` are no gap: SBCL answers `1.` for `~2f` of 1 too.
+`format.f.5`/`.8`/`.45`/`.46`/`.46b` are no gap: SBCL answers `1.` for `~2f` of 1 and `.` for `~0,0f` of 0.01 too.
 
 No ANSI test, most useful first:
 
@@ -28,6 +28,10 @@ No ANSI test, most useful first:
 - `~,dF`/`~$` of an infinity prints a saturated number (`~,2F`: `92233720368547758.07`), where `~F`
   and `~E` print it as `~A` does, as SBCL's `~,dF` does (its `~$` signals).
 - `~b`/`~o`/`~x`/`~nR` of a complex prints its parts in decimal: `~b` of `#c(1 2)`, SBCL `#C(1 10)`.
+- `~nR` of a radix outside 2 to 36: `~1r` never ends, `~37r` prints characters past `Z`; SBCL signals the `type-error`
+  of `digit-char-p`, datum the radix, expected type `(INTEGER 2 36)`. `(digit-char-p #\0 base)` in `%fmt-radix-text`
+  is that error on all four backends and 47 B of hello-clack at the size level (2027-01-01). And `~vr` of a literal
+  control whose `v` reads `nil` is a `type-error`, where a control known at run time alone, and SBCL, spell the number.
 - Size: the undeclared integer arithmetic of `format-float.lisp` brings the bignum and ratio runtime
   (`FUNC_LIMB_*`, `FUNC_RAT_*`) into a program that spells only `~f` or `~e`, about 0.5 of 12.3 KB and
   2.0 of 14.7 KB P1 (2026-12-28). Declaring one argument a double took 1.7 KB off the `~f` one.

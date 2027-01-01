@@ -1676,6 +1676,12 @@ public final class LispNames {
 	 */
 	public static final String RTR_TEMPLATE = "%RTR-TEMPLATE";
 
+	/**
+	 * {@code (%rtr-backquote stream char)}: the readtable reader's backquote and comma,
+	 * in a program that may read a template ({@link #RD_TEMPLATE}).
+	 */
+	public static final String RTR_BACKQUOTE = "%RTR-BACKQUOTE";
+
 	/** The readtable reader: the objects up to a closing character. */
 	public static final String RTR_LIST = "%RTR-LIST";
 
@@ -4317,6 +4323,9 @@ public final class LispNames {
 	 */
 	public static final String TIME = "TIME";
 
+	/** The {@code step} macro (evaluate a form and return its values). */
+	public static final String STEP = "STEP";
+
 	/**
 	 * The {@code prog2} macro (evaluate the forms in order and return the value of the
 	 * second).
@@ -5477,6 +5486,14 @@ public final class LispNames {
 
 	/** The {@code %rd-guard} internal helper: a {@code #+}/{@code #-} guard. */
 	public static final String RD_GUARD = "%RD-GUARD";
+
+	/**
+	 * {@code (%rd-template raw stream)}: the code of a backquote template a compiled
+	 * program reads, out of the datum its text is with each backquote and comma a marker
+	 * list. Spliced only into a program that may read one; its presence is the emitted
+	 * readers' gate for a backquote.
+	 */
+	public static final String RD_TEMPLATE = "%RD-TEMPLATE";
 
 	/** The {@code %rd-feature} internal helper: a feature expression off the stream. */
 	public static final String RD_FEATURE = "%RD-FEATURE";

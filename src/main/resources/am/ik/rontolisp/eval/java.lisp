@@ -1518,6 +1518,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; Double.doubleToLongBits as the API specifies it: the sign, the eleven bits of the
 ;; exponent and the fifty-two of the fraction; one NaN.
 (defun rontolisp::%java-double-bits (d)
+  (declare (optimize (speed 0)))
   (if (/= d d)
       9221120237041090560
       (%mask-signed-field 64 (%ieee754-double-bits d))))
@@ -1943,17 +1944,21 @@ Caused by: " (%substring line 27 (length line)))
 ;; to it). Third-party: Unicode Character Database data (Unicode-3.0), Copyright (c)
 ;; 1991-2026 Unicode, Inc. Notice: THIRD-PARTY-NOTICES.txt, "Unicode".
 (defun rontolisp::%java-unicode-digit (code)
+  (declare (type (signed-byte 32) code))
   (if (and (>= code 65313) (<= code 65370))
       (digit-char-p (code-char (- code 65248)) 36)
       (let ((zeros
              "٠۰߀०০੦૦୦௦౦೦൦෦๐໐༠၀႐០᠐᥆᧐᪀᪐᭐᮰᱀᱐꘠꣐꤀꧐꧰꩐꯰０𐒠𐴰𐵀𑁦𑃰𑄶𑇐𑋰𑑐𑓐𑙐𑛀𑛐𑛚𑜰𑣠𑥐𑯰𑱐𑵐𑶠𑽐𖄰𖩠𖫀𖭐𖵰𜳰𝟎𝟘𝟢𝟬𝟶𞅀𞋰𞓰𞗱𞥐🯰")
             (i 0)
             (found nil))
+        (declare (type (signed-byte 31) i))
         (let ((n (length zeros)))
           (declare (type (signed-byte 31) n))
           (while (< i n)
-            (let ((above (- code (char-code (char zeros i)))))
-              (if (and (>= above 0) (< above 10)) (setq found above)))
+            (let ((zero (char-code (char zeros i))))
+              (declare (type (signed-byte 31) zero))
+              (if (and (>= code zero) (< code (+ zero 10)))
+                  (setq found (- code zero))))
             (setq i (+ i 1))))
         found)))
 
@@ -2075,6 +2080,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; between bounds inside the hay; the interpreter and the JVM decline some (a
 ;; character vector), which a position answers.
 (defun rontolisp::%java-index-of-char (s code from)
+  (declare (type (signed-byte 32) code from))
   (if (or (< code 0) (> code 1114111) (>= from (length s)))
       -1
       (or (%string-search (string (code-char code)) s 0 nil
@@ -2102,6 +2108,7 @@ Caused by: " (%substring line 27 (length line)))
         (if found found -1))))
 
 (defun rontolisp::%java-last-index-of-char-from (s code from)
+  (declare (type (signed-byte 32) code from))
   (if (or (< from 0) (< code 0) (> code 1114111))
       -1
       (let ((found
@@ -2114,6 +2121,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; FROM, whatever their case where IGNORE; a region outside either string matches
 ;; nothing.
 (defun rontolisp::%java-region-matches (s ignore offset other from count)
+  (declare (type (signed-byte 32) offset from count))
   (if (null other) (rontolisp::%java-npe))
   (cond ((or (< offset 0) (< from 0) (> offset (- (length s) count))
              (> from (- (length other) count)))
@@ -2142,7 +2150,9 @@ Caused by: " (%substring line 27 (length line)))
   nil)
 
 (defun rontolisp::%java-starts-with (s prefix offset)
+  (declare (type (signed-byte 32) offset))
   (let ((n (length prefix)))
+    (declare (type (signed-byte 31) n))
     (if (and (>= offset 0) (<= (+ offset n) (length s))
              (equal (%substring s offset (+ offset n)) prefix))
         t
@@ -2182,10 +2192,12 @@ Caused by: " (%substring line 27 (length line)))
     (if (and (= start 0) (= end (length s))) s (%substring s start end))))
 
 (defun rontolisp::%java-repeat (s count)
+  (declare (type (signed-byte 32) count))
   (if (< count 0)
       (rontolisp::%java-raise "java.lang.IllegalArgumentException"
        (%string-concat "count is negative: " (%decimal-piece count))))
   (let ((builder (rontolisp::%java-sb-new)) (i 0))
+    (declare (type (signed-byte 32) i))
     (while (< i count)
       (rontolisp::%java-sb-append builder s)
       (setq i (+ i 1)))
@@ -2476,11 +2488,14 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; Makes room for COUNT characters at INDEX, moving what is after it.
 (defun rontolisp::%java-sb-open (builder index count)
+  (declare (type (signed-byte 31) index count))
   (let ((n (length builder)) (k 0))
+    (declare (type (signed-byte 31) n k))
     (while (< k count)
       (vector-push-extend #\Space builder)
       (setq k (+ k 1)))
     (let ((i (- n 1)))
+      (declare (type (signed-byte 31) i))
       (while (>= i index)
         (setf (aref builder (+ i count)) (aref builder i))
         (setq i (- i 1))))))
@@ -2488,9 +2503,10 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-sb-insert (builder index text)
   (rontolisp::%java-sb-check builder index (length builder))
   (rontolisp::%java-sb-open builder index (length text))
-  (let ((i 0) (n (length text)))
+  (let ((i 0) (n (length text)) (at index))
+    (declare (type (signed-byte 31) i n at))
     (while (< i n)
-      (setf (aref builder (+ index i)) (char text i))
+      (setf (aref builder (+ at i)) (char text i))
       (setq i (+ i 1))))
   builder)
 
@@ -2498,6 +2514,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((end (if (> end (length builder)) (length builder) end)))
     (rontolisp::%java-sb-check builder start end)
     (let ((i end) (n (length builder)) (count (- end start)))
+      (declare (type (signed-byte 31) i n count))
       (while (< i n)
         (setf (aref builder (- i count)) (aref builder i))
         (setq i (+ i 1)))
@@ -2526,6 +2543,7 @@ Caused by: " (%substring line 27 (length line)))
   builder)
 
 (defun rontolisp::%java-sb-set-length (builder length)
+  (declare (type (signed-byte 32) length))
   (if (< length 0)
       (rontolisp::%java-raise "java.lang.StringIndexOutOfBoundsException"
        (%string-concat "String index out of range: " (%decimal-piece length))))
@@ -2581,6 +2599,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; array"), from their static types; nil where those are no array types.
 (defun rontolisp::%java-arraycopy
     (from from-start to to-start count from-kind to-kind)
+  (declare (type (signed-byte 32) from-start to-start count))
   (if (or (null from) (null to)) (rontolisp::%java-npe))
   (let ((problem
          (cond ((< from-start 0)
@@ -2785,6 +2804,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; How many octets of FILE went into BYTES from START, at most WANTED, -1 at its end.
 (defun rontolisp::%java-file-read (file bytes start wanted)
+  (declare (optimize (speed 0)))
   (let ((end
          (read-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) file
                         :start start
@@ -2798,6 +2818,7 @@ Caused by: " (%substring line 27 (length line)))
   nil)
 
 (defun rontolisp::%java-file-write (file bytes start wanted)
+  (declare (optimize (speed 0)))
   (write-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) file
                   :start start
                   :end (+ start wanted))
@@ -2986,6 +3007,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; Arrays.sort of a range of numbers: the range is copied, sorted and written back.
 (defun rontolisp::%java-sort-numbers (items from to)
   (let ((sorted (sort (subseq items from to) #'<)) (i from))
+    (declare (type (signed-byte 31) i))
     (while (< i to)
       (%aset items i (aref sorted (- i from)))
       (setq i (+ i 1))))
@@ -2999,6 +3021,7 @@ Caused by: " (%substring line 27 (length line)))
                  (< (- (logand (+ a 2147483648) 4294967295) 2147483648)
                     (- (logand (+ b 2147483648) 4294967295) 2147483648)))))
         (i from))
+    (declare (type (signed-byte 31) i))
     (while (< i to)
       (%aset items i (aref sorted (- i from)))
       (setq i (+ i 1))))
@@ -3010,6 +3033,7 @@ Caused by: " (%substring line 27 (length line)))
          (sort (subseq items from to)
                (lambda (a b) (< (rontolisp::%java-double-compare a b) 0))))
         (i from))
+    (declare (type (signed-byte 31) i))
     (while (< i to)
       (%aset items i (aref sorted (- i from)))
       (setq i (+ i 1))))
@@ -5009,6 +5033,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The milliseconds until SOONEST, rounded up: nil for no time.
 #+(and rontolisp-wasm (not rontolisp-component))
 (defun rontolisp::%java-millis-until (soonest)
+  (declare (optimize (speed 0)))
   (if soonest
       (let ((left (- soonest (%nano-time))))
         (if (> left 0) (+ 1 (truncate left 1000000)) 0))
@@ -5817,6 +5842,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The request fields as fetch takes them, from an array of names and values in turn.
 (defun rontolisp::%java-http-fields (flat)
   (let ((fields nil) (i (- (length flat) 2)))
+    (declare (type (signed-byte 31) i))
     (while (>= i 0)
       (setq fields (cons (cons (aref flat i) (aref flat (+ i 1))) fields))
       (setq i (- i 2)))
@@ -6734,12 +6760,14 @@ Caused by: " (%substring line 27 (length line)))
 ;; without a body.
 (defun rontolisp::%java-http-request-body (env)
   (let ((raw (getf env :raw-body)) (chunks nil) (total 0))
+    (declare (type (signed-byte 31) total))
     (if raw
         (let ((reading t))
           (while reading
             (let ((chunk (make-array 4096 :element-type '(unsigned-byte 8)))
                   (n 0)
                   (b 0))
+              (declare (type (signed-byte 31) n b))
               (while (and (< n 4096) (>= b 0))
                 (setq b (read-byte raw nil -1))
                 (if (>= b 0)
