@@ -612,6 +612,22 @@ class PostgresDriverTest {
 				compare(differences, what + " made", taken(here, array[0], array[1]), taken(there, array[0], array[1]));
 				compare(differences, what + " as it is", taken(here, null, array[1]), taken(there, null, array[1]));
 			}
+			// What is past every date and the end of a day, and what is before the first
+			// year: as each class that has it, and written back from it.
+			Object[][] moments = { { "date 'infinity'", Date.class, LocalDate.class },
+					{ "date '-infinity'", Date.class, LocalDate.class },
+					{ "timestamp '-infinity'", Timestamp.class, LocalDateTime.class },
+					{ "timestamptz 'infinity'", Timestamp.class, OffsetDateTime.class },
+					{ "time '24:00:00'", Time.class, LocalTime.class },
+					{ "date '0044-03-15 BC'", Date.class, LocalDate.class },
+					{ "timestamp '0044-03-15 10:00:00 BC'", Timestamp.class, LocalDateTime.class } };
+			for (Object[] moment : moments) {
+				for (int i = 1; i < moment.length; i++) {
+					compare(differences, moment[0] + " as " + moment[i],
+							again(here, (String) moment[0], (Class<?>) moment[i]),
+							again(there, (String) moment[0], (Class<?>) moment[i]));
+				}
+			}
 			mine.execute("drop type mood");
 		}
 		assertThat(differences).containsExactly(
@@ -669,6 +685,23 @@ class PostgresDriverTest {
 			try (ResultSet rows = select.executeQuery()) {
 				assertThat(rows.next()).isTrue();
 				return rows.getString(1) + " " + rows.getString(2);
+			}
+		}
+	}
+
+	// A moment read as a class, and what the server makes of it again.
+	private static String again(Connection connection, String moment, Class<?> as) throws SQLException {
+		String type = moment.substring(0, moment.indexOf(' '));
+		try (PreparedStatement select = connection.prepareStatement("select " + moment + ", (?::" + type + ")::text")) {
+			select.setNull(1, Types.NULL);
+			try (ResultSet rows = select.executeQuery()) {
+				assertThat(rows.next()).isTrue();
+				Object value = rows.getObject(1, as);
+				select.setObject(1, value);
+				try (ResultSet again = select.executeQuery()) {
+					assertThat(again.next()).isTrue();
+					return (value instanceof java.util.Date date ? date.getTime() : value) + " " + again.getString(2);
+				}
 			}
 		}
 	}

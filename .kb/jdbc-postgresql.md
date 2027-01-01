@@ -108,6 +108,18 @@ Java library: `.kb/java-frontend-provenance.md`).
 - **`timestamptz` and `timetz` read as `java.sql.Timestamp` / `Time` and report
   `Types.TIMESTAMP` / `TIME`**: a program moving from pgjdbc casts `getObject` to those.
   `getObject(i, OffsetDateTime.class)` and the other `java.time` classes are asked by class.
+- **`infinity` and `24:00:00` are ends of Java's ranges**, both ways, as pgjdbc has them:
+  the `MAX` and `MIN` of `LocalDate`, `LocalDateTime`, `OffsetDateTime`, `LocalTime.MAX`, and
+  in `java.sql` the milliseconds 9223372036825200000 and -9223372036832400000 (measured), with
+  a `Calendar` too. They are told apart before anything is computed of them: rontolisp's
+  `Timestamp.toLocalDateTime` refuses a region's zone in the last three years of a `long`.
+  Infinity has no time of day (22000). A `Date` or a `Timestamp` before the first year gets
+  its `BC` from its milliseconds: `toLocalDate` and `toLocalDateTime` have the year of the
+  era. Cost: +322 B raw, +282 `gzip -9` where dates are read and written
+  (`examples/java/jdbc`), none elsewhere.
+- **A `Calendar` is its time zone** (`getDate(int, Calendar)` and the five others): the fields
+  are the ISO calendar's there, so before 1582-10-15 the milliseconds are not those of
+  `getDate(int)` or of pgjdbc (the Julian calendar's); what one writes the other reads back.
 - **A batch of a prepared statement is one group**: Parse once for each run of rows of the
   same types, Bind and Execute a row, one Sync -- one round trip, one transaction of the
   server's. A refusal undoes the rows before it, and every count of the
@@ -216,7 +228,7 @@ Java library: `.kb/java-frontend-provenance.md`).
 `PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 54 literals through both
 (the text, the class of `getObject`, the `Types` constant, the type name; of an array the
 elements, their type and the rows of `getResultSet`) and has both send 21 arrays of the
-program's; they agree but:
+program's and the ends of the ranges; they agree but:
 
 | | here | pgjdbc |
 |---|---|---|
@@ -225,6 +237,8 @@ program's; they agree but:
 | an element of an `xml[]`, a `box[]`; an enum's constant | `String`; `OTHER` | `PGobject`, `PGbox`; `VARCHAR` |
 | `setObject` of a `Time[]` / a `Timestamp[]` | `time[]` / the server's to tell | `timetz[]` / `timestamptz[]` |
 | a `Timestamp` in a `timestamptz[]` | the instant | the wall's fields on the session's wall |
+| a date or a time as a class of another type's (`date` as `LocalDateTime`, `24:00` as `LocalTime` of a `timetz`) | what it has of it | refused |
+| `getTime` of `timetz '24:00+00'` | the time of day on 1970-01-01 | the next day's |
 
 `PostgresDriverTest#theMetadataBesidePgjdbc` asks both every fact of `DatabaseMetaData`
 (each method without an argument, and with the constants it takes) and the catalog's

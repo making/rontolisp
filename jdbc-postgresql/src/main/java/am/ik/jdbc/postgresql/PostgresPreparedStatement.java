@@ -335,10 +335,7 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 			setDate(parameter, x);
 		}
 		else {
-			set(parameter,
-					Moment.text(
-							Instant.ofEpochMilli(x.getTime()).atZone(calendar.getTimeZone().toZoneId()).toLocalDate()),
-					TypeId.DATE);
+			set(parameter, Values.text(x, calendar.getTimeZone().toZoneId()), TypeId.DATE);
 		}
 	}
 

@@ -18,6 +18,9 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
 - `catalog/`: `Catalog` (the same arguments, over the schema of `setup.sql`): the catalog's
   questions past the tables', each column's label and type and each row; `pgjdbc.txt` is
   pgjdbc's output.
+- `moments/`: `Edges` (the same arguments) reads `infinity`, `24:00:00` and the first and last
+  dates by every getter, with a `Calendar` too, and writes them back; `pgjdbc.txt` is pgjdbc's
+  output. `Bc`: dates of the Julian calendar and before the first year through each setter.
 
 | what | from |
 |---|---|
@@ -26,6 +29,7 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
 | SQL's names of the types (`integer`, `double precision`, ..) | the same, "Data Types" |
 | an index from 1, at most `count` elements, `INDEX` / `VALUE`, `free` | `java.sql.Array`'s Javadoc |
 | `Short[]` of an `int2[]`, `Types.ARRAY` and `java.sql.Array` of a column, which Java arrays `setObject` takes, a count of elements past the end | `arrays/pgjdbc.txt` (the last refused there, answered here as the Javadoc says) |
+| the milliseconds of infinity, `MAX` and `MIN`, `LocalTime.MAX` for `24:00:00` | `moments/pgjdbc.txt` |
 | a portal with a name, an Execute with a row limit, PortalSuspended, Close, a portal's life | PostgreSQL 17 documentation, "Message Flow" ("Extended Query"), "Message Formats" |
 | when rows come in pieces | the page "Issuing a Query and Processing the Result" of pgjdbc's documentation; `cursor/pgjdbc.txt` |
 | the catalog's labels, orders and constants | `java.sql.DatabaseMetaData`'s Javadoc |

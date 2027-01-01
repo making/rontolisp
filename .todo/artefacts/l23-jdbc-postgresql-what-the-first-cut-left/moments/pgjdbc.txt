@@ -1,0 +1,121 @@
+'infinity'::date  string String infinity  object Date 9223372036825200000
+   date Date 9223372036825200000  utc Date 9223372036825200000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp 9223372036825200000 0  utc Timestamp 9223372036825200000 0
+   LocalDate LocalDate +999999999-12-31
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'-infinity'::date  string String -infinity  object Date -9223372036832400000
+   date Date -9223372036832400000  utc Date -9223372036832400000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp -9223372036832400000 0  utc Timestamp -9223372036832400000 0
+   LocalDate LocalDate -999999999-01-01
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'infinity'::timestamp  string String infinity  object Timestamp 9223372036825200000 0
+   date Date 9223372036825200000  utc Date 9223372036825200000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp 9223372036825200000 0  utc Timestamp 9223372036825200000 0
+   LocalDate LocalDate +999999999-12-31
+   LocalTime REFUSED 42821
+   LocalDateTime LocalDateTime +999999999-12-31T23:59:59.999999999
+   OffsetDateTime OffsetDateTime +999999999-12-31T23:59:59.999999999-18:00
+   OffsetTime REFUSED 42821
+'-infinity'::timestamp  string String -infinity  object Timestamp -9223372036832400000 0
+   date Date -9223372036832400000  utc Date -9223372036832400000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp -9223372036832400000 0  utc Timestamp -9223372036832400000 0
+   LocalDate LocalDate -999999999-01-01
+   LocalTime REFUSED 42821
+   LocalDateTime LocalDateTime -999999999-01-01T00:00
+   OffsetDateTime OffsetDateTime -999999999-01-01T00:00+18:00
+   OffsetTime REFUSED 42821
+'infinity'::timestamptz  string String infinity  object Timestamp 9223372036825200000 0
+   date Date 9223372036825200000  utc Date 9223372036825200000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp 9223372036825200000 0  utc Timestamp 9223372036825200000 0
+   LocalDate REFUSED 42821
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime OffsetDateTime +999999999-12-31T23:59:59.999999999-18:00
+   OffsetTime REFUSED 42821
+'-infinity'::timestamptz  string String -infinity  object Timestamp -9223372036832400000 0
+   date Date -9223372036832400000  utc Date -9223372036832400000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp -9223372036832400000 0  utc Timestamp -9223372036832400000 0
+   LocalDate REFUSED 42821
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime OffsetDateTime -999999999-01-01T00:00+18:00
+   OffsetTime REFUSED 42821
+'24:00:00'::time  string String 24:00:00  object Time 54000000
+   date REFUSED ArrayIndexOutOfBoundsException  utc REFUSED ArrayIndexOutOfBoundsException  time Time 54000000  utc Time 86400000
+   timestamp Timestamp 54000000 0  utc Timestamp 86400000 0
+   LocalDate REFUSED 42821
+   LocalTime LocalTime 23:59:59.999999999
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'24:00:00+00'::timetz  string String 24:00:00+00  object Time 86400000
+   date REFUSED ArrayIndexOutOfBoundsException  utc REFUSED ArrayIndexOutOfBoundsException  time Time 86400000  utc Time 86400000
+   timestamp Timestamp 86400000 0  utc Timestamp 86400000 0
+   LocalDate REFUSED 42821
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED DateTimeException
+   OffsetTime OffsetTime 23:59:59.999999999-18:00
+'24:00:00+05:30'::timetz  string String 24:00:00+05:30  object Time 66600000
+   date Date 54000000  utc Date 0  time Time 66600000  utc Time 66600000
+   timestamp Timestamp 66600000 0  utc Timestamp 66600000 0
+   LocalDate REFUSED 42821
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED DateTimeException
+   OffsetTime OffsetTime 23:59:59.999999999-18:00
+'infinity'::text  string String infinity  object String infinity
+   date Date 9223372036825200000  utc Date 9223372036825200000  time REFUSED 22007  utc REFUSED 22007
+   timestamp Timestamp 9223372036825200000 0  utc Timestamp 9223372036825200000 0
+   LocalDate REFUSED 42821
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'4713-01-01 BC'::date  string String 4713-01-01 BC  object Date -210866835600000
+   date Date -210866835600000  utc Date -210866803200000  time Time -32400000  utc Time 0
+   timestamp Timestamp -210866835600000 0  utc Timestamp -210866803200000 0
+   LocalDate LocalDate -4712-01-01
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'5874897-12-31'::date  string String 5874897-12-31  object Date 185331706959600000
+   date Date 185331706959600000  utc Date 185331706992000000  time Time -32400000  utc Time 0
+   timestamp Timestamp 185331706959600000 0  utc Timestamp 185331706992000000 0
+   LocalDate LocalDate +5874897-12-31
+   LocalTime REFUSED 42821
+   LocalDateTime REFUSED 42821
+   OffsetDateTime REFUSED 42821
+   OffsetTime REFUSED 42821
+'294276-12-31 23:59:59.999999'::timestamp  string String 294276-12-31 23:59:59.999999  object Timestamp 9224317983599999 999999000
+   date Date 9224317897200000  utc Date 9224317929600000  time Time 53999999  utc Time 86399999
+   timestamp Timestamp 9224317983599999 999999000  utc Timestamp 9224318015999999 999999000
+   LocalDate LocalDate +294276-12-31
+   LocalTime REFUSED 42821
+   LocalDateTime LocalDateTime +294276-12-31T23:59:59.999999
+   OffsetDateTime OffsetDateTime +294276-12-31T23:59:59.999999Z
+   OffsetTime REFUSED 42821
+Timestamp as timestamp  String infinity
+   with a calendar String infinity
+Timestamp as timestamp  String -infinity
+   with a calendar String -infinity
+Date as date  String infinity
+   with a calendar String infinity
+Date as date  String -infinity
+   with a calendar String -infinity
+LocalDate as date  String infinity
+LocalDate as date  String -infinity
+LocalDateTime as timestamp  String infinity
+LocalDateTime as timestamp  String -infinity
+OffsetDateTime as timestamptz  String infinity
+OffsetDateTime as timestamptz  String -infinity
+LocalTime as time  String 24:00:00
+OffsetTime as timetz  String 24:00:00+00
+Time as time  String 00:00:00
