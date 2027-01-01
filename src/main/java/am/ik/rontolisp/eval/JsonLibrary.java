@@ -22,7 +22,6 @@ import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.RedefinedDefuns;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.macro.CallSiteWalk;
-import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -405,7 +404,7 @@ public final class JsonLibrary {
 
 		static OwnFunctions of(List<LispVal> program, SymbolCensus census) {
 			List<LispVal> naming = census.formsHolding(0, NAMES);
-			Set<String> replaced = structureFunctions(program, census);
+			Set<String> replaced = StructureFunctions.names(program, census, JsonLibrary::libraryName);
 			Set<String> rebound = libraryNames(RedefinedDefuns.names(SymbolCensus.apart(naming)));
 			for (LispVal form : naming) {
 				String name = definedName(form);
@@ -443,66 +442,6 @@ public final class JsonLibrary {
 					names.add(name);
 				}
 				collectNestedDefinitions(cons.car(), names);
-			}
-		}
-
-		/**
-		 * The names the structures of the program define a function under.
-		 */
-		private static Set<String> structureFunctions(List<LispVal> program, SymbolCensus census) {
-			Set<String> names = new HashSet<>();
-			if (census.holdsMember(LispNames.DEFSTRUCT)) {
-				program.forEach(new StructureFunctions(names)::topLevel);
-			}
-			return names;
-		}
-
-	}
-
-	/**
-	 * Collects the names of the library the structures' functions have. An accessor's is
-	 * made of the structure's and the slot's, and read in the package current there:
-	 * {@code (defstruct json value)} in a package that uses {@code rontolisp} defines
-	 * {@code json-value}.
-	 */
-	private static final class StructureFunctions {
-
-		private final Set<String> names;
-
-		private final ImplementationNameRead read = new ImplementationNameRead();
-
-		private final Map<String, LispMacroExpander.StructDefinedNames> structures = new HashMap<>();
-
-		private StructureFunctions(Set<String> names) {
-			this.names = names;
-		}
-
-		private void topLevel(LispVal form) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol op
-					&& (LispNames.PROGN.equals(op.name()) || LispNames.EVAL_WHEN.equals(op.name()))) {
-				for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
-					topLevel(cell.car());
-				}
-				return;
-			}
-			LispMacroExpander.StructDefinedNames structure = LispMacroExpander.defstructDefinedNames(form);
-			if (structure != null) {
-				this.structures.put(structure.structName(), structure);
-				structure.definedNames().forEach(this::collect);
-				Set<String> walked = new HashSet<>();
-				for (LispMacroExpander.StructDefinedNames from = structure; from != null
-						&& walked.add(from.structName()); from = this.structures.get(from.includeParent())) {
-					from.ownSlotBases().forEach(slot -> structure.accessorSpellings(slot).forEach(this::collect));
-				}
-			}
-			this.read.follow(form);
-		}
-
-		private void collect(String function) {
-			String name = this.read.read(new LispSymbol(function)) instanceof LispSymbol symbol
-					? libraryName(symbol.name()) : null;
-			if (name != null) {
-				this.names.add(name);
 			}
 		}
 

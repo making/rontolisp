@@ -57,7 +57,8 @@ class HostFetchLibraryTest {
 		// it had; one naming a timeout hands its host the first byte's and only validates
 		// a connect timeout, which the host's own connection limits stand in for.
 		for (FetchResponseShape.Field field : FetchResponseShape.hostRequestFields()) {
-			assertThat(source).as("request field '%s' is carried", field.name()).contains(field.keyword());
+			assertThat(source).as("request field '%s' is carried", field.name())
+				.contains("(setf (gethash " + field.keyword() + " head) ");
 		}
 		assertThat(source).doesNotContain("timeout");
 		// the request is a transport's head, as the response's: written without
@@ -67,7 +68,7 @@ class HostFetchLibraryTest {
 		assertThat(HostFetchLibrary.source(boundary, false, true))
 			.contains("(rontolisp::%host-fetch-timeout options :connect-timeout \":connect-timeout\")")
 			.doesNotContain("is not supported")
-			.contains("(list :FIRST-BYTE-TIMEOUT timeout)")
+			.contains("(when timeout (setf (gethash :FIRST-BYTE-TIMEOUT head) timeout))")
 			.doesNotContain(":CONNECT-TIMEOUT");
 		// Response side: every record field is read back by its JSON key, in record
 		// order inside the result plist, plus the reserved error arm. The body's key is

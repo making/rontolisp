@@ -26,15 +26,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ReactorEnvelopeTest {
 
 	// The transport reads every request key with a literal (gethash "name" req) in
-	// %http-reactor-request-tuple, and writes every response key as a plist keyword in
-	// %http-reactor-envelope. Both are exhaustive by construction -- there is one reader
-	// and one writer.
+	// %http-reactor-request-tuple, and writes every response key with a literal
+	// (gethash :name head) in %http-reactor-envelope. Both are exhaustive by construction
+	// -- there is one reader and one writer.
 	private static final Pattern REQUEST_READ = Pattern.compile("\\(gethash \"([a-z-]+)\" req\\)");
 
-	// The head plist's own keywords, inside %http-reactor-envelope and nowhere else --
-	// another plist of the file is not an envelope key, which is why the scan is scoped
-	// to one defun.
-	private static final Pattern RESPONSE_WRITE = Pattern.compile(":([a-z-]+) ");
+	private static final Pattern RESPONSE_WRITE = Pattern.compile("\\(gethash :([a-z-]+) head\\)");
 
 	@Test
 	void theRequestKeysAreExactlyWhatTheTransportReads() throws IOException {
@@ -63,7 +60,7 @@ class ReactorEnvelopeTest {
 		assertThat(written).as("%%http-reactor-envelope writes exactly the response keys ReactorEnvelope declares")
 			.containsExactlyInAnyOrderElementsOf(ReactorEnvelope.RESPONSE_KEYS);
 		assertThat(envelope).as("the body key is absent, not empty, when a sink took it")
-			.contains("(if sink head (append head (list :body body)))");
+			.contains("(unless sink (setf (gethash :body head) body))");
 	}
 
 	@Test
