@@ -477,8 +477,9 @@
 | `print-object` | `(print-object obj stream)` | プリンタが参照するジェネリック関数。メソッドを定義すると、その型のインスタンスの出力を制御できます |
 | `describe` | `(describe obj)` | `describe-object` によるオブジェクトの説明を書く。値は返さない |
 | `describe-object` | `(describe-object obj stream)` | `describe` が呼ぶ総称関数。システムメソッドはオブジェクトとその型を書く |
-| `find-restart` | `(find-restart 'retry c)` | その名前を持つ最内のアクティブなリスタートを第一級オブジェクトとして返します。なければ `nil`。lite: コンディション引数は無視されます |
+| `find-restart` | `(find-restart 'retry c)` | その名前を持つ最内のアクティブなリスタートを第一級オブジェクトとして返します。なければ `nil`。引数とは別のコンディションと関連付けられたものは見つかりません |
 | `invoke-restart` | `(invoke-restart :reconnect host)` | 名前(シンボル/キーワード)またはオブジェクトでリスタートを引数付きで起動します。`restart-case` のリスタートなら制御はその節へ移ります |
+| `invoke-restart-interactively` | `(invoke-restart-interactively 'retry)` | リスタートの `:interactive` 関数が返す引数でリスタートを起動します。その関数がなければ引数なしで起動します |
 | `compute-restarts` | `(compute-restarts)` | アクティブなすべてのリスタートレコードを最内から順に返します |
 | `restart-name` | `(restart-name r)` | リスタートオブジェクトの名前 |
 | `muffle-warning` | `(muffle-warning w)` | `warn` が確立する `muffle-warning` リスタートを起動し、印字される前に警告を中止します |

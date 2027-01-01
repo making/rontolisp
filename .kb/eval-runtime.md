@@ -202,8 +202,8 @@ function, nil once unbound), for every writer: a run-time `(setf macro-function)
   between the place rows and the `(setf name)` functions, a local macro first; the rows that read and store a place
   (`incf`, `rotatef` ...) are handed it expanded (`%eval-expand-places`), so its subforms evaluate once. Carried where data
   spells a storing operator and the program has a macro a form can name, or stores in a `(the type place)`, whose row
-  answers the place (`EvalMacroRows.storesInDeclaredPlace`: `the` alone grew `hello-ningle`, whose systems spell it, by
-  765 B). Before, `(eval '(setf (m x) 1))` assigned nothing.
+  answers the place (`the` among `EvalMacroRows.Stores.operators`: spelled alone it grew `hello-ningle`, whose systems
+  spell it, by 765 B). Before, `(eval '(setf (m x) 1))` assigned nothing.
 - **Cost**: a program that uses none of it is byte-identical (59 programs that evaluate forms, JVM and wasm). One whose
   forms are read at run time carries the rows and the writers: 939,948 -> 948,358 B wasm (+0.9%; gzip -9 255,461 ->
   257,774), JVM +1.2%.
@@ -460,6 +460,14 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   it can store in every place the data spells, a `(the type place)` too (`EvalReferencesTest#aPlaceIsAMacroCallOnlyWhereAFormCanStoreInOne`).
   Counted for `setf` alone, `(eval (list 'incf '(ldb (byte 4 4) w)))` was `undefined-function`, or stored nothing where the
   program had a macro.
+  - **What stores without a storing operator in front of the place** (`EvalMacroRows.Stores`, 2027-01-01; the same test,
+    ci-spec standalone `eval-stores-in-the-place-a-restart-names` and `eval-reaches-what-a-macro-expands-to`). Not counted,
+    each was a store lost in silence or an undefined `(setf fill-pointer)`: the place of `check-type`, `assert`, `ccase`
+    and `ctypecase` in a program of restarts (the lost store failed the test again, for ever); the expansion of a symbol
+    macro or an accessor's name that is assigned, a `setq` too; any place where the operator stored in is a macro of the
+    data; a form in the tail of a list, `(cdr '(:add setf (car x) 5))`.
+  - Left (2027-01-01; each lost or signalled on the JVM and wasm alone): a `(the type place)` inside `getf`, `ldb`,
+    `values` or `psetf`, and an `ldb` of a symbol macro: the stand-ins all programs share would have to take them apart.
   - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
     `%setf-` function a registry row and generate every structure writer. The finder spells
     `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol; no

@@ -1918,6 +1918,7 @@ final class ConstantCaseArmPruner {
 				LispCons cons = cells.get(i);
 				if (cons.car() instanceof LispCons carCons && deadArms.contains(carCons)) {
 					// The element itself is deleted: splice the cell out.
+					cdr = withoutArm(cells.getFirst(), cons, carCons, cdr);
 					continue;
 				}
 				LispVal argument = arguments.get(cons);
@@ -1925,6 +1926,15 @@ final class ConstantCaseArmPruner {
 				cdr = SourceProvenance.inherit(cons, LispCons.rebuilt(cons, car, cdr));
 			}
 			return cdr;
+		}
+
+		/**
+		 * The arms of a {@code case} form from a dead one on: the rest, behind its keys
+		 * where the form's error names them.
+		 */
+		private static LispVal withoutArm(LispCons form, LispCons cell, LispVal arm, LispVal rest) {
+			return LispMacroExpander.namesItsClauses(form.car()) && arm instanceof LispCons clause
+					? LispCons.rebuilt(cell, LispMacroExpander.unselected(clause), rest) : rest;
 		}
 
 		static LispVal withoutArmsParallel(LispVal original, LispVal resolved, Set<LispCons> deadArms) {
@@ -1950,6 +1960,7 @@ final class ConstantCaseArmPruner {
 				LispCons origCons = origCells.get(i);
 				LispCons resCons = resCells.get(i);
 				if (resCons.car() instanceof LispCons carCons && deadArms.contains(carCons)) {
+					cdr = withoutArm(resCells.getFirst(), origCons, origCons.car(), cdr);
 					continue;
 				}
 				LispVal argument = arguments.get(resCons);

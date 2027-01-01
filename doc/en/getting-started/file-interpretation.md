@@ -77,6 +77,12 @@ the limit)` and exit status 1; the cure is this flag or an iterative formulation
 recursion. At the REPL the same overflow is reported and the session goes on with
 everything defined so far.
 
+A `handler-case` around the recursion catches the overflow on the interpreter and on the
+JVM backend as a `simple-error` with no format control, so an `error` clause (or
+`ignore-errors`) takes it while a `storage-condition` clause does not; a WASM stack
+exhaustion is a trap, which no handler catches. A self tail call overflows on none of them
+(it runs in constant stack).
+
 ## Programs Given on the Command Line
 
 `-e` (long form `--eval`) takes the program from the argument itself instead of a

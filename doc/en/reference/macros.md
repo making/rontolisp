@@ -7,7 +7,7 @@ description and a runnable example you can evaluate in your browser.
 |-------|--------|-------------|
 | `cond` | `(cond (test1 body1...) ...)` | Conditional with multiple clauses. Returns body of first truthy test |
 | `case` | `(case key (k1 body1...) ((k2 k3) body2...) (otherwise body...))` | Dispatch on a key compared with `eql`. Keys are unevaluated; a list key matches any element; `t`/`otherwise` is the default. Returns nil if nothing matches |
-| `ecase` | `(ecase key (k1 body1...) ((k2 k3) body2...))` | Exhaustive `case`: no default clause (`t`/`otherwise` are ordinary keys), and an unmatched key signals an `error` |
+| `ecase` | `(ecase key (k1 body1...) ((k2 k3) body2...))` | Exhaustive `case`: no default clause (`t`/`otherwise` are ordinary keys), and an unmatched key signals a `type-error` whose expected type is the `(member ...)` of the keys |
 | `ccase` | `(ccase key (k1 body1...) ...)` | Like `ecase`, with `key` a place; an unmatched key signals a `type-error` inside a `store-value` restart that stores the new value into `key` and retries (restart mode; otherwise identical to `ecase`) |
 | `and` | `(and expr1 expr2...)` | Short-circuit AND. Returns first nil or last value. `(and)` returns `t` |
 | `or` | `(or expr1 expr2...)` | Short-circuit OR. Returns first non-nil value or nil. `(or)` returns `nil` |
@@ -25,7 +25,7 @@ description and a runnable example you can evaluate in your browser.
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` generalized to `setf` places: place subforms and values are all evaluated before any assignment. Returns nil |
 | `block` | `(block name body...)` | Named block: returns the last form's value or the value of a matching `(return-from name v)`. The match is lexical on every backend, so a `return-from` inside a closure exits the block that encloses it in the source |
 | `typecase` | `(typecase x (integer body...) (string body...) (t default...))` | Dispatch on the type of `x`. Supported type names: `integer`, `float`, `number`, `rational`, `string`, `symbol`, `keyword`, `cons`, `list`, `null`, `atom`, `character`, `hash-table`, `boolean` (plus `t`/`otherwise`), and the compound specifiers `(or ...)`/`(and ...)`/`(not ...)`/`(member ...)`/`(eql ...)`/`(satisfies ...)` and ranged numeric types like `(integer 0 9)`. Returns nil if nothing matches |
-| `etypecase` | `(etypecase x (integer body...) (string body...))` | Exhaustive `typecase`: no default clause, and an object whose type matches no clause signals an `error` |
+| `etypecase` | `(etypecase x (integer body...) (string body...))` | Exhaustive `typecase`: no default clause, and an object whose type matches no clause signals a `type-error` whose expected type is the `(or ...)` of the types |
 | `ctypecase` | `(ctypecase x (integer body...) (string body...))` | Like `etypecase`, with `x` a place; an unmatched value signals a `type-error` inside a `store-value` restart that stores the new value into `x` and retries (restart mode; otherwise identical to `etypecase`) |
 | `error` | `(error "bad value: ~a" x)`, `(error 'my-error :v x)`, `(error obj)` | Signal an error, aborting execution unless a [`handler-case`](macros/handler-case.md) catches it. Designators: a literal control string (same directives as `format`), a quoted condition-type symbol with initargs (constructs a typed condition; the `define-condition` `:report` becomes the message), or a condition object. The interpreter and JVM throw an exception carrying the message and the condition; wasm-GC throws a WebAssembly exception when the program contains a catching form, and traps otherwise. Like `format`, it is a macro with no function value (`#'error` is unsupported) |
 | `cerror` | `(cerror continue-format datum args...)` | Signal a **continuable** error: a `continue` restart is established around the signal, so a `handler-bind` handler can call [`continue`](functions/continue.md) to resume past it with nil; otherwise behaves like `error` |
@@ -36,6 +36,7 @@ description and a runnable example you can evaluate in your browser.
 | `restart-case` | `(restart-case form (name (args...) body...)...)` | Evaluate `form` with named restarts established; an invoked restart unwinds back here and runs its clause inline (a clause may `go` into an enclosing `tagbody`). Compile error-free everywhere; `--no-gc` keeps the primary-form-only lowering |
 | `restart-bind` | `(restart-bind ((name fn)...) body...)` | Establish restarts whose functions run **at the invocation point** (no unwinding) |
 | `with-simple-restart` | `(with-simple-restart (name fmt args...) body...)` | Sugar over `restart-case`: invoking the restart returns `(values nil t)` from the form |
+| `with-condition-restarts` | `(with-condition-restarts condition restarts body...)` | Evaluate `body` with the restarts associated with `condition`: [`find-restart`](functions/find-restart.md) does not find them for another condition |
 | `setf` | `(setf place value)` | Generalized assignment. Supports `car`, `cdr`, `nth`, `first`..`fourth`, `rest`, `caXXXr` as places |
 | `push` | `(push item place)` | Prepend item to list at place. Returns the new list |
 | `pop` | `(pop place)` | Remove and return the first element from list at place |
@@ -48,7 +49,7 @@ description and a runnable example you can evaluate in your browser.
 | `with-open-file` | `(with-open-file (s "f.txt" :direction :output) (write-line "hi" s))` | Open a file, bind the stream to `s`, evaluate the body, close the file. Returns the body value. Supports the `:direction` option (`:input` default, `:output`) and the `:element-type` option (`'character` default, `'(unsigned-byte 8)` for a binary stream); both must be literal |
 | `with-open-stream` | `(with-open-stream (s (make-string-input-stream "hi")) (read-line s))` | Bind an ALREADY-OPEN stream, evaluate the body, close it. `with-open-file` without the `open` |
 | `check-type` | `(check-type place typespec [string])` | Signal a `type-error` when the value of `place` is not of the given type; return nil when it is. In restart mode a `store-value` restart stores the new value into `place` and re-checks |
-| `assert` | `(assert test-form [(place...) [datum args...]])` | Signal an error when `test-form` is false; return nil when it is true. In restart mode a `store-value` restart stores the new value into every place and re-tests |
+| `assert` | `(assert test-form [(place...) [datum args...]])` | Signal an error when `test-form` is false; return nil when it is true. In restart mode a `continue` restart re-tests and a `store-value` restart first stores the new value into every place |
 | `declare` | `(declare declaration...)` | Parsed no-op: evaluates to nil, arguments never evaluated or validated |
 | `declaim` | `(declaim declaration...)` | Parsed no-op like `declare`, for file-level declarations |
 | `proclaim` | `(proclaim declaration)` | No-op like `declaim`, but the argument is evaluated |

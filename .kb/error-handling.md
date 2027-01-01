@@ -286,7 +286,8 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
 - **A class whose built-in signal carries a text control reports with none too**
   (`ClosRegistry.controlFreeReport`): `(error 'undefined-function :name 'f)` prints what `(f)`
   prints; likewise `unbound-variable`, `type-error`, `division-by-zero` and subclasses. A control
-  the program gave wins. Only for a class a site names (`ConditionNarrowing.programTags`), so a
+  the program gave wins. Only for a class a site may construct with no control
+  (`ConditionNarrowing.uncontrolledTags`; a literal string or a `(%text-control v)` is one), so a
   program catching `(/ 1 0)` does not pay. `arithmetic-error`, `file-error`, `package-error`,
   `program-error`, `parse-error` keep `#<...>`. Wording is this implementation's. ci-spec
   `a-standard-condition-a-program-signals-reports-with-no-control`.
@@ -297,6 +298,11 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   SLOT-LAYOUT parent chain, else CLHS's `simple-condition` report. Groups are keyed by report owner /
   slot-index pair, NOT one clause per class: cl-postgres registers 100+ condition classes
   ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
+- **A report function that is one write is read as its text** (`formattedReport`, `writtenText`): one `format` of
+  a literal control or one `write-string`, in bindings of its own and with the operand checks of a compiled
+  program around it, is `(let ((c v)) TEXT)` in the renderer, with no string stream and no closure. Two writes
+  are not: each text would start at column 0. The library's reports are one `write-string` of a
+  `%string-concat` for it (a `format` in a program of Gray streams is dispatched, which the reader does not follow).
 - **A report of the run time's own may answer its text**: `(lambda (c) (%normalize-string text))`, one
   parameter, no stream to take it (`renderedReport`); `java.lisp`'s thrown object alone has one
   ([java-frontend.md](java-frontend.md), "Exceptions").
@@ -922,8 +928,9 @@ lowering.
   identity, no collision, crosses functions, runs cleanups, passes `handler-case` uncaught.
 - **Clause bodies are compiled INLINE in the dispatch, never wrapped in a lambda** -- postmodern's
   `transaction.lisp` `(go start)` must stay a plain goto/br.
-- A restart record is `(%restart name invoker report interactive test)`; the invoker is called with ONE
-  fixed-arity `funcall` -- `apply` would drag the WASM eval runtime into every restart program. A
+- A restart record is `(%restart name invoker report interactive test . conditions)`, the conditions those it is
+  associated with; the invoker is called with ONE fixed-arity `funcall` of the argument list -- `apply` would drag the
+  WASM eval runtime into every restart program. A
   literal `(typep x 'restart)` and a `restart` specializer test that head (`makeTypeTest`);
   `class-of`/`type-of` still answer `cons`, a computed `restart` type spec nil.
 - **`%run-handlers` walks the clusters and, per CLHS, rebinds the global to the REMAINING clusters
@@ -1012,8 +1019,64 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
-  `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+- Lite deviations (on the doc pages): restart records print as plain lists, `:report` is rendered only by
+  `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+
+### Which restarts a condition sees
+`find-restart`, `compute-restarts` and the functions named after a restart leave out, for a condition, a restart
+associated with others only, and one whose `:test` refuses the condition (`nil` without one). A restart given as the
+object counts while it is active, and `invoke-restart` of one asks no test. SBCL 2.2.9 answers the same (ci-spec
+`restart-system`, `RestartAssociationFixture`).
+
+- **Two sets of restart functions** (`LispMacroExpander.restartRuntimeDefunForms`): the simple one reads names alone;
+  a program gets `DISTINGUISHED_RESTARTS_SOURCE` where `RestartUse.of` finds a `:test`, an interactive invocation, a
+  `with-condition-restarts`, or a name that is both associated (a `restart-case` over a signal, a `cerror`) and looked
+  up with a condition argument. Quoted data counts as code, for `eval`. The interpreter always has the second.
+- **`restart-case` over `error`, `cerror`, `signal` or `warn`, after macro expansion, associates** (CLHS). The
+  condition does not exist where the restarts are established, so the form leaves `(handlers . restarts)` in
+  `%signalled-restarts%` once the signal's arguments are evaluated, and `%run-handlers` associates with its condition
+  what was left under the handlers there are. A handler runs under fewer and an initform's own `handler-case` under
+  more, so what those signal is not taken for it. The restarts are read before the signal: `warn` expands to a
+  `restart-case` of its own around its arguments. An entry whose `restart-case` is left goes at the next signal.
+- Each thread has its own `%signalled-restarts%`, as it has the two stacks.
+- Not associated: in the JVM's linked mode (`JvmLinkage.Mode.RESTART`), where the host may have the simple functions;
+  and a user macro that expands to a signal inside a `restart-case` a compiled `eval` runs.
+- ansi-test (suite `ca06bd9`, 2027-01-01) `conditions`: 615 -> 657 of 673 on the interpreter, the JVM and wasm
+  (`with-condition-restarts.*`, `restart-case.19`, `.25`-`.34`, `restart-bind.21`-`.24`, `compute-restarts.9`,
+  `assert.3`-`.9`, the condition argument of `abort`, `continue`, `muffle-warning`, `store-value` and `use-value`).
+- Sizes (2027-01-01, `--optimize=size`, raw / gzip -9): `(invoke-restart (find-restart 'again c))` under a
+  `restart-case` over `error` 14,130 / 7,328 -> 14,696 / 7,645 B, without the `c` -> 14,116 / 7,325. No row of the size
+  report and no Worker tells its restarts apart: of 59 rows 29 got smaller and none larger.
+
+### A value no clause takes
+**Invariant: `ecase`, `etypecase`, `ccase` and `ctypecase` signal a `type-error` of the value and
+`(member key...)` / `(or type...)`, and `check-type` a `simple-type-error`, each through one function of the
+program**: `(%no-key-matches v 'keys)`, `(%no-type-matches v 'types)`, `(%check-type-failed v 'type "PLACE")`
+(`LispMacroExpander.noClauseMatchesDefun`, `checkTypeFailedDefun`). `expandTopLevelDefinitions` adds the ones the
+program has sites of, in front of the scans, so no scan has to know the sites; the interpreter defines one at its
+first call. The report keeps its words ("ECASE: no clause matches 5"; SBCL "5 fell through ECASE expression. ...").
+Against SBCL: a key written twice stands twice, and the type of an `etypecase` with no clause is `(or)`, not nil.
+
+- **Where nothing reads the condition there is no function**: with no landing pad a site is the bare `error` of its
+  message, under `SignalMessages.LAZY` an `(error 'type-error)` of no slot (`lowerNoClauseMatches`).
+- **A clause a pass drops stays as its keys**, `(KEYS (%unspelled-quote :unselected))`
+  (`LispMacroExpander.unselected`): the error names it and the expansion tests nothing for it. A new pass over these
+  forms leaves one too (`namesItsClauses`): `DeadTypeBranchPruner`, `ConstantCaseArmPruner` and stage B of
+  `LibraryDefunPruner` do.
+- **A site's list is built where it stands** on wasm (`ctx.signalling`): a quoted list is a module global otherwise,
+  18 B a site, of a value a failure alone reads. `%unspelled-quote` keeps its symbols out of what the program spells.
+- A `check-type` with a string operand keeps its own text at the site, and **up to two others stay inline**
+  (`LispMacroExpander.holdsSharedCheckTypes`): the function prints its value, and a program that prints no object
+  otherwise takes the printer along. One site (a Java program with `Long.bitCount`) 6,384 B inline, 6,811 shared; two
+  35,022 / 35,000; three 35,459 / 35,423; hello-ningle's 37 460,475 / 459,985.
+- ansi-test (suite `ca06bd9`, 2027-01-01) `data-and-control-flow`: interpreter 1392 -> 1405, JVM 1389 -> 1402, wasm
+  1384 -> 1397 (`ecase.2`-`.5`, `.9`, `.12`, `.15`-`.19`, `etypecase.2`, `.15`).
+- Sizes (2027-01-01, raw / gzip -9), before -> now: the 59 rows of the size report and the Workers 7,209,161 /
+  3,380,602 -> 7,193,947 / 3,373,590, none larger but for the packing of the data; hello-clack 137,702 / 77,622 ->
+  137,333 / 77,476, hello-ningle 460,271 / 236,052 -> 459,985 / 235,918, httpbin's Worker 68,901 / 35,299 -> 68,676 /
+  35,168, spring-di 851,248 / 503,239 -> 851,017 / 503,104, `zlib_java_size` 31,615 / 17,169 -> 29,897 / 16,252.
+- Pins: ci-spec `ecase-etypecase-exhaustive-dispatch`, `eval-expands-the-built-in-macros`, the `ecase` test of each
+  backend's suite, `DeadTypeBranchPrunerTest`, `LibraryDefunPrunerTest#aCaseArmNoStoredSlotValueCanReachIsFolded`.
 
 ### The correctable operators in restart mode
 `ccase`, `ctypecase`, `check-type` and `assert` take `restartMode` (the gate above); outside it
@@ -1021,13 +1084,13 @@ their expansions are unchanged, byte for byte. In restart mode each establishes 
 restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
 `setf` -- a place of a setf expander of the program or of a local function by the store left beside it
 ([user-setf-places.md](user-setf-places.md), [flet-labels.md](flet-labels.md)) -- and retries. A place
-`setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion,
-as does an `assert` with no places.
+`setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion.
 
-- `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
-  `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its
-  `:format-control` rendered text unchanged ("ECASE: no clause matches ~s"). The lite
-  error was a `simple-error` from a string datum. Matching clause bodies leave through a
+- **The restart is established in one function for each operator**, `%corrected-key`, `%corrected-type`,
+  `%corrected-check` (`LispMacroExpander.correctedDefun`), which answers the supplied value to the site. It is called
+  only where the function is defined (`Predicate<String> defines`): the JVM's linked mode learns of the restarts after
+  the definitions are chosen, and a program of up to two `check-type`s has no `%check-type-failed`.
+- `ccase`/`ctypecase`: matching clause bodies leave through a
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
@@ -1035,10 +1098,15 @@ as does an `assert` with no places.
   (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
-- `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
-  under continue instead; deviation). The lite expansion names no place, and `FreeVarAnalyzer` does
+- `assert`: the stored value is written to EVERY place (SBCL has no `store-value` here, and its `continue` prompts for
+  new values where there are places). `continue`, with places or without, tests again and asks for nothing; it is there
+  only where the program can look for it (`mayFindRestart`: a name `continue`, or a restart function of a computed
+  name). The lite expansion names no place, and `FreeVarAnalyzer` does
   not know the mode, so a closure missed a variable the places alone name and the store was lost:
   `compiler/CorrectablePlaces` marks such a place (`(%place z)`) in restart mode.
+- **A pass that reads built-in macros through their expansion keeps `assert` and `restart-case` as they are**
+  (`SpecialDeclarationScoping.walkAssert`, `walkRestartCase`): the expansion without the program's facts offers no
+  restart and associates none.
 - **They are expanded late, so an analysis of an unexpanded body has to know that they assign their place in
   restart mode** (`AssignedVariables.writes(operator, restarts)`; the backends pass `ctx.restartMode`). A scan that
   does not ask, or does not look into a `%place`, keeps an integer variable of a function body as an exact `i64`, a
@@ -1046,8 +1114,7 @@ as does an `assert` with no places.
   refused to compile.
 - In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
   ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
-  interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs
-  before one is a `simple-error` there and a `type-error` in compiled output.
+  interpreter's gate opens at the first restart form it EVALUATES.
 - Tags built after the scans: `type-error` joins `conditionNarrowing` and wasm's
   `usedLayoutTags` only when `restartMode` and the program names `ccase`/`ctypecase` -- programs
   using neither stay byte-identical. The interpreter's `ccase`/`ctypecase`/`check-type`/`assert`
@@ -1059,7 +1126,9 @@ as does an `assert` with no places.
   with `--optimize=size` 17,910 -> 28,175 / 7,671 -> 10,866. `ccase` alone (restart mode):
   15,202 -> 21,773 / 5,990 -> 8,468; component 16,688 -> 23,537 / 6,646 -> 9,311. Programs
   without these operators (a handler-bind/restart-case program) and lite-mode programs stay
-  byte-identical. ANSI suite not run locally (suite absent, no network).
+  byte-identical. One function for each operator (2027-01-01), raw / gzip -9: hello-tiny-routes' Worker 144,328 /
+  81,309 -> 142,522 / 80,673, hello-ningle's 460,271 / 236,052 -> 457,437 / 235,902, hello-clack's 137,343 / 77,419 ->
+  136,502 / 76,999, the type-errors of the section above among it.
 - `use-value`/`store-value` share `LispMacroExpander.valueRestartDefun` (nil when none is active). In
   `RESTART_RUNTIME_FUNCTION_NAMES` and `PackageRegistry.CL_FUNCTIONS`.
 - **ci-spec `restart-system` puts the whole concatenated program into restart mode**, so a hook
@@ -2705,9 +2774,78 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
 - Cost: the JVM's monomorphic `funcall` loop folds entirely; other legs within noise. A program with no
   indirect call is byte-identical.
 
+## A stack overflow is a simple-error on the interpreter and the JVM backend
+**Invariant: a raw `StackOverflowError` that reaches an in-program landing is dispatched as a
+`simple-error` with `FORMAT-CONTROL` and `FORMAT-ARGUMENTS` NIL -- the instance the JVM backend's
+landing pad synthesizes for a raw throwable no classification arm names -- on the interpreter
+(`handler-case`, which `ignore-errors`, Clojure `try`/`catch` and Scheme `guard` expand to, and
+`%hb-guard` for `handler-bind`) and on the JVM; WASM still traps.** Decided 2027-01-01 from the
+two oracles, measured on the same forms around a deep non-tail recursion:
+
+| form | SBCL 2.2.9 | JVM backend | interpreter (before -> after) |
+| --- | --- | --- | --- |
+| CL `(storage-condition ...)` clause | catches `SB-KERNEL::CONTROL-STACK-EXHAUSTED` | not caught; original `StackOverflowError` propagates | died -> same |
+| CL `(error ...)` clause | not caught (dies) | catches as `SIMPLE-ERROR` | died -> catches as `SIMPLE-ERROR` |
+| CL `(serious-condition ...)` clause | catches | catches as `SIMPLE-ERROR` | died -> catches as `SIMPLE-ERROR` |
+| CL `ignore-errors` | not caught (dies) | `(NIL SIMPLE-ERROR)` | died -> `(NIL SIMPLE-ERROR)` |
+| CL `unwind-protect` cleanup | -- | runs, then caught | died -> same |
+| Clojure `catch StackOverflowError` | oracle `clj`: `:caught` | `:caught`, and every catch but `ExceptionInfo`'s | died -> same |
+| Clojure `catch clojure.lang.ExceptionInfo` | oracle: not caught | not caught | died -> same |
+| Java `catch (StackOverflowError e)` | n/a | not caught (the condition is no `java:java-exception`) | died -> same |
+| Scheme `guard` | n/a | catches as `SIMPLE-ERROR` | died -> same |
+
+Why the JVM answer, not SBCL's `storage-condition`:
+- The four backends are pinned to the same output where they can be: the JVM landing pad
+  already catches any `Throwable` and synthesizes a format-control-less `simple-error`, and
+  `%clojure-catches` already takes that shape as a host failure whose class it cannot tell
+  (every Clojure catch but `ExceptionInfo`'s), so the same condition keeps interpreter and JVM
+  identical on all three front ends.
+- A `storage-condition` instance would match no Clojure catch at all (`%clojure-catches` names
+  the class chain of a runtime error, and `storage-condition` has none), failing the Clojure
+  depth driver's `(thrown? StackOverflowError ...)`.
+- Consequence: a Common Lisp `(handler-case ... (error ...))` or `ignore-errors` now takes a
+  deep recursion SBCL leaves uncaught (doc/en/getting-started/file-interpretation.md says so);
+  a `storage-condition` clause does not, as on the JVM.
+
+Mechanics:
+- `evalHandlerCase` catches `StackOverflowError` beside `LispEvalException` and runs
+  `dispatchHandlerCaseClauses`; no clause matches -> the ORIGINAL `StackOverflowError` is
+  rethrown, so an outer landing sees it again. `overflowConditions` (per-thread weak map keyed by
+  the error) hands the condition a first landing synthesized to the next, as the JVM's throwable
+  record does; a matching clause removes the entry.
+- `%hb-guard` (`evalHbGuard`) catches it too: synthesizes/records the condition, runs
+  `%run-handlers`, and rethrows the original after the handlers decline. A `handler-case` nearer
+  than the `handler-bind` catches first, so the outer handler-bind's handler does not run (CL,
+  and the JVM); an inner handler-bind handler sees the same instance the outer `handler-case`
+  binds.
+- Before a clause runs, `ControlState.restoreAfterCatch` puts back the control stacks whose
+  deepest `finally` restores the unwind may have lost: dynamic bindings, handler-case frames,
+  the saved-package stack (each leaked push popped through the package it saved), load dirs,
+  loading systems, mute flag, debugger frame. The current package is NOT reset: an `in-package`
+  the protected form ran stands, as on the JVM (the REPL's `restore()` still resets it).
+  Nothing assigned is rolled back.
+- No depth guard: frame size varies ~3x with JIT warmth ([interpreter-stack.md](interpreter-stack.md)).
+- Cost: every `handler-case` entry captures the state (one `ControlState`, `Map.of()` when no
+  special is bound); only a program running `handler-case` pays. Alternating interpreter runs of
+  a 300,000-iteration `handler-case` loop and of a plain loop, with base and changed jars, were
+  within run-to-run noise under load average 86 (64 cores) -- indicative, not a precise number.
+  A bench-report program runs no `handler-case` and takes no new codepath.
+- WASM traps as before; the JVM backend and both wasm generators are untouched, so compiled
+  `.class`/`.wasm` outputs are byte-identical (checked 2027-01-01 on 12 representative programs
+  of the r24 list -- wasm P1 / `--component` / `--no-gc`, Clojure, Scheme, Starlark, Common
+  Lisp, overflow programs -- and 4 JVM class sets, baseline `dcd18a850b` against the changed
+  jar: no byte differs).
+- Pins: `LispEvaluatorTest#aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks`
+  (condition shape, error/serious-condition, ignore-errors, unwind-protect + cleanup re-overflow,
+  deep special binding, handler-bind ordering and identity, no-match rethrow, in-package),
+  `#aStackOverflowNoClauseTakesIsRethrownAsItself`, `#aThousandStackOverflowsInARowAreCaught`
+  (1 MiB thread); `ClojureProjectNamespacesTest#aDeepNonTailCallInAThrownAssertionRunsTheCatchOnTheInterpreter`/`...OnTheJvm`;
+  `RontoLispCliStreamsTest#aClojureCatchOfAStackOverflowRunsOnTheInterpreter`/`#aClojureThrownAssertionOverAStackOverflowRunsItsCatchOnTheInterpreter`;
+  clojure-spec `a-stack-overflow-is-caught-by-stack-overflowerror` (skips the two wasm legs).
+
 ## Out of scope (still)
 A program's interactive debugger (`break`, `*debugger-hook*`; only `rontolisp --swank` has one,
-SLIME's, [swank.md](swank.md)), condition-restart association, `--no-gc` catching (the GC path's
+SLIME's, [swank.md](swank.md)), `--no-gc` catching (the GC path's
 `$lisp-cond` tag has no MVP equivalent, which is why `--no-gc` rejects the forms outright rather
 than degrading). Postmodern is the real restart customer
 (`prepare.lisp:54-66`, `transaction.lisp:63-70`); verbatim cl-postgres needs no restart system at

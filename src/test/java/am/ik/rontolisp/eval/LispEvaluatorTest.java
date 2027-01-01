@@ -28,6 +28,7 @@ import am.ik.rontolisp.ReadFeatureGuardFixture;
 import am.ik.rontolisp.ReadFromStringLambdaListFixture;
 import am.ik.rontolisp.ReadFromStringMalformedFixture;
 import am.ik.rontolisp.ReadLineValuesFixture;
+import am.ik.rontolisp.RestartAssociationFixture;
 import am.ik.rontolisp.ScaleFloatOperandsFixture;
 import am.ik.rontolisp.StreamOperandErrorsFixture;
 import am.ik.rontolisp.FormatSpelledNumbersFixture;
@@ -86,6 +87,105 @@ class LispEvaluatorTest {
 			result = evaluator.eval(expr);
 		}
 		return result;
+	}
+
+	/**
+	 * Evaluates a program's forms in a fresh evaluator on a thread of its own with the
+	 * given stack, answering the last value: an overflow test runs on a small stack so it
+	 * exhausts in milliseconds whatever the JUnit worker's own stack is.
+	 */
+	private static LispVal evalOnStack(String input, long stackBytes) throws InterruptedException {
+		List<LispVal> forms = LispReader.readAllFromString(input);
+		LispVal[] result = new LispVal[1];
+		Throwable[] thrown = new Throwable[1];
+		Thread thread = new Thread(null, () -> {
+			try {
+				LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()));
+				for (LispVal form : forms) {
+					result[0] = evaluator.eval(form);
+				}
+			}
+			catch (Throwable ex) {
+				thrown[0] = ex;
+			}
+		}, "overflow", stackBytes);
+		thread.start();
+		thread.join();
+		if (thrown[0] instanceof Error error) {
+			throw error;
+		}
+		if (thrown[0] instanceof RuntimeException runtime) {
+			throw runtime;
+		}
+		if (thrown[0] != null) {
+			throw new AssertionError(thrown[0]);
+		}
+		return result[0];
+	}
+
+	@Test
+	void aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks() throws Exception {
+		// The interpreter catches a raw StackOverflowError at handler-case / handler-bind
+		// as the JVM backend's landing pad does: a simple-error with no format control
+		// and
+		// no arguments (so an error clause or ignore-errors takes it, a storage-condition
+		// clause does not). The deepest finally blocks ran with no stack left, so the
+		// catch
+		// puts the control stacks back: a leaked deep special binding does not survive,
+		// an
+		// in-package the protected form ran stands, and an inner handler-bind handler
+		// sees
+		// the same condition instance an outer handler-case binds.
+		String program = """
+				(defvar *dyn* :outer)
+				(defun deep (n) (if (= n 0) 0 (+ 1 (deep (- n 1)))))
+				(defun sink (n) (let ((*dyn* n)) (+ 1 (sink (+ n 1)))))
+				(list
+				 (handler-case (deep 100000000)
+				   (error (e) (list (type-of e) (slot-value e 'format-control) (slot-value e 'format-arguments))))
+				 (handler-case (deep 100000000) (serious-condition (e) (type-of e)))
+				 (multiple-value-bind (v b) (ignore-errors (deep 100000000)) (list v (type-of b)))
+				 (let ((x nil)) (handler-case (unwind-protect (deep 100000000) (setq x :clean)) (error () x)))
+				 (handler-case (unwind-protect (deep 100000000) (deep 100000000)) (error () :caught))
+				 (let ((*dyn* :outer2)) (handler-case (let ((*dyn* :inner)) (deep 100000000)) (error () *dyn*)))
+				 (handler-case (sink 0) (error () *dyn*))
+				 (let ((seen :no)) (handler-bind ((error (lambda (c) (setq seen :yes))))
+				                     (handler-case (deep 100000000) (error () seen))))
+				 (let ((seen :no)) (handler-case (handler-bind ((error (lambda (c) (setq seen :yes))))
+				                                   (deep 100000000))
+				                     (error () seen)))
+				 (catch 'tag (handler-bind ((error (lambda (c) (throw 'tag (type-of c)))))
+				               (deep 100000000)))
+				 (let ((seen nil)) (handler-case (handler-bind ((error (lambda (c) (setq seen c))))
+				                                   (deep 100000000))
+				                     (error (e) (eq seen e))))
+				 (handler-case (handler-case (deep 100000000) (type-error () :wrong))
+				   (error (e) (type-of e)))
+				 (let ((p (handler-case (progn (in-package "COMMON-LISP") (deep 100000000))
+				             (error () (package-name *package*)))))
+				   (in-package "CL-USER") p))
+				""";
+		assertThat(evalOnStack(program, 1L << 20).print())
+			.isEqualTo("((SIMPLE-ERROR NIL NIL) SIMPLE-ERROR (NIL SIMPLE-ERROR) :CLEAN :CAUGHT :OUTER2 :OUTER"
+					+ " :NO :YES SIMPLE-ERROR T SIMPLE-ERROR \"COMMON-LISP\")");
+	}
+
+	@Test
+	void aStackOverflowNoClauseTakesIsRethrownAsItself() {
+		String program = """
+				(defun deep (n) (if (= n 0) 0 (+ 1 (deep (- n 1)))))
+				(handler-case (deep 100000000) (storage-condition () :wrong))
+				""";
+		assertThatThrownBy(() -> evalOnStack(program, 1L << 20)).isInstanceOf(StackOverflowError.class);
+	}
+
+	@Test
+	void aThousandStackOverflowsInARowAreCaught() throws Exception {
+		String program = """
+				(defun deep (n) (if (= n 0) 0 (+ 1 (deep (- n 1)))))
+				(let ((n 0)) (dotimes (i 1000) (handler-case (deep 100000000) (error () (incf n)))) n)
+				""";
+		assertThat(evalOnStack(program, 1L << 20)).isEqualTo(new LispInteger(1000));
 	}
 
 	// make-load-form is a cl-owned generic with no system method (the print-object
@@ -8250,6 +8350,15 @@ class LispEvaluatorTest {
 		assertThat(eval("(ecase 'b ((a) \"A\") ((b c) \"BC\"))").print()).isEqualTo("\"BC\"");
 		assertThatThrownBy(() -> eval("(ecase 9 (1 \"one\") (2 \"two\"))")).isInstanceOf(LispEvalException.class)
 			.hasMessageContaining("ECASE");
+		// A value no clause takes is a type-error of every key, or of every type.
+		assertThat(eval("""
+				(mapcar (lambda (f) (handler-case (funcall f)
+				                      (type-error (c) (list (type-error-datum c) (type-error-expected-type c)
+				                                            (princ-to-string c)))))
+				        (list (lambda () (ecase 5 ((a b) 1) (c 2) (nil 3) ((nil) 4)))
+				              (lambda () (etypecase 5 (symbol 1) ((or string cons) 2)))))""").print())
+			.isEqualTo("((5 (MEMBER A B C NIL) \"ECASE: no clause matches 5\")"
+					+ " (5 (OR SYMBOL (OR STRING CONS)) \"ETYPECASE: no clause matches 5\"))");
 	}
 
 	@Test
@@ -8502,6 +8611,10 @@ class LispEvaluatorTest {
 		assertThat(eval("(let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))"
 				+ " (assert (= (+ x y) 10) (x y)) (list x y)))")
 			.print()).isEqualTo("(5 5)");
+		// And continue re-tests, with places or without.
+		assertThat(eval("(let ((x nil)) (handler-bind ((error (lambda (c) (setq x (type-of c)) (continue c))))"
+				+ " (list (assert x) x (progn (setq x nil) (assert x (x) 'type-error)) x)))")
+			.print()).isEqualTo("(NIL SIMPLE-ERROR NIL TYPE-ERROR)");
 	}
 
 	@Test
@@ -13715,6 +13828,9 @@ class LispEvaluatorTest {
 				        (retry-me () (go start))))
 				    n))
 				""")).isEqualTo(new LispInteger(3));
+		// A restart associated with a condition is none of another's.
+		assertThat(evalMulti(RestartAssociationFixture.DEFINITION + RestartAssociationFixture.FORM).print())
+			.isEqualTo(RestartAssociationFixture.EXPECTED);
 	}
 
 	@Test

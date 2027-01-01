@@ -11,7 +11,7 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 
 | 機能 | 状況 |
 | --- | --- |
-| リスタート | 利用可。デバッガ統合（`break`。`*debugger-hook*` は `invoke-debugger` からのみ）とコンディションとの関連付けはありません |
+| リスタート | 利用可。デバッガ統合（`break`。`*debugger-hook*` は `invoke-debugger` からのみ）はありません |
 | `&environment` | `defmacro` のラムダリストで受け付け、呼び出し位置でスコープにあるシンボルマクロを保持して `macroexpand` から読めます。`macrolet` のマクロはこれを介さず nil の環境でも見つかり、`with-slots`/`with-accessors` の名前は含まれません。`&whole` は `defmacro`・`destructuring-bind` の双方で動作します |
 | `loop`（拡張版） | 一部対応（後述） |
 | CLOS | 一部対応（静的サブセット + 定義時 MOP サブセット） |
@@ -66,6 +66,7 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 リスタートを確立し、[`find-restart`](../reference/functions/find-restart.md) /
 [`invoke-restart`](../reference/functions/invoke-restart.md) /
 [`compute-restarts`](../reference/functions/compute-restarts.md) /
+[`invoke-restart-interactively`](../reference/functions/invoke-restart-interactively.md) /
 [`muffle-warning`](../reference/functions/muffle-warning.md) /
 [`abort`](../reference/functions/abort.md) /
 [`continue`](../reference/functions/continue.md) がそれらを駆動します。
@@ -73,13 +74,12 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 プログラムの**対話的デバッガ**です: `break` は存在せず、`*debugger-hook*` を呼ぶのは
 [`invoke-debugger`](../reference/functions/invoke-debugger.md) だけです
 (デバッガを持つのは [`rontolisp --swank`](../getting-started/swank.md) だけで、その SLIME の
-デバッガがリスタートの `:report` を描画し、`:interactive` 関数を実行します)。
-またリスタートはコンディションと関連付けられません
-(`find-restart`/`compute-restarts` の省略可能なコンディション引数は無視されます)。
+デバッガがリスタートの `:report` を描画します)。
 [`check-type`](../reference/macros/check-type.md) /
 [`assert`](../reference/macros/assert.md) /
 [`ccase`](../reference/macros/ccase.md) /
-[`ctypecase`](../reference/macros/ctypecase.md) が `store-value` リスタートを
+[`ctypecase`](../reference/macros/ctypecase.md) が `store-value` リスタートを、
+`assert` が `continue` リスタートを
 提供するのは、リスタートシステムを使うプログラムだけです(渡された値は place に
 格納され、テストがやり直されます)。それを使わないプログラムでは、リスタートを
 確立せずにエラーを通知するライト展開のままです。`--no-gc` ではリスタートフォームは

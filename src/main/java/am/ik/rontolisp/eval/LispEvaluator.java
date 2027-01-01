@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -9806,6 +9807,35 @@ public final class LispEvaluator {
 			}
 		}
 
+		/**
+		 * Puts back the control stacks an in-program {@code handler-case} catch restores
+		 * after a {@link StackOverflowError}: the dynamic bindings, handler-case frames,
+		 * saved-package stack, load stacks, mute flag and debugger frame to this state,
+		 * undoing a pop the deepest {@code finally} blocks lost. The current package is
+		 * left as the program left it -- an {@code in-package} the protected form ran
+		 * stands, as on the JVM backend -- while a package push whose pop was lost is
+		 * undone through the package it saved.
+		 */
+		public void restoreAfterCatch() {
+			LispEvaluator evaluator = LispEvaluator.this;
+			evaluator.dynamicBindings.truncateTo(this.bindingDepths);
+			ArrayDeque<List<LispVal>> frames = evaluator.handlerCaseTypes.get();
+			while (frames.size() > this.handlerCaseFrames) {
+				frames.removeLast();
+			}
+			evaluator.packageResolver.restorePackageStack(this.packageStackDepth);
+			while (evaluator.loadDirStack.size() > this.loadDirDepth) {
+				evaluator.loadDirStack.removeLast();
+			}
+			while (evaluator.loadingSystems.size() > this.loadingSystemsDepth) {
+				evaluator.loadingSystems.removeLast();
+			}
+			evaluator.out.muted(this.muted);
+			if (evaluator.debugging) {
+				evaluator.frameTops.get()[0] = this.topFrame;
+			}
+		}
+
 	}
 
 	/**
@@ -13131,7 +13161,8 @@ public final class LispEvaluator {
 			case LispNames.CCASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				return userPlace != null ? userPlace : restartMacroExpansion(cons, LispMacroExpander::expandCcase);
+				return userPlace != null ? userPlace : restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandCcase(form, restarts, function -> true));
 			}
 			case LispNames.RESTART_BIND:
 				ensureRestartRuntimeLoaded();
@@ -13215,7 +13246,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDefineModifyMacro);
 			case LispNames.RESTART_CASE:
 				ensureRestartRuntimeLoaded();
-				return builtinMacroExpansion(cons, LispMacroExpander::expandRestartCase, false);
+				return restartCaseExpansion(cons, env);
+			case LispNames.WITH_CONDITION_RESTARTS:
+				ensureRestartRuntimeLoaded();
+				return builtinMacroExpansion(cons, LispMacroExpander::expandWithConditionRestarts, false);
 			case LispNames.MAKE_CONDITION:
 				ensureConditionReportRuntimeLoaded();
 				return LispMacroExpander.expandMakeConditionWithRuntimeType(cons, this.closRegistry);
@@ -13305,14 +13339,15 @@ public final class LispEvaluator {
 			case LispNames.CTYPECASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				return userPlace != null ? userPlace : restartMacroExpansion(cons,
-						(form, restarts) -> LispMacroExpander.expandCtypecase(form, this.closRegistry, restarts));
+				return userPlace != null ? userPlace : restartMacroExpansion(cons, (form, restarts) -> LispMacroExpander
+					.expandCtypecase(form, this.closRegistry, restarts, function -> true));
 			}
 			case LispNames.CHECK_TYPE:
-				return restartMacroExpansion(cons,
-						(form, restarts) -> LispMacroExpander.expandCheckType(form, this.closRegistry, true, restarts));
+				return restartMacroExpansion(cons, (form, restarts) -> LispMacroExpander.expandCheckType(form,
+						this.closRegistry, true, restarts, function -> true));
 			case LispNames.ASSERT:
-				return restartMacroExpansion(cons, LispMacroExpander::expandAssert);
+				return restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandAssert(form, restarts, restarts));
 			case LispNames.DECLARE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDeclare);
 			case LispNames.DEFPACKAGE:
@@ -14079,6 +14114,27 @@ public final class LispEvaluator {
 		LispVal expansion = withLogicalPathnames(() -> expander.apply(cons, restarts));
 		this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, false, false, restarts));
 		return expansion;
+	}
+
+	/**
+	 * The expansion of a {@code restart-case}, whose form is looked at with its macro
+	 * calls expanded: one that is a signal then has the restarts associated with its
+	 * condition.
+	 */
+	private LispVal restartCaseExpansion(LispCons cons, Environment env) {
+		if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispCons form) {
+			LispVal expanded = form;
+			while (expanded instanceof LispCons call && call.car() instanceof LispSymbol macro
+					&& this.userMacros.containsKey(macro.name())) {
+				expanded = expandUserMacro(call, env);
+			}
+			if (expanded != form && LispMacroExpander.isSignal(expanded)) {
+				return LispMacroExpander.expandRestartCase(
+						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true);
+			}
+		}
+		return builtinMacroExpansion(cons, restartCase -> LispMacroExpander.expandRestartCase(restartCase, true),
+				false);
 	}
 
 	/**
@@ -18985,6 +19041,13 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			if (LispMacroExpander.failureDefun(name) instanceof LispVal failure && this.loadedPreludeNames.add(name)) {
+				eval(failure, this.globalEnv);
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The condition-report renderer is GENERATED like the slot helpers: a
 			// resolution
 			// that reaches it before any condition form ran loads the same defuns the
@@ -19267,7 +19330,7 @@ public final class LispEvaluator {
 				return;
 			}
 			this.restartRuntimeLoaded = true;
-			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms()) {
+			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms(true)) {
 				eval(form, this.globalEnv);
 			}
 			java.util.Set<String> userDefinedNames = new java.util.HashSet<>();
@@ -19276,7 +19339,7 @@ public final class LispEvaluator {
 					userDefinedNames.add(name);
 				}
 			}
-			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames)) {
+			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true)) {
 				eval(form, this.globalEnv);
 			}
 		}
@@ -20080,7 +20143,8 @@ public final class LispEvaluator {
 			if (this.dynamicBindings.isBound(name)) {
 				this.dynamicBindings.setCurrent(name, value);
 			}
-			else if (LispNames.HANDLER_CLUSTERS_VAR.equals(name) || LispNames.RESTART_CLUSTERS_VAR.equals(name)) {
+			else if (LispNames.HANDLER_CLUSTERS_VAR.equals(name) || LispNames.RESTART_CLUSTERS_VAR.equals(name)
+					|| LispNames.SIGNALLED_RESTARTS_VAR.equals(name)) {
 				// Never the global: every thread running the program's code, whatever
 				// started it, has stacks of its own, starting from the global's nil.
 				// Through one global a thread leaving its handler-bind restores what it
@@ -20394,15 +20458,30 @@ public final class LispEvaluator {
 	private final ThreadLocal<ArrayDeque<List<LispVal>>> handlerCaseTypes = ThreadLocal.withInitial(ArrayDeque::new);
 
 	/**
+	 * The condition synthesized for a {@link StackOverflowError} in flight on the current
+	 * thread, keyed by the error's identity. A landing that first meets the overflow (a
+	 * {@code handler-bind} pad that ran its handlers and let it go on, or a
+	 * {@code handler-case} whose clauses did not match) records it so the next landing
+	 * dispatches on the same instance, as the JVM backend's throwable record does. A
+	 * matched clause takes the entry out; keys are weak so one that escapes uncaught is
+	 * dropped with the error.
+	 */
+	private final ThreadLocal<WeakHashMap<StackOverflowError, LispVal>> overflowConditions = ThreadLocal
+		.withInitial(WeakHashMap::new);
+
+	/**
 	 * Evaluates {@code (handler-case expr (type ([var]) body...)... [(:no-error ([var])
 	 * body...)])}: the expression runs with a handler established; an error signaled
 	 * during it ({@link LispEvalException}) is dispatched to the first clause whose
 	 * condition type matches the carried condition (a plain error synthesizes a
-	 * {@code simple-error} instance from the message) and rethrown when none does. The
-	 * {@code :no-error} clause (at most one variable -- the primary value, multiple
-	 * values being syntactic) runs on normal completion, outside the handler. A
-	 * {@code return}/{@code return-from} non-local exit ({@link BlockReturnSignal})
-	 * passes through uncaught.
+	 * {@code simple-error} instance from the message) and rethrown when none does. A
+	 * {@link StackOverflowError} the recursion throws is dispatched alike as a
+	 * {@code simple-error} without a format control (the JVM backend's condition, see
+	 * {@link #overflowCondition()}), restoring the control stacks first; when no clause
+	 * matches the overflow itself is rethrown. The {@code :no-error} clause (at most one
+	 * variable -- the primary value, multiple values being syntactic) runs on normal
+	 * completion, outside the handler. A {@code return}/{@code return-from} non-local
+	 * exit ({@link BlockReturnSignal}) passes through uncaught.
 	 */
 	private LispVal evalHandlerCase(LispCons cons, Environment env) {
 		List<LispVal> parts = cons.toList();
@@ -20425,6 +20504,7 @@ public final class LispEvaluator {
 		}
 		LispVal value;
 		List<LispVal> allValues = List.of();
+		ControlState caughtFrom = controlState();
 		try {
 			List<LispVal> clauseTypes = new ArrayList<>(errorClauses.size());
 			for (LispVal clauseVal : errorClauses) {
@@ -20469,27 +20549,28 @@ public final class LispEvaluator {
 		}
 		catch (LispEvalException e) {
 			LispVal condition = e.condition() != null ? e.condition() : synthesizeCondition(e);
-			for (LispVal clauseVal : errorClauses) {
-				LispCons clause = (LispCons) clauseVal;
-				List<LispVal> clauseParts = clause.toList();
-				Environment clauseEnv = new Environment(env);
-				LispSymbol condTemp = new LispSymbol("__handler_case_cond");
-				clauseEnv.define(condTemp.name(), condition);
-				LispVal test = LispMacroExpander.makeHandlerTypeTest(condTemp, clauseParts.get(0), this.closRegistry);
-				if (eval(test, clauseEnv) == LispNil.INSTANCE) {
-					continue;
-				}
-				List<LispVal> bound = clauseBoundByLet(clauseParts);
-				if (bound.get(1) instanceof LispCons varList && varList.car() instanceof LispSymbol var) {
-					clauseEnv.define(var.name(), condition);
-				}
-				LispVal result = LispNil.INSTANCE;
-				for (int i = 2; i < bound.size(); i++) {
-					result = eval(bound.get(i), clauseEnv);
-				}
-				return bound.size() > 2 ? result : singleValue(result);
+			LispVal result = dispatchHandlerCaseClauses(errorClauses, condition, env);
+			if (result != null) {
+				return result;
 			}
 			throw e;
+		}
+		catch (StackOverflowError overflow) {
+			// The deepest finally blocks ran with no stack left and may have lost their
+			// restores: put the control stacks back before a clause runs.
+			caughtFrom.restoreAfterCatch();
+			WeakHashMap<StackOverflowError, LispVal> conditions = this.overflowConditions.get();
+			LispVal condition = conditions.get(overflow);
+			if (condition == null) {
+				condition = overflowCondition();
+				conditions.put(overflow, condition);
+			}
+			LispVal result = dispatchHandlerCaseClauses(errorClauses, condition, env);
+			if (result != null) {
+				conditions.remove(overflow);
+				return result;
+			}
+			throw overflow;
 		}
 		if (noErrorClause != null) {
 			List<LispVal> clauseParts = clauseBoundByLet(noErrorClause.toList());
@@ -20519,6 +20600,54 @@ public final class LispEvaluator {
 			return clauseParts.size() > 2 ? result : singleValue(result);
 		}
 		return value;
+	}
+
+	/**
+	 * Runs {@code handler-case}'s clauses in order against the condition an error carried
+	 * or was synthesized with: the first clause whose type test passes runs its body, its
+	 * last value the answer ({@code nil} for an empty body, its values cleared like any
+	 * one-value body). Answers Java {@code null} when no clause matches.
+	 */
+	private @Nullable LispVal dispatchHandlerCaseClauses(List<LispVal> errorClauses, LispVal condition,
+			Environment env) {
+		for (LispVal clauseVal : errorClauses) {
+			LispCons clause = (LispCons) clauseVal;
+			List<LispVal> clauseParts = clause.toList();
+			Environment clauseEnv = new Environment(env);
+			LispSymbol condTemp = new LispSymbol("__handler_case_cond");
+			clauseEnv.define(condTemp.name(), condition);
+			LispVal test = LispMacroExpander.makeHandlerTypeTest(condTemp, clauseParts.get(0), this.closRegistry);
+			if (eval(test, clauseEnv) == LispNil.INSTANCE) {
+				continue;
+			}
+			List<LispVal> bound = clauseBoundByLet(clauseParts);
+			if (bound.get(1) instanceof LispCons varList && varList.car() instanceof LispSymbol var) {
+				clauseEnv.define(var.name(), condition);
+			}
+			LispVal result = LispNil.INSTANCE;
+			for (int i = 2; i < bound.size(); i++) {
+				result = eval(bound.get(i), clauseEnv);
+			}
+			return bound.size() > 2 ? result : singleValue(result);
+		}
+		return null;
+	}
+
+	/**
+	 * The condition a {@link StackOverflowError} caught by a {@code handler-case} or
+	 * {@code handler-bind} landing stands for: a {@code simple-error} with no format
+	 * control and no format arguments -- the instance the JVM backend's landing pad
+	 * synthesizes for a raw throwable no classification arm names. The Clojure front end
+	 * reads such a condition as a host failure whose class it cannot tell, taken by every
+	 * catch but {@code ExceptionInfo}'s (the JVM backend's answer); a Common Lisp
+	 * {@code error} or {@code serious-condition} clause takes it, a
+	 * {@code storage-condition} clause does not (SBCL's stack exhaustion is a
+	 * {@code storage-condition}).
+	 */
+	private LispVal overflowCondition() {
+		LispLayout layout = Objects
+			.requireNonNull(this.closRegistry.findLayoutByTag(LispLayout.CLASS_TAG_PREFIX + "SIMPLE-ERROR"));
+		return new LispInstance(layout, new LispVal[] { LispNil.INSTANCE, LispNil.INSTANCE });
 	}
 
 	/**
@@ -20580,7 +20709,10 @@ public final class LispEvaluator {
 	 * catches what never crossed that seam (an undefined function, an internal
 	 * {@code %error} form evaluated directly); the error says when its handlers ran
 	 * ({@link LispEvalException#handlersRan}), which keeps the two from both firing for
-	 * one condition.
+	 * one condition. A {@link StackOverflowError} the recursion threw runs the handlers
+	 * here -- with the condition {@link #overflowCondition()} makes, recorded for the
+	 * landings further out -- and is rethrown when they decline, as the JVM backend's
+	 * landing pad does.
 	 */
 	private LispVal evalHbGuard(LispCons cons, Environment env) {
 		LispVal body = ((LispCons) cons.cdr()).car();
@@ -20589,6 +20721,18 @@ public final class LispEvaluator {
 		}
 		catch (LispEvalException e) {
 			throw withHandlerBindHandlersRun(e);
+		}
+		catch (StackOverflowError overflow) {
+			if (this.restartRuntimeLoaded) {
+				WeakHashMap<StackOverflowError, LispVal> conditions = this.overflowConditions.get();
+				LispVal condition = conditions.get(overflow);
+				if (condition == null) {
+					condition = overflowCondition();
+					conditions.put(overflow, condition);
+				}
+				runHandlerBindHandlers(condition);
+			}
+			throw overflow;
 		}
 	}
 
@@ -20640,10 +20784,7 @@ public final class LispEvaluator {
 			return e;
 		}
 		LispVal condition = e.condition() != null ? e.condition() : synthesizeCondition(e);
-		LispVal fn = this.globalEnv.lookupFunctionOrNull(LispNames.RUN_HANDLERS_INTERNAL);
-		if (fn != null) {
-			apply(fn, List.of(condition), this.globalEnv);
-		}
+		runHandlerBindHandlers(condition);
 		if (e.condition() == condition) {
 			return e.markHandlersRan();
 		}
@@ -20651,6 +20792,18 @@ public final class LispEvaluator {
 		LispEvalException typed = new LispEvalException(message == null ? "" : message, condition);
 		typed.initCause(e);
 		return typed.continuing(e).markHandlersRan();
+	}
+
+	/**
+	 * Runs the {@code handler-bind} cluster stack through the {@code %run-handlers} defun
+	 * with the condition an error carries.
+	 * @param condition the condition the handlers see
+	 */
+	private void runHandlerBindHandlers(LispVal condition) {
+		LispVal fn = this.globalEnv.lookupFunctionOrNull(LispNames.RUN_HANDLERS_INTERNAL);
+		if (fn != null) {
+			apply(fn, List.of(condition), this.globalEnv);
+		}
 	}
 
 	/**

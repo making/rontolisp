@@ -118,8 +118,12 @@ final class DynamicBindings {
 	 * @return name to depth, a copy
 	 */
 	Map<String, Integer> depths() {
+		Map<String, Deque<LispVal>> map = this.stacks.get();
+		if (map.isEmpty()) {
+			return Map.of();
+		}
 		Map<String, Integer> depths = new HashMap<>();
-		this.stacks.get().forEach((name, stack) -> depths.put(name, stack.size()));
+		map.forEach((name, stack) -> depths.put(name, stack.size()));
 		return depths;
 	}
 

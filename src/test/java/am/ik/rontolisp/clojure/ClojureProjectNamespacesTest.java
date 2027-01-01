@@ -507,11 +507,11 @@ class ClojureProjectNamespacesTest {
 	/**
 	 * A {@code thrown?} assertion over a million-deep non-tail call. The oracle catches
 	 * the {@code StackOverflowError} and runs every assertion. The JVM backend's landing
-	 * catches any {@code Throwable}, so it answers the oracle's summary; the
-	 * interpreter's overflow is no condition and ends the program (the CLI reports it,
-	 * {@code RontoLispCliStreamsTest}); a WASM stack exhaustion is a trap. A self tail
-	 * call would not overflow here: every backend runs one in constant stack (the JVM's
-	 * jump, {@code .kb/jvm-self-tail-calls.md}), a documented deviation
+	 * catches any {@code Throwable}, and the interpreter's handler-case / handler-bind
+	 * landings catch the overflow as the same {@code simple-error}, so both answer the
+	 * oracle's summary; a WASM stack exhaustion is a trap. A self tail call would not
+	 * overflow here: every backend runs one in constant stack (the JVM's jump,
+	 * {@code .kb/jvm-self-tail-calls.md}), a documented deviation
 	 * ({@code doc/en/clojure/deviations.md}).
 	 */
 	private static final String DEPTH_DRIVER = """
@@ -536,10 +536,10 @@ class ClojureProjectNamespacesTest {
 	}
 
 	@Test
-	void aDeepNonTailCallInAThrownAssertionEndsTheInterpretedProgram() throws Exception {
+	void aDeepNonTailCallInAThrownAssertionRunsTheCatchOnTheInterpreter() throws Exception {
 		Path entry = project.resolve("test").resolve("depth_driver_interp.clj");
 		Files.writeString(entry, DEPTH_DRIVER);
-		assertThatThrownBy(() -> interpret(entry)).isInstanceOf(StackOverflowError.class);
+		assertThat(interpret(entry)).isEqualTo(DEPTH_OUT);
 	}
 
 	@Test

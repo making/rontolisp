@@ -344,8 +344,10 @@ order; anything else passes on.
 - Which clause takes which condition is the `clojure.lisp` comment ("Catching"); a `SEQUENCE`
   type error is `UnsupportedOperationException`. A runtime error also matches a subclass of the
   oracle's class, since an operation may throw one (`aget`); a host failure of a class it
-  cannot tell matches every catch but `ExceptionInfo`'s, so the JVM still runs `(thrown?
-  StackOverflowError ...)`; a condition naming no class is a `RuntimeException` only, since
+  cannot tell matches every catch but `ExceptionInfo`'s, so the JVM and the interpreter
+  still run `(thrown? StackOverflowError ...)` (a raw stack overflow is that shape on both,
+  [error-handling.md](error-handling.md), "A stack overflow is a simple-error on the
+  interpreter and the JVM backend"); a condition naming no class is a `RuntimeException` only, since
   matching every catch let `(catch NumberFormatException ...)` take a wasm `java:` call's error
   and data.generators' `bigint` retry loop forever (clojure-spec
   `a-refusal-of-the-runtime-is-caught-by-the-class-the-oracle-throws`). A host exception goes
@@ -5243,14 +5245,14 @@ The shapes are the oracle's macro expansions, lowered; the runtime is `clojure.l
   ("Vars and metadata", symbols carrying metadata).
 - `thrown?` matches like `catch` ("Catching"): a `#^Class` hint is dropped and a reflective
   refusal carries `IllegalArgumentException`, so a `thrown?` over one matches on the interpreter
-  and the JVM. A `thrown? StackOverflowError` over a deep non-tail call passes on the JVM alone,
-  the only backend catching a host `StackOverflowError`; the interpreter and WASM end after the
-  `Testing ...` header. Over a deep named self tail call it fails everywhere, since every
-  backend runs one in constant stack ([jvm-self-tail-calls.md](jvm-self-tail-calls.md)). Pins:
-  `ClojureProjectNamespacesTest` (`aDeepNonTail...`), `RontoLispCliStreamsTest`
-  (`aClojure...StackOverflow...`). Not fixed: a
-  catchable depth guard on every call would have to track JIT-varying frame sizes
-  (`interpreter-stack.md`); revisit only if depth guards become a product feature.
+  and the JVM. A `thrown? StackOverflowError` over a deep non-tail call passes on the interpreter
+  and the JVM; WASM traps after the `Testing ...` header. Over a deep named self tail call it
+  fails everywhere, since every backend runs one in constant stack
+  ([jvm-self-tail-calls.md](jvm-self-tail-calls.md)). Pins:
+  `ClojureProjectNamespacesTest` (`aDeepNonTailCallInAThrownAssertionRunsTheCatch...`),
+  `RontoLispCliStreamsTest` (`aClojure...StackOverflow...`), clojure-spec
+  `a-stack-overflow-is-caught-by-stack-overflowerror` (skips the wasm legs). No depth guard:
+  frame size varies with JIT warmth ([interpreter-stack.md](interpreter-stack.md)).
 - `report`'s silence for every type but `:pass`/`:fail`/`:error`/`:summary` keeps test.check's
   progress quiet; its namespace loads with one stderr line (`report is not a multimethod`, the
   oracle's own message for a rebound report). On wasm test.check's file-and-line refuses, so a

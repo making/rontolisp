@@ -148,9 +148,10 @@
   スタックトレースは表示しません。位置は `is` 式の行で、本家は例外を投げたフレームを示します。
   失敗した `thrown-with-msg?` はコンディションのメッセージを表示し、本家は `#error {...}` を
   表示します。ホストのスタックオーバーフロー（`catch StackOverflowError`、
-  `(is (thrown? StackOverflowError ...))`）は、インタプリタではコンディションではないため
-  1 行の報告でプログラムが終了し、WASM ではトラップになります。本家と同じく捕捉するのは
-  JVM バックエンドだけです。`use-fixtures` という名前を書いてもコンパイルでき、呼び出し時にだけ拒否します。
+  `(is (thrown? StackOverflowError ...))`）は、本家と同じくインタプリタと JVM バックエンドで
+  捕捉されます（コンディションは throwable を持たないため、`clojure.lang.ExceptionInfo` 以外の
+  どのクラスの catch も捕捉し、`Exception` の catch も含みます）。WASM ではトラップになります。
+  `use-fixtures` という名前を書いてもコンパイルでき、呼び出し時にだけ拒否します。
   `report` は `:pass`/`:fail`/`:error`/`:summary` 以外の型では黙ります（本家はマップを表示し、
   カスタムの `:type` メソッドを実行します）。`:fail`/`:error` マップの `:file`/`:line` は優先
   されますが、コンディションは移植可能なスタックトレースを持たないため、test.check の

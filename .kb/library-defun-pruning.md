@@ -409,7 +409,8 @@ Both stages rewrite through `ConstantCaseArmPruner.FormRewriter`: clause conses 
 arguments put in by identity with a lockstep walk over the pre-resolution/resolved twins, `LispCons.rebuilt` +
 `SourceProvenance.inherit` per spine cell (`.kb/source-positions.md`), original subtree kept on
 any structural mismatch. Byte-identity relaxes to "byte-identical minus proven-dead arms and with
-those literals".
+those literals". A deleted arm of `ecase`/`etypecase` and the correctable two leaves its keys or type
+([error-handling.md](error-handling.md), "A value no clause takes").
 
 **Re-evaluation triggers**: Stage A's binder model walks `loop`/`macrolet`/`symbol-macrolet`
 bodies under an opaque env and `handler-case` tails are TOP; a `defgeneric` narrowed by

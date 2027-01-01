@@ -488,8 +488,9 @@
   ()
   (:report
    (lambda (%nspe-c %nspe-s)
-     (write-string "No package named " %nspe-s)
-     (write-string (%string (type-error-datum %nspe-c)) %nspe-s))))
+     (write-string
+      (%string-concat "No package named " (%string (type-error-datum %nspe-c)))
+      %nspe-s))))
 
 (defun uiop/package*:package-designator (%pd-c) (type-error-datum %pd-c))
 

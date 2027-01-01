@@ -151,9 +151,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   its report) with no stack trace, at the `is` form's line where the oracle names the
   frame that threw; a failed `thrown-with-msg?` shows the condition's message where the
   oracle prints `#error {...}`; a host stack overflow (`catch StackOverflowError`,
-  `(is (thrown? StackOverflowError ...))`) is no condition on the interpreter, where it ends
-  the program with the one-line report, and a trap on WASM; only the JVM backend catches it,
-  like the oracle. Naming `use-fixtures` compiles, and only the call signals. `report`
+  `(is (thrown? StackOverflowError ...))`) runs the catch on the interpreter and the JVM
+  backend, like the oracle (the condition carries no throwable, so a catch of any class but
+  `clojure.lang.ExceptionInfo` takes it, an `Exception` catch included), and is a trap on
+  WASM. Naming `use-fixtures` compiles, and only the call signals. `report`
   stays silent for every type but `:pass`/`:fail`/`:error`/`:summary` (the oracle prints
   the map and runs custom `:type` methods); a `:fail`/`:error` map's `:file`/`:line` win,
   but conditions carry no portable stack trace, so test.check's file-and-line reads host

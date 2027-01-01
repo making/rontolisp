@@ -677,7 +677,7 @@ with-open-file shape; same handle space as file streams.
   closes the stream on every exit; its query goes through `%EVAL-WIFS-INDEX` / `-INDEXED`, spliced
   only where an evaluated form can carry `:index` (or the program reads forms), so a program with
   no `:index` does not inherit `file-position`'s runtime. An `:index` place in evaluated data adds
-  its place operators and spells `setf` to the eval references scan (`EvalMacroRows.storedPlaces` /
+  its place operators and spells `setf` to the eval references scan (`EvalMacroRows.stores` /
   `EvalReferences.Scan.asks`). Ci-spec `eval-expands-the-built-in-macros` pins it.
   `with-output-to-string`'s string argument gets the output appended at exit, and the
   form answers the BODY's values -- so `isSingleValuedOperator` classifies it by its spec, not by name.

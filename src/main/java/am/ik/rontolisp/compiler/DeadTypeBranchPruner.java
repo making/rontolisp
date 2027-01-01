@@ -19,6 +19,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.ArgumentShapes.Shape;
 import am.ik.rontolisp.macro.FormatRenderer;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import org.jspecify.annotations.Nullable;
 
@@ -565,7 +566,8 @@ public final class DeadTypeBranchPruner {
 
 		/**
 		 * {@code (typecase key (type body...) ...)}: the clauses the key's shape rules
-		 * out are deleted, and what they held goes with them.
+		 * out are deleted, and what they held goes with them. An {@code etypecase} keeps
+		 * their types, which its error names.
 		 */
 		private LispVal typecase(LispCons cons, LispSymbol head, LispCons rest, Env env) {
 			Shape shape = this.shapes.of(rest.car(), env.vars());
@@ -576,6 +578,9 @@ public final class DeadTypeBranchPruner {
 			while (clauses instanceof LispCons cell) {
 				if (cell.car() instanceof LispCons clause && !ArgumentShapes.maySatisfy(shape, clause.car())) {
 					dropped = true;
+					if (LispMacroExpander.namesItsClauses(head)) {
+						kept.add(LispMacroExpander.unselected(clause));
+					}
 				}
 				else {
 					kept.add(cell.car() instanceof LispCons clause

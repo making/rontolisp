@@ -2932,6 +2932,12 @@ public final class ClosRegistry {
 
 	private Set<String> runtimeSignalOperators = Set.of();
 
+	/** See {@link #continuesAssertions()}. */
+	private boolean continuesAssertions;
+
+	/** See {@link #associatesRestarts()}. */
+	private boolean associatesRestarts;
+
 	private Set<String> renderedSignalOperators = Set.of();
 
 	/**
@@ -4288,6 +4294,37 @@ public final class ClosRegistry {
 	public void setRuntimeSignalOperators(Set<String> operators, Set<String> rendered) {
 		this.runtimeSignalOperators = Set.copyOf(operators);
 		this.renderedSignalOperators = Set.copyOf(rendered);
+	}
+
+	/**
+	 * Whether a failed {@code assert} offers a {@code continue} restart: the program uses
+	 * the restart system and something in it can look for one. The interpreter's always
+	 * does.
+	 * @return whether it does
+	 */
+	public boolean continuesAssertions() {
+		return this.continuesAssertions;
+	}
+
+	/**
+	 * Whether a {@code restart-case} over a signalling call associates its restarts with
+	 * the condition: the program can ask for one of its name by a condition. The
+	 * interpreter's always does.
+	 * @return whether it does
+	 */
+	public boolean associatesRestarts() {
+		return this.associatesRestarts;
+	}
+
+	/**
+	 * Records what {@link #continuesAssertions()} and {@link #associatesRestarts()}
+	 * answer.
+	 * @param continuesAssertions the answer of the first
+	 * @param associatesRestarts the answer of the second
+	 */
+	public void setRestartUse(boolean continuesAssertions, boolean associatesRestarts) {
+		this.continuesAssertions = continuesAssertions;
+		this.associatesRestarts = associatesRestarts;
 	}
 
 	/**
