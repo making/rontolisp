@@ -552,6 +552,11 @@ class UserMacroExpanderTest {
 				.as(around)
 				.doesNotContain("#<");
 		}
+		// A clause of a typecase is no compound specifier, where its type may be one.
+		assertThat(expand("(deftype has (&optional (n 3)) (list 'integer 0 n))"
+				+ "(defun f (x) (etypecase x ((has 4) 1) (has (print x))))"))
+			.containsOnlyOnce("%DEFTYPE-INSTANCE")
+			.endsWith("(DECLAIM (%DEFTYPE-INSTANCE '(CL-USER::HAS 4) '(CL-USER::INTEGER 0 4)))");
 		// One a macro of the program built is defined where the walk meets it, over the
 		// definition the program had; one it only moved keeps the let around it.
 		assertThat(expand("""

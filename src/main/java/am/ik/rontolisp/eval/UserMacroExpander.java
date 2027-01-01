@@ -1703,9 +1703,10 @@ public final class UserMacroExpander {
 	 * by running the deftype's body over the arguments. The compilers have no evaluator,
 	 * so this record is how a compound use reaches them; their definition walk registers
 	 * it ({@code ClosRegistry.registerDeftypeInstance}). The walk covers every resolved
-	 * form but the deftypes themselves (a parameterized body is a template, not a use),
-	 * every registered deftype's expansion, and each expansion it computes, which can
-	 * spell a further instance ({@code (association-list k v)} expands to a
+	 * form but the deftypes themselves (a parameterized body is a template, not a use)
+	 * and the clauses of a {@code typecase}, each of which has a type for its head and is
+	 * none; every registered deftype's expansion; and each expansion it computes, which
+	 * can spell a further instance ({@code (association-list k v)} expands to a
 	 * {@code proper-list} one).
 	 *
 	 * <p>
@@ -1743,10 +1744,18 @@ public final class UserMacroExpander {
 					pending.push(expansion);
 				}
 			}
-			LispVal cur = cons;
-			while (cur instanceof LispCons cell) {
-				pending.push(cell.car());
-				cur = cell.cdr();
+			boolean hasClauses = isOperator(cons, LispNames.TYPECASE) || isOperator(cons, LispNames.ETYPECASE)
+					|| isOperator(cons, LispNames.CTYPECASE);
+			int at = 0;
+			for (LispVal cur = cons; cur instanceof LispCons cell; cur = cell.cdr()) {
+				if (hasClauses && at++ > 1) {
+					for (LispVal part = cell.car(); part instanceof LispCons rest; part = rest.cdr()) {
+						pending.push(rest.car());
+					}
+				}
+				else {
+					pending.push(cell.car());
+				}
 			}
 		}
 	}
