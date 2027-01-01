@@ -25020,6 +25020,16 @@ cases:
                (list (get-output-stream-string *terminal-io*)
                      (handler-case (read-char t) (type-error (c) (type-error-expected-type c)))
                      (mapcar #'output-stream-p (list kept *query-io* *trace-output*)))))
+      ;; The questions ask there; yes-or-no-p takes no letter for the word, and may beep.
+      (print (list (car (eo-terminal (format nil "y~%Yes~%no~%") (lambda () (list (yes-or-no-p "Sure?") (yes-or-no-p)))))
+                   (remove (code-char 7)
+                           (substitute #\/ #\Newline
+                                       (cadr (eo-terminal (format nil "Yes~%no~%")
+                                                          (lambda ()
+                                                            (princ "Hm" *query-io*)
+                                                            (yes-or-no-p "Sure ~a?" 1)
+                                                            (yes-or-no-p))))))
+                   (eo-terminal "n" (lambda () (y-or-n-p "Go?")))))
     expected: |
       (T T T)
       (NIL T NIL NIL)
@@ -25033,6 +25043,113 @@ cases:
       1#<\"g\">hNIL")
       kept
       ("" (SATISFIES INPUT-STREAM-P) (T T T))
+      ((T NIL) "Hm/Sure 1? (yes or no) /(yes or no) " (NIL "Go? (y or n) "))
+
+  - name: trace-wraps-the-function-a-name-has
+    source: |
+      (defmacro ci-tr (&body body)
+        `(let* ((lines (make-string-output-stream))
+                (values (let ((*trace-output* lines))
+                          (handler-bind ((warning (lambda (c) (write-line "warned" lines) (muffle-warning c))))
+                            (multiple-value-list (progn ,@body))))))
+           (format t "~s~%~a" values (get-output-stream-string lines))))
+      (defun ci-tr-two (x) (values x (* x 2)))
+      (defun ci-tr-out (x) (throw 'ci-tr x))
+      (defun ci-tr-down (n)
+        (declare (notinline ci-tr-down))
+        (if (= n 0) "end" (progn (ci-tr-two n) (ci-tr-down (- n 1)))))
+      (defun (setf ci-tr-head) (head list) (setf (car list) head))
+      (defgeneric ci-tr-g (x))
+      (ci-tr (trace ci-tr-two ci-tr-down))
+      (ci-tr (trace))
+      (ci-tr (ci-tr-down 1))
+      (ci-tr (mapcar #'ci-tr-two '(1)) (funcall 'ci-tr-two 2))
+      ;; Traced again, a name is untraced first.
+      (ci-tr (trace ci-tr-two))
+      (ci-tr (ci-tr-two 3))
+      (ci-tr (untrace ci-tr-down) (ci-tr-down 1))
+      (ci-tr (trace (setf ci-tr-head) ci-tr-out))
+      (ci-tr (setf (ci-tr-head (list 1 2)) '|a b|))
+      (ci-tr (catch 'ci-tr (ci-tr-out #\a)))
+      (ci-tr (handler-case (ci-tr-out) (error () :error)))
+      ;; A definition keeps the trace, at the top level or below it; a written function
+      ;; goes untraced, and untrace leaves it.
+      (defun ci-tr-two (x) (list :again x))
+      (ci-tr (ci-tr-two 4))
+      (defun ci-tr-define () (defun ci-tr-two (x) (list :nested x)))
+      (ci-tr-define)
+      (ci-tr (ci-tr-two 5))
+      (setf (symbol-function 'ci-tr-two) (lambda (x) (list :written x)))
+      (ci-tr (ci-tr-two 6))
+      (ci-tr (untrace ci-tr-two) (ci-tr-two 7))
+      (ci-tr (trace ci-tr-g))
+      (defmethod ci-tr-g ((x t)) :t)
+      (defmethod ci-tr-g ((x integer)) :integer)
+      (ci-tr (ci-tr-g 8))
+      (ci-tr (untrace))
+      (ci-tr (ci-tr-g "8") (setf (ci-tr-head (list 1)) 2))
+      (ci-tr (trace))
+      ;; What has no function: a warning, and nothing traced.
+      (fmakunbound 'ci-tr-out)
+      (ci-tr (trace ci-tr-out if 3))
+      (ci-tr (untrace ci-tr-out if 3 ci-tr-two))
+    expected: |
+      ((CI-TR-TWO CI-TR-DOWN))
+      ((CI-TR-TWO CI-TR-DOWN))
+      ("end")
+        0: (CI-TR-DOWN 1)
+          1: (CI-TR-TWO 1)
+          1: CI-TR-TWO returned 1 2
+          1: (CI-TR-DOWN 0)
+          1: CI-TR-DOWN returned "end"
+        0: CI-TR-DOWN returned "end"
+      (2 4)
+        0: (CI-TR-TWO 1)
+        0: CI-TR-TWO returned 1 2
+        0: (CI-TR-TWO 2)
+        0: CI-TR-TWO returned 2 4
+      ((CI-TR-TWO))
+      warned
+      (3 6)
+        0: (CI-TR-TWO 3)
+        0: CI-TR-TWO returned 3 6
+      ("end")
+        0: (CI-TR-TWO 1)
+        0: CI-TR-TWO returned 1 2
+      (((SETF CI-TR-HEAD) CI-TR-OUT))
+      (|a b|)
+        0: ((SETF CI-TR-HEAD) |a b| (1 2))
+        0: (SETF CI-TR-HEAD) returned |a b|
+      (#\a)
+        0: (CI-TR-OUT #\a)
+        0: CI-TR-OUT exited non-locally
+      (:ERROR)
+        0: (CI-TR-OUT)
+        0: CI-TR-OUT exited non-locally
+      ((:AGAIN 4))
+        0: (CI-TR-TWO 4)
+        0: CI-TR-TWO returned (:AGAIN 4)
+      ((:NESTED 5))
+        0: (CI-TR-TWO 5)
+        0: CI-TR-TWO returned (:NESTED 5)
+      ((:WRITTEN 6))
+      ((:WRITTEN 7))
+      ((CI-TR-G))
+      (:INTEGER)
+        0: (CI-TR-G 8)
+        0: CI-TR-G returned :INTEGER
+      (T)
+      (2)
+      (NIL)
+      (NIL)
+      warned
+      warned
+      warned
+      (T)
+      warned
+      warned
+      warned
+      warned
 
   - name: binary-standard-output
     sbcl: 'deviation: write-byte/write-sequence accept t/nil designators (reference/functions/streamp.md)'

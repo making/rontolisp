@@ -4759,6 +4759,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// reader-only program's GLOBAL_FENV stays empty.
 		boolean writesFunctionNamespace = programUsesEval(program) || usesLoad || this.dynamic
 				|| programUsesSymbol(program, LispNames.FMAKUNBOUND) || settled.symbolFunctionWritten.get()
+				|| programUsesSymbol(program, LispNames.SET_SYMBOL_FUNCTION_INTERNAL)
 				|| !namespaceNestedDefuns.isEmpty() || !redefinedDefuns.isEmpty() || computedFunctionWrites
 				|| !celledDefuns.isEmpty();
 		// Of those writers, the ones that can bind a name no definition in the program

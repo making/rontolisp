@@ -406,6 +406,9 @@ final class ClojureProtocolLowering {
 			if (redef) {
 				ctx.globalDirectFuns.remove(methodKey);
 			}
+			else {
+				ctx.settableFunctions.add(methodKey);
+			}
 			ctx.macros.remove(methodKey); // a definition wins over the macro it shadows
 		}
 		return def;
@@ -841,7 +844,7 @@ final class ClojureProtocolLowering {
 					ClojureCollectionLowering.makeTable()));
 		}
 		for (String method : def.methods()) {
-			forms.add(dispatcherDefun(ctx, method, def, walks(ctx, def)));
+			forms.addAll(dispatcherForms(ctx, method, def, walks(ctx, def)));
 			String methodKey = ClojureLowering.varKey(ctx.currentNs, method);
 			if (ctx.globals.get(methodKey) == ClojureLowering.Kind.VARIABLE) {
 				// the value cell every call reads, validating and notifying like the
@@ -1035,6 +1038,32 @@ final class ClojureProtocolLowering {
 	}
 
 	/**
+	 * The function cell of a protocol method's dispatcher, which a call of the method off
+	 * its value -- {@code (.m x)} -- names: the var's own, or one of its own where a
+	 * store of the var's root re-points that, as no store reaches the oracle's interface
+	 * method.
+	 * @param ctx the hub
+	 * @param methodKey the method's var key
+	 * @return the cell
+	 */
+	static LispSymbol dispatcherCell(ClojureLowering ctx, String methodKey) {
+		LispSymbol cell = ClojureLowering.varSym(methodKey);
+		return ctx.repointsRoots() ? new LispSymbol(cell.name() + "%dispatch") : cell;
+	}
+
+	/** The definition of a protocol method's var: {@link #dispatcherDefun} its root. */
+	private static List<LispVal> dispatcherForms(ClojureLowering ctx, String method, ClojureLowering.ProtocolDef def,
+			boolean walking) {
+		List<LispVal> forms = new ArrayList<>(List.of(dispatcherDefun(ctx, method, def, walking)));
+		if (ctx.repointsRoots()) {
+			String key = ClojureLowering.varKey(def.key().substring(0, def.key().indexOf('/')), method);
+			forms.addAll(ctx.repointed(key,
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), dispatcherCell(ctx, key))));
+		}
+		return forms;
+	}
+
+	/**
 	 * One protocol-method dispatcher: the {@code &rest} shape {@code defmulti} takes, so
 	 * arities (fixed or variadic) fall out of the stored lambda. No arguments signals the
 	 * wrong-count error instead of dispatching on nil, like the oracle's arity error. A
@@ -1148,7 +1177,7 @@ final class ClojureProtocolLowering {
 						LispString.literal("wrong number of arguments passed to: " + method)),
 				lookup);
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"),
-				ClojureLowering.varSym(ClojureLowering.varKey(ns, method)),
+				dispatcherCell(ctx, ClojureLowering.varKey(ns, method)),
 				ClojureLowerUtil.list(List.of(ClojureLowering.AMPERSAND_REST, args)), body);
 	}
 
@@ -2572,7 +2601,7 @@ final class ClojureProtocolLowering {
 			return;
 		}
 		for (String method : def.methods()) {
-			ctx.macroEvaluator.define(dispatcherDefun(ctx, method, def, true));
+			dispatcherForms(ctx, method, def, true).forEach(ctx.macroEvaluator::define);
 		}
 	}
 

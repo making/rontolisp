@@ -1633,19 +1633,21 @@ public final class LispPreludeLibrary {
 
 	/** What asks the user, the process or the program about itself. */
 	private static void introspectionSources() {
-		// y-or-n-p: prompt + a line of standard input, re-asking on anything that is
-		// neither y nor n. Lite: CL reads single characters without echo, and end of
-		// input answers nil here rather than looping forever on a non-interactive
-		// backend.
+		// y-or-n-p and yes-or-no-p: the prompt and a line of *query-io*, again until the
+		// line answers. Lite: a line where SBCL reads characters, whose first letter is
+		// y-or-n-p's answer; yes-or-no-p takes the whole word alone, which is what it is
+		// for (CLHS). End of input answers nil rather than asking forever where nobody is
+		// there to answer.
 		SOURCES.put(LispNames.Y_OR_N_P, """
 				(defun y-or-n-p (&optional %ynp-control &rest %ynp-args)
 				  (let ((%ynp-done nil) (%ynp-answer nil))
 				    (do () (%ynp-done %ynp-answer)
+				      (fresh-line *query-io*)
 				      (when %ynp-control
-				        (apply #'format t %ynp-control %ynp-args))
-				      (format t " (y or n) ")
-				      (finish-output)
-				      (let ((%ynp-line (read-line *standard-input* nil nil)))
+				        (format *query-io* "~? " %ynp-control %ynp-args))
+				      (write-string "(y or n) " *query-io*)
+				      (finish-output *query-io*)
+				      (let ((%ynp-line (read-line *query-io* nil nil)))
 				        (cond ((null %ynp-line) (setq %ynp-done t))
 				              ((string= %ynp-line "") nil)
 				              (t (let ((%ynp-c (char-downcase (char %ynp-line 0))))
@@ -1653,23 +1655,17 @@ public final class LispPreludeLibrary {
 				                         ((char= %ynp-c #\\n) (setq %ynp-done t))
 				                         (t nil)))))))))
 				""");
-		// yes-or-no-p: like y-or-n-p, the line's first letter decides (y/Y yes, n/N
-		// no); lite, a line is read rather than a single character.
 		SOURCES.put(LispNames.YES_OR_NO_P, """
 				(defun yes-or-no-p (&optional %ynp-control &rest %ynp-args)
-				  (let ((%ynp-done nil) (%ynp-answer nil))
-				    (do () (%ynp-done %ynp-answer)
+				  (let ((%ynp-line ""))
+				    (do () ((or (null %ynp-line) (string-equal %ynp-line "yes") (string-equal %ynp-line "no"))
+				            (and %ynp-line (string-equal %ynp-line "yes")))
+				      (fresh-line *query-io*)
 				      (when %ynp-control
-				        (apply #'format t %ynp-control %ynp-args))
-				      (format t " (yes or no) ")
-				      (finish-output)
-				      (let ((%ynp-line (read-line *standard-input* nil nil)))
-				        (cond ((null %ynp-line) (setq %ynp-done t))
-				              ((string= %ynp-line "") nil)
-				              (t (let ((%ynp-c (char-upcase (char %ynp-line 0))))
-				                   (cond ((char= %ynp-c #\\Y) (setq %ynp-answer t) (setq %ynp-done t))
-				                         ((char= %ynp-c #\\N) (setq %ynp-done t))
-				                         (t nil)))))))))
+				        (format *query-io* "~? " %ynp-control %ynp-args))
+				      (write-string "(yes or no) " *query-io*)
+				      (finish-output *query-io*)
+				      (setq %ynp-line (read-line *query-io* nil nil)))))
 				""");
 		// room: one line of memory information on *standard-output*, nil. The
 		// optional argument accepts anything (CLHS leaves it implementation-defined).
@@ -1711,76 +1707,114 @@ public final class LispPreludeLibrary {
 				          (setq %pc-tail (cdr %pc-tail))
 				          (error "PROCLAIM: malformed declaration specifier ~S" %pc-spec)))))
 				""");
-		// The trace runtime: %traced-functions% is an oldest-first list of
-		// (display-name key-symbol original-function) entries; each helper is an entry
-		// of its own so the interpreter can load it by name. The table writes are
-		// literal in expandTrace; these keep the table and print the SBCL-shaped lines
-		// on *trace-output*.
+		// The trace runtime, behind LispMacroExpander.expandTrace and expandUntrace. An
+		// entry of %traced-functions% is (key name reader wrapper . function): the symbol
+		// the function namespace has the name under, the name as written, a closure
+		// reading the name's function now (the expansion spells the name, so no table of
+		// every function is asked), and the wrapper with what it calls. A name whose
+		// function is not its entry's wrapper was written since (setf of symbol-function,
+		// fmakunbound) and is called untraced; a definition form keeps the wrapper
+		// (%trace-defined). A wrapper something still holds when its entry ends has nil
+		// in
+		// its own place and prints nothing. %trace-depth% is nil while a line is printed,
+		// so what a print-object method calls adds no line to it.
 		SOURCES.put(LispNames.TRACE_LIST_INTERNAL, """
 				(defvar %traced-functions% nil)
 				(defun %trace-list ()
-				  (mapcar #'car %traced-functions%))
+				  (mapcar #'cadr %traced-functions%))
 				""");
-		SOURCES.put(LispNames.TRACE_FIND_INTERNAL, """
-				(defvar %traced-functions% nil)
-				(defun %trace-find (%tf-name)
-				  (let ((%tf-hit nil))
-				    (dolist (%tf-e %traced-functions% %tf-hit)
-				      (when (equal (car %tf-e) %tf-name)
-				        (setq %tf-hit %tf-e)))))
-				""");
-		SOURCES.put(LispNames.TRACE_ORIGINAL_INTERNAL, """
-				(defun %trace-original (%tf-name)
-				  (let ((%tf-hit (%trace-find %tf-name)))
-				    (if %tf-hit (caddr %tf-hit) nil)))
-				""");
-		SOURCES.put(LispNames.TRACE_REMEMBER_INTERNAL, """
-				(defvar %traced-functions% nil)
-				(defun %trace-remember (%tf-name %tf-key %tf-orig)
-				  (setq %traced-functions%
-				        (append (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
-				                           %traced-functions%)
-				                (list (list %tf-name %tf-key %tf-orig))))
-				  %tf-name)
-				""");
-		SOURCES.put(LispNames.TRACE_FORGET_INTERNAL, """
-				(defvar %traced-functions% nil)
-				(defun %trace-forget (%tf-name)
-				  (setq %traced-functions%
-				        (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
-				                   %traced-functions%))
+		SOURCES.put(LispNames.TRACE_REFUSE_INTERNAL, """
+				(defun %trace-refuse (%tr-name %tr-operator)
+				  (if %tr-operator
+				      (warn "~S is a special operator, not tracing." %tr-name)
+				      (warn "~S is not a valid function name, not tracing." %tr-name))
 				  nil)
 				""");
-		SOURCES.put(LispNames.TRACE_UNTREACE_ALL_INTERNAL, """
+		SOURCES.put(LispNames.TRACE_ON_INTERNAL, """
 				(defvar %traced-functions% nil)
-				(defun %trace-untrace-all ()
-				  (dolist (%tf-e %traced-functions%)
-				    (setf (symbol-function (cadr %tf-e)) (caddr %tf-e)))
-				  (setq %traced-functions% nil)
-				  t)
-				""");
-		SOURCES.put(LispNames.TRACE_INDENT_INTERNAL, """
-				(defun %trace-indent (%tf-depth)
-				  (let ((%tf-s "") (%tf-i (* 2 (1+ %tf-depth))))
-				    (do () ((<= %tf-i 0) %tf-s)
-				      (setq %tf-s (concatenate 'string %tf-s " "))
-				      (setq %tf-i (- %tf-i 1)))))
-				""");
-		SOURCES.put(LispNames.TRACE_WRAPPER_INTERNAL, """
 				(defvar %trace-depth% 0)
-				(defun %trace-wrapper (%tf-name %tf-orig)
-				  (lambda (&rest %tf-args)
-				    (let* ((%tf-depth %trace-depth%)
-				           (%tf-spaces (%trace-indent %tf-depth)))
-				      (format *trace-output* "~A~D: ~S~%" %tf-spaces %tf-depth
-				              (cons %tf-name %tf-args))
-				      (let ((%trace-depth% (+ %tf-depth 1)))
-				        (let ((%tf-vals (multiple-value-list (apply %tf-orig %tf-args))))
-				          (format *trace-output* "~A~D: ~A returned" %tf-spaces %tf-depth %tf-name)
-				          (dolist (%tf-v %tf-vals)
-				            (format *trace-output* " ~S" %tf-v))
-				          (terpri *trace-output*)
-				          (values-list %tf-vals))))))
+				(defun %trace-on (%tr-name %tr-key %tr-reader)
+				  (let ((%tr-entry (assoc %tr-key %traced-functions%))
+				        (%tr-function (funcall %tr-reader)))
+				    (cond
+				      ((null %tr-function)
+				       (warn "~S is undefined, not tracing." %tr-name)
+				       nil)
+				      (t
+				       (when %tr-entry
+				         (warn "~S is already TRACE'd, untracing it first." %tr-name)
+				         (setq %tr-function (%trace-end %tr-entry)))
+				       (let ((%tr-cell (cons nil %tr-function)))
+				         (setf (car %tr-cell)
+				               (lambda (&rest %tr-args)
+				                 (let ((%tr-depth %trace-depth%) (%tr-values nil) (%tr-done nil))
+				                   (cond
+				                     ((and %tr-depth (car %tr-cell))
+				                      (let ((%trace-depth% nil))
+				                        (%trace-line %tr-depth (cons %tr-name %tr-args))
+				                        (terpri *trace-output*)
+				                        (unwind-protect
+				                            (let ((%trace-depth% (+ %tr-depth 1)))
+				                              (setq %tr-values
+				                                    (multiple-value-list (apply (cdr %tr-cell) %tr-args)))
+				                              (setq %tr-done t))
+				                          (%trace-line %tr-depth %tr-name)
+				                          (cond
+				                            (%tr-done
+				                             (write-string " returned" *trace-output*)
+				                             (dolist (%tr-value %tr-values)
+				                               (format *trace-output* " ~S" %tr-value)))
+				                            (t (write-string " exited non-locally" *trace-output*)))
+				                          (terpri *trace-output*)))
+				                      (values-list %tr-values))
+				                     (t (apply (cdr %tr-cell) %tr-args))))))
+				         (%set-symbol-function %tr-key (car %tr-cell))
+				         (setq %traced-functions%
+				               (append %traced-functions% (list (list* %tr-key %tr-name %tr-reader %tr-cell))))
+				         (list %tr-name))))))
+				""");
+		SOURCES.put(LispNames.TRACE_LINE_INTERNAL, """
+				(defun %trace-line (%tr-depth %tr-datum)
+				  (dotimes (%tr-column (* 2 (+ %tr-depth 1)))
+				    (write-char #\\Space *trace-output*))
+				  (format *trace-output* "~D: ~S" %tr-depth %tr-datum))
+				""");
+		SOURCES.put(LispNames.TRACE_END_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-end (%tr-entry)
+				  (let* ((%tr-function (funcall (caddr %tr-entry)))
+				         (%tr-cell (cdddr %tr-entry))
+				         (%tr-wrapper (car %tr-cell)))
+				    (setq %traced-functions% (remove %tr-entry %traced-functions%))
+				    (setf (car %tr-cell) nil)
+				    (if (eq %tr-function %tr-wrapper)
+				        (%set-symbol-function (car %tr-entry) (cdr %tr-cell))
+				        %tr-function)))
+				""");
+		SOURCES.put(LispNames.TRACE_OFF_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-off (%tr-name %tr-key %tr-defined)
+				  (let ((%tr-entry (assoc %tr-key %traced-functions%)))
+				    (when %tr-entry (%trace-end %tr-entry))
+				    (cond
+				      ((not %tr-defined) (warn "~S is undefined, not tracing." %tr-name))
+				      ((not %tr-entry) (warn "Function is not TRACEd: ~S" %tr-name)))
+				    t))
+				""");
+		SOURCES.put(LispNames.TRACE_OFF_ALL_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-off-all ()
+				  (dolist (%tr-entry %traced-functions% t)
+				    (%trace-end %tr-entry)))
+				""");
+		SOURCES.put(LispNames.TRACE_DEFINED_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-defined (%tr-key %tr-function)
+				  (let ((%tr-entry (assoc %tr-key %traced-functions%)))
+				    (if (and %tr-entry
+				             (eq (funcall (caddr %tr-entry)) (cadddr %tr-entry)))
+				        (setf (cdr (cdddr %tr-entry)) %tr-function)
+				        (%set-symbol-function %tr-key %tr-function))))
 				""");
 	}
 
@@ -8482,19 +8516,34 @@ public final class LispPreludeLibrary {
 			return spelled.namesSetfFunction(accessor) || LispMacroExpander.isGenericPlace(accessor) && spelled
 				.walkedAny("accessor-" + accessor, forms -> methodedNames(forms, canonical).contains(entry), accessor);
 		}
-		// %trace-list: the trace/untrace macro expansions call the helpers, inside the
-		// expression compilers, after this pass. A call alone: java.lisp has a parameter
-		// of that name, and every Java program with it.
-		if (LispNames.TRACE_LIST_INTERNAL.equals(entry) || LispNames.TRACE_ORIGINAL_INTERNAL.equals(entry)
-				|| LispNames.TRACE_WRAPPER_INTERNAL.equals(entry) || LispNames.TRACE_REMEMBER_INTERNAL.equals(entry)
-				|| LispNames.TRACE_FORGET_INTERNAL.equals(entry) || LispNames.TRACE_UNTREACE_ALL_INTERNAL.equals(entry)
-				|| LispNames.TRACE_FIND_INTERNAL.equals(entry) || LispNames.TRACE_INDENT_INTERNAL.equals(entry)
-				|| LispNames.TRACED_FUNCTIONS_VAR.equals(entry) || LispNames.TRACE_DEPTH_VAR.equals(entry)) {
-			return spelled.walkedAny("trace",
-					forms -> anyCall(forms,
-							(call, head) -> matches(head.name(), LispNames.TRACE, canonical)
-									|| matches(head.name(), LispNames.UNTRACE, canonical)),
-					LispNames.TRACE, LispNames.UNTRACE);
+		// %trace-on and its siblings: the expansions of trace and untrace call them
+		// inside
+		// the expression compilers, after this pass, and the definition of a traced name
+		// %trace-defined. A call alone: java.lisp has a parameter named trace, and every
+		// Java program with it.
+		switch (entry) {
+			case LispNames.TRACE_ON_INTERNAL, LispNames.TRACE_DEFINED_INTERNAL -> {
+				return tracing(spelled, LispNames.TRACE, true);
+			}
+			case LispNames.TRACE_OFF_INTERNAL -> {
+				return tracing(spelled, LispNames.UNTRACE, true);
+			}
+			case LispNames.TRACE_LIST_INTERNAL -> {
+				return tracing(spelled, LispNames.TRACE, false);
+			}
+			case LispNames.TRACE_OFF_ALL_INTERNAL -> {
+				return tracing(spelled, LispNames.UNTRACE, false);
+			}
+			case LispNames.TRACE_REFUSE_INTERNAL -> {
+				return spelled.walkedAny("trace-refuse",
+						forms -> anyCall(forms,
+								(call, head) -> (matches(head.name(), LispNames.TRACE, canonical)
+										|| matches(head.name(), LispNames.UNTRACE, canonical))
+										&& LispMacroExpander.tracesNoFunction(call)),
+						LispNames.TRACE, LispNames.UNTRACE);
+			}
+			default -> {
+			}
 		}
 		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
 		// expression compilers, after this pass, for a specifier it cannot read; the
@@ -10035,6 +10084,16 @@ public final class LispPreludeLibrary {
 			datum = cons.cdr();
 		}
 		return datum instanceof LispSymbol symbol && matches(symbol.name(), name, canonical);
+	}
+
+	/**
+	 * Whether the program calls {@code trace} or {@code untrace}, with names or without.
+	 */
+	private static boolean tracing(Spellings spelled, String operator, boolean names) {
+		return spelled.walkedAny(operator + (names ? "-names" : "-all"),
+				forms -> anyCall(forms, (call, head) -> matches(head.name(), operator, spelled.canonical)
+						&& (call.cdr() instanceof LispCons) == names),
+				operator);
 	}
 
 	/** Whether a form in a code position of the program passes the test. */

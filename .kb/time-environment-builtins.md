@@ -173,11 +173,25 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
 - `disassemble` checks a function designator (function, symbol, `(setf name)` or `lambda`
   form), prints a placeholder line and answers nil: the compile paths hold no code at run
   time.
-- `yes-or-no-p` is `y-or-n-p`'s line reader with the prompt `" (yes or no) "`.
+- `yes-or-no-p` and `y-or-n-p` ask on `*query-io*`. The prompt's control goes through
+  `(format *query-io* "~? " ...)`: on the compile paths `#'format` as a value takes the `t`
+  `*query-io*` holds for its own `t`, standard output, not for the terminal.
 - `proclaim` of a quoted proper list is nil on the compile paths and the checked form only
   where the specifier is computed or malformed (`expandProclaim`, `%proclaim-check`): a dotted
   specifier is a `simple-error` on all four backends (`proclaim.error.3`-`.11`). Its `special`
   proclamation still reaches compile-time collection; a computed one declares nothing.
+- **`trace` puts a wrapper in the function namespace**, and its entry of `%traced-functions%`
+  is `(key name reader wrapper . function)`. On the compile paths a traced name is one of
+  `RedefinedDefuns`, and its definition forms (nested ones too, `NestedDefunNamespace.install`)
+  bind it through `%trace-defined`, which changes the function behind the wrapper; the
+  interpreter does it in `LispEvaluator.bindDefinition`. A name whose function is not its
+  entry's wrapper was written since, and `untrace` leaves it. The entry's closure reads the
+  name by its literal spelling: a run-time name would root every function of the program. A
+  wrapper whose entry ended has nil in its own place and is transparent, so a function value
+  or a generic function metaobject that holds one prints nothing. ci-spec
+  `trace-wraps-the-function-a-name-has` is SBCL's output. Differences kept: a macro is not
+  traced, `compile` of a traced name drops the trace, and no `eval` row exists. One use:
+  12,603 bytes (6,383 gzip) at `--optimize=size`.
 - `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
   `ImplementationNames`, which is for `%` names outside that set).
 - ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
