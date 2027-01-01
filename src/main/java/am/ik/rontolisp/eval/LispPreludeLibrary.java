@@ -342,16 +342,16 @@ public final class LispPreludeLibrary {
 				           h))
 				        ((symbolp obj) (sxhash (%symbol-name obj)))
 				        ((consp obj)
-				         ;; The spine is folded with a LOOP -- recursing on the cdr put one
-				         ;; frame per element on the stack. Each level combined as
-				         ;; (logand (+ (* 31 (sxhash car)) <rest>) most-positive-fixnum);
-				         ;; mod distributes over the +, so the fold can run leftward taking
-				         ;; the mod each step and answer exactly what the recursion did.
-				         (let ((h 0) (p obj))
-				           (while (consp p)
-				             (setq h (logand (+ h (* 31 (sxhash (car p)))) most-positive-fixnum))
-				             (setq p (cdr p)))
-				           (logand (+ h (sxhash p)) most-positive-fixnum)))
+				         ;; A walk of the conses in order that gives up at the hundredth: it ends over
+				         ;; circular structure too (CLHS), and equal objects are walked alike.
+				         (let ((h 0) (todo (list obj)))
+				           (dotimes (i 200 h)
+				             (if (null todo) (return h))
+				             (let ((x (car todo)))
+				               (setq todo (cdr todo))
+				               (if (consp x)
+				                   (setq todo (cons (car x) (cons (cdr x) todo)))
+				                   (setq h (logand (+ (* h 31) (sxhash x)) most-positive-fixnum)))))))
 				        (t 0)))
 				""");
 		SOURCES.put(LispNames.SBIT, """

@@ -17112,6 +17112,12 @@ cases:
         (print (length (subst 1 2 a)))
         (print (length (sublis '((2 . 1)) a)))
         (print (integerp (sxhash a)))
+        ; a circular list ends the walk of sxhash too, and equal trees hash alike
+        (let ((ring (list 1 2)) (knot (list 1 2)))
+          (setf (cddr ring) ring (car knot) knot)
+          (print (list (typep (sxhash ring) '(and fixnum unsigned-byte)) (typep (sxhash knot) '(and fixnum unsigned-byte))
+                       (= (sxhash '(1 "a" (b . 2))) (sxhash (list 1 (string #\a) (cons 'b 2))))
+                       (= (sxhash '(1 2)) (sxhash '(2 1))))))
         (print (eq a (subst 9 -1 a)))
         (print (equalp a (mkcons 10000))))
       (print (copy-tree '(1 2 . 3)))
@@ -17121,6 +17127,7 @@ cases:
       10000
       10000
       T
+      (T T T NIL)
       T
       T
       (1 2 . 3)
