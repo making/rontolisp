@@ -7751,7 +7751,8 @@ Raw / gzip -9, before and after:
 
 The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a module that makes no table
 (`Ctx.hashTableMade`). The other programs of `size-report` and the examples hold another `eq` table and keep
-their bytes: a Worker's envelope, the monitors (`%java-monitors`), the classes of arrays (`%java-array-classes`).
+their bytes: the monitors (`%java-monitors`), the classes of arrays (`%java-array-classes`). A Worker's envelope
+makes an `equal` one ([json.md](json.md)), so a Worker's objects have their numbers in the slots too.
 Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
 at `size` 1.16 -> 0.83.
 

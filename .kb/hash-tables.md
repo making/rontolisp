@@ -39,7 +39,7 @@ to the same bytes). An unknown `:test`, `nil` included, places as `equal`; the l
 **A computed `:test`** is decided at run time from its VALUE: a symbol by name, a function by being
 the very object `#'eq`/`#'eql`/`#'equal`/`#'equalp` answers (identity; `equalp` is a prelude closure
 with no name); anything else places as `equal`. Alexandria's `plist-hash-table`/`copy-hash-table`
-always pass it computed.
+always pass it computed, and so do the prelude's `plist-hash-table`/`alist-hash-table` (next).
 - interpreter: `Environment.hashTableTestName`.
 - JVM/WASM: `LispMacroExpander.lowerComputedTestMakeHashTable` rewrites the site to
   `(%make-hash-table-by-test test)`, a prelude helper whose arms write each test LITERALLY -- so the
@@ -57,6 +57,31 @@ always pass it computed.
   81,666 -> 89,048 B on the JVM for a small program (2026-12-04), which is why no wider condition
   selects it. Residual: a name no gate sees (`(funcall (read))` with no `eval` beside a hash
   operator) reaches the wrapper alone and makes an `equal` table.
+- **A call of `rontolisp:plist-hash-table` or `alist-hash-table` that writes its test, or none, holds
+  that test's run time alone** (`LiteralTestTables`, at the start of `LispPreludeLibrary.process`): it
+  goes to a prelude function of the one test (`rontolisp::%plist-hash-table-equal`), made of the source
+  of the one that takes its test. All the calls of a program or none: where a computed argument,
+  `#'plist-hash-table`, a computed `:test` of another form, a form read at run time or a string that
+  spells the name of one keeps the helper, the function would only join it. The two transport heads
+  (`%http-reactor-envelope`, `%host-fetch-request`) make their `equal` table themselves: they are in
+  programs that keep the helper too, where `:test 'equal` at a call of the prelude's was 9-30 B.
+  Raw / gzip -9 at `size`, 2027-01-02:
+
+  | Program | before | after |
+  |---|---|---|
+  | httpbin's Worker | 67,953 / 34,705 | 63,648 / 32,549 |
+  | httpbin-clack's, with `eql` tables of its own | 141,576 / 79,768 | 139,547 / 78,743 |
+  | hello-clack's | 136,337 / 76,948 | 133,294 / 75,566 |
+  | httpbin-ningle's | 459,146 / 237,162 | 459,144 / 237,150 |
+  | `examples/java/http/Server.java`'s | 88,879 / 48,643 | 84,616 / 47,106 |
+  | hello-mvcfn's, at `closed` | 114,924 / 64,005 | 110,608 / 61,393 |
+  | `examples/net/httpbin.lisp`, component | 100,585 / 43,782 | 90,515 / 40,989 |
+  | `examples/clojure/collections.clj` | 115,315 / 60,899 | 111,008 / 58,586 |
+  | `examples/clojure/demo.clj` | 65,045 / 24,681 | 53,050 / 19,641 |
+  | `examples/clojure/collections.clj`, jar | 749,007 / 253,117 | 739,764 / 250,368 |
+
+  A program's own function of the shape is a computed test: alexandria's two, in a ningle Worker,
+  where the same done to them was 636 / 187 B of hello-ningle's 456,980.
 
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins, ci-spec `hash-table-computed-test` and
