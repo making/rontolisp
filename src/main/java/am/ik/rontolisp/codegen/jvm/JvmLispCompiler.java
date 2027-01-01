@@ -216,22 +216,23 @@ public final class JvmLispCompiler implements LispCompiler {
 	static final String INFLATE_CLASS = "am/ik/rontolisp/runtime/RontoInflate";
 
 	/** Each {@code %inflate-} primitive's method of {@link #INFLATE_CLASS}. */
-	static final Map<String, InflateMethod> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL,
-			new InflateMethod("create", 1), LispNames.INFLATE_UPDATE_INTERNAL, new InflateMethod("update", 3),
-			LispNames.INFLATE_FINISH_INTERNAL, new InflateMethod("finish", 1), LispNames.INFLATE_INPUT_INTERNAL,
-			new InflateMethod("input", 4), LispNames.INFLATE_INTO_INTERNAL, new InflateMethod("into", 4),
-			LispNames.INFLATE_MESSAGE_INTERNAL, new InflateMethod("message", 1), LispNames.INFLATE_REMAINING_INTERNAL,
-			new InflateMethod("remaining", 1), LispNames.INFLATE_PHASE_INTERNAL, new InflateMethod("phase", 1),
-			LispNames.INFLATE_CHECK_VALUE_INTERNAL, new InflateMethod("checkValue", 1),
-			LispNames.INFLATE_DICTIONARY_INTERNAL, new InflateMethod("dictionary", 4));
+	static final Map<String, RuntimeMethod> INFLATE_METHODS = Map.of(LispNames.INFLATE_NEW_INTERNAL,
+			new RuntimeMethod("create", 1), LispNames.INFLATE_UPDATE_INTERNAL, new RuntimeMethod("update", 3),
+			LispNames.INFLATE_FINISH_INTERNAL, new RuntimeMethod("finish", 1), LispNames.INFLATE_INPUT_INTERNAL,
+			new RuntimeMethod("input", 4), LispNames.INFLATE_INTO_INTERNAL, new RuntimeMethod("into", 4),
+			LispNames.INFLATE_MESSAGE_INTERNAL, new RuntimeMethod("message", 1), LispNames.INFLATE_REMAINING_INTERNAL,
+			new RuntimeMethod("remaining", 1), LispNames.INFLATE_PHASE_INTERNAL, new RuntimeMethod("phase", 1),
+			LispNames.INFLATE_CHECK_VALUE_INTERNAL, new RuntimeMethod("checkValue", 1),
+			LispNames.INFLATE_DICTIONARY_INTERNAL, new RuntimeMethod("dictionary", 4));
 
 	/**
-	 * A static method of {@link #INFLATE_CLASS}: objects in, an object out.
+	 * A static method of a runtime class that travels with the output: objects in, an
+	 * object out.
 	 *
 	 * @param name its name
 	 * @param arity how many arguments it takes
 	 */
-	record InflateMethod(String name, int arity) {
+	record RuntimeMethod(String name, int arity) {
 
 		String descriptor() {
 			return "(" + "Ljava/lang/Object;".repeat(this.arity) + ")Ljava/lang/Object;";
@@ -270,11 +271,25 @@ public final class JvmLispCompiler implements LispCompiler {
 	static final List<String> CONDITION_VARIABLE_RUNTIME_CLASS_FILES = List.of(CONDITION_VARIABLE_CLASS + ".class");
 
 	/**
-	 * The subprocess behind {@code uiop:run-program} ({@code rontolisp::%run-program}),
-	 * in internal form: the class {@code JvmExprCompiler} calls it on, which travels with
+	 * The subprocess behind {@code uiop:launch-program} and {@code uiop:run-program}
+	 * ({@code rontolisp::%launch-program} and the {@code %process-} primitives), in
+	 * internal form: the class {@code JvmExprCompiler} calls them on, which travels with
 	 * the output.
 	 */
 	static final String PROCESS_CLASS = "am/ik/rontolisp/runtime/RontoProcess";
+
+	/** Each subprocess primitive's method of {@link #PROCESS_CLASS}. */
+	static final Map<String, RuntimeMethod> PROCESS_METHODS = Map.of(LispNames.LAUNCH_PROGRAM_INTERNAL,
+			new RuntimeMethod("launch", 6), LispNames.PROCESS_STREAM_INTERNAL, new RuntimeMethod("streamOf", 3),
+			LispNames.PROCESS_WAIT_INTERNAL, new RuntimeMethod("waitFor", 1), LispNames.PROCESS_ALIVE_P_INTERNAL,
+			new RuntimeMethod("aliveP", 1), LispNames.PROCESS_PID_INTERNAL, new RuntimeMethod("pidOf", 1),
+			LispNames.PROCESS_TERMINATE_INTERNAL, new RuntimeMethod("terminate", 2));
+
+	/** The subprocess primitives as a program spells them. */
+	private static final List<String> PROCESS_PRIMITIVES = PROCESS_METHODS.keySet()
+		.stream()
+		.map((member) -> PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG, member))
+		.toList();
 
 	/** The runtime class file a program that starts a process carries beside it. */
 	static final List<String> PROCESS_RUNTIME_CLASS_FILES = List.of(PROCESS_CLASS + ".class");
@@ -3667,7 +3682,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		this.needsInflateRuntime = usesInflate;
 		this.needsConditionVariableRuntime = programUsesSymbol(program,
 				LispNames.CONDITION_VARIABLE_NEW_INTERNAL_QUALIFIED);
-		this.needsProcessRuntime = programUsesSymbol(program, LispNames.RUN_PROGRAM_INTERNAL_QUALIFIED);
+		this.needsProcessRuntime = programUsesAnySymbol(program, PROCESS_PRIMITIVES);
 		this.needsConsCasRuntime = programUsesSymbol(program, LispNames.CONS_CAS_CAR_INTERNAL_QUALIFIED)
 				|| programUsesSymbol(program, LispNames.CONS_CAS_CDR_INTERNAL_QUALIFIED);
 		this.needsStubClassesRuntime = programUsesSymbol(program, LispNames.HOST_STUB_CLASS_INTERNAL_QUALIFIED);

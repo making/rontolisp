@@ -39,6 +39,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static java.util.stream.Collectors.joining;
@@ -65,6 +66,7 @@ import am.ik.rontolisp.testsupport.SocketTest;
 import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -4522,6 +4524,7 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
+	@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void compileAndRunUiopRunProgramStartsAProgram() throws Exception {
 		// The interpreter twin is
 		// LispEvaluatorTest#evalUiopRunProgramStartsAProgramAndWaitsForIt: one spawn,
@@ -8299,25 +8302,28 @@ class JvmLispCompilerTest {
 		// A docstring (defun, lambda) or any self-evaluating literal whose value is
 		// discarded compiles to nothing: no ldc/pop in the method, no string in the
 		// constant pool. A lone docstring-shaped body is the function's VALUE and stays.
-		// The program reads documentation of doc-f, so that definition keeps its
-		// docstring in the table and the class carries it.
+		// A program that asks for documentation has definitions in packages of its own,
+		// under names nothing ahead of their defpackage can spell.
 		String source = """
 				(defun doc-f (x) "doc-f-marker" (declare (type fixnum x)) "mid-marker" 42 (* x 2))
 				(defun doc-only () "value-marker")
 				(print (doc-f 3))
 				(print (doc-only))
 				(print (documentation 'doc-f 'function))
+				(defpackage :doc-package (:use :cl))
+				(defun doc-package::doc-h (x) "doc-h-marker" x)
+				(print (documentation 'doc-package::doc-h 'function))
 				(print (funcall (lambda (y) "lambda-marker" (+ y 1)) 1))
 				(print (let ((z (doc-f 1))) "let-marker" #\\c 1.5 :kw z))
 				""";
 		String classText = new String(compile(source), StandardCharsets.ISO_8859_1);
-		assertThat(classText).contains("doc-f-marker")
+		assertThat(classText).doesNotContain("doc-f-marker")
+			.doesNotContain("doc-h-marker")
 			.doesNotContain("mid-marker")
 			.doesNotContain("lambda-marker")
 			.doesNotContain("let-marker")
 			.contains("value-marker");
-		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\n\"doc-f-marker\"\n2\n2")
-			.isEqualTo(interpret(source));
+		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\nNIL\nNIL\n2\n2").isEqualTo(interpret(source));
 	}
 
 	@Test
