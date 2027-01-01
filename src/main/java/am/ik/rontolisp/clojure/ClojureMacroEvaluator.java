@@ -36,6 +36,19 @@ public interface ClojureMacroEvaluator {
 	}
 
 	/**
+	 * Hands over a lowered store pointing a cell of a var at another function (a
+	 * redefinition's, where the calls name one cell whatever defines it): it evaluates in
+	 * order like {@link #define}, and what was handed over ahead of it still reads what
+	 * it replaces.
+	 * @param cell the cell
+	 * @param function whether it is the function cell, rather than the value cell
+	 * @param form the store
+	 */
+	default void repoint(LispSymbol cell, boolean function, LispVal form) {
+		define(form);
+	}
+
+	/**
 	 * Hands over a var's root whose value form runs only when an expansion reads the var:
 	 * a top-level {@code def} builds its value for the program, so a value no expansion
 	 * reads -- a server started at load time -- is never built here.
@@ -80,9 +93,9 @@ public interface ClojureMacroEvaluator {
 	}
 
 	/**
-	 * The lowering's half of the macro-time {@code eval}, {@code resolve}, macro scopes
-	 * and {@code intern}: each takes a value as the run-time library holds it, and the
-	 * first four answer the core form to evaluate.
+	 * The lowering's half of the macro-time {@code eval}, {@code resolve}, macro scopes,
+	 * {@code alter-var-root} and {@code intern}: each takes a value as the run-time
+	 * library holds it, and all but the last answer what to evaluate or what is known.
 	 */
 	interface Lowering {
 
@@ -164,6 +177,15 @@ public interface ClojureMacroEvaluator {
 		 * @return the names
 		 */
 		List<String> namespaceNames();
+
+		/**
+		 * The form this environment evaluates before a verb stores the root of a var it
+		 * computed ({@code ClojureRoots.settableForm}): nil where the sites of the vars
+		 * recorded their setters.
+		 * @param key the var's qualified name, a string
+		 * @return the form
+		 */
+		LispVal settableForm(LispVal key);
 
 		/**
 		 * Hears of a var this environment's {@code intern} found or made -- a macro

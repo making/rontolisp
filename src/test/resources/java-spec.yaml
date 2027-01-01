@@ -2215,7 +2215,12 @@ cases:
       true 1 Index 5 out of bounds for length 2
       java.lang.IllegalStateException: wrapped <- java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for length 2 true false
   # The run time raises the language's exceptions with a JDK's messages; a
-  # NullPointerException it raises has none (a JDK's describes the expression).
+  # NullPointerException it raises has none (a JDK's describes the expression). A value of
+  # another class that an unchecked operation of the program's own put behind a type
+  # argument is the language's ClassCastException where it is read as what the argument
+  # says: as the type its place wants, before what follows it is evaluated, at a
+  # function's entry whatever its body does; where its place asks nothing of it, it is
+  # the value it is.
   - name: the-run-time-raises-the-language-s-exceptions
     main: Raised
     source: |
@@ -2243,6 +2248,55 @@ cases:
           record Cat(String name) implements Named { }
 
           record Dog(String name) implements Named { }
+
+          record Both<A, B>(A first, B second) { }
+
+          static class Held<T> {
+              T value;
+
+              Held(Object value) {
+                  this.value = (T) value;
+              }
+          }
+
+          static class Alike implements Comparator<String> {
+              public int compare(String a, String b) {
+                  return 0;
+              }
+          }
+
+          static <T> T as(Object value) {
+              return (T) value;
+          }
+
+          static <T> void take(T value) { }
+
+          static Object any(List<String> words) {
+              return words.get(0);
+          }
+
+          static String word(List<String> words) {
+              return words.get(0);
+          }
+
+          // the steps that answer a ClassCastException otherwise than expected
+          static List<Integer> others(boolean expected, Step... steps) {
+              List<Integer> others = new ArrayList<>();
+              for (int i = 0; i < steps.length; i++) {
+                  boolean refused = false;
+                  try {
+                      steps[i].run();
+                  } catch (ClassCastException e) {
+                      refused = true;
+                  } catch (Exception e) {
+                      System.out.println(i + " " + e);
+                  }
+                  if (refused != expected) {
+                      others.add(i);
+                  }
+              }
+              return others;
+          }
 
           static void attempt(String what, Step step) {
               try {
@@ -2370,21 +2424,28 @@ cases:
               }
               // what a raw type let in, used as what the type argument says it is
               List raw = new ArrayList();
-              raw.add(1);
-              List<String> polluted = raw;
-              try {
-                  System.out.println(polluted.get(0).length());
-              } catch (RuntimeException e) {
-                  System.out.println("polluted " + e.getClass().getName());
-              }
-              raw.addAll(List.of(new Cat("tama"), new Dog("pochi")));
-              List<Named> named = raw;
-              try {
-                  System.out.println(named.get(1).name() + " " + named.get(2).name());
-                  System.out.println(named.get(0).name());
-              } catch (RuntimeException e) {
-                  System.out.println("polluted receiver " + e.getClass().getName());
-              }
+              raw.add("x");
+              List<Integer> numbers = raw;
+              attempt("polluted", () -> System.out.println(numbers.get(0) + 1));
+              List<String> words = (List) List.of(1);
+              List<Boolean> truths = raw;
+              List<Named> named = (List) List.of(new Cat("tama"), new Dog("pochi"), (Supplier<String>) () -> "s", 1);
+              Held<String> held = new Held<>(1);
+              Held<Integer> count = new Held<>("x");
+              Both<String, Integer> both = (Both) new Both<>(1, "x");
+              int before = counted;
+              System.out.println(others(false, () -> words.get(0), () -> { Object v = words.get(0); }, () -> take(new Object[] {words.get(0)}), () -> any(words), () -> Objects.hashCode(words.get(0)),
+                      () -> { Object v = args != null ? words.get(0) : "b"; }, () -> { Object v = (Object) words.get(0); }, () -> { for (Object v : words) { } }, () -> { Comparable<String> v = words.get(0); },
+                      () -> words.forEach((Consumer<Object>) v -> { }), () -> ((Function<Integer, String>) words::get).apply(0), () -> ((Supplier<Object>) () -> words.get(0)).get(),
+                      () -> { Object v = held.value; }, () -> held.value = as(2), () -> held.value += "y", () -> "x".equals(words.get(0)),
+                      () -> System.out.println(String.valueOf(words.get(0)) + String.format("%s", words.get(0)) + (words.get(0) == null) + (words.get(0) instanceof String) + held.value + named.get(0).name() + named.get(1).name()))
+                      + " " + others(true, () -> { var v = words.get(0); }, () -> { CharSequence v = words.get(0); }, () -> word(words), () -> take(words.get(0)), () -> List.of(words.get(0)),
+                      () -> words.get(0).concat("" + next()), () -> words.get(0).hashCode(), () -> { String v = "a" + words.get(0); }, () -> { synchronized (words.get(0)) { } }, () -> { for (String v : words) { } },
+                      () -> words.forEach(v -> { }), () -> words.stream().map(Object::toString).toList(), () -> ((Supplier<String>) () -> words.get(0)).get(), () -> { Object v = switch (args.length) { default -> words.get(0); }; },
+                      () -> { int v = numbers.get(0); }, () -> { for (long v : numbers) { } }, () -> { Object v = args != null ? numbers.get(0) : 3; }, () -> count.value++, () -> { boolean v = !truths.get(0); }, () -> { while (truths.get(0)) { } },
+                      () -> { if (both instanceof Both<String, Integer>(Object v, Object w)) { } }, () -> both.first().length(), () -> { Named v = named.get(2); }, () -> named.get(3).name(),
+                      () -> ((List<int[]>) (List) words).get(0)[0]++, () -> ((List<List<String>>) (List) words).get(0).size(), () -> new ArrayList<>(List.of("a", as(1))).sort(new Alike()), () -> ((Comparable) "a").compareTo(1))
+                      + " " + (counted - before));
               // and a function called as another interface's, which takes another count
               List functions = List.of((Supplier<Object>) () -> "s", (Function<Object, Object>) x -> x, (BiFunction<Object, Object, Object>) (x, y) -> y, (Three) (x, y, z) -> z, new Cat("tama"));
               List<Supplier<Object>> suppliers = functions;
@@ -2452,9 +2513,9 @@ cases:
       indexes evaluated 3 22
       -9223372036854775807 -9223372036854775804 [-9223372036854775808, -9223372036854775807, -9223372036854775808] [-9223372036854775808, -9223372036854775807]
       multi-catch NullPointerException
-      polluted java.lang.ClassCastException
-      tama pochi
-      polluted receiver java.lang.ClassCastException
+      polluted: true
+      11falsefalse2ytamapochi
+      [] [] 0
       s----1----2----3----
       function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in

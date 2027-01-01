@@ -1,5 +1,7 @@
 package am.ik.wasm;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 
@@ -12,6 +14,9 @@ import org.jspecify.annotations.Nullable;
  * its own ordinal, or the accumulator of the contiguous range it is in, and the pass
  * combines the slots afterwards in ordinal order. What the pass answers is therefore what
  * one thread answers, whatever number of threads ran it.
+ * <p>
+ * On a JVM the threads join in one after another ({@link #ALONE_MILLIS}): most of what a
+ * pass does it does before its code is compiled for good.
  */
 final class WasmParallel {
 
@@ -26,6 +31,14 @@ final class WasmParallel {
 
 	/** The items a thread takes at once. */
 	private static final int RUN = 8;
+
+	/**
+	 * How long the threads at work are alone with it before the next one joins in: none
+	 * in a native image. What a JVM has not compiled for good yet counts its steps in
+	 * memory the threads share, and eight of them are done with it no sooner than one,
+	 * for four times the CPU.
+	 */
+	private static final long ALONE_MILLIS = System.getProperty("org.graalvm.nativeimage.imagecode") == null ? 50 : 0;
 
 	private WasmParallel() {
 	}
@@ -104,8 +117,8 @@ final class WasmParallel {
 
 	/**
 	 * Runs {@code task} once for each of {@link #rangeCount} ranges of {@code [0, count)}
-	 * on its own thread, or the only one on the calling thread. Waits for every range and
-	 * rethrows the earliest range's failure.
+	 * on as many threads at the most, or the only one on the calling thread. Waits for
+	 * every range and rethrows the earliest range's failure.
 	 * @param count the items
 	 * @param threads the threads to spread them over
 	 * @param task the work of one range
@@ -119,31 +132,28 @@ final class WasmParallel {
 			return;
 		}
 		Throwable[] thrown = new Throwable[t];
-		Thread[] workers = new Thread[t];
-		for (int k = 0; k < t; k++) {
-			int from = rangeStart(k, count, t);
-			int to = rangeStart(k + 1, count, t);
-			int slot = k;
-			workers[k] = new Thread(null, () -> {
+		AtomicInteger next = new AtomicInteger();
+		Runnable work = () -> {
+			for (int slot = next.getAndIncrement(); slot < t; slot = next.getAndIncrement()) {
 				try {
-					task.run(slot, from, to);
+					task.run(slot, rangeStart(slot, count, t), rangeStart(slot + 1, count, t));
 				}
 				catch (Throwable ex) {
 					thrown[slot] = ex;
 				}
-			}, "rontolisp-wasm-" + k, STACK_BYTES);
-			workers[k].start();
-		}
+			}
+		};
+		List<Thread> workers = new ArrayList<>(t);
 		boolean interrupted = false;
+		while (workers.size() < t && next.get() < t) {
+			Thread worker = new Thread(null, work, "rontolisp-wasm-" + workers.size(), STACK_BYTES);
+			workers.add(worker);
+			worker.start();
+			interrupted |= ALONE_MILLIS > 0 && interrupted(() -> workers.get(0).join(ALONE_MILLIS));
+		}
 		for (Thread worker : workers) {
-			while (true) {
-				try {
-					worker.join();
-					break;
-				}
-				catch (InterruptedException ex) {
-					interrupted = true;
-				}
+			while (interrupted(worker::join)) {
+				interrupted = true;
 			}
 		}
 		if (interrupted) {
@@ -152,6 +162,25 @@ final class WasmParallel {
 		// The earliest range's failure first, as one thread would have thrown it.
 		for (Throwable ex : thrown) {
 			rethrow(ex);
+		}
+	}
+
+	/** A wait for a thread. */
+	@FunctionalInterface
+	private interface Wait {
+
+		void run() throws InterruptedException;
+
+	}
+
+	// Waits; whether the wait was cut short.
+	private static boolean interrupted(Wait wait) {
+		try {
+			wait.run();
+			return false;
+		}
+		catch (InterruptedException ex) {
+			return true;
 		}
 	}
 

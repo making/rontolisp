@@ -9,6 +9,13 @@
 ;;;; holding the closure that continues the match.
 ;;;;
 ;;;; Positions count code points: a string's elements are characters.
+;;;;
+;;;; What runs at every position of an input declares the positions, the codes and
+;;;; the group numbers it holds (SIGNED-BYTE 31), which a WASM module reads with one
+;;;; cast; a repetition's bounds are any int, (SIGNED-BYTE 32). What runs once a
+;;;; pattern -- the parser, the study, the makers of the closures -- declares
+;;;; SPEED 0 instead: the module's small form. Nothing declares a number a caller
+;;;; makes up (the LIMIT of a split).
 
 ;;; ---------------------------------------------------------------------------
 ;;; The parser.
@@ -29,6 +36,7 @@
 (defun rontolisp::%regex-syntax-message (description index pattern)
   "The text of a refusal: the description, where it was found, the pattern and
    a caret under the index when the index is inside the pattern."
+  (declare (optimize (speed 0)))
   (let ((out (make-string-output-stream)))
     (write-string description out)
     (if (>= index 0)
@@ -50,12 +58,14 @@
 
 (defun rontolisp::%regex-p-fail (ps description index)
   "Refuses the pattern: the caller's refusal function does not return."
+  (declare (optimize (speed 0)))
   (funcall (svref ps 5) description index)
   (error "~A"
          (rontolisp::%regex-syntax-message description index (svref ps 6))))
 
 (defun rontolisp::%regex-p-fail-here (ps description)
   "Refuses the pattern at the character read last."
+  (declare (optimize (speed 0)))
   (rontolisp::%regex-p-fail ps description (- (rontolisp::%regex-p-pos ps) 1)))
 
 (defun rontolisp::%regex-p-pos (ps)
@@ -72,14 +82,18 @@
 
 (defun rontolisp::%regex-p-at (ps k)
   "The code of the pattern's character K, 0 outside the pattern."
-  (if (and (>= k 0) (< k (rontolisp::%regex-p-len ps)))
+  (declare (type (signed-byte 31) k))
+  (if (and (>= k 0) (< k (the (signed-byte 31) (rontolisp::%regex-p-len ps))))
       (char-code (char (svref ps 0) k))
       0))
 
-(defun rontolisp::%regex-p-flag (ps flag) (/= 0 (logand (svref ps 2) flag)))
+(defun rontolisp::%regex-p-flag (ps flag)
+  (declare (type (signed-byte 31) flag))
+  (/= 0 (logand (the (signed-byte 32) (svref ps 2)) flag)))
 
 (defun rontolisp::%regex-line-end-code-p (c unix)
   "Whether the code is a line terminator: a newline alone under UNIX_LINES."
+  (declare (type (signed-byte 31) c))
   (or (= c 10) (and (not unix) (or (= c 13) (= c 133) (= c 8232) (= c 8233)))))
 
 (defun rontolisp::%regex-p-skip (ps)
@@ -89,8 +103,10 @@
             (n (rontolisp::%regex-p-len ps))
             (pat (svref ps 0))
             (unix (rontolisp::%regex-p-flag ps 1)))
+        (declare (type (signed-byte 31) k n))
         (loop
           (let ((c (if (< k n) (char-code (char pat k)) 0)))
+            (declare (type (signed-byte 31) c))
             (cond ((and (< k n) (or (= c 32) (and (>= c 9) (<= c 13))))
                    (setq k (+ k 1)))
                   ((= c 35)
@@ -112,20 +128,24 @@
   "Reads the code at the cursor, past what comments mode skips. Reading the
    end moves the cursor too, so a refusal there names the pattern's length."
   (let ((c (rontolisp::%regex-p-peek ps)))
-    (rontolisp::%regex-p-move ps (+ (rontolisp::%regex-p-pos ps) 1))
+    (rontolisp::%regex-p-move ps
+     (+ (the (signed-byte 31) (rontolisp::%regex-p-pos ps)) 1))
     c))
 
 (defun rontolisp::%regex-p-raw (ps)
   "Reads the code at the cursor as it stands."
   (let ((c (rontolisp::%regex-p-at ps (rontolisp::%regex-p-pos ps))))
-    (rontolisp::%regex-p-move ps (+ (rontolisp::%regex-p-pos ps) 1))
+    (rontolisp::%regex-p-move ps
+     (+ (the (signed-byte 31) (rontolisp::%regex-p-pos ps)) 1))
     c))
 
 (defun rontolisp::%regex-p-end-p (ps)
-  (>= (rontolisp::%regex-p-pos ps) (rontolisp::%regex-p-len ps)))
+  (>= (the (signed-byte 31) (rontolisp::%regex-p-pos ps))
+      (the (signed-byte 31) (rontolisp::%regex-p-len ps))))
 
 (defun rontolisp::%regex-named (name names)
   "The entry of NAME in NAMES, a list of (name . value), or nil."
+  (declare (optimize (speed 0)))
   (let ((rest names) (found nil))
     (loop
       (if (or found (null rest)) (return found))
@@ -134,6 +154,7 @@
 
 (defun rontolisp::%regex-index-of (text c from to)
   "Where the character C first stands in TEXT between FROM and TO, or nil."
+  (declare (optimize (speed 0)))
   (let ((k from))
     (loop
       (if (>= k to) (return nil))
@@ -141,12 +162,16 @@
       (setq k (+ k 1)))))
 
 (defun rontolisp::%regex-ascii-letter-p (c)
+  (declare (type (signed-byte 31) c))
   (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90))))
 
-(defun rontolisp::%regex-ascii-digit-p (c) (and (>= c 48) (<= c 57)))
+(defun rontolisp::%regex-ascii-digit-p (c)
+  (declare (type (signed-byte 31) c))
+  (and (>= c 48) (<= c 57)))
 
 (defun rontolisp::%regex-hex-value (c)
   "The value of a hexadecimal digit's code, nil for any other."
+  (declare (optimize (speed 0)))
   (cond ((and (>= c 48) (<= c 57)) (- c 48))
         ((and (>= c 97) (<= c 102)) (- c 87))
         ((and (>= c 65) (<= c 70)) (- c 55))
@@ -157,6 +182,7 @@
    a non-ASCII character as it is, a digit that starts a section as its \\x
    escape, any other character behind a backslash. An escaped backslash is no
    start of a section."
+  (declare (optimize (speed 0)))
   (if (not (search "\\Q" source))
       source
       (let ((out (make-string-output-stream))
@@ -212,6 +238,7 @@
 
 (defun rontolisp::%regex-parse (ps)
   "The whole pattern's tree."
+  (declare (optimize (speed 0)))
   (let ((tree (rontolisp::%regex-parse-alt ps)))
     (if (not (rontolisp::%regex-p-end-p ps))
         ;; only a closing parenthesis stops the alternatives short of the end
@@ -220,6 +247,7 @@
     tree))
 
 (defun rontolisp::%regex-parse-alt (ps)
+  (declare (optimize (speed 0)))
   (let ((branches (list (rontolisp::%regex-parse-seq ps))))
     (loop
       (if (and (= (rontolisp::%regex-p-peek ps) 124)
@@ -231,6 +259,7 @@
     (if (cdr branches) (list :alt (reverse branches)) (car branches))))
 
 (defun rontolisp::%regex-parse-seq (ps)
+  (declare (optimize (speed 0)))
   (let ((items nil))
     (loop
       (let ((c (rontolisp::%regex-p-peek ps)))
@@ -245,6 +274,7 @@
 (defun rontolisp::%regex-make-seq (items)
   "The sequence of ITEMS, its runs of two or more literal characters of one
    mode made strings."
+  (declare (optimize (speed 0)))
   (let ((out nil) (run nil) (mode 0))
     (dolist (item (append items (list (list :run-end))))
       (if (and (eq (car item) :char)
@@ -274,11 +304,13 @@
 
 (defun rontolisp::%regex-char-mode (ps)
   "How a literal character compares under the flags."
+  (declare (optimize (speed 0)))
   (cond ((not (rontolisp::%regex-p-flag ps 2)) 0)
         ((rontolisp::%regex-p-flag ps 64) 2)
         (t 1)))
 
 (defun rontolisp::%regex-char-node (ps code)
+  (declare (optimize (speed 0)))
   (let ((mode (rontolisp::%regex-char-mode ps)))
     (cond ((= mode 0) (list :char code 0))
           ((= mode 1)
@@ -288,6 +320,7 @@
           (t (list :char code 2)))))
 
 (defun rontolisp::%regex-parse-atom (ps c)
+  (declare (optimize (speed 0)))
   (cond ((= c 40) (rontolisp::%regex-parse-group ps))
         ((= c 91)
          (rontolisp::%regex-p-read ps)
@@ -331,6 +364,7 @@
 
 (defun rontolisp::%regex-parse-quantifier (ps atom)
   "ATOM under the quantifier at the cursor, or ATOM itself."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-peek ps)) (min nil) (max nil))
     (cond ((rontolisp::%regex-p-end-p ps) nil)
           ((= c 63)
@@ -361,6 +395,7 @@
 (defun rontolisp::%regex-parse-number (ps c)
   "The decimal number whose first digit's code is C, and the code read after
    it: (number . code). Past the int range it is no repetition count."
+  (declare (optimize (speed 0)))
   (let ((value 0))
     (loop
       (if (not (rontolisp::%regex-ascii-digit-p c)) (return nil))
@@ -372,6 +407,7 @@
 
 (defun rontolisp::%regex-parse-count (ps)
   "The bounds of a counted repetition whose brace was read: (min . max)."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-raw ps)))
     (if (not (rontolisp::%regex-ascii-digit-p c))
         (rontolisp::%regex-p-fail-here ps "Illegal repetition"))
@@ -397,11 +433,13 @@
 
 (defun rontolisp::%regex-p-close (ps saved)
   "Reads the parenthesis closing a group and gives the flags back."
+  (declare (optimize (speed 0)))
   (if (/= (rontolisp::%regex-p-read ps) 41)
       (rontolisp::%regex-p-fail-here ps "Unclosed group"))
   (setf (svref ps 2) saved))
 
 (defun rontolisp::%regex-parse-group (ps)
+  (declare (optimize (speed 0)))
   (rontolisp::%regex-p-read ps)
   (let ((saved (svref ps 2)) (c (rontolisp::%regex-p-peek ps)))
     (if (and (= c 63) (not (rontolisp::%regex-p-end-p ps)))
@@ -416,6 +454,7 @@
 
 (defun rontolisp::%regex-parse-group-name (ps)
   "A group name, read through the > that ends it."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)) (out (make-string-output-stream)))
     (if (not (rontolisp::%regex-ascii-letter-p c))
         (rontolisp::%regex-p-fail-here ps
@@ -434,6 +473,7 @@
 
 (defun rontolisp::%regex-parse-special-group (ps saved)
   "The group whose opening parenthesis and question mark were read."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)))
     (cond ((= c 58)
            (let ((body (rontolisp::%regex-parse-alt ps)))
@@ -483,6 +523,7 @@
 
 (defun rontolisp::%regex-flag-bit (c)
   "The flag a letter names, nil for any other code."
+  (declare (optimize (speed 0)))
   (cond ((= c 105) 2)
         ((= c 109) 8)
         ((= c 115) 32)
@@ -496,6 +537,7 @@
 (defun rontolisp::%regex-parse-flags (ps saved)
   "The flags after a group's question mark: set for the rest of the enclosing
    group (no node), or for the group they open."
+  (declare (optimize (speed 0)))
   (let ((flags (svref ps 2)) (on t))
     (loop
       (let* ((c (rontolisp::%regex-p-read ps))
@@ -518,6 +560,7 @@
 ;;; for a class, or a node; inside a class only the first two.
 
 (defun rontolisp::%regex-parse-escape (ps in-class)
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-raw ps)))
     (cond
      ((> (rontolisp::%regex-p-pos ps) (rontolisp::%regex-p-len ps))
@@ -567,6 +610,7 @@
 
 (defun rontolisp::%regex-parse-octal (ps)
   "The code of \\0n, \\0nn or \\0mnn (m at most 3), the zero read."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)))
     (if (not (and (>= c 48) (<= c 55)))
         (rontolisp::%regex-p-fail-here ps "Illegal octal escape sequence"))
@@ -585,6 +629,7 @@
 
 (defun rontolisp::%regex-parse-hex (ps)
   "The code of \\xhh or \\x{h...h}, the x read."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)))
     (if (= c 123)
         (let ((value 0) (digits 0) (d nil))
@@ -616,6 +661,7 @@
 
 (defun rontolisp::%regex-parse-unicode-unit (ps)
   "The four hexadecimal digits of a \\u escape, the u read."
+  (declare (optimize (speed 0)))
   (let ((value 0))
     (dotimes (k 4)
       (let ((d (rontolisp::%regex-hex-value (rontolisp::%regex-p-read ps))))
@@ -627,6 +673,7 @@
 
 (defun rontolisp::%regex-parse-unicode-escape (ps)
   "The code of \\uhhhh, a surrogate pair of two escapes joined."
+  (declare (optimize (speed 0)))
   (let ((value (rontolisp::%regex-parse-unicode-unit ps))
         (k (rontolisp::%regex-p-pos ps)))
     (if (and (>= value 55296) (<= value 56319)
@@ -645,6 +692,7 @@
 (defun rontolisp::%regex-parse-back-reference (ps n)
   "The reference whose first digit N was read: further digits belong to it
    while that many groups have been opened."
+  (declare (optimize (speed 0)))
   (loop
     (let ((d (rontolisp::%regex-p-at ps (rontolisp::%regex-p-pos ps))))
       (if (and (rontolisp::%regex-ascii-digit-p d)
@@ -657,6 +705,7 @@
   (list :ref n (rontolisp::%regex-char-mode ps)))
 
 (defun rontolisp::%regex-parse-named-reference (ps)
+  (declare (optimize (speed 0)))
   (if (/= (rontolisp::%regex-p-read ps) 60)
       (rontolisp::%regex-p-fail-here ps
        "\\k is not followed by '<' for named capturing group"))
@@ -672,6 +721,7 @@
 
 (defun rontolisp::%regex-parse-word-boundary (ps)
   "\\b, or \\b{g} where a brace and a g follow."
+  (declare (optimize (speed 0)))
   (if (and (= (rontolisp::%regex-p-peek ps) 123)
        (= (rontolisp::%regex-p-at ps (+ (rontolisp::%regex-p-pos ps) 1)) 103))
       (progn
@@ -688,6 +738,7 @@
   "The code of \\N{name}, the N read: the name is the pattern's text between
    the braces (the closing one found past what comments mode skips), looked up
    in the table the pattern was given."
+  (declare (optimize (speed 0)))
   (if (/= (rontolisp::%regex-p-read ps) 123)
       (rontolisp::%regex-p-fail-here ps
                                      "Illegal character name escape sequence"))
@@ -716,18 +767,21 @@
 (defun rontolisp::%regex-fold-equal-p (a b)
   "Whether the codes A and B are one character ignoring case: equal, or equal
    upcased, or equal upcased then downcased."
+  (declare (type (signed-byte 31) a b))
   (or (= a b)
       (let ((ua (char-upcase (code-char a))) (ub (char-upcase (code-char b))))
         (or (char= ua ub) (char= (char-downcase ua) (char-downcase ub))))))
 
 (defun rontolisp::%regex-ascii-other-case (c)
   "The other case of an ASCII letter's code, the code itself for any other."
+  (declare (type (signed-byte 31) c))
   (cond ((and (>= c 97) (<= c 122)) (- c 32))
         ((and (>= c 65) (<= c 90)) (+ c 32))
         (t c)))
 
 (defun rontolisp::%regex-class-char (ps code)
   "The set of one literal character under the flags."
+  (declare (optimize (speed 0)))
   (let ((mode (rontolisp::%regex-char-mode ps)))
     (cond ((= mode 0) (list :c code))
           ((= mode 1)
@@ -735,30 +789,40 @@
                (list :or (list (list :c code)
                           (list :c (rontolisp::%regex-ascii-other-case code))))
                (list :c code)))
-          (t (list :fn (lambda (x) (rontolisp::%regex-fold-equal-p x code)))))))
+          (t (list :fn (lambda (x)
+                         (declare (type (signed-byte 31) x))
+                         (rontolisp::%regex-fold-equal-p x code)))))))
 
 (defun rontolisp::%regex-class-range (ps low high)
   "The set of a range under the flags."
+  (declare (type (signed-byte 31) low high))
   (let ((mode (rontolisp::%regex-char-mode ps)))
+    (declare (type (signed-byte 31) mode))
     (cond ((= mode 0) (list :r low high))
           ((= mode 1)
            (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
                        (or (and (>= x low) (<= x high))
                            (and (< x 128)
                                 (let ((y
                                        (rontolisp::%regex-ascii-other-case x)))
+                                  (declare (type (signed-byte 31) y))
                                   (and (>= y low) (<= y high))))))))
           (t (list :fn (lambda (x)
+                         (declare (type (signed-byte 31) x))
                          (or (and (>= x low) (<= x high))
                              (let ((u (char-code (char-upcase (code-char x)))))
+                               (declare (type (signed-byte 31) u))
                                (or (and (>= u low) (<= u high))
                                    (let ((l
                                           (char-code
                                            (char-downcase (code-char u)))))
+                                     (declare (type (signed-byte 31) l))
                                      (and (>= l low) (<= l high))))))))))))
 
 (defun rontolisp::%regex-class-escape (ps c)
   "The set of a predefined class, C its letter's code."
+  (declare (optimize (speed 0)))
   (if (and (rontolisp::%regex-p-flag ps 256)
            (or (= c 100) (= c 68) (= c 119) (= c 87) (= c 115) (= c 83)))
       (let ((uni (svref ps 7)))
@@ -786,16 +850,21 @@
   (cond (dotall (lambda (x)
                   (declare (ignore x))
                   t))
-        (unix (lambda (x) (/= x 10)))
+        (unix (lambda (x)
+                (declare (type (signed-byte 31) x))
+                (/= x 10)))
         (t (lambda (x)
+             (declare (type (signed-byte 31) x))
              (not (or (= x 10) (= x 13) (= x 133) (= x 8232) (= x 8233)))))))
 
 (defun rontolisp::%regex-set-union (a b)
   "The union of two sets, either of which may be nil."
+  (declare (optimize (speed 0)))
   (cond ((null a) b) ((null b) a) (t (list :or (list a b)))))
 
 (defun rontolisp::%regex-parse-class (ps)
   "The set of a bracket class whose opening bracket was read."
+  (declare (optimize (speed 0)))
   (let ((negated
          (= (rontolisp::%regex-p-at ps (rontolisp::%regex-p-pos ps)) 94)))
     (if negated (rontolisp::%regex-p-raw ps))
@@ -811,6 +880,7 @@
    ampersand is no operator: :lone with the cursor still at it, or nil where
    comments mode skipped something after it, the cursor then at what
    follows."
+  (declare (optimize (speed 0)))
   (let* ((at (rontolisp::%regex-p-pos ps))
          (next (rontolisp::%regex-p-at ps (+ at 1))))
     (cond ((= next 38)
@@ -840,6 +910,7 @@
    other members (PREV) at a && and at the end, and stays the same table when
    more are written after the &&; a && with nothing after it intersects with
    the member read last (CURR), which a character of the table is not."
+  (declare (optimize (speed 0)))
   (let ((bits (list :bits (cons nil nil)))
         (has-bits nil)
         (prev nil)
@@ -920,6 +991,7 @@
 (defun rontolisp::%regex-range-follows-p (ps)
   "Whether a hyphen and the end of a range stand at the cursor: a hyphen (past
    what comments mode skips) that no bracket follows at once."
+  (declare (optimize (speed 0)))
   (and (= (rontolisp::%regex-p-peek ps) 45)
        (let ((e (rontolisp::%regex-p-at ps (+ (rontolisp::%regex-p-pos ps) 1))))
          (or
@@ -930,6 +1002,7 @@
   "One member of a class: a range's or an escape's set, or for one character
    (:single code set). At either end of a range \\v is the vertical tab; any
    other class there is no range."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)) (low nil))
     (if (= c 92)
         (let* ((letter (rontolisp::%regex-p-at ps (rontolisp::%regex-p-pos ps)))
@@ -969,20 +1042,32 @@
 (defun rontolisp::%regex-set-test (members)
   "The test of a set: a function of a code."
   (let ((kind (car members)))
-    (cond ((eq kind :c) (let ((c (car (cdr members)))) (lambda (x) (= x c))))
+    (cond ((eq kind :c)
+           (let ((c (car (cdr members))))
+             (declare (type (signed-byte 31) c))
+             (lambda (x)
+               (declare (type (signed-byte 31) x))
+               (= x c))))
           ((eq kind :r)
            (let ((low (car (cdr members))) (high (car (cdr (cdr members)))))
-             (lambda (x) (and (>= x low) (<= x high)))))
+             (declare (type (signed-byte 31) low high))
+             (lambda (x)
+               (declare (type (signed-byte 31) x))
+               (and (>= x low) (<= x high)))))
           ((eq kind :fn) (car (cdr members)))
           ((eq kind :bits)
            (rontolisp::%regex-set-test (list :or (car (car (cdr members))))))
           ((eq kind :not)
            (let ((f (rontolisp::%regex-set-test (car (cdr members)))))
-             (lambda (x) (not (funcall f x)))))
+             (lambda (x)
+               (declare (type (signed-byte 31) x))
+               (not (funcall f x)))))
           ((eq kind :and)
            (let ((f (rontolisp::%regex-set-test (car (cdr members))))
                  (g (rontolisp::%regex-set-test (car (cdr (cdr members))))))
-             (lambda (x) (and (funcall f x) (funcall g x)))))
+             (lambda (x)
+               (declare (type (signed-byte 31) x))
+               (and (funcall f x) (funcall g x)))))
           ((eq kind :or)
            (let ((tests
                   (mapcar #'rontolisp::%regex-set-test (car (cdr members)))))
@@ -993,8 +1078,11 @@
                    ((null (cdr tests)) (car tests))
                    ((null (cdr (cdr tests)))
                     (let ((f (car tests)) (g (car (cdr tests))))
-                      (lambda (x) (or (funcall f x) (funcall g x)))))
+                      (lambda (x)
+                        (declare (type (signed-byte 31) x))
+                        (or (funcall f x) (funcall g x)))))
                    (t (lambda (x)
+                        (declare (type (signed-byte 31) x))
                         (let ((rest tests) (found nil))
                           (loop
                             (if (or found (null rest)) (return found))
@@ -1008,6 +1096,7 @@
   "The set of \\p{name} or \\pL, the p read; NEGATED for \\P. A braced name is
    the pattern's text from the brace to the closing one, which comments mode
    finds past its comments."
+  (declare (optimize (speed 0)))
   (let ((c (rontolisp::%regex-p-read ps)) (name nil))
     (if (= c 123)
         (progn
@@ -1069,6 +1158,7 @@
 ;;; around it, 4 the number of groups, 5 the refusal function, 6 the source.
 
 (defun rontolisp::%regex-slot (cx)
+  (declare (optimize (speed 0)))
   (let ((k (svref cx 0)))
     (setf (svref cx 0) (+ k 1))
     k))
@@ -1087,7 +1177,8 @@
 (defun rontolisp::%regex-final-accept (st i)
   "Ends the whole match at I, where the search asks for no more than a match;
    at the length alone where it asks for the whole input."
-  (if (and (svref st 5) (< i (svref st 1)))
+  (declare (type (signed-byte 31) i))
+  (if (and (svref st 5) (< i (the (signed-byte 31) (svref st 1))))
       nil
       (progn
         (setf (svref st 4) i)
@@ -1105,9 +1196,11 @@
    as a lookahead may read, which is past the region's end while the bounds
    are transparent, and $ inside it sees the end no nearer than that
    (measured)."
-  (let ((end (svref st 1)) (anchor (svref st 9)))
-    (setf (svref st 1) (svref st 11))
-    (if (< anchor (svref st 11)) (setf (svref st 9) (svref st 11)))
+  (let ((end (the (signed-byte 31) (svref st 1))) (anchor (svref st 9)))
+    (declare (type (signed-byte 31) anchor))
+    (setf (svref st 1) (the (signed-byte 31) (svref st 11)))
+    (if (< anchor (the (signed-byte 31) (svref st 11)))
+        (setf (svref st 9) (the (signed-byte 31) (svref st 11))))
     (let ((found (funcall body st i)))
       (setf (svref st 1) end)
       (setf (svref st 9) anchor)
@@ -1115,23 +1208,36 @@
 
 (defun rontolisp::%regex-char-test (code mode)
   "The test of one literal character."
-  (cond ((= mode 0) (lambda (x) (= x code)))
+  (declare (type (signed-byte 31) code mode))
+  (cond ((= mode 0)
+         (lambda (x)
+           (declare (type (signed-byte 31) x))
+           (= x code)))
         ((= mode 1)
          (let ((other (rontolisp::%regex-ascii-other-case code)))
-           (lambda (x) (or (= x code) (= x other)))))
+           (declare (type (signed-byte 31) other))
+           (lambda (x)
+             (declare (type (signed-byte 31) x))
+             (or (= x code) (= x other)))))
         (t (let ((c (code-char code)))
              (if (and (char= (char-upcase c) c) (char= (char-downcase c) c))
-                 (lambda (x) (= x code))
-                 (lambda (x) (rontolisp::%regex-fold-equal-p x code)))))))
+                 (lambda (x)
+                   (declare (type (signed-byte 31) x))
+                   (= x code))
+                 (lambda (x)
+                   (declare (type (signed-byte 31) x))
+                   (rontolisp::%regex-fold-equal-p x code)))))))
 
 (defun rontolisp::%regex-single-test (node)
   "The test of a node that takes exactly one character, nil for any other."
+  (declare (optimize (speed 0)))
   (cond ((eq (car node) :char)
          (rontolisp::%regex-char-test (car (cdr node)) (car (cdr (cdr node)))))
         ((eq (car node) :set) (car (cdr node)))
         (t nil)))
 
 (defun rontolisp::%regex-emit (node next cx)
+  (declare (optimize (speed 0)))
   (let ((kind (car node)))
     (cond
      ((eq kind :char)
@@ -1162,6 +1268,7 @@
              (rontolisp::%regex-emit (car (cdr node))
                                      #'rontolisp::%regex-sub-accept cx)))
         (lambda (st i)
+          (declare (type (signed-byte 31) i))
           (and (funcall body st i) (funcall next st (svref st 4))))))
      ((eq kind :look)
       (let ((body
@@ -1169,12 +1276,15 @@
                                      #'rontolisp::%regex-sub-accept cx)))
         (if (car (cdr node))
             (lambda (st i)
+              (declare (type (signed-byte 31) i))
               (and (rontolisp::%regex-look-ahead body st i)
                    (funcall next st i)))
             (lambda (st i)
+              (declare (type (signed-byte 31) i))
               ;; measured: a negative lookahead standing at the end of what
               ;; it may read needs it, whatever its body reads
-              (if (>= i (svref st 11)) (setf (svref st 12) t))
+              (if (>= i (the (signed-byte 31) (svref st 11)))
+                  (setf (svref st 12) t))
               (and (not (rontolisp::%regex-look-ahead body st i))
                    (funcall next st i))))))
      ((eq kind :lookb)
@@ -1188,19 +1298,24 @@
       (rontolisp::%regex-emit-ref (car (cdr node)) (car (cdr (cdr node))) next
                                   cx))
      ((eq kind :bol)
-      (lambda (st i) (and (= i (svref st 8)) (funcall next st i))))
+      (lambda (st i)
+        (declare (type (signed-byte 31) i))
+        (and (= i (the (signed-byte 31) (svref st 8))) (funcall next st i))))
      ((eq kind :bolm) (rontolisp::%regex-emit-line-start (car (cdr node)) next))
      ((eq kind :eol) (rontolisp::%regex-emit-end (car (cdr node)) next))
      ((eq kind :eolm) (rontolisp::%regex-emit-line-end (car (cdr node)) next))
      ((eq kind :endz)
       (lambda (st i)
+        (declare (type (signed-byte 31) i))
         ;; measured: \z reads the end and, unlike $, does not need it
-        (and (>= i (svref st 9))
+        (and (>= i (the (signed-byte 31) (svref st 9)))
              (progn
                (setf (svref st 2) t)
                (funcall next st i)))))
      ((eq kind :last)
-      (lambda (st i) (and (= i (svref st 6)) (funcall next st i))))
+      (lambda (st i)
+        (declare (type (signed-byte 31) i))
+        (and (= i (the (signed-byte 31) (svref st 6))) (funcall next st i))))
      ((eq kind :word)
       (rontolisp::%regex-emit-word (car (cdr node)) (car (cdr (cdr node)))
                                    (car (cdr (cdr (cdr node)))) next))
@@ -1212,19 +1327,22 @@
 
 (defun rontolisp::%regex-emit-char (c next)
   (lambda (st i)
-    (if (< i (svref st 1))
+    (declare (type (signed-byte 31) i))
+    (if (< i (the (signed-byte 31) (svref st 1)))
         (and (char= (char (svref st 0) i) c) (funcall next st (+ i 1)))
         (rontolisp::%regex-hit st))))
 
 (defun rontolisp::%regex-emit-set (test next)
   (lambda (st i)
-    (if (< i (svref st 1))
+    (declare (type (signed-byte 31) i))
+    (if (< i (the (signed-byte 31) (svref st 1)))
         (and (funcall test (char-code (char (svref st 0) i)))
              (funcall next st (+ i 1)))
         (rontolisp::%regex-hit st))))
 
 (defun rontolisp::%regex-code-equal-p (a b mode)
   "Whether two codes of a run or a back reference are one character."
+  (declare (type (signed-byte 31) a b mode))
   (cond ((= a b) t)
         ((= mode 0) nil)
         ((= mode 1)
@@ -1235,12 +1353,16 @@
 (defun rontolisp::%regex-emit-str (text mode next)
   "A run of literal characters, compared one after another: the end is read
    only where every character before it was the text's (measured)."
+  (declare (type (signed-byte 31) mode))
   (let ((n (length text)))
+    (declare (type (signed-byte 31) n))
     (lambda (st i)
+      (declare (type (signed-byte 31) i))
       (let* ((in (svref st 0))
              (len (svref st 1))
              (k 0)
              (m (if (> (+ i n) len) (- len i) n)))
+        (declare (type (signed-byte 31) len k m))
         (if (= mode 0)
             (loop
               (if (or (>= k m) (not (char= (char in (+ i k)) (char text k))))
@@ -1260,8 +1382,11 @@
 (defun rontolisp::%regex-emit-alt (branches)
   (if (and (cdr branches) (null (cdr (cdr branches))))
       (let ((a (car branches)) (b (car (cdr branches))))
-        (lambda (st i) (or (funcall a st i) (funcall b st i))))
+        (lambda (st i)
+          (declare (type (signed-byte 31) i))
+          (or (funcall a st i) (funcall b st i))))
       (lambda (st i)
+        (declare (type (signed-byte 31) i))
         (let ((rest branches) (found nil))
           (loop
             (if (or found (null rest)) (return found))
@@ -1270,11 +1395,13 @@
 (defun rontolisp::%regex-emit-group (index body next cx)
   "A capturing group: its bounds are set where its body ends and given back
    when what follows fails."
+  (declare (optimize (speed 0)))
   (let* ((s (+ 13 (* 2 index)))
          (e (+ s 1))
          (tmp (rontolisp::%regex-slot cx))
          (close
           (lambda (st i)
+            (declare (type (signed-byte 31) i))
             (let ((os (svref st s)) (oe (svref st e)))
               (setf (svref st s) (svref st tmp))
               (setf (svref st e) i)
@@ -1286,6 +1413,7 @@
                     nil)))))
          (inner (rontolisp::%regex-emit body close cx)))
     (lambda (st i)
+      (declare (type (signed-byte 31) i))
       (let ((old (svref st tmp)))
         (setf (svref st tmp) i)
         (if (funcall inner st i)
@@ -1295,17 +1423,22 @@
               nil))))))
 
 (defun rontolisp::%regex-emit-ref (index mode next cx)
+  (declare (type (signed-byte 31) index mode))
   (if (> index (svref cx 4))
       (lambda (st i)
         (declare (ignore st i))
         nil)
       (let ((s (+ 13 (* 2 index))))
+        (declare (type (signed-byte 31) s))
         (lambda (st i)
+          (declare (type (signed-byte 31) i))
           (let ((gs (svref st s)) (ge (svref st (+ s 1))))
+            (declare (type (signed-byte 31) gs ge))
             (if (or (< gs 0) (< ge 0))
                 nil
                 (let ((n (- ge gs)) (in (svref st 0)) (k 0))
-                  (if (> (+ i n) (svref st 1))
+                  (declare (type (signed-byte 31) n k))
+                  (if (> (+ i n) (the (signed-byte 31) (svref st 1)))
                       (rontolisp::%regex-hit st)
                       (progn
                         (loop
@@ -1325,13 +1458,15 @@
    carriage return and its newline; never at the end, the start of an empty
    input included (measured: the oracle finds no line there)."
   (lambda (st i)
-    (and (if (>= i (svref st 9))
+    (declare (type (signed-byte 31) i))
+    (and (if (>= i (the (signed-byte 31) (svref st 9)))
              (rontolisp::%regex-hit st)
-             (or (= i (svref st 8))
+             (or (= i (the (signed-byte 31) (svref st 8)))
                  ;; measured: the character before is read wherever ^ does not
                  ;; hold outright, opaque bounds or not
-                 (and (> i (svref st 8))
+                 (and (> i (the (signed-byte 31) (svref st 8)))
                       (let ((before (char-code (char (svref st 0) (- i 1)))))
+                        (declare (type (signed-byte 31) before))
                         (and (rontolisp::%regex-line-end-code-p before unix)
                              (not
                               (and (= before 13)
@@ -1342,10 +1477,13 @@
   "$ without MULTILINE and \\Z: the end, or before the line terminator that
    ends the input."
   (lambda (st i)
+    (declare (type (signed-byte 31) i))
     (let ((len (svref st 9)) (in (svref st 0)))
+      (declare (type (signed-byte 31) len))
       (and (cond ((>= i len) t)
                  ((= i (- len 1))
                   (let ((c (char-code (char in i))))
+                    (declare (type (signed-byte 31) c))
                     (and (rontolisp::%regex-line-end-code-p c unix)
                          (not
                           (and (= c 10) (not unix) (> i 0)
@@ -1361,10 +1499,13 @@
   "$ under MULTILINE: the end, or before a line terminator but not between a
    carriage return and its newline."
   (lambda (st i)
+    (declare (type (signed-byte 31) i))
     (let ((len (svref st 9)) (in (svref st 0)))
+      (declare (type (signed-byte 31) len))
       (and (if (>= i len)
                (rontolisp::%regex-need-end st)
                (let ((c (char-code (char in i))))
+                 (declare (type (signed-byte 31) c))
                  (and (rontolisp::%regex-line-end-code-p c unix)
                       (not
                        (and (= c 10) (not unix) (> i 0)
@@ -1372,6 +1513,7 @@
            (funcall next st i)))))
 
 (defun rontolisp::%regex-word-code-p (c)
+  (declare (type (signed-byte 31) c))
   (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90))
       (and (>= c 48) (<= c 57)) (= c 95)))
 
@@ -1381,17 +1523,20 @@
    provider was given."
   (let ((word (if cat (funcall cat unicode) nil)))
     (lambda (st i)
+      (declare (type (signed-byte 31) i))
       (let* ((in (svref st 0))
-             (len (svref st 11))
+             (len (the (signed-byte 31) (svref st 11)))
              (before
-              (and (> i (svref st 10))
+              (and (> i (the (signed-byte 31) (svref st 10)))
                    (let ((c (char-code (char in (- i 1)))))
+                     (declare (type (signed-byte 31) c))
                      (if (and word (or unicode (>= c 128)))
                          (funcall word in (- i 1))
                          (rontolisp::%regex-word-code-p c)))))
              (after
               (if (< i len)
                   (let ((c (char-code (char in i))))
+                    (declare (type (signed-byte 31) c))
                     (if (and word (or unicode (>= c 128)))
                         (funcall word in i)
                         (rontolisp::%regex-word-code-p c)))
@@ -1403,6 +1548,7 @@
                  (if before after (not after))) (funcall next st i))))))
 
 (defun rontolisp::%regex-linebreak-code-p (c)
+  (declare (type (signed-byte 31) c))
   (or (and (>= c 10) (<= c 13)) (= c 133) (= c 8232) (= c 8233)))
 
 (defun rontolisp::%regex-emit-linebreak (next)
@@ -1410,10 +1556,13 @@
    or any other line break character. The end is read where nothing is left,
    and by a carriage return that ends the input (measured)."
   (lambda (st i)
+    (declare (type (signed-byte 31) i))
     (let ((len (svref st 1)) (in (svref st 0)))
+      (declare (type (signed-byte 31) len))
       (if (>= i len)
           (rontolisp::%regex-hit st)
           (let ((c (char-code (char in i))))
+            (declare (type (signed-byte 31) c))
             (cond ((and (= c 13) (< (+ i 1) len)
                         (= (char-code (char in (+ i 1))) 10))
                    (or (funcall next st (+ i 2)) (funcall next st (+ i 1))))
@@ -1425,10 +1574,13 @@
 (defun rontolisp::%regex-emit-grapheme (provider next)
   "\\X: one grapheme cluster."
   (lambda (st i)
+    (declare (type (signed-byte 31) i))
     (let ((len (svref st 1)))
+      (declare (type (signed-byte 31) len))
       (if (>= i len)
           (rontolisp::%regex-hit st)
           (let ((end (funcall provider (svref st 0) i)))
+            (declare (type (signed-byte 31) end))
             ;; measured: a cluster that reaches the end reads no end; one of
             ;; an input known in part may go on in the rest
             (if (and (>= end len) (svref st 7)) (setf (svref st 2) t))
@@ -1447,10 +1599,13 @@
    of that width.)"
   (let ((fail (svref cx 5)))
     (lambda (st i)
+      (declare (type (signed-byte 31) i))
       (let ((len (svref st 1)))
+        (declare (type (signed-byte 31) len))
         (if (>= i len) (rontolisp::%regex-need-end st))
         (and (or (= i 0) (>= i len)
                  (let ((last (svref st 3)))
+                   (declare (type (signed-byte 31) last))
                    (if (>= last len)
                        (if (and (svref st 7) (> (svref st 7) len))
                            ;; a prefix of a longer input: the search reads on
@@ -1463,6 +1618,7 @@
                              (funcall fail text :bounds)
                              (error "~A" text)))
                        (let ((end (funcall provider (svref st 0) last)))
+                         (declare (type (signed-byte 31) end))
                          (if (>= end len) (setf (svref st 2) t))
                          (<= end i))))) (funcall next st i))))))
 
@@ -1479,22 +1635,26 @@
 
 (defun rontolisp::%regex-wrap (x)
   "X as a 32-bit signed integer."
+  (declare (optimize (speed 0)))
   (let ((y (logand x 4294967295))) (if (>= y 2147483648) (- y 4294967296) y)))
 
 (defun rontolisp::%regex-info-add (info least most)
   "Adds LEAST and MOST characters to INFO's bounds, the greatest wrapping."
+  (declare (optimize (speed 0)))
   (setf (svref info 0) (+ (svref info 0) least))
   (setf (svref info 1) (rontolisp::%regex-wrap (+ (svref info 1) most))))
 
 (defun rontolisp::%regex-study (node info)
   "Adds to INFO -- (vector min max valid) -- the least and the greatest number
    of characters NODE takes, and clears VALID where the greatest is not known."
+  (declare (optimize (speed 0)))
   (rontolisp::%regex-study-chain (list node) info))
 
 (defun rontolisp::%regex-study-chain (nodes info)
   "Studies NODES, what follows one another. After alternatives (an alternation,
    an optional group) what follows is counted from zero and then added, so a
    repetition there is judged without what stands before the alternatives."
+  (declare (optimize (speed 0)))
   (loop
     (if (null nodes) (return nil))
     (let* ((node (car nodes)) (kind (car node)))
@@ -1536,12 +1696,14 @@
 
 (defun rontolisp::%regex-optional-group-p (node)
   "Whether NODE is a group under ?, which is tried as two alternatives."
+  (declare (optimize (speed 0)))
   (and (eq (car node) :rep) (= (car (cdr (cdr node))) 0)
        (= (car (cdr (cdr (cdr node)))) 1)
        (not (eq (car (cdr (cdr (cdr (cdr node))))) :possessive))
        (or (eq (car (car (cdr node))) :group) (eq (car (car (cdr node))) :nc))))
 
 (defun rontolisp::%regex-study-rep (node info)
+  (declare (optimize (speed 0)))
   (let* ((atom (car (cdr node)))
          (min (car (cdr (cdr node))))
          (max (car (cdr (cdr (cdr node)))))
@@ -1578,6 +1740,7 @@
 (defun rontolisp::%regex-emit-look-behind (positive body least most next cx)
   "A look-behind: the body is tried from each start it can have, the nearest
    first, and must end at I."
+  (declare (optimize (speed 0)))
   (let* ((end (rontolisp::%regex-slot cx))
          (check (lambda (st k) (= k (svref st end))))
          (was (svref cx 3))
@@ -1587,6 +1750,7 @@
             (rontolisp::%regex-emit body check cx))))
     (setf (svref cx 3) was)
     (lambda (st i)
+      (declare (type (signed-byte 31) i))
       (let ((old (svref st end))
             (j (- i least))
             (low (max (svref st 10) (rontolisp::%regex-wrap (- i most))))
@@ -1608,6 +1772,7 @@
   "Whether NODE matches one way: no alternative, no optional or variable
    repetition, no back reference. A loop over such a body keeps or drops whole
    iterations and never searches inside one."
+  (declare (optimize (speed 0)))
   (let ((kind (car node)))
     (cond ((eq kind :seq)
            (let ((all t))
@@ -1624,6 +1789,7 @@
           (t t))))
 
 (defun rontolisp::%regex-emit-rep (node next cx)
+  (declare (optimize (speed 0)))
   (let* ((atom (car (cdr node)))
          (min (car (cdr (cdr node))))
          (max (car (cdr (cdr (cdr node)))))
@@ -1640,15 +1806,18 @@
                (cond ((eq kind :greedy)
                       (let ((inner (rontolisp::%regex-emit atom next cx)))
                         (lambda (st i)
+                          (declare (type (signed-byte 31) i))
                           (or (funcall inner st i) (funcall next st i)))))
                      ((eq kind :lazy)
                       (let ((inner (rontolisp::%regex-emit atom next cx)))
                         (lambda (st i)
+                          (declare (type (signed-byte 31) i))
                           (or (funcall next st i) (funcall inner st i)))))
                      (t (let ((inner
                                (rontolisp::%regex-emit atom
                                 #'rontolisp::%regex-sub-accept cx)))
                           (lambda (st i)
+                            (declare (type (signed-byte 31) i))
                             (if (funcall inner st i)
                                 (funcall next st (svref st 4))
                                 (funcall next st i)))))))
@@ -1668,10 +1837,12 @@
   "Where the run of characters TEST takes from I ends: at most MAX of them
    (no bound below zero). Marks the state where the run reaches the input's
    end."
+  (declare (type (signed-byte 31) i) (type (signed-byte 32) max))
   (let* ((in (svref st 0))
          (len (svref st 1))
          (limit (if (< max 0) len (min len (+ i max))))
          (j i))
+    (declare (type (signed-byte 31) len limit j))
     (loop
       (if (or (>= j limit) (not (funcall test (char-code (char in j)))))
           (return nil))
@@ -1685,11 +1856,14 @@
    but the greedy one with no upper bound moves the state's last end to where
    the furthest character it took ends (measured: the oracle's matcher shows
    it), and leaves it there when it gives characters back."
+  (declare (optimize (speed 0)) (type (signed-byte 32) min max))
   (cond ((eq kind :greedy)
          (let ((moves (>= max 0)))
            (lambda (st i)
+             (declare (type (signed-byte 31) i))
              (let ((j (rontolisp::%regex-run-end test st i max))
                    (low (+ i min)))
+               (declare (type (signed-byte 31) j) (type (signed-byte 64) low))
                (if (and moves (> j i)) (setf (svref st 3) j))
                (if (< j low)
                    nil
@@ -1699,13 +1873,16 @@
                      (setq j (- j 1))))))))
         ((eq kind :lazy)
          (lambda (st i)
+           (declare (type (signed-byte 31) i))
            (let ((j (rontolisp::%regex-run-end test st i min)) (low (+ i min)))
+             (declare (type (signed-byte 31) j) (type (signed-byte 64) low))
              (if (> j i) (setf (svref st 3) j))
              (if (< j low)
                  nil
                  (let* ((in (svref st 0))
                         (len (svref st 1))
                         (limit (if (< max 0) len (min len (+ i max)))))
+                   (declare (type (signed-byte 31) len limit))
                    (loop
                      (if (funcall next st j) (return t))
                      (if (>= j limit)
@@ -1718,12 +1895,15 @@
                      (setq j (+ j 1))
                      (setf (svref st 3) j)))))))
         (t (lambda (st i)
+             (declare (type (signed-byte 31) i))
              (let ((j (rontolisp::%regex-run-end test st i max)))
+               (declare (type (signed-byte 31) j))
                (if (> j i) (setf (svref st 3) j))
                (and (>= (- j i) min) (funcall next st j)))))))
 
 (defun rontolisp::%regex-set-group (st slot start end)
   "Sets the bounds of the group whose start is in SLOT; answers nil."
+  (declare (type (signed-byte 31) slot))
   (setf (svref st slot) start)
   (setf (svref st (+ slot 1)) end)
   nil)
@@ -1735,23 +1915,27 @@
    kept; groups inside keep what the furthest iteration set. An iteration past
    the minimum that takes nothing is not taken; a possessive loop takes it and
    ends."
+  (declare (optimize (speed 0)) (type (signed-byte 32) min max))
   (let ((inner (rontolisp::%regex-emit body #'rontolisp::%regex-sub-accept cx))
         (gs (if index (+ 13 (* 2 index)) nil)))
     (if (eq kind :lazy)
         (lambda (st i)
+          (declare (type (signed-byte 31) i))
           (let ((count 0)
                 (pos i)
                 (start -1)
                 (ok t)
                 (os (if gs (svref st gs) -1))
                 (oe (if gs (svref st (+ gs 1)) -1)))
+            (declare (type (signed-byte 31) pos) (type (signed-byte 64) count))
             (loop
               (if (>= count min) (return nil))
               (if (not (funcall inner st pos))
                   (progn
                     (setq ok nil)
                     (return nil)))
-              (setq start pos pos (svref st 4) count (+ count 1)))
+              (setq start pos pos (the (signed-byte 31) (svref st 4)) count
+                    (+ count 1)))
             (and ok
                  (loop
                    (if (and gs (> count 0))
@@ -1764,24 +1948,29 @@
                    ;; an iteration that took nothing is the last: after a lazy
                    ;; ? what follows is tried once more (the unit may have set
                    ;; a group), after any other count it is not (measured)
-                   (if (= (svref st 4) pos)
+                   (if (= (the (signed-byte 31) (svref st 4)) pos)
                        (return
                         (or (and (= max 1) (funcall next st pos))
                             (if gs
                                 (rontolisp::%regex-set-group st gs os oe)
                                 nil))))
-                   (setq start pos pos (svref st 4) count (+ count 1))))))
+                   (setq start pos pos (the (signed-byte 31) (svref st 4)) count
+                         (+ count 1))))))
         (let ((possessive (eq kind :possessive)))
           (lambda (st i)
+            (declare (type (signed-byte 31) i))
             (let ((count 0)
                   (pos i)
                   (starts nil)
                   (os (if gs (svref st gs) -1))
                   (oe (if gs (svref st (+ gs 1)) -1)))
+              (declare (type (signed-byte 31) pos)
+                       (type (signed-byte 64) count))
               (loop
                 (if (and (>= max 0) (>= count max)) (return nil))
                 (if (not (funcall inner st pos)) (return nil))
                 (let ((e (svref st 4)))
+                  (declare (type (signed-byte 31) e))
                   (if (and (= e pos) (>= count min) (not possessive))
                       (return nil))
                   (setq starts (cons pos starts) count (+ count 1))
@@ -1804,6 +1993,7 @@
 (defun rontolisp::%regex-loop-begin (st i cnt ipos n)
   "Sets the count and the start of one more iteration of a general loop, the
    one after N, from I; answers the start that stood there."
+  (declare (type (signed-byte 31) cnt ipos n))
   (let ((p (svref st ipos)))
     (setf (svref st cnt) (+ n 1))
     (setf (svref st ipos) i)
@@ -1813,6 +2003,7 @@
   "Gives the count N and the iteration start P back after an iteration that
    failed; answers nil. (The body is called by the step itself, not from a
    helper: every frame between two iterations is depth a long input pays.)"
+  (declare (type (signed-byte 31) cnt ipos))
   (setf (svref st cnt) n)
   (setf (svref st ipos) p)
   nil)
@@ -1820,6 +2011,7 @@
 (defun rontolisp::%regex-loop-remember (st memo i)
   "Remembers that the loop whose memo slot is MEMO cannot continue from I;
    answers nil."
+  (declare (type (signed-byte 31) memo i))
   (let ((m (svref st memo)))
     (if (integerp m)
         (progn
@@ -1835,6 +2027,7 @@
    iteration that took nothing is the last. A greedy loop with no upper bound,
    outside every other loop and look-behind, in a pattern with no back
    reference, remembers the positions it could not continue from."
+  (declare (optimize (speed 0)) (type (signed-byte 32) min max))
   (let* ((cnt (rontolisp::%regex-slot cx))
          (ipos (rontolisp::%regex-slot cx))
          (memo
@@ -1849,25 +2042,34 @@
          (step
           (if lazy
               (lambda (st i)
+                (declare (type (signed-byte 31) i))
                 (let ((n (svref st cnt)))
-                  (cond
-                   ((< n min)
-                    (let ((p (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                      (or (funcall (car inner) st i)
-                          (rontolisp::%regex-loop-undo st cnt ipos n p))))
-                   ((funcall next st i) t)
-                   ((or (= i (svref st ipos)) (and (>= max 0) (>= n max))) nil)
-                   (t (let ((p (rontolisp::%regex-loop-begin st i cnt ipos n)))
-                        (or (funcall (car inner) st i)
-                            (rontolisp::%regex-loop-undo st cnt ipos n p)))))))
-              (lambda (st i)
-                (let ((n (svref st cnt)))
+                  (declare (type (signed-byte 31) n))
                   (cond ((< n min)
                          (let ((p
                                 (rontolisp::%regex-loop-begin st i cnt ipos n)))
                            (or (funcall (car inner) st i)
                                (rontolisp::%regex-loop-undo st cnt ipos n p))))
-                        ((or (= i (svref st ipos)) (and (>= max 0) (>= n max)))
+                        ((funcall next st i) t)
+                        ((or (= i (the (signed-byte 31) (svref st ipos)))
+                             (and (>= max 0) (>= n max)))
+                         nil)
+                        (t
+                         (let ((p
+                                (rontolisp::%regex-loop-begin st i cnt ipos n)))
+                           (or (funcall (car inner) st i)
+                            (rontolisp::%regex-loop-undo st cnt ipos n p)))))))
+              (lambda (st i)
+                (declare (type (signed-byte 31) i))
+                (let ((n (svref st cnt)))
+                  (declare (type (signed-byte 31) n))
+                  (cond ((< n min)
+                         (let ((p
+                                (rontolisp::%regex-loop-begin st i cnt ipos n)))
+                           (or (funcall (car inner) st i)
+                               (rontolisp::%regex-loop-undo st cnt ipos n p))))
+                        ((or (= i (the (signed-byte 31) (svref st ipos)))
+                             (and (>= max 0) (>= n max)))
                          (funcall next st i))
                         ((and memo
                               (let ((m (svref st memo)))
@@ -1885,7 +2087,8 @@
     (setf (car inner) (rontolisp::%regex-emit body step cx))
     (setf (svref cx 2) (- (svref cx 2) 1))
     (lambda (st i)
-      (let ((n0 (svref st cnt)) (p0 (svref st ipos)))
+      (declare (type (signed-byte 31) i))
+      (let ((n0 (svref st cnt)) (p0 (the (signed-byte 31) (svref st ipos))))
         (setf (svref st cnt) 0)
         (setf (svref st ipos) -1)
         (if (funcall step st i)
@@ -1897,6 +2100,7 @@
 
 (defun rontolisp::%regex-min-length (node)
   "The least number of characters NODE takes."
+  (declare (optimize (speed 0)))
   (let ((kind (car node)))
     (cond
      ((or (eq kind :char) (eq kind :set) (eq kind :linebreak) (eq kind :graph))
@@ -1932,6 +2136,7 @@
    not return. UNI, CAT and GRAPH are the providers of the Unicode properties,
    of the word characters past ASCII and of the grapheme clusters; a pattern
    naming one it was not given is refused as unsupported."
+  (declare (optimize (speed 0)))
   (let* ((literal (/= 0 (logand flags 16)))
          (pat (if literal source (rontolisp::%regex-unquote source)))
          (ps
@@ -1989,7 +2194,9 @@
    1 for one starting at FROM, 2 for one from FROM to the end. \\G holds at
    ANCHOR. A match leaves its bounds in the state's group slots (group 0 the
    whole match) and its end as the last end."
+  (declare (type (signed-byte 31) from mode))
   (let ((n (svref program 3)) (k 13))
+    (declare (type (signed-byte 31) n k))
     (loop (if (>= k n) (return nil)) (setf (svref st k) -1) (setq k (+ k 1))))
   (setf (svref st 2) nil)
   (setf (svref st 12) nil)
@@ -2001,6 +2208,7 @@
          (found nil)
          ;; no match starts where fewer characters are left than one takes
          (stop (- len (svref program 6))))
+    (declare (type (signed-byte 31) len i))
     ;; measured: a pattern that starts with ^ or \A is tried where the search
     ;; starts and nowhere else, so its failure reads no end
     (if (and (= mode 0) (not (svref program 7)))
@@ -2023,9 +2231,13 @@
           t)
         nil)))
 
-(defun rontolisp::%regex-group-start (st group) (svref st (+ 13 (* 2 group))))
+(defun rontolisp::%regex-group-start (st group)
+  (declare (type (signed-byte 31) group))
+  (svref st (+ 13 (* 2 group))))
 
-(defun rontolisp::%regex-group-end (st group) (svref st (+ 14 (* 2 group))))
+(defun rontolisp::%regex-group-end (st group)
+  (declare (type (signed-byte 31) group))
+  (svref st (+ 14 (* 2 group))))
 ;;; ---------------------------------------------------------------------------
 ;;; Matchers: the searches of one pattern over one input, in a row.
 ;;;
@@ -2160,6 +2372,7 @@
 (defun rontolisp::%regex-matcher-next-start (m)
   "Where the next find starts: the last end, one further after an empty match."
   (let ((last (svref (svref m 1) 3)))
+    (declare (type (signed-byte 31) last))
     (if (= (svref m 2) last) (+ last 1) last)))
 
 (defun rontolisp::%regex-matcher-find (m)
@@ -2184,16 +2397,20 @@
 
 (defun rontolisp::%regex-matcher-start (m group)
   "The start of GROUP in the last match, -1 for a group that took no part."
+  (declare (type (signed-byte 31) group))
   (svref (svref m 1) (+ 13 (* 2 group))))
 
 (defun rontolisp::%regex-matcher-end (m group)
+  (declare (type (signed-byte 31) group))
   (svref (svref m 1) (+ 14 (* 2 group))))
 
 (defun rontolisp::%regex-matcher-group (m group)
   "The text of GROUP in the last match, nil for a group that took no part."
+  (declare (type (signed-byte 31) group))
   (let* ((st (svref m 1))
          (s (svref st (+ 13 (* 2 group))))
          (e (svref st (+ 14 (* 2 group)))))
+    (declare (type (signed-byte 31) s e))
     (if (or (< s 0) (< e 0)) nil (subseq (svref st 0) s e))))
 
 (defun rontolisp::%regex-group-index (program name)
@@ -2209,6 +2426,7 @@
    character. REFUSE is called with :argument or :bounds and a message for a
    replacement that names no group, and does not return."
   (let ((n (length replacement)) (i 0) (program (svref m 0)))
+    (declare (type (signed-byte 31) n i))
     (loop
       (if (>= i n) (return nil))
       (let ((c (char replacement i)))
@@ -2226,12 +2444,14 @@
                             :argument
                             "Illegal group reference: group index is missing"))
                (let ((d (char-code (char replacement i))) (group nil))
+                 (declare (type (signed-byte 31) d))
                  (cond ((= d 123)
                         (setq i (+ i 1))
                         (let ((start i))
                           (loop
                             (if (or (>= i n)
                                     (let ((k (char-code (char replacement i))))
+                                      (declare (type (signed-byte 31) k))
                                       (not
                                        (or (rontolisp::%regex-ascii-letter-p k)
                                         (rontolisp::%regex-ascii-digit-p k)))))
@@ -2273,6 +2493,7 @@
                         (loop
                           (if (>= i n) (return nil))
                           (let ((k (char-code (char replacement i))))
+                            (declare (type (signed-byte 31) k))
                             (if (or (not (rontolisp::%regex-ascii-digit-p k))
                                     (> (+ (* group 10) (- k 48))
                                        (svref program 1)))
@@ -2316,11 +2537,13 @@
         (pieces nil)
         (count 0)
         (at 0))
+    (declare (type (signed-byte 31) count at))
     (loop
       (if (and (> limit 0) (>= count (- limit 1))) (return nil))
       (if (not (rontolisp::%regex-matcher-find m)) (return nil))
       (let ((s (rontolisp::%regex-matcher-start m 0))
             (e (rontolisp::%regex-matcher-end m 0)))
+        (declare (type (signed-byte 31) s e))
         (if (not (and (= at 0) (= s 0) (= e 0)))
             (progn
               (setq pieces (cons (subseq input at s) pieces) count (+ count 1))
@@ -2338,6 +2561,7 @@
 (defun rontolisp::%regex-quote (text)
   "The pattern that matches TEXT literally: TEXT between \\Q and \\E, a \\E
    inside it closed, escaped and opened again."
+  (declare (optimize (speed 0)))
   (let ((out (make-string-output-stream)) (n (length text)) (i 0))
     (write-string "\\Q" out)
     (loop
@@ -2372,8 +2596,10 @@
    each but the last offset by 32; a digit d is the character 48 + d, skipping
    the backslash."
   (let ((out (make-array count :initial-element 0)) (value 0) (k 0))
+    (declare (type (signed-byte 31) value k))
     (dotimes (i (length text) out)
       (let* ((c (char-code (char text i))) (d (if (> c 92) (- c 49) (- c 48))))
+        (declare (type (signed-byte 31) c d))
         (if (>= d 32)
             (setq value (+ (* value 32) (- d 32)))
             (progn
@@ -2384,6 +2610,7 @@
   "The COUNT runs of TEXT as a simple vector of start and value pairs: a run is
    its distance from the start of the one before, then its value, which is an
    index into NUMBERS where that is given."
+  (declare (optimize (speed 0)))
   (let ((runs (rontolisp::%regex-uni-numbers text (* 2 count))) (start 0))
     (dotimes (k count runs)
       (setq start (+ start (svref runs (* 2 k))))
@@ -2394,10 +2621,15 @@
 
 (defun rontolisp::%regex-uni-run-value (runs code)
   "The value of the run CODE is in."
+  (declare (type (signed-byte 31) code))
+  ;; HIGH is not declared: the size level computes a midpoint of two declared
+  ;; numbers in line, which is longer than its calls
   (let ((low 0) (high (- (truncate (length runs) 2) 1)))
+    (declare (type (signed-byte 31) low))
     (loop
       (if (>= low high) (return (svref runs (+ (* 2 low) 1))))
       (let ((middle (truncate (+ low high 1) 2)))
+        (declare (type (signed-byte 31) middle))
         (if (<= (svref runs (* 2 middle)) code)
             (setq low middle)
             (setq high (- middle 1)))))))
@@ -2408,21 +2640,29 @@
   (rontolisp::%regex-uni-run-value (rontolisp::%regex-uni-props) code))
 
 (defun rontolisp::%regex-uni-category (code)
-  (logand (rontolisp::%regex-uni-combo code) 31))
+  (logand (the (signed-byte 31) (rontolisp::%regex-uni-combo code)) 31))
 
 (defun rontolisp::%regex-uni-category-set (mask)
   "The set of the general categories whose bits MASK holds."
-  (list
-   :fn (lambda (x) (logbitp (logand (rontolisp::%regex-uni-combo x) 31) mask))))
+  (list :fn (lambda (x)
+              (declare (type (signed-byte 31) x))
+              (logbitp (logand
+                        (the (signed-byte 31) (rontolisp::%regex-uni-combo x))
+                        31) mask))))
 
 (defun rontolisp::%regex-uni-bits-set (mask)
   "The set of the code points one of whose predicates MASK names holds."
   (list :fn (lambda (x)
-              (/= 0 (logand (ash (rontolisp::%regex-uni-combo x) -5) mask)))))
+              (declare (type (signed-byte 31) x))
+              (/= 0
+                  (logand (ash (the (signed-byte 31)
+                                    (rontolisp::%regex-uni-combo x)) -5)
+                          mask)))))
 
 (defun rontolisp::%regex-uni-entry (table name)
   "The value after NAME in TABLE, a string of NAME:VALUE entries each ending in
    a comma, or nil."
+  (declare (optimize (speed 0)))
   (let* ((key (concatenate 'string "," name ":")) (at (search key table)))
     (if at
         (let* ((start (+ at (length key)))
@@ -2432,36 +2672,44 @@
         nil)))
 
 (defun rontolisp::%regex-uni-number (text)
+  (declare (optimize (speed 0)))
   (let ((value 0))
     (dotimes (k (length text) value)
       (setq value (+ (* value 10) (- (char-code (char text k)) 48))))))
 
 (defun rontolisp::%regex-uni-category-mask (name)
   "The mask of the general category NAME, nil for any other name."
+  (declare (optimize (speed 0)))
   (let ((entry
          (rontolisp::%regex-uni-entry ",Cn:1,Lu:2,Ll:4,Lt:8,Lm:16,Lo:32,Mn:64,Me:128,Mc:256,Nd:512,Nl:1024,No:2048,Zs:4096,Zl:8192,Zp:16384,Cc:32768,Cf:65536,Co:262144,Cs:524288,Pd:1048576,Ps:2097152,Pe:4194304,Pc:8388608,Po:16777216,Sm:33554432,Sc:67108864,Sk:134217728,So:268435456,Pi:536870912,Pf:1073741824,L:62,M:448,N:3584,Z:28672,C:884737,P:1643118592,S:503316480,LC:14,LD:574,"
                                       name)))
     (if entry (rontolisp::%regex-uni-number entry) nil)))
 
 (defun rontolisp::%regex-uni-white-space-p (x)
+  (declare (type (signed-byte 31) x))
   (or (and (>= x 9) (<= x 13)) (= x 133)
-      (logbitp (rontolisp::%regex-uni-category x) 28672)))
+   (logbitp (the (signed-byte 31) (rontolisp::%regex-uni-category x)) 28672)))
 
 (defun rontolisp::%regex-uni-hex-digit-p (x)
-  (or (logbitp 10 (rontolisp::%regex-uni-combo x)) (and (>= x 97) (<= x 102))
-      (and (>= x 65) (<= x 70)) (and (>= x 65296) (<= x 65305))
-      (and (>= x 65313) (<= x 65318)) (and (>= x 65345) (<= x 65350))))
+  (declare (type (signed-byte 31) x))
+  (or (logbitp 10 (the (signed-byte 31) (rontolisp::%regex-uni-combo x)))
+      (and (>= x 97) (<= x 102)) (and (>= x 65) (<= x 70))
+      (and (>= x 65296) (<= x 65305)) (and (>= x 65313) (<= x 65318))
+      (and (>= x 65345) (<= x 65350))))
 
 (defun rontolisp::%regex-uni-word-p (x)
   "A word character under the U flag: alphabetic, a mark, a digit, a connector
    punctuation or a join control."
+  (declare (type (signed-byte 31) x))
   (let ((combo (rontolisp::%regex-uni-combo x)))
+    (declare (type (signed-byte 31) combo))
     (or (/= 0 (logand combo 1056)) (logbitp (logand combo 31) 8389056)
         (= x 8204) (= x 8205))))
 
 (defun rontolisp::%regex-uni-binary (name ci)
   "The set of the binary property NAME (upper case), nil for any other name.
    CI widens a case to every case."
+  (declare (optimize (speed 0)))
   (let ((entry
          (rontolisp::%regex-uni-entry ",ALPHABETIC:1,ALPHA:1,LETTER:64,IDEOGRAPHIC:16,LOWERCASE:2,LOWER:2,UPPERCASE:4,UPPER:4,TITLECASE:8,DIGIT:32,ALNUM:33,EMOJI:262144,EMOJI_PRESENTATION:524288,EMOJI_MODIFIER:1048576,EMOJI_MODIFIER_BASE:2097152,EMOJI_COMPONENT:4194304,EXTENDED_PICTOGRAPHIC:8388608,"
                                       name)))
@@ -2480,23 +2728,29 @@
                (string= name "XDIGIT"))
            (list :fn #'rontolisp::%regex-uni-hex-digit-p))
           ((string= name "ASSIGNED")
-           (list :fn (lambda (x) (/= 0 (rontolisp::%regex-uni-category x)))))
+           (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
+                       (/= 0 (rontolisp::%regex-uni-category x)))))
           ((or (string= name "NONCHARACTER_CODE_POINT")
                (string= name "NONCHARACTERCODEPOINT"))
            (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
                        (or (= (logand x 65534) 65534)
                            (and (>= x 64976) (<= x 65007))))))
           ((string= name "BLANK")
            (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
                        (or (= x 9) (= (rontolisp::%regex-uni-category x) 12)))))
           ((string= name "GRAPH")
            (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
                        (not
                         (or (rontolisp::%regex-uni-white-space-p x)
                             (logbitp (rontolisp::%regex-uni-category x)
                                      557057))))))
           ((string= name "PRINT")
            (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
                        (let ((category (rontolisp::%regex-uni-category x)))
                          (and (/= category 15)
                               (or (= x 9) (= category 12)
@@ -2505,12 +2759,15 @@
                                        (logbitp category 557057)))))))))
           ((string= name "WORD") (list :fn #'rontolisp::%regex-uni-word-p))
           ((or (string= name "JOIN_CONTROL") (string= name "JOINCONTROL"))
-           (list :fn (lambda (x) (or (= x 8204) (= x 8205)))))
+           (list :fn (lambda (x)
+                       (declare (type (signed-byte 31) x))
+                       (or (= x 8204) (= x 8205)))))
           (t nil))))
 
 (defun rontolisp::%regex-uni-plain (name ci)
   "The set of a name written with no prefix -- a general category, L1, all, a
    POSIX class over ASCII, a java.lang.Character class -- nil for any other."
+  (declare (optimize (speed 0)))
   (let ((mask (rontolisp::%regex-uni-category-mask name)))
     (cond
      (mask (rontolisp::%regex-uni-category-set
@@ -2556,6 +2813,7 @@
    is its names joined by =, the entries by commas; * stands for the first
    name with a space for each underscore, and a name with spaces is taken
    without them too."
+  (declare (optimize (speed 0)))
   (let ((n (length table)) (start 0) (index 0) (found nil))
     (loop
       (if (or found (>= start n)) (return found))
@@ -2580,6 +2838,7 @@
 
 (defun rontolisp::%regex-uni-respell (name spaced)
   "NAME with a space for each underscore (SPACED), or without its spaces."
+  (declare (optimize (speed 0)))
   (let ((out (make-string-output-stream)))
     (dotimes (k (length name))
       (let ((c (char name k)))
@@ -2591,22 +2850,26 @@
 (defun rontolisp::%regex-uni-script-set (name)
   "The set of the script NAME (its constant's name or its ISO 15924 alias, in
    any case), nil for no script."
+  (declare (optimize (speed 0)))
   (let ((index
          (rontolisp::%regex-uni-name-index (rontolisp::%regex-uni-script-names)
                                            (string-upcase name))))
     (if index
         (list :fn (lambda (x)
+                    (declare (type (signed-byte 31) x))
                     (= (rontolisp::%regex-uni-run-value
                         (rontolisp::%regex-uni-scripts) x) index)))
         nil)))
 
 (defun rontolisp::%regex-uni-block-set (name)
   "The set of the block NAME, in any case, nil for no block."
+  (declare (optimize (speed 0)))
   (let ((index
          (rontolisp::%regex-uni-name-index (rontolisp::%regex-uni-block-names)
                                            (string-upcase name))))
     (if index
         (list :fn (lambda (x)
+                    (declare (type (signed-byte 31) x))
                     (= (rontolisp::%regex-uni-run-value
                         (rontolisp::%regex-uni-blocks) x) (+ index 1))))
         nil)))
@@ -2614,6 +2877,7 @@
 (defun rontolisp::%regex-uni-posix (name)
   "Under the U flag, the binary property a POSIX class name stands for, nil for
    any other name."
+  (declare (optimize (speed 0)))
   (let ((upper (string-upcase name)))
     (if (rontolisp::%regex-uni-entry ",ALPHA:,LOWER:,UPPER:,SPACE:,PUNCT:,XDIGIT:,ALNUM:,CNTRL:,DIGIT:,BLANK:,GRAPH:,PRINT:,"
                                      upper)
@@ -2623,6 +2887,7 @@
 (defun rontolisp::%regex-uni-property (name ci unicode)
   "The set of the property NAME as \\p{NAME} reads it, or the description of
    the refusal."
+  (declare (optimize (speed 0)))
   (let ((equals (rontolisp::%regex-index-of name #\= 0 (length name))))
     (cond ((= (length name) 0) "Empty character family")
           (equals
@@ -2679,20 +2944,25 @@
    flag: a letter, a digit or an underscore of ASCII, or a non-spacing mark
    whose base character, past the marks before it, is a letter or a digit of
    any script."
+  (declare (type (signed-byte 31) k))
   (let ((c (char-code (char in k))))
+    (declare (type (signed-byte 31) c))
     (cond ((< c 128) (rontolisp::%regex-word-code-p c))
-          ((= (rontolisp::%regex-uni-category c) 6)
+          ((= (the (signed-byte 31) (rontolisp::%regex-uni-category c)) 6)
            (let ((j (- k 1)))
+             (declare (type (signed-byte 31) j))
              (loop
                (if (or (< j 0)
-                       (/=
-                        (rontolisp::%regex-uni-category (char-code (char in j)))
-                        6))
+                       (/= (the (signed-byte 31)
+                                (rontolisp::%regex-uni-category
+                                 (char-code (char in j)))) 6))
                    (return nil))
                (setq j (- j 1)))
              (and (>= j 0)
                   (logbitp 12
-                   (rontolisp::%regex-uni-combo (char-code (char in j)))))))
+                           (the (signed-byte 31)
+                                (rontolisp::%regex-uni-combo
+                                 (char-code (char in j))))))))
           (t nil))))
 
 (defun rontolisp::%regex-category-provider ()
@@ -2719,6 +2989,7 @@
 
 (defun rontolisp::%regex-gr-next (in i)
   "The end of the grapheme cluster of IN that starts at I."
+  (declare (type (signed-byte 31) i))
   (let* ((len (length in))
          (class (rontolisp::%regex-gr-class (char-code (char in i))))
          (prev (truncate class 4))
@@ -2729,11 +3000,14 @@
          ;; GB9c: 1 after a consonant and extends, 2 once a linker stood there
          (conjunct (if (= (mod class 4) 1) 1 0))
          (j (+ i 1)))
+    (declare
+     (type (signed-byte 31) len class prev indicators pictograph conjunct j))
     (loop
       (if (>= j len) (return j))
       (let* ((c (rontolisp::%regex-gr-class (char-code (char in j))))
              (type (truncate c 4))
              (linking (mod c 4)))
+        (declare (type (signed-byte 31) c type linking))
         (if (not
              (or (and (= prev 1) (= type 2))
                  (and (not (and (>= prev 1) (<= prev 3)))

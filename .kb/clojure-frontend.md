@@ -112,7 +112,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 |---|---|---|
 | `defn` | `defun` of the mangled name, called directly; several arities a `c%f%N` `defun` each plus a dispatch one | keeps the direct call and the tree shaker; a wrong count: "Arity refusals". In a body: statement position only, defined when the body runs (`defnInBody`). `:pre`/`:post` rewrite every fn-shaped clause's body (`ClojureBindingLowering.conditioned`), never an inline method's |
 | `definline` | `defn`: nothing here inlines call sites (pin `definline-defines-a-function-like-defn`) | as a value unknown like every macro |
-| redefined `defn` | a fresh internal name per definition (`%defN`) | call sites below a definition call it; a value position captures the one current there. In a session or a run-time lowering a redefinition also re-points earlier calls (`.kb/nrepl.md`, "Redefinition in an open lowering"; `.kb/jvm-run-time-lowering.md`, "Redefinition") |
+| redefined `defn` | a fresh internal name per definition (`%defN`) | call sites below a definition call it; a value position captures the one current there. In a session, a run-time lowering and an open program the interpreter runs, a redefinition also re-points earlier calls (`.kb/nrepl.md`, "Redefinition in an open lowering"; `.kb/jvm-run-time-lowering.md`, "Redefinition"; "Vars and metadata", Roots where the calls read them) |
 | a call to a `VARIABLE`-kind head | `funcall` of a value cell holding a real function, else `rontolisp::%clojure-call` | the dispatcher looks up collections like `IFn`; a declared, never defined name calls its unbound root (the oracle's `Attempting to call unbound fn`), but stays a direct call in a session, where a later buffer may define it |
 | a call whose head is a compound form (`((fn ...) x)`, `((set v) x)`, `((first ks) m)`) | `funcall` of a `function`/`lambda` head, else `rontolisp::%clojure-call` | |
 | a call to a core name the program defines or binds | the program's call | `known(name)` is checked before the core rows |
@@ -154,7 +154,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `binding` / `set!` | `let*` of specials plus a depth counter | "State" |
 | `with-precision` | `let*` rebinding `*math-context*` | "Decimals"; pin `with-precision-binds-math-context-around-an-exact-body` |
 | `tap>` `add-tap` `remove-tap` | `%clojure-tap-*` (`ClojureTapLowering`) | host: the bounded queue is drained by one thread that ends at the empty take, not the oracle's daemon blocked on `take`: nothing polls, and the browser interpreter's synchronous `make-thread` delivers inside `tap>` instead of looping forever. Wasm delivers synchronously (`ClojureLibrary.HOST_ARMS_WITHOUT_HOST`), so no queue or thread reaches a module. Pins `taps-receive-every-tapped-value`, `a-full-tap-queue-answers-false` (host legs) |
-| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`) |
+| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`). Trap: a seeded var's `declare` looks like a second one, and without its `special` proclamation a `binding` is lexical: proclaimed where `repointsRoots` (`seededDynamicVars`), still missing in what a compiler takes and a closed program |
 | `with-local-vars` | a fresh cell per name | "State"; pin `with-local-vars-binds-fresh-var-cells` |
 | `with-open` | `let*` plus `unwind-protect` closing in reverse | |
 | `with-out-str` | `let*` rebinding `*standard-output*` to `make-string-output-stream` | never a literal `with-output-to-string`: it flips a WASM module into EH mode |
@@ -164,8 +164,8 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `defstruct` `struct` `struct-map` | a key vector plus fresh-table builders | values: pin `core-functions-resolve-as-values` |
 | `create-struct` `accessor` | worker | a definition is the key vector and prints as one (the oracle's: its definition object). Pin `struct-definitions-create-and-read-through-an-accessor` |
 | `var-set` | `%clojure-var-set` | on a var always refused: thread bindings are not reified, and the oracle refuses a var not thread-locally bound ("Vars and metadata") |
-| `with-redefs-fn` | `%clojure-with-redefs-fn` | a var stores through the root setter a site of it registered, its value cell (`needRootSetters` lowers again with every value-cell site carrying one); a `with-local-vars` cell swaps its getter; any other var is refused before the first store, in `alter-var-root`'s words -- a `clojure.core` var, a multimethod, and every var where the verb is reached only out of a mapping -- since a swapped getter rebinds nothing a call reads (silent until 2026-12-25: the oracle's `3` for `{(var first) last}` was `1`) |
-| `intern` | `%clojure-intern` | a new var gets a cell of its own; a `def`/`defn` of the name keeps its own cell ("Vars and metadata") |
+| `with-redefs-fn` | `%clojure-with-redefs-fn` | a var stores through the root setter a site of it registered, its value cell (`needRootSetters` lowers again with every value-cell site carrying one), or through the one the lowering answers when asked ("Vars and metadata", Roots where the calls read them); a `with-local-vars` cell swaps its getter; any other var is refused before the first store, in `alter-var-root`'s words -- a `clojure.core` var, a multimethod, and every var where the verb is reached only out of a mapping -- since a swapped getter rebinds nothing a call reads (silent until 2026-12-25: the oracle's `3` for `{(var first) last}` was `1`) |
+| `intern` | `%clojure-intern` | a new var gets a cell of its own; a `def`/`defn` of the name keeps its own cell, which `val` reaches only where roots re-point ("Vars and metadata") |
 | `with-meta` `meta` `vary-meta`, reader `^` | "Vars and metadata" | |
 | `var` / `#'` | `(rontolisp::%clojure-var "ns/x" (lambda () ROOT) META)` | "Vars and metadata" |
 | `defmacro` `macroexpand(-1)` `gensym`, `` ` `` `~` `~@` | "Macros" | `unquote`/`unquote-splicing` as values are unbound roots, the oracle's `Var$Unbound` (pin `core-functions-resolve-as-values`); a `gensym` prefix is what `str` spells of it, a string literal itself (pin `gensym-answers-fresh-symbols`) |
@@ -269,9 +269,10 @@ page lacks.
 - `class?` of `(class 1)` is false (`class` answers a kind keyword).
 - `intern` of a quoted name in the current namespace lowers like `(do (def name val) (var
   name))` (`ClojureCoreLowering.internedHere`); any other `intern` makes its var at run time
-  over a cell of its own, which a `def`'s direct calls never see.
-- In a file, a body defined above a `defn` redefinition still calls the older one (only
-  `^:dynamic` names see the newest); a session re-points it.
+  over a cell of its own, which a `def`'s direct calls never see (a session's do).
+- In a closed program and in every compiled one, a body defined above a `defn` redefinition
+  still calls the older one (only `^:dynamic` names see the newest); a session and an open
+  program the interpreter runs re-point it.
 - Dispatch: where the class value is a designator (a program naming no `java:`) a record's,
   deftype's or `reify`'s class chain is `Object` and the protocol interfaces its body
   implements, not its host class's other supers (`IRecord`, `java.util.Map`: a `class` method
@@ -1236,8 +1237,9 @@ every body, the namespace's own 19 included (on the interpreter only the ones a 
      lowered the open pass again.
   A dynamic var declared below a `bound-fn*` or a `future` lowers only what a compiler takes
   once more ("Vars and metadata", "Bound functions"); on the interpreter the probe with one
-  took 19.9 s before that and 10.3 s since (2027-01-01). Still a pass more, and no late body:
-  an `alter-var-root` of a var no `#'x` names (27.9 s, 8.7 GB).
+  took 19.9 s before that and 10.3 s since (2027-01-01). An `alter-var-root` of a var no
+  `#'x` names costs neither a pass nor the late bodies since the same day ("Vars and
+  metadata", Roots where the calls read them).
 - **Size of what uses none of it** (2026-12-25, against the tree before): `examples/clojure`'s
   `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
   byte-identical as wasm P1 and as JVM classes (`macros.clj` 558,662 B and 1,916,665 B),
@@ -1277,9 +1279,9 @@ backends, spec.alpha 0.5.238 loading verbatim from its jar; `clojure.core.specs.
 - **`instrument`, `unstrument` and `check`** (test.check 1.1.3 in the `deps.edn`): a 10-line
   probe with seeded `stest/check`s is the oracle's on the interpreter (about 8 s) and the JVM
   (about 8.8 s: 41 `resolve`s and 28 `require`s lower as it runs, 1.48 MB of fragments;
-  `.kb/jvm-run-time-lowering.md`, "Limits"). A function whose qualified name a quote spells is
-  redefinable in an open program altering a computed root (`s/fdef`'s registry key; "Vars and
-  metadata", with-redefs). Rejected after
+  `.kb/jvm-run-time-lowering.md`, "Limits"). What a compiler takes makes a function whose
+  qualified name a quote spells redefinable where an open program alters a computed root
+  (`s/fdef`'s registry key; "Vars and metadata", with-redefs). Rejected after
   measuring: every `defn` of such a program redefinable, since three corpus cases lost the
   class-dispatch-function shape a direct `defn` keeps
   (`named-class-dispatch-hits-the-nil-method`).
@@ -3149,7 +3151,9 @@ in the hand-off to the compiler it carries.
 - Redefinition: a datum's `defn` over a defn re-points every cell the program's calls name, so
   it reaches every caller like the oracle's var: on the interpreter at no cost per call
   (measured: `.kb/nrepl.md`, "Redefinition in an open lowering"), in a JVM host through the
-  cell each function's class keeps (`.kb/jvm-run-time-lowering.md`, "Redefinition").
+  cell each function's class keeps (`.kb/jvm-run-time-lowering.md`, "Redefinition"). On the
+  interpreter the program's own text and every other store of a root do too ("Vars and
+  metadata", Roots where the calls read them).
 - Pins: clojure-spec `the-interpreter-lowers-at-run-time`, `intern-var-set-and-with-redefs-fn`
   (oracle-identical but `with-redefs-fn`'s two refusals),
   `eval-and-resolve-of-a-computed-symbol-refuse-at-run-time` (wasm);
@@ -3191,7 +3195,8 @@ everything a compiler takes lower every body in place, so no compiled byte moves
   nothing (`mix`'s `solo-mode`).
 - **What keeps a body in place**: any other program macro (it may count its calls), a verb of
   the lowering, a `clojure.test` name, a name nothing binds (the refusal before the program
-  starts), a var declared, valued or redefined.
+  starts), a var declared, valued or redefined. Not a var something alters or rebinds: a store
+  of its root names it first ("Vars and metadata", Roots where the calls read them).
 - **Threads.** A run-time call lowers and evaluates what goes ahead of its own form under one
   lock (`ClojureRunTime.lower`'s `ahead`): released between the two, 8 threads naming a
   library's functions met an undefined one in 2 of 3 runs. While a body waits, the call runs on
@@ -3208,6 +3213,17 @@ everything a compiler takes lower every body in place, so no compiled byte moves
   |---|---|---|
   | one-line probe | 18.0-19.5 s / 79-83 s / 17.2-18.8 s / 7.7 GB | 9.7-11.0 s / 60-64 s / 9.1-10.3 s / 2.6 GB |
   | 12-line probe | 22.2-42.8 s / 91-123 s / 21.1-38.0 s / 9.8 GB | 17.1-30.1 s / 83-106 s / 16.2-25.6 s / 5.7 GB |
+- **A root altered through a var no `#'x` names** above the one-line probe, `(alter-var-root
+  (picked) ...)` (the same day, 3-5 alternating runs, load 56-95): 32.9-69.1 s / 110-144 s /
+  31.0-42.1 s / 8.5 GB before its store went where the calls read, 13.9-33.7 s / 71-94 s /
+  13.0-19.6 s / 2.5 GB since. The probe without it: 13.4-42.5 s / 66-89 s / 12.3-18.6 s before,
+  15.6-36.9 s / 72-90 s / 14.3-19.2 s since (the means 3-4% apart).
+- **A JVM class still compiles every body**: 42 class files of 14.6 MB for the one-line probe
+  (2027-01-01; the time: "core.async and tools.analyzer.jvm", "Cost with every body in place").
+  Rejected the same day, leaving a body to the fragment of the first call naming it: a class is
+  compiled once and started many times, and each start naming a go block would expand it, behind
+  the analyzer the host has to load first (12.6 s wall for `impl.ioc-macros` alone on the
+  interpreter).
 - Pins: `ClojureLateBodiesTest` (a stand-in for core.async in a jar: what a program and a
   running program name, 8 threads and a small stack, a name nothing binds).
 
@@ -4971,8 +4987,49 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `#classOfAStreamIsAnArmAProgramMakingNoStreamSheds`,
   `ClojureInteropTest#filesRoundTripThroughReaderAndLineSeq` and `ClojureWasmFileIoTest` (the file
   reader), the direction lines of `StringStreamPrograms`.
-- **with-redefs.** A `defn` is a direct `defun` call, so a replaced root would never reach a call
-  site: a redefinable var opts out, like the oracle's direct linking, its calls going through the
+- **Roots where the calls read them** (`ClojureLowering.repointsRoots`: an open program the
+  interpreter runs, what it lowers as it runs, a session). `alter-var-root`, `with-redefs`, a
+  run-time `intern` and a redefinition store into the function cell `c%f` the calls name
+  (`ClojureRoots`, `eval/ClojureRootCells`), so nothing about them has to be known where the
+  function is defined: no pre-scan flag, no `redefMisses` or `rootSetters` pass, no value cell
+  for a function, no refusal in a session. What a compiler takes keeps the two shapes below, its
+  calls being linked, and so does a closed program, which every target shares: no compiled byte
+  moves.
+  - Chosen (2027-01-01) over a value-cell store that waits with its waiting body: that still
+    needs to know at the definition which `defn` is altered, and a var reached through a mapping
+    or a name built as the program runs was refused; it also keeps the pass the setters cost.
+    Rejected with it: a value cell for every `defn` of such a program (the measured loss of the
+    class-dispatch shape, below).
+  - A root that is no function stands in the cell as a function calling it, which a value position
+    unwraps (`%clojure-function-root`); `(def f (memoize f))` leaves the caller of the value cell
+    there (`%clojure-calling-value`), and the stores behind it go to the value cell.
+  - Who stores the root of a computed var asks the lowering for its setter (`SETTABLE_VERB`; cached
+    until the next lowering), which also names a waiting body, ahead of the var's monitor: a thread
+    holding the lowering's lock may want that monitor. The macro-time image asks likewise, but not
+    for a thread a macro body started, which the expansion may be waiting for.
+  - The macro-time image runs a `def`'s value form at its first read, which may come behind a store
+    into a cell the form reads: the form then runs over the roots the cells had where it was handed
+    over (`ClojureMacroTime.readAsHandedOver`). A `def` over a `def` is not covered, in any program:
+    `(def w v)` first read below a second `(def v 5)` is 5 in an expansion.
+  - What must not see a store has a cell of its own: a first definition's `recur` (`c%f%def1`, an
+    older root still running), a protocol method's dispatcher (`c%m%dispatch`; `(.m x)` is the
+    oracle's interface method).
+  - What lowers once the program runs cannot tell which definition of the file ran last: a name
+    both `defn`ed and `def`ed reads whichever cell is bound (`rootInEitherCell`).
+  - What the oracle reads once, where a form runs, may not be read per call through a re-pointed
+    cell. Of some 80 captures (combinators, seqs, validators, watches, threads, host objects) only
+    a `defmulti`'s dispatch datum was: there it is evaluated at the definition and held
+    (`c%mm%dispatchfn`), and a class-calling function it calls is inlined only while the var holds
+    the root that definition left (`ClojureDispatchLowering.recordRoot`).
+  - A call of a `def`'d function goes through the IFn dispatcher, since a store may leave a map
+    there: 0.1-0.2 us more than the `funcall` a closed program keeps.
+  - Pins: clojure-spec `an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars`;
+    `ClojureLateBodiesTest` (the bodies still wait; 8 threads altering and calling 40 waiting
+    functions); `ClojureSessionTest#aLaterBuffer*`,
+    `ClojureControlLoweringTest#aSessionsWithRedefsStoresWhereAnEarlierInputsCallsRead`.
+- **with-redefs** in what a compiler takes and in a closed program. A `defn` is a direct `defun`
+  call, so a replaced root would never reach a call site: a redefinable var opts out, like the
+  oracle's direct linking, its calls going through the
   value cell. Redefinable (`ClojureLowering.redefinable`): a `^:redef` name; a simple name some
   `with-redefs` binds (`scanRedefinitions` over every lowered file, namespace dropped, so a test's
   `(with-redefs [alias/f ...])` reaches the namespace it requires next); in an open program
@@ -4984,11 +5041,12 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   byte-identically. A target already lowered as a direct call (its namespace loaded before the
   file naming it was scanned) goes into `redefMisses`, and `ClojureLowering.lower` lowers the
   program again with those keys seeded. Trap: the macro evaluator sees the first pass's
-  definitions again, so a macro printing while it expands prints twice. A session cannot re-lower
-  an evaluated input, so there such a target is refused, naming `^:redef`. A `clojure.core` var is
-  refused: its verbs lower inline (the oracle's inlined `inc` ignores the redef too). Under a
-  `binding` of a `^:dynamic` var the store changes the binding: CL has no portable global-value
-  write under a dynamic binding. Pins: clojure-spec `with-redefs-replaces-var-roots-for-the-body`;
+  definitions again, so a macro printing while it expands prints twice. A JVM class evaluating as
+  it runs cannot re-lower itself, so there such a target is refused, naming `^:redef`. A
+  `clojure.core` var is refused: its verbs lower inline (the oracle's inlined `inc` ignores the
+  redef too). Under a `binding` of a `^:dynamic` var the store changes the binding: CL has no
+  portable global-value write under a dynamic binding. Pins: clojure-spec
+  `with-redefs-replaces-var-roots-for-the-body`;
   `ClojureProjectNamespacesTest#aWithRedefsReachesTheCallsOfANamespaceLoadedBeforeIt*` (the
   reseed), `ClojureControlLoweringTest`.
 - **alter-var-root** runs `f` under the var's `%clojure-monitor` (the `locking` mutex), as the
@@ -5008,7 +5066,7 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   answer to the lowering (`mayBeFreshVar`; a `clojure.core` call, `resolve` or `find-var`,
   turns the setters on at once), which turns them on where the proof fails -- one more pass
   for `(alter-var-root (my-fn) f)` over a function answering a var a site names. Not in an
-  incremental lowering, whose redefinition re-points earlier calls; in an open program a
+  incremental lowering, whose redefinition re-points earlier calls; in a JVM class a
   maker redefined as the program runs leaves the earlier alter refused by name. Pins:
   `ClojureLoweringTest#boundFnWithLocalVarsAndPvaluesLower`, `ClojureAlterVarRootE2eTest`
   (`a-with-local-vars-cell-takes-a-root`).

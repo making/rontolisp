@@ -427,6 +427,14 @@ final class JavaClasses {
 	final Set<JavaClass> taggedLambdas = new java.util.LinkedHashSet<>();
 
 	/**
+	 * Whether the program's own source has what can put a value of another class behind a
+	 * type argument (JLS 4.12.2): an operation a compiler warns of as unchecked, said or
+	 * suppressed, or an array of a generic type shared as one of another. What its own
+	 * source reads through a type argument is then tested.
+	 */
+	boolean pollutes;
+
+	/**
 	 * The interface a lambda cast to an intersection of interfaces is made for, by those
 	 * interfaces: one no declaration names, extending each, so a lambda made for it is an
 	 * instance of every one.

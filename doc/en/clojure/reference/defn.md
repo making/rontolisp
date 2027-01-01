@@ -29,17 +29,20 @@ works as in [fn](fn.md).
 
 Redefining a `defn` with `def` captures the function: `(def p (memoize p))`
 evaluates its value against the OLD `FUNCTION` binding, so top-level calls hit
-the cache. In a file the `defun`'s own recursion stays direct; in the REPL and in an
-`eval` it goes through the new root too, as in Clojure.
+the cache.
 
 Redefining a name with another `defn` gives each definition its own function: the
 call sites below each definition call the newest, while a `(def g f)` between two
 definitions keeps the older one (`(g)` answers the old value, `(f)` the new one).
-Each namespace versions its own names. In a file, a function defined above a
-redefinition still calls the older definition; only `^:dynamic` names (whose calls
-go through the var) see the newest from every call site. In the REPL, and in an
-`eval` on the interpreter or the JVM, a redefinition reaches every caller, as Clojure's
-calls through the var do.
+Each namespace versions its own names.
+
+In the REPL, in an `eval` on the interpreter or the JVM, and in a file the interpreter runs
+that may itself evaluate as it runs (it calls [eval](eval.md), `load-string`, a `require` of
+a computed name ...), either redefinition reaches every caller, the function's own recursion
+included, as Clojure's calls through the var do. In any other file, and in every compiled
+one, a function defined above the redefinition still calls the older definition, and so does
+a recursion; only a `^:dynamic` name, whose calls go through the var, shows its newest
+definition to every call site.
 
 ```clojure
 (defn fact [n]

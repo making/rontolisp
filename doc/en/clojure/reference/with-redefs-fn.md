@@ -3,11 +3,11 @@
 `(with-redefs-fn binding-map func)`
 
 `func` called with each var of the map bound to its value, restored after -- the
-validations and notifications of `bindRoot`, like the oracle's. The root replaced is the
-var's value cell, so a direct call sees it. A var with no cell to replace is refused
-like `alter-var-root`'s, before any var of the map is bound: a `clojure.core` var, a
-multimethod, record constructor or test, and in the REPL a `defn` an earlier input
-defined without `^:redef`
+validations and notifications of `bindRoot`, like the oracle's. Every caller sees the root
+it replaces, as for [alter-var-root](alter-var-root.md). A var with no root to replace is
+refused like `alter-var-root`'s, before any var of the map is bound: a `clojure.core` var,
+a multimethod, record constructor or test, and in a form a JVM class evaluates as it runs
+a protocol method or a `defn` without `^:redef` defined before that form
 (`with-redefs-fn of #'clojure.core/first is not supported: ...`, an
 `UnsupportedOperationException`); the oracle rebinds it. As a value two arguments.
 

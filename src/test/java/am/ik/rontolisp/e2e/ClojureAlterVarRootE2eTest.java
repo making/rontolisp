@@ -32,10 +32,11 @@ import static org.junit.jupiter.api.Assumptions.abort;
  * {@code alter-var-root} of a var the program does not spell as {@code #'x} at the call,
  * on the interpreter, the JVM and both wasm backends: every var site of such a program
  * hands its root setter over, and a function whose var is taken is made redefinable -- so
- * is one whose qualified name a quote spells, where a lowering verb may resolve it as the
- * program runs (on the interpreter and the JVM; a wasm module refuses such a verb) --
- * while a {@code with-local-vars} cell takes the root it carries. The spec corpus cannot
- * pin this: one computed call turns the setters on for its whole program. Answers are clj
+ * is one whose qualified name a quote spells, where a lowering verb may resolve it as a
+ * JVM class runs (a wasm module refuses such a verb; where the interpreter lowers as it
+ * runs, the store of any root asks for the var's setter instead) -- while a
+ * {@code with-local-vars} cell takes the root it carries. The spec corpus cannot pin
+ * this: one computed call turns the setters on for its whole program. Answers are clj
  * 1.12.6's, but for the refusals of a var with no value cell.
  */
 class ClojureAlterVarRootE2eTest {

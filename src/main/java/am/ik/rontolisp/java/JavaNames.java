@@ -170,6 +170,15 @@ final class JavaNames {
 	private static final String INTERFACE_TEST = "%is";
 
 	/**
+	 * The function answering the value it is given, refused where it is not of the type
+	 * its type argument says.
+	 * @param type a class's name, or an array type's descriptor
+	 */
+	static LispSymbol valueTest(String type) {
+		return new LispSymbol(type + "%as");
+	}
+
+	/**
 	 * Whether a function reads a slot ({@link #accessor}), tests a class or makes a
 	 * structure of the slots it is given: a name none of the others has.
 	 */
