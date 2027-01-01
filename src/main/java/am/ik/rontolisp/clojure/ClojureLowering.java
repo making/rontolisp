@@ -1741,10 +1741,11 @@ public final class ClojureLowering {
 	 * nested inside an inline dispatch datum inlines the recorded datum at the call site
 	 * the same way. Only class-calling definitions are recorded (a redefinition without
 	 * one drops the name); a {@code ^:dynamic} name is never recorded, so a
-	 * {@code binding} rebind still routes through the value cell. Recorded in definition
-	 * order, so the oracle's define-before-use order is what resolves. Keyed by var key,
-	 * and read only for the current namespace's definitions (a recorded datum re-lowers
-	 * where its names resolve).
+	 * {@code binding} rebind still routes through the value cell, and an open lowering
+	 * ({@link #open}) records none, so a later redefinition reaches the dispatch function
+	 * through the var. Recorded in definition order, so the oracle's define-before-use
+	 * order is what resolves. Keyed by var key, and read only for the current namespace's
+	 * definitions (a recorded datum re-lowers where its names resolve).
 	 */
 	final Map<String, LispVal> classDispatchFns = new HashMap<>();
 

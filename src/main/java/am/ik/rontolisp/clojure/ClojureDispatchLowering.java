@@ -1219,13 +1219,15 @@ final class ClojureDispatchLowering {
 	 * {@code (fn ...)} value datum (a name aliasing an already-recorded one shares its
 	 * datum). Only a class-calling definition is kept -- anything else (including a
 	 * value-less {@code def} and a {@code ^:dynamic} name, whose calls route through the
-	 * value cell) drops the name, so a redefinition without one unregisters it.
+	 * value cell) drops the name, so a redefinition without one unregisters it. An open
+	 * lowering keeps none: what joins the program later may redefine the name under the
+	 * dispatch function, which calls it through its var there.
 	 * @param name the defined var's key
 	 * @param dynamic whether the name is {@code ^:dynamic}
 	 * @param valueDatum the {@code fn} datum, or null when there is none
 	 */
 	static void recordClassDispatchFn(ClojureLowering ctx, String name, boolean dynamic, @Nullable LispVal valueDatum) {
-		if (dynamic || valueDatum == null) {
+		if (dynamic || valueDatum == null || ctx.open) {
 			ctx.classDispatchFns.remove(name);
 			return;
 		}
@@ -1321,48 +1323,11 @@ final class ClojureDispatchLowering {
 			List<LispVal> synthetic = new ArrayList<>();
 			synthetic.add(recorded);
 			synthetic.addAll(items.subList(1, items.size()));
-			LispVal inlined = ctx.lowerInner(ClojureLowerUtil.list(synthetic));
-			return ctx.repointsRoots() ? whereRecorded(ctx, key, inlined, ctx.lower(ClojureLowerUtil.list(items)))
-					: inlined;
+			return ctx.lowerInner(ClojureLowerUtil.list(synthetic));
 		}
 		finally {
 			ctx.inliningDispatch.remove(key);
 		}
-	}
-
-	/**
-	 * What a dispatch function lowers from a recorded definition, where the var still
-	 * holds the root that definition left ({@link #recordRoot}), else through the var.
-	 */
-	private static LispVal whereRecorded(ClojureLowering ctx, String key, LispVal inlined, LispVal plain) {
-		LispSymbol recorded = recordedRoot(ctx, key);
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("and"),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), recorded)),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), recorded, ClojureRoots.current(ctx, key))),
-				inlined, plain);
-	}
-
-	/**
-	 * What keeps the root a recorded definition leaves, one per definition of the name.
-	 */
-	private static LispSymbol recordedRoot(ClojureLowering ctx, String key) {
-		ClojureVarLowering.VarMeta meta = ctx.varMetas.get(key);
-		return tableGlobal(key, "%recorded" + (meta == null ? 0 : meta.generation()));
-	}
-
-	/**
-	 * The statement behind a definition that keeps the root it leaves where a dispatch
-	 * function may inline it ({@link #recordClassDispatchFn}) and a store may replace the
-	 * root under the dispatch function ({@link ClojureLowering#repointsRoots}).
-	 * @param ctx the hub
-	 * @param key the var key, its definition recorded
-	 * @return the statement, or none
-	 */
-	static List<LispVal> recordRoot(ClojureLowering ctx, String key) {
-		return ctx.repointsRoots() && ctx.classDispatchFns.containsKey(key) ? List.of(ClojureLowerUtil
-			.list(ClojureLowerUtil.sym("setq"), recordedRoot(ctx, key), ClojureRoots.current(ctx, key))) : List.of();
 	}
 
 	/**
@@ -1555,12 +1520,7 @@ final class ClojureDispatchLowering {
 		boolean wasDispatch = ctx.inDispatchFn;
 		ctx.inDispatchFn = true;
 		try {
-			LispVal datum = dispatchDatumFor(ctx, dispatchDatum);
-			LispVal function = ClojureBindingLowering.fnValue(ctx, datum);
-			String key = datum != dispatchDatum && ctx.repointsRoots() && dispatchDatum instanceof LispSymbol name
-					? ctx.lookupVar(name.name()) : null;
-			return key == null ? function
-					: whereRecorded(ctx, key, function, ClojureBindingLowering.fnValue(ctx, dispatchDatum));
+			return ClojureBindingLowering.fnValue(ctx, dispatchDatumFor(ctx, dispatchDatum));
 		}
 		finally {
 			ctx.inDispatchFn = wasDispatch;

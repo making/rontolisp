@@ -238,8 +238,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   function answers nil itself for a nil argument, so the null test maps it onto
   the marker too -- bare, wrapped in another function, through a named `defn`
   / `def`'d function re-lowered from its recorded definition, or a call to one
-  nested inside an inline dispatch datum (inlined at the call site the same way),
-  like the oracle);
+  nested inside an inline dispatch datum (inlined at the call site the same way; a
+  program that may evaluate code as it runs calls it, so a later redefinition reaches the
+  dispatch), like the oracle);
   an `Object` method catches past the search but ahead of the default. A throwable,
   stream or number class stores under its name as a keyword (`:java.lang.Long`,
   `:java.lang.Double`, `:clojure.lang.Ratio`, `:clojure.lang.BigInt`,

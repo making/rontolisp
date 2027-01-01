@@ -3344,7 +3344,11 @@ function replacement.
 - A `class` call in the dispatch function maps nil onto the marker (user doc), also through a
   named function (the `defmulti` re-lowers its recorded definition) or a call nested inline
   (inlined at the call site; a name already being inlined keeps its direct call, so recursion
-  terminates).
+  terminates). An open lowering records none (`recordClassDispatchFn`): what joins the program
+  later may redefine the function under the dispatch function, which calls it through its var, and
+  the class value that answers dispatches as its tag (above). Inlined in a JVM host, an eval'd
+  `defn` or `def` of it, ahead of the `defmulti` or behind, never reached the dispatch
+  (2027-01-02). Pin: clojure-spec `a-run-time-redefinition-reaches-every-caller`.
 - **`print-method`** (behavior and deviations: `doc/en/clojure/reference/print-method.md`). A
   `defmethod` of it (`ClojureDispatchLowering.isPrintMethod`) stores into `clojure.lisp`'s
   `%clojure-print-methods` when it runs, keyed by type tag, `:type` keyword or host class binary
@@ -5064,9 +5068,8 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
     both `defn`ed and `def`ed reads whichever cell is bound (`rootInEitherCell`).
   - What the oracle reads once, where a form runs, may not be read per call through a re-pointed
     cell. Of some 80 captures (combinators, seqs, validators, watches, threads, host objects) only
-    a `defmulti`'s dispatch datum was ("Dispatch": there a function's name is held too); a
-    class-calling function it calls is inlined only while the var holds the root that definition
-    left (`ClojureDispatchLowering.recordRoot`).
+    a `defmulti`'s dispatch datum was ("Dispatch": there a function's name is held too, and a
+    class-calling function it calls is not inlined).
   - A call of a `def`'d function goes through the IFn dispatcher, since a store may leave a map
     there: 0.1-0.2 us more than the `funcall` a closed program keeps.
   - Pins: clojure-spec `an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars`;

@@ -68,8 +68,7 @@ final class ClojureBindingLowering {
 	/**
 	 * A {@code def} lowered: its forms, the store answering the definition's value last,
 	 * and behind them the stores re-pointing the cells a defn's earlier calls name
-	 * ({@link ClojureLowering#repointsRedefinitions}) and what keeps the root for a
-	 * dispatch function ({@link ClojureDispatchLowering#recordRoot}).
+	 * ({@link ClojureLowering#repointsRedefinitions}).
 	 *
 	 * @param forms the definition's forms
 	 * @param behind what runs once the root is stored
@@ -204,7 +203,6 @@ final class ClojureBindingLowering {
 									ClojureLowerUtil.list(ClojureLowering.AMPERSAND_REST, args),
 									ctx.callableApply(ClojureLowering.varSym(key), args))));
 		}
-		behind.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
 		return new Def(forms, behind);
 	}
 
@@ -470,7 +468,6 @@ final class ClojureBindingLowering {
 			.noteFnClass(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn), key);
 		LispVal late = ctx.late == null ? null : ctx.late.waiting(key, form, items, () -> {
 			List<LispVal> functions = functionForms(ctx, key, fn, arities, false);
-			functions.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
 			functions.add(noted);
 			return functions;
 		});
@@ -541,7 +538,6 @@ final class ClojureBindingLowering {
 					? ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"), ClojureRoots.valueOf(cell), newest)
 					: ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), cell, newest));
 		}
-		forms.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
 		forms.add(noted);
 		forms.addAll(0, metaStore); // ahead, so the definition still answers the form
 		forms.addAll(0, defined.declared());
