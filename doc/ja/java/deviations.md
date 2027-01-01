@@ -1704,14 +1704,20 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 週の日付（`setWeekDate`）です。西暦 1 年より前の日付の `getWeekYear` と `getWeeksInWeekYear` は、
 寛容な暦でも同じように拒否します。その範囲の JDK の週の年には規則が見つかりませんでした。
 
-**`SimpleDateFormat` が書いて読むゾーンの名前は、UTC と GMT のものだけです。** 文字 `z` は
-`UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット（`GMT+09:00`、`Etc/GMT+5`）を書きます。
-ほかの ID のゾーン（`America/Los_Angeles` のような地域、独自の名前を持つ `SimpleTimeZone`）では
-`UnsupportedOperationException` を投げます。JDK は `PDT` や `GMT-07:00` を書きます。文字 `Z` と
-`X` は、どのゾーンでもオフセットを書きます。読むのは、オフセットが続く、または続かない `GMT`、
-オフセット、`UTC`、2 つの完全な名前です。地域の名前（`PST`、`Japan Standard Time`、イギリスの
-ロケールでロンドンの時刻を指す `Greenwich Mean Time`）は読まず、ほかのテキストと同じく読み取りに
-失敗します。JDK は、名前をまず既定のゾーンの名前から探します（既定のゾーンが `Etc/UTC` なら、
+**`SimpleDateFormat` が地域の名前（`z`）を書くのは、プログラム自身のソースがパターンを渡すとき
+です。** `PDT`、`Pacific Daylight Time`、独自の名前を持つ `SimpleTimeZone` の `GMT-07:00` を JDK と
+同じに書くのは、次のどちらかに当てはまるプログラムです。自身のソースが、`z` を含むパターンか
+スタイル、または実行時に計算するパターン（`MessageFormat` のものも含みます）を渡すプログラム。
+別のクラスのために名前を持っているプログラム（`DateTimeFormatter` の `z`、`Calendar` の `%tZ`）。
+地域の名前はモジュールの 11 KB を占めます。Spring や Jackson が RFC 1123 の日付を読むときのように、
+使うライブラリだけが `z` を含むパターンを渡すプログラムでは、`z` は `UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット
+（`GMT+09:00`、`Etc/GMT+5`）を書き、ほかのゾーンでは `UnsupportedOperationException` を投げます。
+文字 `Z` と `X` は、どのゾーンでもオフセットを書きます。
+
+**`SimpleDateFormat` が読むゾーンの名前は、UTC と GMT のものだけです。** 読むのは、オフセットが
+続く、または続かない `GMT`、オフセット、`UTC`、2 つの完全な名前です。地域の名前（`PST`、`Japan
+Standard Time`、イギリスのロケールでロンドンの時刻を指す `Greenwich Mean Time`）は読まず、ほかの
+テキストと同じく読み取りに失敗します。JDK は、名前をまず既定のゾーンの名前から探します（既定のゾーンが `Etc/UTC` なら、
 `UTC` を `Etc/UTC` として読みます）。ここでは既定のゾーンを見ません。
 
 **`SimpleDateFormat` の数値は、書式が自分で書いて読みます。** 書き方と読み方は、作られたときの

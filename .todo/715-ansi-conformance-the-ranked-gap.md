@@ -7,26 +7,24 @@ is worth closing, in what order, and which todo owns it. The reports hold the nu
 holds the ordering, the owner and the reason.
 
 **Re-measure before you read.** `ansi-test/measure.sh` with no argument rewrites the checked-in
-baseline; pass every chapter name instead and it writes `results/partial.md` (2026-12-25, 64 cores
-at load ~80: 10 minutes for the interpreter, 11 for wasm and 6 for the JVM). Rank from
-`results/logs/*.log`, not from the report's reason table -- see "How to count".
+baseline; pass every chapter name instead and it writes `results/partial.md` (2027-01-02: 10 minutes
+for the interpreter, 5 for the JVM and 8 for wasm, one at a time). Rank from `results/logs/*.log`, not
+from the report's reason table -- see "How to count".
 
-## Where it stands (2026-12-25, suite revision `ca06bd9`)
+## Where it stands (2027-01-02, suite revision `ca06bd9`)
 
-| backend | before | after |
-|---|---|---|
-| interpreter | 19,527 / 21,894 (89.2%) | not run again as a whole; `objects` 644 -> 803 (2027-01-01; JVM and wasm 719 -> 773), `types-and-classes` 493 -> 607 (2027-01-01; JVM 497 -> 595, wasm 496 -> 594), `structures` 1,141 -> 1,344, `data-and-control-flow` 1,350 -> 1,378, `eval-and-compile` 263 -> 282 |
-| wasm (Preview 1) | 19,256 / 21,920 (87.8%, the report of 2026-12-23) | 20,410 / 21,923 (93.1%) |
-| JVM | 19,269 / 21,920 (87.9%, the report of 2026-12-23) | 20,442 / 21,922 (93.2%) |
+| backend | 2026-12-25 | 2027-01-02, before | 2027-01-02, after |
+|---|---|---|---|
+| interpreter | 19,527 / 21,894 (89.2%) | 21,278 / 21,933 (97.0%) | 21,337 / 21,934 (97.3%) |
+| JVM | 20,442 / 21,922 (93.2%) | 21,118 / 21,933 (96.3%) | 21,173 / 21,935 (96.5%) |
+| wasm (Preview 1) | 20,410 / 21,923 (93.1%) | 21,110 / 21,933 (96.2%) | 21,161 / 21,934 (96.5%) |
 
-"After" is this day's work: `find-method` of a `defmethod`'s method (491 tests stood behind one form
-of `universe.lsp`), `format`'s `~^` and its parameters (176), `defstruct` options, the standard type
-names in a package of its own, `(cadr x y)`, and the driver running the suite as the suite runs
-itself (`ansi-test/README.md`, "How a run works").
-What landed beside it the same day (the second round of `.todo/n66`, the result types of the sequence
-functions) is in the JVM's numbers and in the wasm ones of `objects`, `structures` and
-`data-and-control-flow`; the other wasm chapters are half a day older. The daily report gives the
-interpreter's total.
+Between the last two columns stand `#n(` of the reader (6 rows of the interpreter's) and the causes no
+todo owned: a class object as the result type of a sequence function (11), `subtypep` of `member` and
+`eql` (8), `format`'s `~{` over an atom (7), the restarts of a taken package name and of an import conflict
+(6), the datum of a call of a non-function (4), `step` (4), `symbol-macrolet` of a global's name (3), a
+`tagbody` statement whose macro answers an atom (2), `sxhash` of a circular list (1, which hung its
+chapter), an array handed to `eval` (1), and single checks (8).
 
 **Every per-row figure in an older table is dead; do not carry one forward.**
 
@@ -37,76 +35,112 @@ their own tables and shared aux forms are counted once. Every number below is TE
 `ERROR`/`FAIL` lines from `results/logs/`.
 
 - **First ask whether the row is the suite's.** Run one test of a family by hand, here and on SBCL.
-  2026-12-25 about 150 rows were the driver's own (the package, `deftest`'s properties, the data
-  files), and a dozen more fail on SBCL the same way (`loop.1.40`-`.43`, `format.f.5`/`.8`,
-  `subtypep.member.17`).
+  `loop.1.40`-`.43`, `format.f.5`/`.8`/`.45`/`.46`/`.46b`, `formatter.f.45`/`.46`/`.46b`, `map.48`,
+  `map.error.11` and `symbolp.3` fail on SBCL the same way;
+  `defun.4` calls a function the file defines behind it; `input-stream-p.4`, `output-stream-p.4` and
+  `open-stream-p.3`/`.5` open a file of a directory `scratch/` the driver does not make.
+- **Some rows are random**: `print.backquote.random.*`, `print.array.*`, `print.symbol.random.*` and
+  the like pass or fail by the printer variables a run draws, one or two a run either way.
 - **Blind upward**: a test that stops erroring often fails for a SECOND reason.
-- **Blind downward**: a count sees only what is NAMED. A present-but-wrong operator is one row, or
-  none: the wrong answers ranked first below are 1 to 11 rows each.
-- **Measure the effect as a DIFF of failing test NAMES, before and after**, and report fixed AND
+- **Blind downward**: a count sees only what is NAMED. A present-but-wrong operator is one row, or none.
+- **Measure the effect as a DIFF of passing test NAMES, before and after**, and report fixed AND
   regressed. An ERROR-line census has disagreed with the real effect every time it was checked.
+- **A right answer can lose a row**: `types.7c` passed while `(subtypep '(eql :cl) 'symbol)` was unknown,
+  and fails since it is true, a package being a keyword.
 
 ## The ranking
 
-By what a valid program meets, a silent wrong answer before a signalled error before an argument
-that is not checked; the count (failing rows on wasm) orders within a class.
+What a valid program meets comes first, a silent wrong answer before a signalled error before an argument
+that is not checked; the count is the interpreter's failing rows that are not decided.
 
 | # | family | rows | owner |
 |---|---|---:|---|
-| 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84` |
-| 4 | types: `deftype` under a compiled `eval` (12), a class without a name (3), a class object as the type of `coerce` (1); the other 17 of the chapter are decided (2027-01-01) | 16 | `.todo/035` |
-| 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
-| 7 | the printer: the printer variables inside an array (47), `*print-circle*` (13), `readtable-case`, a symbol that reads back as a number; and a list the ordinary operators lay out on one line | ~130 | `.todo/041` |
-| 8 | `loop`: a name bound twice is not refused (33), a dotted `append`, the zero of a typed `sum` | 51 | `.todo/029` |
-| 9 | the reader on the compile paths: `set-syntax-from-char` of a character pair (81) and what a compiled `read` refuses | 120, 39 on the interpreter too | `.todo/h77` |
-| 10 | names without a definition: `trace` 15, `disassemble` 14, `file-author` 11, `time`'s stream 8, `room` 5 | ~85 | `.todo/042` |
-| 11 | `format`: a ratio under `~b`, `~/name/`'s parameters, `~w,dF` | 29 | `.todo/001` |
-| 12 | the compile paths' residue | ~60 | `.todo/n66` (what no test of the suite shows) |
+| 1 | the printer: the printer variables inside an array (~45), a symbol that reads back as a number of `*print-base*` (~18), `readtable-case` (13), the pprint dispatch table (14), `*print-circle*` (~14), a text a `formatter` writes that holds one of the layout's own markers, U+FDD0 to U+FDDF (`%pp-mark`) (5: `format.a.8`, `format.s.8`, `formatter.c.1a`/`.2a`/`.4a`), `print-unreadable-object` without a body (3) | 125 | `.todo/041` |
+| 2 | the reader: `#nA` of contents that are no list (21), a symbol read from `\:`, which `find-symbol` does not find (3), `#p#.(...)`, `with-standard-io-syntax.23`, `peek-char.20`/`.21` | 28 | `.todo/h77` |
+| 3 | an uninterned symbol is its spelling (`gensym`, `copy-symbol`, `make-symbol`) | 19 | `.todo/156` |
+| 4 | `format`: `~:c` of a control character (3), the digits of `format.e.26` | 4 | `.todo/001` |
+| 5 | docstrings of a variable, `apropos-list`'s keywords, `proclaim` | 12 | `.todo/042` |
+| 6 | an anonymous class (`type-of.8`-`.10`), the element types of two float vectors (`upgraded-array-element-type.8`) | 4 | `.todo/035` |
+| 7 | `print`'s leading newline and trailing space (`print.2`/`.3`) | 2 | `.todo/215` |
+| 8 | singles without an owner, below | 22 | this item |
+
+### The singles
+
+Each is one cause. What is known of it (2027-01-02, SBCL 2.2.9), for whoever takes one:
+
+- `symbol-function.error.4`: `(setf (symbol-function 10) f)` and `(setf (fdefinition 10) f)` are a
+  `simple-error` on the interpreter and ACCEPTED by compiled code; SBCL signals a `type-error`, `SYMBOL`.
+  Both are `%set-symbol-function`.
+- `read-byte.error.5`: `(read-byte t)` and `(read-byte nil)` read standard input; SBCL refuses a designator.
+- `file-length.error.3`: a synonym stream of no file is refused, with an expected type it is of.
+- `values-list.error.4`, and `(apply f 1 2)`: a `simple-error`, `APPLY: last argument must be a list`, pinned
+  as such in ci-spec, `WasmLispCompilerIntegrationTest` and `.kb/error-handling.md`. SBCL: a `type-error`
+  whose datum is the tail.
+- `make-pathname-error-*` (5): `directory` of `(:absolute :up)`, `(:absolute :back)` and of `:wild-inferiors`
+  with `:up` behind it is a `file-error`.
+- `load.17`: `*load-pathname*` and `*load-truename*` hold a string, not a pathname.
+- `defstruct.error.3`/`.4`: `:predicate` beside `(:type ...)` without `:named` must be refused.
+- `get-setf-expansion.1`: the store form should call `#'(setf f)`. `define-compiler-macro.4`: a compiler
+  macro of a `(setf f)` name.
+- `with-hash-table-iterator.9`, `loop-finish.error.1`: `macroexpand` and `macro-function` with the environment
+  do not see the local macro, which is rewritten ahead.
+- `flet.51`, `labels.26`: a local function `(setf t)` or `(setf nil)`.
+- `modules.7`/`.8`: `require` with a pathname or a list of them (it takes a string; a compile splices the file).
+- `random.error.3`: the expected type is `REAL`, which 0 satisfies.
+- `no-extra-symbols-exported-from-common-lisp`: `while` is exported from `cl`.
 
 ## Decided against -- do not read these as gaps
 
-- `(typep (find-class 'foo) 'structure-class)` of a structure is nil (`.kb/clos.md`): 48 rows, all but two
-  of `structures`.
-- A float is a double and `single-float` a subset of its values (`doc/en/reference/data-types.md`):
-  about 100 rows of `numbers`, the trigonometric functions over a `float` prototype most of all.
-- A vector of element type `nil` is no string: about 45 rows, most of what `strings` has left.
-- All that `objects` has left (60 rows on the interpreter, 2027-01-01; `.kb/clos.md`, "Out of scope"):
-  `(type-of #'g)` of a generic is a function, `ensure-generic-function` checks nothing, an initarg
-  nothing declares is accepted, and the smaller ones listed there.
-- What `conditions` has left (2027-01-01; `.kb/error-handling.md`): `condition-27-reader-is-generic`,
-  `make-condition.3`/`.4`, a `type-error` in SBCL too, and on the compile paths `warn.14`.
-- `slot-value` as a first-class function. It is in `CL_MACROS` by design.
-- `compile-file` and `compile-file-pathname`: 24 rows and the 14 of `make-load-form.order`.
-- A package's value is its name's keyword (`.kb/packages.md`): `rename-package.*`, `delete-package.*`, about 20.
-- `deftype` answers nil (documented).
+- `(typep (find-class 'foo) 'structure-class)` of a structure is nil (`.kb/clos.md`): 48 rows of
+  `structures` and three of `types-and-classes`.
+- A float is a double and `single-float` a subset of its values (`doc/en/reference/data-types.md`), and no
+  operation on one traps (`.kb/error-handling.md`): 97 rows of `numbers` and `misc`, and `subtypep.float.2`.
+- A vector of element type `nil` is no string: 48 rows, and `equal.13`/`.14`, `intern.3`, `write-string.2`,
+  `write-line.2`, `with-input-from-string.10`, `length.string.4`, `pprint-logical-block.7`.
+- All that `objects` has left (60 rows on the interpreter; `.kb/clos.md`, "Out of scope"), and the four
+  rows of `types-and-classes` on `standard-generic-function`.
+- What `conditions` has left (3 rows; `.kb/error-handling.md`), and on the compile paths `warn.14`.
+- `compile-file` and `compile-file-pathname`: 23 rows, `load.18`, `eval-when.1`, and the 14 of
+  `make-load-form.order`. `load`'s `:verbose` and `:print` write nothing (`load.5` to `.13`, 7).
+- A package's value is its name's keyword (`.kb/packages.md`): `rename-package.*`, `delete-package.*`,
+  `packagep.1`, `find-symbol.4`, `import.5`, `package-name.13`, `type-of.1`, `types.7c`,
+  `universe-elements-in-at-most-one-disjoint-type`: 27.
+- A pathname is a flat namestring (`.kb/pathnames.md`), with no version and no device: `merge-pathnames.*` 5,
+  `make-pathname.8`/`.11`, `wild-pathname-p.23`-`.25`, `open.error.17`, `pathname-device.7`,
+  `pathname-match-p.4`.
+- The interactive operators (`dribble`, `ed`, `inspect`, `break`, `*break-on-signals*`, `-`): 6.
+- Extensions: `find-all-symbols` and `read-line` take what CL refuses, `equalp` compares two instances of a
+  structure of another type (`find-all-symbols.error.2`, `read-line.error.2`/`.3`, `equalp.36`).
+- A backslash before a character other than `"`, `\`, `n`, `t` and `r` stays in a string literal
+  (`doc/en/reference/data-types.md`): `syntax.sharp-bar.8` to `.10`.
 - `char-upcase` has a case for characters SBCL takes for caseless ones (`.kb/characters-code-points.md`):
   `char-lessp.3`, `char-greaterp.3`, `char-not-lessp.3`, `char-not-greaterp.3`.
 - `fixnum` is 63 bits on wasm, `most-positive-fixnum` 2^30 - 1 there at run time.
 
 ## The compile paths (wasm-GC, JVM)
 
-By a diff of passing NAMES the interpreter passes and the backend does not (2026-12-25): **219 on
-wasm, 201 on the JVM** (2,624 and 2,604 on 2026-12-02). They share the frontend and the `_eval`
+By a diff of passing NAMES the interpreter passes and the backend does not (2027-01-02): **180 on
+wasm, 167 on the JVM** (219 and 201 on 2026-12-25). They share the frontend and the `_eval`
 runtime, so most causes coincide; measure a fix on both.
 
 | cause | wasm | JVM | owner |
 |---|---:|---:|---|
-| `set-syntax-from-char` of a pair of characters | 81 | 81 | `.todo/h77` |
-| `objects`: a definition (27) or a call (2) of a form `eval` computes, two literal `defgeneric`s (2027-01-01) | 31 | 31 | stays out (`doc/en/guides/eval-limitations.md`, `.kb/clos.md`, "Out of scope") |
-| a definition made of data the program computes (`documentation.*` in `environment`) | 20 | 20 | stays out (`.kb/eval-runtime.md`) |
-| an `eval`'d `defgeneric` or `defclass` of a computed name (`complement.9`, `psetf.35`, `rotatef.35`; the `defsetf` and `constantp` rows of this line pass, 2026-12-27) | 3 | 3 | stays out (`doc/en/guides/eval-limitations.md`) |
-| `misc.162`/`.175`/`.176`/`.280`/`.527`/`.530`/`.533`: random `(compile nil lambda)` forms | 7 | 7 | none: find the causes first |
-| `most-positive-fixnum` read at compile time (`case.5`, `incf.9`, `function.17`, ...) | 12 | 0 | decided |
-| `always`/`thereis` beside an accumulation refuses the build | 6 | 6 | `.todo/029` |
-| `user-homedir-pathname` without a `HOME` | 3 | 0 | `.todo/042` |
-| the rest, one to three rows a chapter | 14 | 11 | `.todo/p84` |
+| `set-syntax-from-char` of a pair of characters (74) and 7 other reader rows | 81 | 81 | `.todo/h77` |
+| a definition of a form `eval` computes: `objects` 26, `environment` 18, `complement.9`, `psetf.35`, `rotatef.35` | 47 | 47 | stays out (`doc/en/guides/eval-limitations.md`, `.kb/clos.md`, "Out of scope") |
+| `deftype` in such a form | 12 | 12 | `.todo/035` |
+| `objects`, others: `change-class.error.4`, `make-instance.error.2`, `defgeneric.34`, `defgeneric.error.22`, `setf-class-name.2` | 5 | 5 | `.todo/n66` |
+| `pprint-logical-block.error.*`: a `:prefix` that is no string shows a Java `NullPointerException` on the JVM and TRAPS on wasm; the stream `nil` of `pprint-indent`, `pprint-newline` and `pprint-tab` | 9 | 9 | `.todo/041` |
+| `loop.4.7`/`.4.8`/`.5.error.3`/`.4`: `macroexpand` at run time | 4 | 4 | stays out |
+| `misc.162`/`.176` | 2 | 2 | none: find the causes first |
+| `most-positive-fixnum` at run time (`case.5`, `incf.9`, `function.17`, ...) | 11 | 0 | decided |
+| `print.backquote.random.12`, a random row | 1 | 0 | none |
+| one each: `make-package.error.1` (the compile registers a literal name, so the first call never conflicts), `string.fold.1`, `load-pathname.1`, `load-truename.1`, `warn.14`; `adjust-array.basest.11`/`.string.11` on the JVM; `apply.4`, `misc.253a` and `listen.7` (`listen` refuses a file stream) on wasm | 8 | 7 | `.todo/n66` |
 
 The other way round, `make-symbol.6` and `copy-symbol.4`/`.5` pass compiled and fail on the interpreter:
 `.todo/156`.
 
 **What the driver itself costs**: a refusal without a position is bisected, 6 to 8 compiles of the
-chapter each. No form of `objects` is one any more: the chapter takes 30 s on the JVM and 50 s on wasm
-(2027-01-01). Such a form stands in the call of a user macro (the suite's `report-and-ignore-errors`);
+chapter each. Such a form stands in the call of a user macro (the suite's `report-and-ignore-errors`);
 the same form at the top level, in a `handler-case` or in another package names its line
 (`.kb/source-positions.md`, "Phase 2").
 
@@ -120,7 +154,8 @@ printing operators, which lay no list out at the right margin (three systems dif
 ## Reading caveat
 
 A lost form hides the tests behind it, so a chapter that has one is measured optimistically: on every
-backend the loops over random symbols that do not end (`hash-tables`, `packages`, `printer`).
+backend `packages` (`find-all-symbols.1`, a loop quadratic in the symbols) and `printer`
+(`print.cons.random.2`, `format.logical-block.circle.3`: `*print-circle*`).
 Closing a gap can LOWER a chapter's rate by admitting tests -- that is progress.
 
 `ansi-test/README.md`, "What the numbers are not": the suite tests full ANSI CL, which rontolisp

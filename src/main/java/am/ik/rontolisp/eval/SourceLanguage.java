@@ -811,6 +811,11 @@ public enum SourceLanguage {
 			}
 
 			@Override
+			public boolean loadsClasses() {
+				return loader.javaClassLookup() == null;
+			}
+
+			@Override
 			public boolean exists(String path) {
 				return loader.exists(path);
 			}

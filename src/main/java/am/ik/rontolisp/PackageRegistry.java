@@ -54,7 +54,7 @@ public final class PackageRegistry {
 			LispNames.FORMAT, LispNames.WITH_OPEN_FILE, LispNames.WITH_OPEN_STREAM, LispNames.PROG1, LispNames.DO,
 			LispNames.DO_STAR, LispNames.PROG2, LispNames.PSETQ, LispNames.PSETF, LispNames.TYPECASE, LispNames.ECASE,
 			LispNames.ETYPECASE, LispNames.CTYPECASE, LispNames.CCASE, LispNames.ERROR, LispNames.CERROR,
-			LispNames.TIME, LispNames.LOOP, LispNames.CHECK_TYPE, LispNames.ASSERT, LispNames.DECLARE,
+			LispNames.TIME, LispNames.STEP, LispNames.LOOP, LispNames.CHECK_TYPE, LispNames.ASSERT, LispNames.DECLARE,
 			LispNames.DECLAIM, LispNames.PROCLAIM, LispNames.THE, LispNames.EVAL_WHEN, LispNames.LOCALLY,
 			LispNames.FLET, LispNames.LABELS, LispNames.MULTIPLE_VALUE_BIND, LispNames.MULTIPLE_VALUE_LIST,
 			LispNames.MULTIPLE_VALUE_CALL, LispNames.NTH_VALUE, LispNames.MULTIPLE_VALUE_SETQ,
@@ -546,7 +546,7 @@ public final class PackageRegistry {
 	 */
 	private static final Set<String> CL_EXPORTED_ONLY = Set.of("*BREAK-ON-SIGNALS*", "BREAK", "CALL-METHOD",
 			"CALL-NEXT-METHOD", "DRIBBLE", "ED", "FUNCTION-KEYWORDS", "INSPECT", "LOOP-FINISH", "MAKE-METHOD",
-			"NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "STEP", "T");
+			"NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "T");
 
 	/**
 	 * The 28 car/cdr compositions ({@code caar} .. {@code cddddr}). Resolution recognizes

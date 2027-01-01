@@ -364,7 +364,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
     sight it asked for the same `let` without end.
   - A row that wraps its form's body (`while`, `tagbody`, `block`) leaves the declarations inside the wrapper, where no form
     of a program has one, and `%eval-soft-declarations` looks there. `%eval-scoped-NAME` stands in for the row of `let*`,
-    `locally` and `dolist` where the `let` hook is carried.
+    `locally`, `dolist` and `symbol-macrolet` where the `let` hook is carried.
   - The hooks exist only where data can bind a special: a `defvar` or `declaim` row, or a form of the data that binds
     (`EvalReferences.LET_BINDERS`, `LAMBDA_BINDERS`) an earmuffed name, one the code proclaims or one a `(special ...)` of
     the data names. A form built of its pieces binds the names at their places, `(list 'let (list (list '*x* v)) '(f))` as a

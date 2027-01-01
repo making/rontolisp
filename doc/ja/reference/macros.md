@@ -20,6 +20,7 @@
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | `prog1` と同様だが最初のフォームの全多値を返す |
 | `prog2` | `(prog2 first second body...)` | すべてのフォームを順に評価し、`second` の値を返します |
 | `time` | `(time form)` | `form` を評価し、経過実時間を `*trace-output*` に印字し(`; Elapsed real time: N ms`)、formの値をすべて返します。`N` はインタプリタ/JVMではミリ秒の整数、WASMではミリ秒の浮動小数点です |
+| `step` | `(step form)` | `form` を評価し、そのすべての値を返します。ステッパーはないので、途中で停止しません |
 | [`trace`](macros/trace.md) | `(trace name...)` | 名指した関数 (`f` または `(setf f)`) の呼び出しと返り値を `*trace-output*` に出力します。引数なしの `(trace)` はトレース中の名前を古い順に返します |
 | [`untrace`](macros/untrace.md) | `(untrace name...)` | 名指した関数のトレースを解除します。`(untrace)` はすべて解除します。`t` を返します |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | 並列代入。いずれかの変数に代入する前にすべての右辺が評価されます。nilを返します |

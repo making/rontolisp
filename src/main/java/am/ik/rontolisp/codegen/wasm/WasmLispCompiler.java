@@ -8084,15 +8084,14 @@ public final class WasmLispCompiler implements LispCompiler {
 				? conditionInstance(ClosRegistry.DIVISION_BY_ZERO_CLASS_NAME, closRegistry, layoutAddresses) : null;
 		// What a dispatcher throws for a value that names no function: EH mode only,
 		// where a throw has a tag and a catcher (the entry landing pad at least).
-		WasmRuntimeBuilder.NotFunctionReport notFunctionReport = ehMode ? new WasmRuntimeBuilder.NotFunctionReport(
-				stringTable,
-				this.usesInstances
-						? conditionInstance(ClosRegistry.TYPE_ERROR_CLASS_NAME, closRegistry, layoutAddresses) : null,
-				this.usesInstances
-						? conditionInstance(ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, closRegistry, layoutAddresses)
-						: null,
-				slotIndex(closRegistry, ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, "NAME"), this.identitySlots,
-				this.unreadReports, rawFailures) : null;
+		WasmRuntimeBuilder.NotFunctionReport notFunctionReport = ehMode
+				? new WasmRuntimeBuilder.NotFunctionReport(stringTable,
+						this.usesInstances ? operandTypeErrorShape(closRegistry, layoutAddresses) : null,
+						this.usesInstances ? conditionInstance(ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, closRegistry,
+								layoutAddresses) : null,
+						slotIndex(closRegistry, ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, "NAME"), this.identitySlots,
+						this.unreadReports, rawFailures)
+				: null;
 		// The two reports of a value that names no function, made in one function the
 		// dispatchers and _undefined_function call where that is fewer bytes than each
 		// dispatcher built assembling them: appended in front of the dispatch pages, so

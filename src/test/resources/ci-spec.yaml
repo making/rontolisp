@@ -2189,6 +2189,15 @@ cases:
       (print (funcall #'butlast '(1 2 3 4) 2))
       (print (funcall #'list-length '(a b)))
       (print (handler-case (subst 9 'a '(a) :bad t) (program-error (ci-cst-e) 'program-error)))
+      ;; An element of an association list is a pair or nil, a list one that ends.
+      (print (mapcar (lambda (ci-cst-f)
+                       (handler-case (funcall ci-cst-f '((a . 1) nil :bad (c . 2)))
+                         (type-error (ci-cst-e) (list (type-error-datum ci-cst-e) (type-error-expected-type ci-cst-e)))))
+                     (list (lambda (l) (assoc 'a l)) (lambda (l) (assoc 'c l)) (lambda (l) (assoc 'c l :test #'equal))
+                           (lambda (l) (assoc-if #'null l)) (lambda (l) (assoc-if-not #'symbolp l))
+                           (lambda (l) (rassoc 1 l)) (lambda (l) (rassoc 2 l)) (lambda (l) (rassoc-if #'null l))
+                           (lambda (l) (rassoc-if-not #'numberp l)) (lambda (l) (apply #'assoc (list 'c l)))
+                           (lambda (l) (nreconc (cons 'a 'b) l)) (lambda (l) (get-properties (list* 'a 1 'b 2 'd) l)))))
     expected: |
       (4 1 2 3)
       (3 2)
@@ -2235,6 +2244,7 @@ cases:
       (1 2)
       2
       PROGRAM-ERROR
+      ((A . 1) (:BAD LIST) (:BAD LIST) (:BAD LIST) (:BAD LIST) (A . 1) (:BAD LIST) (:BAD LIST) (:BAD LIST) (:BAD LIST) (B LIST) (D LIST))
   # A COMPUTED :test/:test-not/:key designator is evaluated ONCE, before the scan, in
   # the order the call spells its arguments -- CLHS 3.1.2.1.2.3, which ANSI pins with a
   # side-effecting form per keyword (count.order.1, remove.order.1). A literal
@@ -5426,6 +5436,14 @@ cases:
       (print (if (member :ci-rpkg (package-used-by-list :cl)) t nil))
       (print (if (member :ci-rpkg (list-all-packages)) t nil))
       (print (handler-case (make-package :ci-rpkg) (package-error (c) (package-error-package c))))
+      ;; A name that is taken and a symbol that conflicts are correctable errors:
+      ;; continuing leaves the one in question out.
+      (handler-bind ((package-error #'continue))
+        (print (list (make-package :ci-rpkg) (package-nicknames (make-package :ci-rpkg3 :nicknames '(:ci-rp :ci-rp3) :use nil))
+                     (let ((own (intern "CAR" :ci-rpkg3)))
+                       (list (import '(car cdr) :ci-rpkg3) (eq (find-symbol "CAR" :ci-rpkg3) own)
+                             (eq (find-symbol "CDR" :ci-rpkg3) 'cdr)))
+                     (delete-package :ci-rpkg3))))
       (print (make-package "CI-RSTR" :use :cl :nicknames "CI-RS"))
       (print (package-nicknames "CI-RS"))
       (print (rename-package :ci-rp :ci-rpkg2 :ci-rp2))
@@ -5465,6 +5483,7 @@ cases:
       T
       T
       :CI-RPKG
+      (:CI-RPKG ("CI-RP3") (T T T) T)
       :CI-RSTR
       ("CI-RS")
       :CI-RPKG2
@@ -6612,6 +6631,25 @@ cases:
       (ci-fmt-both "~{~a~*~}" '(1))
       (ci-fmt-both "~:{~a~^-~a~}" '((3) (4 5) nil))
       (ci-fmt-both "~{~a~^ ~a~:[~;!~]~}" '(1 2 t 3))
+      ;; An atom where a list is read is the type error of its car; a count ends the
+      ;; passes ahead of it.
+      (ci-fmt-both "~2{~a~}~0{~a~}" '(x y . z) 'a)
+      (defun ci-fmt-refused (thunk)
+        (handler-case (funcall thunk)
+          (type-error (e) (format nil "~s is no ~s" (type-error-datum e) (type-error-expected-type e)))))
+      (defmacro ci-fmt-both-refused (c arg)
+        `(let ((lit (ci-fmt-refused (lambda () (format nil ,c ,arg))))
+               (run (ci-fmt-refused (lambda () (ci-fmt-apply ,c ,arg)))))
+           (princ (if (equal lit run) lit (list lit run)))
+           (terpri)))
+      (defun ci-fmt-apply (c &rest args) (apply #'format nil c args))
+      (ci-fmt-both-refused "~{~a~}" 'a)
+      (ci-fmt-both-refused "~{~a~^, ~}" '(x y . z))
+      (ci-fmt-both-refused "~1{~a~}" "ab")
+      (ci-fmt-both-refused "~:{~a~}" 'b)
+      (ci-fmt-both-refused "~:{~a~}" '((x) . y))
+      (ci-fmt-both-refused "~:{~a~}" '(5))
+      (ci-fmt-both-refused "~{~{~a~}~}" '((1) 2))
       (princ (ci-fmt-missing "~2@*" 1))
       (terpri)
       (princ (ci-fmt-missing "~@?" "~a"))
@@ -6675,6 +6713,14 @@ cases:
       format: ~* moves outside the argument list
       format: not enough arguments for directive ~a
       1 2!3
+      XY
+      A is no LIST
+      Z is no LIST
+      "ab" is no LIST
+      B is no LIST
+      Y is no LIST
+      5 is no LIST
+      2 is no LIST
       format: ~* moves outside the argument list
       format: not enough arguments for directive ~a
       11x end
@@ -7512,10 +7558,12 @@ cases:
       (print (prog2 1 2 3))
       (print (let ((a 1) (b 2)) (psetq a b b a) (list a b)))
       (print (typecase 42 (string "s") (integer "i") (t "?")))
+      (print (let ((step 3)) (list step '(step 4) (multiple-value-list (step (floor 7 2))))))
     expected: |
       2
       (2 1)
       "i"
+      (3 (STEP 4) (3 1))
   - name: defparameter-defconstant-unconditional
     source: |
       (defparameter *p* 1)
@@ -17200,6 +17248,12 @@ cases:
         (print (length (subst 1 2 a)))
         (print (length (sublis '((2 . 1)) a)))
         (print (integerp (sxhash a)))
+        ; a circular list ends the walk of sxhash too, and equal trees hash alike
+        (let ((ring (list 1 2)) (knot (list 1 2)))
+          (setf (cddr ring) ring (car knot) knot)
+          (print (list (typep (sxhash ring) '(and fixnum unsigned-byte)) (typep (sxhash knot) '(and fixnum unsigned-byte))
+                       (= (sxhash '(1 "a" (b . 2))) (sxhash (list 1 (string #\a) (cons 'b 2))))
+                       (= (sxhash '(1 2)) (sxhash '(2 1))))))
         (print (eq a (subst 9 -1 a)))
         (print (equalp a (mkcons 10000))))
       (print (copy-tree '(1 2 . 3)))
@@ -17209,6 +17263,7 @@ cases:
       10000
       10000
       T
+      (T T T NIL)
       T
       T
       (1 2 . 3)
@@ -19116,6 +19171,17 @@ cases:
         (print (let ((n 1))
                  (defgeneric ci-sm-generic (a &optional b) (:method ((a integer) &optional (b ci-sm-k)) (list a b ci-sm-j)))
                  (ci-sm-generic n))))
+      ;; The name of a constant or of a special variable, one the body declares special
+      ;; included, is refused (CLHS symbol-macrolet), by with-slots as well.
+      (print (mapcar (lambda (form) (handler-case (eval form) (program-error () :refused)))
+                     '((symbol-macrolet ((ci-sm-j 1) (pi 3)) pi)
+                       (symbol-macrolet ((*ci-sm-c* 3)) *ci-sm-c*)
+                       (symbol-macrolet ((ci-sm-k 3)) (declare (special ci-sm-k)) ci-sm-k)
+                       (with-slots ((*ci-sm-c* ci-sm-auto-commit)) *ci-sm-c* 1)
+                       (symbol-macrolet ((ci-sm-k 3)) (let ((*ci-sm-c* ci-sm-k)) *ci-sm-c*)))))
+      (print (list (handler-case (symbol-macrolet ((:ci-sm-k 2)) :ci-sm-k) (program-error () :refused))
+                   (handler-case (symbol-macrolet ((ci-sm-k 2)) (declare (special ci-sm-k)) 3) (program-error () :refused))
+                   (handler-case (with-accessors ((*ci-sm-c* car)) (list 1) *ci-sm-c*) (program-error () :refused))))
     expected: |
       (1 42)
       2
@@ -19128,6 +19194,8 @@ cases:
       (1 5 6 5)
       (5 5 5)
       (1 5 6)
+      (:REFUSED :REFUSED :REFUSED :REFUSED 3)
+      (:REFUSED :REFUSED :REFUSED)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
@@ -19883,7 +19951,9 @@ cases:
       ;; defun and dolist are CL MACROS that rontolisp implements as special forms
       ;; of its own: special-operator-p is nil for them (a caller only ever asks
       ;; "may I apply this name") and macro-function answers for them instead.
-      (print (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)))
+      (print (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)
+                   (handler-case (special-operator-p "IF")
+                     (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))
       (print (list (and (macro-function 'when) t) (and (macro-function 'mfp-mac) t)
                    (and (macro-function 'defun) t) (and (macro-function (intern "WHEN")) t)
                    (macro-function 'car) (macro-function 'if)))
@@ -19914,10 +19984,10 @@ cases:
                 (handler-case (funcall f 1 2) (undefined-function (c) (cell-error-name c))))))
       (print (mapcar #'mfp-fdefinition '("IF" "OR" "WHEN" "MFP-MAC")))
       (print (list (eq (fdefinition 'unless) (symbol-function (intern "UNLESS")))
-                   (fboundp (intern "MFP-NO-SUCH-NAME"))))
+                   (fboundp (intern "MFP-NO-SUCH-NAME")) (fboundp (list 'setf (intern "MFP-NO-SUCH-NAME")))))
     expected: |
       (:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)
-      (T NIL NIL)
+      (T NIL NIL ("IF" SYMBOL))
       (T T T T NIL NIL)
       ((LIST 1) T)
       ((+ 1 2) NIL)
@@ -19928,7 +19998,7 @@ cases:
       (1 2)
       (8 :BIG 5 T)
       (("IF" T T T IF) ("OR" T T T OR) ("WHEN" T T T WHEN) ("MFP-MAC" T T T MFP-MAC))
-      (T NIL)
+      (T NIL NIL)
   # A (setf (macro-function ...)) no top-level form leaves is a write the program runs.
   # The compile paths have expanded every call of its code by then, so this reads the
   # write through macro-function, macroexpand and the calls eval runs. SBCL 2.2.9 agrees
@@ -24037,11 +24107,26 @@ cases:
       (print (itb-countdown 4))
       ;; A prog's tags in a lambda are tags, not variables it captures.
       (print (funcall (lambda () (prog () (go itb-end) itb-done (return 1) itb-end (go itb-done)))))
+      ;; The tags are read off the body as written: what a macro's call expands to is a
+      ;; statement, a symbol or an integer too.
+      (defmacro itb-out () 'itb-out)
+      (defmacro itb-ten () 10)
+      (print (let ((x 0))
+               (tagbody
+                (tagbody (go itb-out) (itb-out) (incf x))
+                (dolist (i '(1 2)) (go itb-out) (itb-out) (incf x i))
+                (macrolet ((itb-here () 'itb-out)) (prog () (go itb-out) (itb-here) (incf x)))
+                itb-out
+                (tagbody (go 10) (itb-ten) (incf x))
+                10)
+               (symbol-macrolet ((itb-out (incf x))) (tagbody (itb-out) (itb-out)))
+               x))
     expected: |
       OK
       3
       (4 3 2 1)
       1
+      2
   - name: catch-throw
     sbcl: 'extension: the rontolisp package'
     source: |
@@ -32033,7 +32118,7 @@ cases:
     source: |
       (defun ci-nf-try (f)
         (handler-case (funcall f 1)
-          (type-error (c) (list :type (princ-to-string c)))
+          (type-error (c) (list :type (princ-to-string c) (type-error-datum c) (type-error-expected-type c)))
           (undefined-function (c) (list :undefined (princ-to-string c)))
           (error (c) :plain)))
       (print (ci-nf-try 3))
@@ -32047,11 +32132,12 @@ cases:
       (print (handler-case (apply (car (list 3)) '(1 2)) (type-error (c) (princ-to-string c))))
       (print (handler-case (apply (car (list nil)) '(1 2)) (undefined-function (c) (princ-to-string c))))
       (print (handler-case (mapcar (car (list 3)) '(1 2)) (type-error (c) (princ-to-string c))))
+      (print (handler-case (every 1 '(a b)) (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
     expected: |
-      (:TYPE "Not a function: 3")
-      (:TYPE "Not a function: \"s\"")
-      (:TYPE "Not a function: (1 2)")
-      (:TYPE "Not a function: #\\a")
+      (:TYPE "Not a function: 3" 3 (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: \"s\"" "s" (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: (1 2)" (1 2) (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: #\\a" #\a (OR FUNCTION SYMBOL))
       (:UNDEFINED "The function NIL is undefined")
       (:UNDEFINED "The function CI-NF-NOSUCH is undefined")
       (:UNDEFINED "The function :CI-NF-KEY is undefined")
@@ -32059,6 +32145,7 @@ cases:
       "Not a function: 3"
       "The function NIL is undefined"
       "Not a function: 3"
+      (1 (OR FUNCTION SYMBOL))
 
   # An undefined-function names its function in the cell-error name slot on every
   # backend and through every computed signal of it -- funcall / apply / mapcar /
@@ -34082,7 +34169,7 @@ cases:
       ;; Pairs the rules do not decide, whose truth is either.
       (print (list (scu '(integer 2 99) '(or (integer 0 1) (integer 100 200))) (scu 'rational '(or integer float))
                    (scu '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol)) (scu '(and) 'number)
-                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 2) 'integer)
+                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 3) '(satisfies oddp))
                    (scu '(rational 5 5) 'integer) (scu '(integer 4611686018427387904) 'bignum)))
     expected: |
       (? 1 ? ? ? ? 1 1 1 ? 0)
@@ -36233,6 +36320,9 @@ cases:
       (print (list (lower-case-p #\a) (upper-case-p #\A)))
       (print (list (lower-case-p #\A) (upper-case-p #\a)))
       (print (list (constantp 5) (constantp 'x) (constantp '(quote y))))
+      ;; an object that is neither a symbol nor a cons evaluates to itself
+      (print (list (constantp (vector 1)) (constantp #p"a") (constantp #'car) (constantp (find-class 'list)) (constantp '(car x))
+                   (mapcar #'constantp (list (make-hash-table) *standard-output* #c(1 2) :k nil 'x '(quote y)))))
       (print (mapcar #'upper-case-p '(#\A #\b)))
       ;; a defconstant's name is constant, a computed designator too (defined after
       ;; the probing defun: alexandria's %reevaluate-constant)
@@ -36247,6 +36337,7 @@ cases:
       (T T)
       (NIL NIL)
       (T NIL T)
+      (T T T T NIL (T T T T T NIL T))
       (T NIL)
       (T T T NIL)
       (:CONSTANT :COMPUTED)
@@ -41107,6 +41198,14 @@ cases:
       (sty ((member :a) (member :a :b)) ((eql :a) (member :a :b)) ((member :a :b) (eql :a)) ((member 1 2) (member 2 1 3))
            ((eql 1) (eql 1)) ((member :a) sty-keys) (sty-keys (member :a :b :c :d))
            ((member :d) sty-keys) (sty-keys (member :a :b)))
+      ;; A type of another kind holds it when it holds each element; a type of finitely many
+      ;; objects is in it when each of them is.
+      (sty ((member 1 2) integer) ((member 1 2) (integer 0 1)) ((member 1 a) (or symbol integer)) ((member 1 a) integer)
+           ((member 1 1/2) rational) ((member 1 1/2) (rational 0 1/2)) ((eql #\a) character) ((eql #\a) standard-char)
+           (sty-keys keyword) ((member a 1) keyword) ((member 1 2) (not symbol)) ((member a 1) (not integer))
+           ((member 1 2) (not (member 3))) ((member) nil) ((member 1) nil) ((eql nil) sequence))
+      (sty (null (member t nil)) (boolean (member t nil)) (boolean (member nil)) ((integer 1 3) (member 1 2 3))
+           ((integer 1 3) (member 1 3)) (bit (member 0 1)) (integer (member 1 2)) (symbol (member a)) (null (or (eql nil) cons)))
       (sty (sty-num number) ((or float integer) sty-num) (rational (or ratio integer))
            ((and integer ratio) number) (fixnum (and integer real)) (fixnum (and integer string)) (fixnum (and)) ((or) integer)
            ((vector t 3) (or array hash-table)) ((not number) (not integer)) ((not integer) (not number))
@@ -41130,6 +41229,8 @@ cases:
       (1 0 1 0 1 1 1 1 1 0 0)
       (1 0 1 0 1 1 0 0 0)
       (1 1 0 1 1 1 1 0 0)
+      (1 0 1 0 1 0 1 1 1 0 1 0 1 1 0 1)
+      (1 1 0 1 0 1 0 0 1)
       (1 1 1 1 1 0 1 1 1 1 0 1 1 1 1 1 0 1)
       (1 1 0 1 1 1 1 1 1 1)
   - name: type-specifier-of-a-declaration-is-no-macro-call
@@ -42315,6 +42416,15 @@ cases:
       (print (eval (list 'eq (list 'code-char 65) #\A)))
       (print (eval (list 'length (vector 1 2))))
       (print (eval '(let ((v #(1 2))) (length v))))
+      ;; The array itself, alone or in a form, where a literal of the program's text
+      ;; makes one at each evaluation.
+      (defmacro ev-same (x) `(eq ,x ',x))
+      (print (mapcar (lambda (v)
+                       (list (eq v (eval v)) (eq v (eval (list 'progn v)))
+                             (eq v (funcall (eval (list 'lambda () v)))) (eval (list 'ev-same v))))
+                     (list (vector 1 (vector 2)) (make-array '(2 2)) (make-array 3 :element-type 'bit)
+                           (make-array 2 :element-type '(unsigned-byte 8))
+                           (make-array 2 :element-type 'double-float))))
     expected: |
       #(1 2)
       #()
@@ -42332,6 +42442,7 @@ cases:
       T
       2
       2
+      ((T T T T) (T T T T) (T T T T) (T T T T) (T T T T))
   - name: eval-cond
     source: |
       (print (eval '(cond ((= 1 2) 10) ((= 1 1) 20) (t 30))))
@@ -44145,6 +44256,9 @@ cases:
       (print (eval '(load-time-value (+ 1 2))))
       (print (eval '(with-compilation-unit (:override t) 1 2)))
       (print (let ((*trace-output* (make-string-output-stream))) (em-values '(time (floor 7 2)))))
+      ;; step answers what its form answers, a top-level form where the step is one
+      (step (defun em-stepped (x) (floor x 2)))
+      (print (append (em-values '(step (em-stepped 7))) (multiple-value-list (step (em-stepped 9)))))
       (print (eval '(do-symbols (s :cl) (return 1))))
       (print (eval '(do-external-symbols (s :cl (quote none)) (return 1))))
       (print (eval '(declaim (optimize) (special em-dv))))
@@ -44336,6 +44450,7 @@ cases:
       3
       2
       (3 1)
+      (3 1 4 1)
       1
       1
       NIL
@@ -47784,6 +47899,13 @@ standalone:
       (el-line (make-sequence '(array bit 1) 3))
       ;; an alias of another type is that type too
       (el-line (list (= 1 (coerce 1 'el-real)) (= 1 (el-coerce 'el-real 1))))
+      ;; a class object is the type of its name
+      (dolist (name '(list vector bit-vector))
+        (let ((class (find-class name)))
+          (el-line (el-same (list (coerce (vector 1 0) class) (el-coerce class '(1 0)) (concatenate class '(1) #(0)) (el-join class '(1) #(0))
+                                  (map class #'identity '(1 0)) (el-map class #'identity '(1 0)) (merge class (list 1) (list 0) (constantly nil))
+                                  (el-merge class (list 1) (list 0)) (replace (make-sequence class 2 :initial-element 0) '(1))
+                                  (replace (el-make class 2) '(1 0)))))))
       ;; make-array, typep and subtypep read the element type alike, whether the type is
       ;; literal or computed
       (defun el-array (element) (make-array 2 :element-type element))
@@ -47829,6 +47951,9 @@ standalone:
       (3 (EQL 2))
       (#*000 BIT)
       (T T)
+      (1 0)
+      (#(1 0) T)
+      (#*10 BIT)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)
       ((UNSIGNED-BYTE 8) T T T NIL NIL T NIL NIL NIL T)
@@ -49625,6 +49750,14 @@ standalone:
       (export 'ci-chk-l1 "CI-CHK-U")
       (use-package "CI-CHK-U")
       (unuse-package "CI-CHK-U")
+      (flet ((correctable (thunk)
+               (block nil
+                 (handler-bind ((package-error
+                                 (lambda (c) (return (and (remove 'abort (compute-restarts c) :key #'restart-name) t)))))
+                   (funcall thunk)))))
+        (print (list (correctable (lambda () (make-package "CI-CHK-U")))
+                     (correctable (lambda () (make-package "CI-CHK-V" :nicknames '("CI-CHK-U"))))
+                     (correctable (lambda () (intern "CAR" "CI-CHK-T1") (import 'car "CI-CHK-T1"))))))
       (print (mapcar (lambda (n) (multiple-value-list (find-symbol n "CI-CHK-U")))
                      '("CI-CHK-L1" "CI-CHK-L2" "CI-CHK-L3" "CAR")))
     stdout: |
@@ -49654,6 +49787,7 @@ standalone:
       (T T T T T T T T)
       T
       (:PERR :PERR)
+      (T T T)
       ((CI-CHK-L1 :EXTERNAL) (CI-CHK-L2 :INTERNAL) (CI-CHK-L3 :INTERNAL) (CAR :INHERITED))
   - name: with-package-iterator-agrees-with-find-symbol-and-refuses-bad-types
     source: |

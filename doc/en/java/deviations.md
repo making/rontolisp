@@ -1674,17 +1674,23 @@ and a week date (`setWeekDate`) before the year 1. In any calendar `getWeekYear`
 `getWeeksInWeekYear` of a date before the year 1 are refused the same way: a JDK's week
 years there follow no rule found.
 
-**A `SimpleDateFormat` writes and reads the names of UTC and GMT alone.** The letter `z`
-writes `UTC`, `GMT`, their names in full and the offset an id states (`GMT+09:00`,
-`Etc/GMT+5`); of a zone of another id -- a region such as `America/Los_Angeles`, a
-`SimpleTimeZone` of a name of its own -- it is refused with an
-`UnsupportedOperationException`, where a JDK writes `PDT` or `GMT-07:00`. The letters `Z`
-and `X` write every zone's offset. A text is read where it is `GMT` with or without an
-offset, an offset, `UTC`, or one of the two names in full; a region's name (`PST`, `Japan
-Standard Time`, the British `Greenwich Mean Time` of London) is not read, and the reading
-fails as for any other text. A JDK looks for a name among the names of its default zone
-before the others (`UTC` is then read as `Etc/UTC` where that is the default zone); here
-the default zone is not looked at.
+**A `SimpleDateFormat` writes the name of a region (`z`) where the program's own source
+gives the pattern.** `PDT`, `Pacific Daylight Time` and the `GMT-07:00` of a
+`SimpleTimeZone` of a name of its own are written as a JDK writes them in a program whose
+own source gives a pattern naming `z`, a style naming it or a pattern computed where the
+program runs (a `MessageFormat`'s too), or that holds the names for another class (the `z`
+of a `DateTimeFormatter`, the `%tZ` of a `Calendar`): the names are 11 KB of a module. In a
+program where only a library it uses gives such a pattern, as Spring and Jackson do to read
+RFC 1123's dates, `z` writes `UTC`, `GMT`, their names in full and the offset an id states
+(`GMT+09:00`, `Etc/GMT+5`), and is refused with an `UnsupportedOperationException` for any
+other zone. The letters `Z` and `X` write every zone's offset.
+
+**A `SimpleDateFormat` reads the names of UTC and GMT alone.** A text is read where it is
+`GMT` with or without an offset, an offset, `UTC`, or one of the two names in full; a
+region's name (`PST`, `Japan Standard Time`, the British `Greenwich Mean Time` of London) is
+not read, and the reading fails as for any other text. A JDK looks for a name among the
+names of its default zone before the others (`UTC` is then read as `Etc/UTC` where that is
+the default zone); here the default zone is not looked at.
 
 **A `SimpleDateFormat`'s numbers are its own.** They are written and read as the format's
 number format does as it is made (an integer format of no grouping, digits of any script

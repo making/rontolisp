@@ -7074,11 +7074,18 @@ class LispEvaluatorTest {
 				  (dotimes (i 100000) (setq a (cons i a)) (setq b (cons i b)))
 				  (equalp a b))
 				""").print()).isEqualTo("T");
-		// sxhash iterates the spine but keeps the exact value the recursive shape
-		// computed (the fold is mod-additive, so it can be taken per step).
-		assertThat(eval("(sxhash '(1 2 3))").print()).isEqualTo("77483");
-		assertThat(eval("(sxhash '(1 2 . 3))").print()).isEqualTo("96");
-		assertThat(eval("(sxhash '(1 2 (3 4) 5))").print()).isEqualTo("2480479");
+		// sxhash gives its walk up after a number of steps, so it ends over circular
+		// structure, and equal trees are walked alike.
+		assertThat(
+				eval("""
+						(let ((ring (list 1 2)) (knot (list 1 2)))
+						  (setf (cddr ring) ring (car knot) knot)
+						  (list (typep (sxhash ring) '(and fixnum unsigned-byte)) (typep (sxhash knot) '(and fixnum unsigned-byte))
+						        (= (sxhash '(1 "a" (b . 2))) (sxhash (list 1 (string #\\a) (cons 'b 2))))
+						        (= (sxhash '(1 2)) (sxhash '(2 1)))))
+						""")
+					.print())
+			.isEqualTo("(T T T NIL)");
 		// The dotted tail is attached as-is, the way the recursive cons returned it.
 		assertThat(eval("(copy-tree '(1 2 . 3))").print()).isEqualTo("(1 2 . 3)");
 		assertThat(eval("(copy-tree nil)").print()).isEqualTo("NIL");
@@ -8777,8 +8784,8 @@ class LispEvaluatorTest {
 				+ " (and (macro-function (intern \"WHEN\")) t) (macro-function 'car) (macro-function 'if))")
 			.print()).isEqualTo("(NIL T T NIL NIL)");
 		// A symbol of the name is asked, not the name.
-		assertThat(eval("(mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| \"IF\" nil))").print())
-			.isEqualTo("(T NIL NIL NIL NIL NIL NIL)");
+		assertThat(eval("(mapcar #'special-operator-p (list 'if :if '#:if '|IF LET| '|if| nil))").print())
+			.isEqualTo("(T NIL NIL NIL NIL NIL)");
 		// while is rontolisp's OWN extension, not a CL name, so macro-function answers
 		// nil for it like it does for a special operator: a code walker asking whether a
 		// library's same-named symbol is a macro to expand must get no (iterate's
@@ -22241,10 +22248,15 @@ class LispEvaluatorTest {
 				      (typep 1.5 (find-class 'real))
 				      (typep '(1) (find-class 'list))
 				      (subtypep 'vector (find-class 'array))
-				      (subtypep (find-class 'vector) 'array))
+				      (subtypep (find-class 'vector) 'array)
+				      (make-sequence (find-class 'list) 2 :initial-element 0)
+				      (coerce '(1 2) (find-class 'vector))
+				      (concatenate (find-class 'bit-vector) '(1) #*01)
+				      (map (find-class 'vector) #'1+ '(1 2))
+				      (merge (find-class 'list) (list 1 3) (list 2) #'<))
 				""").print())
 			.isEqualTo("((ARRAY VECTOR BIT-VECTOR NUMBER REAL RATIONAL SEQUENCE LIST STRUCTURE-OBJECT BUILT-IN-CLASS)"
-					+ " T T NIL T T T T T)");
+					+ " T T NIL T T T T T (0 0) #(1 2) #*101 #(2 3) (1 2 3))");
 	}
 
 	@Test
