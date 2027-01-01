@@ -473,7 +473,7 @@ the executable's directory.
 - **Derived forms** (tier 4, `eval/DeployForms`, pinned by `AsdfProgramOpE2eTest`): rontolisp arms of
   `command-line-arguments` and `envvar`; `runtime-directory` from argv0 only when it names a file; the
   dump's entry-point closure becomes `(call-dumped-entry ENTRY *build-time* *source-checksum*
-  *data-location*)`.
+  *data-location*)`; the text of the foreign libraries' `:deploy` hook is `#+cffi` as the hook is.
 - **Replacement `.asd`** (tier 2, `deploy-rontolisp.asd`): no cffi on a `.wasm` (refuses `ffi:`).
 - `register-immutable-system`/`register-preloaded-system` are recorded only; a restart's `&optional`
   default is pinned by ci-spec `restart-system`.

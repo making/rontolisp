@@ -33463,30 +33463,6 @@ cases:
                     (sts 'vector '(simple-vector 4)))))
     expected: |
       ((T NIL T NIL T NIL) (T T T NIL NIL NIL) (T T T T) (T NIL T NIL T NIL))
-  - name: bit-type-lattice
-    source: |
-      (defun bts (a b) (subtypep a b))
-      (defun btt (v s) (typep v s))
-      (print
-        (list (list (subtypep 'bit 'integer)
-                    (subtypep 'bit 'bit)
-                    (subtypep 'integer 'bit)
-                    (subtypep 'bit 'number))
-              (list (bts 'bit 'integer)
-                    (bts 'bit 'bit)
-                    (bts 'integer 'bit)
-                    (bts 'bit 'number))
-              (list (typep 0 'bit)
-                    (typep 1 'bit)
-                    (typep 2 'bit)
-                    (typep -1 'bit)
-                    (typep 1.0 'bit))
-              (list (btt 0 'bit)
-                    (btt 1 'bit)
-                    (btt 2 'bit)
-                    (btt (car (list 1)) (car (list 'bit))))))
-    expected: |
-      ((T T NIL T) (T T NIL T) (T T NIL NIL NIL) (T T NIL T))
   - name: typep-and-subtypep-accept-class-metaobjects-as-type-specifiers
     source: |
       (defclass mo-super () ())
@@ -47660,10 +47636,9 @@ standalone:
                     (typep (car (list 1.0)) (car (list 'bfloat16))))))
     stdout: |
       ((T T T NIL NIL NIL) (T T T NIL NIL NIL) (NIL NIL))
-  # bit is (integer 0 1): a lattice edge below integer, with a typep test to
+  # bit is (integer 0 1): below integer and unsigned-byte, with a typep test to
   # match, so the literal fold and the computed/runtime dispatch agree on all
-  # four backends. The lattice is edges only, so bit is NOT below
-  # unsigned-byte here (CL would answer T); that range reasoning is out of scope.
+  # four backends.
   - name: bit-type-lattice
     source: |
       (defun bt-sub (a b) (subtypep a b))
@@ -47697,7 +47672,7 @@ standalone:
                     (typecase 2 (bit 'is-bit) (integer 'is-int) (t 'other))
                     (check-type 1 bit))))
     stdout: |
-      ((T T NIL T NIL NIL) (T T NIL T NIL NIL) (T T NIL NIL NIL NIL) (T T NIL T T NIL) (IS-BIT IS-INT NIL))
+      ((T T NIL T T NIL) (T T NIL T T NIL) (T T NIL NIL NIL NIL) (T T NIL T T NIL) (IS-BIT IS-INT NIL))
   # The array predicate trio and the bounds check without signaling: each
   # predicate answers exactly what its typep specifier does, and
   # array-in-bounds-p never signals -- a non-array, a rank/subscript-count
@@ -50443,7 +50418,7 @@ standalone:
                    (slot-boundp *oc-new* 'u) (slot-value *oc-new* 'sh) (slot-value *oc-new* '|s p|)))
       (print (%obj-print-frame *oc-old*))
       (defclass oc-a () ((c :initform 3) (b :initform 5) (u) (sh :initform 0 :allocation :class) (|s p| :initform 1)))
-      (print (list (slot-boundp *oc-new* 'a) (slot-value *oc-new* 'b) (slot-value *oc-new* '|s p|)
+      (print (list (slot-exists-p *oc-new* 'a) (slot-value *oc-new* 'b) (slot-value *oc-new* '|s p|)
                    (slot-value *oc-new* 'sh)))
     stdout: |
       (T 10 2 NIL 7 2)

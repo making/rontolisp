@@ -61706,6 +61706,7 @@ public final class LispMacroExpander {
 			      %st-e
 			      (let ((%st-p (cond ((eq %st-e 'standard-char) 'character)
 			                         ((eq %st-e 'short-float) t)
+			                         ((cdr (assoc %st-e %subtypep-deftypes% #+subtypep-compounds :test #+subtypep-compounds #'equal)))
 			                         (t (%subtypep-plain %st-e)))))
 			        (if (eq %st-p %st-e) t (%subtypep-element %st-p)))))
 			#+subtypep-arrays

@@ -48,3 +48,6 @@ Both want the same thing, an expander the running program can call.
 - A computed list that is no specifier, `(list 'integer 'a)`, signals on the interpreter and is read as far as it
   goes by a compiled program (CLHS leaves it undefined; `doc/en/reference/macros/typep.md`).
 - `ignore`, `inline`, `notinline` and `optimize` have no effect: a compiler feature, not this item.
+
+An array type whose element is a class object: `(subtypep (list 'vector (find-class 'character)) '(vector character))` is
+`T T` in SBCL and compiled, `NIL T` on the interpreter (2027-01-01).
