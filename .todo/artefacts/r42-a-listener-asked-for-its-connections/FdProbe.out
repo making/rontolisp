@@ -1,0 +1,10 @@
+9 ServerSocket descriptors 8 -> 8
+9 L descriptors 8 -> 8
+10 linger0=false peer reads -1
+10 linger0=true peer reads java.net.SocketException: Connection reset
+11 tls quiet java.net.SocketTimeoutException: Accept timed out
+11 tls accepted without a handshake, us 681
+11 tls closed, us 1267
+11 peer reads -1
+12 get java.net.SocketException: Socket is closed
+12 set java.net.SocketException: Socket is closed

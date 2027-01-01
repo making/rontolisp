@@ -794,13 +794,16 @@ Limitations of the shim (deliberate -- rontolisp's socket model is lite):
   `usocket:timeout-error` inside `usocket:with-mapped-conditions`; the getter
   reads the set seconds back. Every
   other option signals rather than being silently ignored.
-- **`wait-for-input` is a `listen`-based poll**: `listen` is polled every
-  10 ms until data arrives or `:timeout` elapses (`:ready-only` works). The
-  wait is real on every backend with sockets: `listen` asks the kernel receive
-  buffer on the interpreter, the JVM and in a native executable, and the host
-  on the WASM component. A socket at end of file is not reported ready
-  (`listen` answers `nil` there). Open stream sockets only (a listener or a
-  closed socket in the list signals), and wait-list objects do not exist.
+- **`wait-for-input` is a poll**: every 10 ms it asks each socket, until one is
+  ready or `:timeout` elapses (`:ready-only` works). A connected socket is ready
+  once data has arrived, a listener once a connection can be accepted, which the
+  next `socket-accept` answers at once; while another thread waits in an accept
+  of the listener, the next connection is that accept's and the listener is not
+  ready. The wait is real on every backend with sockets: the kernel is asked on
+  the interpreter, the JVM and in a native executable, and the host on the WASM
+  component. A socket at end of file is not reported ready (`listen` answers
+  `nil` there). A closed socket in the list signals, and wait-list objects do
+  not exist.
 - **`socket-server` serves TCP**
   ([reference](../reference/functions/usocket-socket-server.md)), in threads of its
   own on the interpreter and the JVM. A WASM component and a native executable run one

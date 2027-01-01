@@ -215,6 +215,15 @@ final class JvmTcpCompiler {
 								JvmSocketRuntimeBuilder.TCP_OPTION_METHOD, JvmSocketRuntimeBuilder.TCP_OPTION_DESC),
 						member);
 			}
+			case LispNames.TCP_PENDING_INTERNAL -> {
+				// (%tcp-pending x): _tcpPending, emitted where the program names it.
+				requireArgs(member, args, 1, 1);
+				compileStreamArg(args.get(1), ctx, className);
+				invoke(ctx,
+						ctx.tcpConnectHelper == null ? null : ctx.cp.methodRef(ctx.cp.classEntry(className),
+								JvmSocketRuntimeBuilder.TCP_PENDING_METHOD, JvmSocketRuntimeBuilder.TCP_PENDING_DESC),
+						member);
+			}
 			default -> throw new UnsupportedOperationException("Unknown tcp built-in: " + member);
 		}
 	}

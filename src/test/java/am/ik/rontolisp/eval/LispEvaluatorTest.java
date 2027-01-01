@@ -13598,6 +13598,8 @@ class LispEvaluatorTest {
 		// twins are the JVM's, the component's and NativeTcpTest's.
 		assertThat(printedLines(am.ik.rontolisp.UsocketWaitFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.EXPECTED);
+		assertThat(printedLines(am.ik.rontolisp.UsocketWaitFixture.THREADS_PROGRAM))
+			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.THREADS_EXPECTED);
 	}
 
 	@SocketTest

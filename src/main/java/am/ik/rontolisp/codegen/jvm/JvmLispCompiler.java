@@ -449,6 +449,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	private boolean needsSocketRuntime;
 
 	/**
+	 * Whether the program carries {@code runtime.RontoListeners}: it asks a listener
+	 * whether a connection has come ({@code rontolisp::%tcp-pending}), and accepts from
+	 * it through the same class.
+	 */
+	private boolean needsListenerRuntime;
+
+	/**
 	 * Whether the positioned character file streams ({@code RontoCharFileReader} /
 	 * {@code RontoCharFileWriter}) go beside the output: a program that names
 	 * {@code file-position} and can open a character file stream.
@@ -1295,6 +1302,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		}
 		if (this.needsSocketRuntime) {
 			files.putAll(JvmRuntimeClassFiles.read(JvmSocketRuntimeBuilder.RUNTIME_CLASS_FILES));
+		}
+		if (this.needsListenerRuntime) {
+			files.putAll(JvmRuntimeClassFiles.read(JvmSocketRuntimeBuilder.LISTENERS_RUNTIME_CLASS_FILES));
 		}
 		if (this.needsHandleRuntime) {
 			files.putAll(JvmExportRuntimeBuilder.runtimeClassFiles());
@@ -2532,7 +2542,8 @@ public final class JvmLispCompiler implements LispCompiler {
 				|| programUsesSymbol(program, LispNames.TCP_SOCKET_INTERNAL_QUALIFIED)
 				|| programUsesSymbol(program, LispNames.TCP_CONNECT_SOCKET_INTERNAL_QUALIFIED)
 				|| programUsesSymbol(program, LispNames.TCP_SHUTDOWN_INTERNAL_QUALIFIED)
-				|| programUsesSymbol(program, LispNames.TCP_OPTION_INTERNAL_QUALIFIED);
+				|| programUsesSymbol(program, LispNames.TCP_OPTION_INTERNAL_QUALIFIED)
+				|| programUsesSymbol(program, LispNames.TCP_PENDING_INTERNAL_QUALIFIED);
 		// An output file the program never closes, and a socket's output buffer, are
 		// flushed on every way out of the program, as C's exit flushes stdio. Gated on
 		// the program naming one of the two file-stream producers (the program is not
@@ -5352,13 +5363,14 @@ public final class JvmLispCompiler implements LispCompiler {
 				|| (LispMacroExpander.declaresMvSpill(program) && (programUsesSymbol(program, LispNames.READ_LINE)
 						|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program))));
 		this.needsSocketRuntime = usesSockets;
+		this.needsListenerRuntime = programUsesSymbol(program, LispNames.TCP_PENDING_INTERNAL_QUALIFIED);
 		// _peekChar's socket arm, where a peek can be compiled or run.
 		final boolean usesPeekChars = usesSockets && (programUsesSymbol(program, LispNames.PEEK_CHAR)
 				|| programUsesSymbol(program, LispNames.PEEK_CHAR_INTERNAL)
 				|| LispMacroExpander.runsFormsAtRunTime(SymbolCensus.of(program)));
-		final JvmSocketRuntimeBuilder.@Nullable SocketRuntime socketRuntime = usesSockets
-				? JvmSocketRuntimeBuilder.build(cp, thisClass, stringClass, longClass, longValueOf, longValue,
-						stringLengthForIo, stringSubstring, stringConcat, usesArrays, usesReadLinePairs, usesPeekChars)
+		final JvmSocketRuntimeBuilder.@Nullable SocketRuntime socketRuntime = usesSockets ? JvmSocketRuntimeBuilder
+			.build(cp, thisClass, stringClass, longClass, longValueOf, longValue, stringLengthForIo, stringSubstring,
+					stringConcat, usesArrays, usesReadLinePairs, usesPeekChars, this.needsListenerRuntime)
 				: null;
 		// _freshLine, and the line start every character write owes it, exist only where
 		// a stream can be asked, read off forms some of whose expansions are built after
