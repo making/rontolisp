@@ -9,9 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispVal;
@@ -58,6 +61,8 @@ class ClojureNativeLoweringE2eTest {
 
 	private static final long TIMEOUT_SECONDS = 300;
 
+	private static final Pattern EXPANDER_NAME = Pattern.compile("(__[a-z]+)[0-9]+");
+
 	@TempDir
 	static Path workDir;
 
@@ -70,8 +75,8 @@ class ClojureNativeLoweringE2eTest {
 		List<DynamicTest> tests = new ArrayList<>();
 		for (ClojureLoweringCorpus.Program program : ClojureLoweringCorpus.programs(workDir)) {
 			tests.add(dynamicTest(program.name(), () -> {
-				List<String> jvm = dumpOnThisJvm(program).lines().toList();
-				List<String> image = dumpWithBinary(bin, program).lines().toList();
+				List<String> jvm = renumbered(dumpOnThisJvm(program));
+				List<String> image = renumbered(dumpWithBinary(bin, program));
 				assertThat(jvm).as("%s: the JVM's dump", program.name()).isNotEmpty();
 				int differs = firstDifference(jvm, image);
 				assertThat(differs)
@@ -109,11 +114,11 @@ class ClojureNativeLoweringE2eTest {
 				continue;
 			}
 			tests.add(dynamicTest(program.name() + " (no JDK)", () -> {
-				List<String> jvm = dumpOnThisJvm(program).lines().toList();
+				List<String> jvm = renumbered(dumpOnThisJvm(program));
 				NoJdkDump image = dumpWithBinaryWithoutJdk(bin, program);
 				assertThat(image.errors()).as("%s: the binary warned it found no JDK", program.name())
 					.contains("no JDK found");
-				List<String> lines = image.output().lines().toList();
+				List<String> lines = renumbered(image.output());
 				assertThat(jvm).as("%s: the JVM's dump", program.name()).isNotEmpty();
 				int differs = firstDifference(jvm, lines);
 				assertThat(differs)
@@ -379,6 +384,19 @@ class ClojureNativeLoweringE2eTest {
 		}
 		arguments.add("--dump-ir");
 		return arguments;
+	}
+
+	/**
+	 * A dump's lines, the names the macro expander numbers ({@code __mv12_0}) numbered in
+	 * the order they appear: the expander counts for its whole process, and this one may
+	 * have compiled other tests' programs first.
+	 */
+	private static List<String> renumbered(String dump) {
+		Map<String, Integer> numbers = new HashMap<>();
+		return dump.lines()
+			.map(line -> EXPANDER_NAME.matcher(line)
+				.replaceAll(name -> name.group(1) + numbers.computeIfAbsent(name.group(), key -> numbers.size())))
+			.toList();
 	}
 
 	/** The index of the first line the two dumps differ at, or -1 when they are equal. */
