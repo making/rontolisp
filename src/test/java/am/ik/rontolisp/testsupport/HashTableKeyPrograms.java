@@ -7,7 +7,9 @@ package am.ik.rontolisp.testsupport;
  * every reader ({@code maphash}, {@code with-hash-table-iterator},
  * {@code loop ... being the hash-keys}), across a rehash, after a {@code remhash} and a
  * {@code clrhash}; and re-storing under a key the table already has keeps the first key
- * object, under every test. The answers are SBCL's.
+ * object, under every test. The answers are SBCL's. And which keys a table
+ * {@code rontolisp:plist-hash-table} or {@code alist-hash-table} makes holds as one,
+ * under each test a call writes.
  */
 public final class HashTableKeyPrograms {
 
@@ -51,6 +53,23 @@ public final class HashTableKeyPrograms {
 			  (setf (gethash a h) 1)
 			  (setf (gethash b h) 2)
 			  (maphash (lambda (k v) (print (list (eq k a) (eq k b) v))) h))
+			(let* ((a (list 1 "x")) (b (list 1 "x"))
+			       (plist (list a 1 b 2 "ab" 3 "AB" 4 2 5 2.0 6 'k 7))
+			       (alist (rontolisp:plist-alist plist)))
+			  (dolist (h (list (rontolisp:plist-hash-table plist)
+			                   (rontolisp:plist-hash-table plist :test 'eq)
+			                   (rontolisp:plist-hash-table plist :test #'eql)
+			                   (rontolisp:plist-hash-table plist :size 9 :test 'equal)
+			                   (rontolisp:plist-hash-table plist :test #'equalp)
+			                   (rontolisp:alist-hash-table alist)
+			                   (rontolisp:alist-hash-table alist :test #'eq)
+			                   (rontolisp:alist-hash-table alist :test 'eql)
+			                   (rontolisp:alist-hash-table alist :test #'equal)
+			                   (rontolisp:alist-hash-table alist :test 'equalp)))
+			    (print (list (hash-table-test h) (hash-table-count h)
+			                 (mapcar (lambda (key) (nth-value 1 (gethash key h)))
+			                         (list a b (list 1 "x") (list 1 "X") (copy-seq "ab") (copy-seq "Ab") 2 2.0))
+			                 (gethash 'k h)))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
@@ -62,6 +81,16 @@ public final class HashTableKeyPrograms {
 			("(\\"HeLLo\\" 7)" "(#\\\\b 6)" "((\\"ab\\" #\\\\c) 4)" "(0.5 3)" "(2.0 2)")
 			("(\\"aBc\\" 8)")
 			(20 190 T)
-			(T NIL 2)""";
+			(T NIL 2)
+			(EQL 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQ 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQL 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQUAL 6 (T T T NIL T NIL T T) 7)
+			(EQUALP 4 (T T T T T T T T) 7)
+			(EQL 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQ 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQL 7 (T T NIL NIL NIL NIL T T) 7)
+			(EQUAL 6 (T T T NIL T NIL T T) 7)
+			(EQUALP 4 (T T T T T T T T) 7)""";
 
 }
