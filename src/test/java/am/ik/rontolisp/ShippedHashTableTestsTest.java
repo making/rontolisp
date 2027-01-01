@@ -25,18 +25,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * closure and instance of the module carries the identity-hash field
  * ({@code .kb/hash-tables.md}). A library table keyed by numbers, characters or symbols
  * is the same table under {@code equal}, which opens nothing, so the choice is written at
- * the site: {@code :test 'equal} unless the table keys aggregates by identity.
+ * the site: {@code :test 'equal} unless the table keys aggregates by identity. A call of
+ * {@code rontolisp:plist-hash-table} or {@code alist-hash-table} makes such a table too.
  *
  * <p>
- * The scan is textual: a lowercase {@code (make-hash-table ...)} form outside a comment
- * line, in the {@code .lisp} resources and in the Lisp the Java sources hold as text.
+ * The scan is textual: a lowercase {@code (make-hash-table ...)} form or call of those
+ * two outside a comment line, in the {@code .lisp} resources and in the Lisp the Java
+ * sources hold as text.
  */
 class ShippedHashTableTestsTest {
 
 	private static final List<Path> ROOTS = List.of(Path.of("src", "main", "resources"),
 			Path.of("src", "main", "java"));
 
-	private static final Pattern MAKE = Pattern.compile("\\(make-hash-table(?=[\\s)])");
+	private static final Pattern MAKE = Pattern
+		.compile("\\((?:make-hash-table|rontolisp:[ap]list-hash-table)(?=[\\s)\\\\])");
 
 	/** Files whose table without a test is the spelling of the source they mirror. */
 	private static final Map<String, String> EXEMPT = Map.of("Uax15Tables.java",

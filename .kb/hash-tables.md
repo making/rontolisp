@@ -16,9 +16,10 @@ A site with none therefore opens the identity gate exactly as a literal `'eql` d
 to the same bytes). An unknown `:test`, `nil` included, places as `equal`; the leftmost of a repeated
 `:test` wins.
 
-- **Shipped Lisp names its test** (`ShippedHashTableTestsTest`): a table with none in a spliced
-  library opens the identity gate of every program that uses the library. `:test 'equal` unless the
-  table keys aggregates by identity -- numbers, characters and symbols are the same keys under both.
+- **Shipped Lisp names its test** (`ShippedHashTableTestsTest`, a call of `plist-hash-table` or
+  `alist-hash-table` included): a table with none in a spliced library opens the identity gate of
+  every program that uses the library. `:test 'equal` unless the table keys aggregates by
+  identity -- numbers, characters and symbols are the same keys under both.
   `Uax15Tables` is exempt: it rebuilds uax-15's tables as that library spells them.
 - **Cost of the gate, measured 2026-12-04** (same program, `:test 'equal` against none): the hash
   benchmark 9,194 -> 9,428 B on P1 and 20,011 -> 20,570 B on the JVM; a program carrying the reader
@@ -39,7 +40,7 @@ to the same bytes). An unknown `:test`, `nil` included, places as `equal`; the l
 **A computed `:test`** is decided at run time from its VALUE: a symbol by name, a function by being
 the very object `#'eq`/`#'eql`/`#'equal`/`#'equalp` answers (identity; `equalp` is a prelude closure
 with no name); anything else places as `equal`. Alexandria's `plist-hash-table`/`copy-hash-table`
-always pass it computed.
+always pass it computed, and so do the prelude's `plist-hash-table`/`alist-hash-table` (next).
 - interpreter: `Environment.hashTableTestName`.
 - JVM/WASM: `LispMacroExpander.lowerComputedTestMakeHashTable` rewrites the site to
   `(%make-hash-table-by-test test)`, a prelude helper whose arms write each test LITERALLY -- so the
@@ -57,6 +58,35 @@ always pass it computed.
   81,666 -> 89,048 B on the JVM for a small program (2026-12-04), which is why no wider condition
   selects it. Residual: a name no gate sees (`(funcall (read))` with no `eval` beside a hash
   operator) reaches the wrapper alone and makes an `equal` table.
+- **A call of `rontolisp:plist-hash-table` or `alist-hash-table` that writes its test, or none, holds
+  that test's run time alone** (`LiteralTestTables`, at the start of `LispPreludeLibrary.process`): it
+  goes to a prelude function of the one test (`rontolisp::%plist-hash-table-equal`), made of the source
+  of the one that takes its test. All the calls of a program or none: where a computed argument,
+  `#'plist-hash-table`, a computed `:test` of another form, a form read at run time or a string that
+  spells the name of one keeps the helper, the function would only join it. The two transport heads
+  (`%http-reactor-envelope`, `%host-fetch-request`) make their `equal` table themselves: they are in
+  programs that keep the helper too, where `:test 'equal` at a call of the prelude's was 9-30 B.
+  Raw / gzip -9 at `size`, 2027-01-02:
+
+  | Program | before | after |
+  |---|---|---|
+  | httpbin's Worker | 67,953 / 34,705 | 63,648 / 32,549 |
+  | httpbin-clack's, with `eql` tables of its own | 141,576 / 79,768 | 139,547 / 78,743 |
+  | hello-clack's | 136,337 / 76,948 | 133,294 / 75,566 |
+  | httpbin-ningle's | 459,146 / 237,162 | 459,144 / 237,150 |
+  | `examples/java/http/Server.java`'s | 88,879 / 48,643 | 84,616 / 47,106 |
+  | hello-mvcfn's, at `closed` | 114,924 / 64,005 | 110,608 / 61,393 |
+  | hello-mvcfn's under `-Pspring`, at `closed` | 410,461 / 281,809 | 408,715 / 281,390 |
+  | rest-controller's, at `closed` | 1,125,453 / 695,037 | 1,123,268 / 693,637 |
+  | spring-boot-webmvc's, at `closed` | 2,469,656 / 1,567,519 | 2,467,600 / 1,566,181 |
+  | `examples/net/httpbin.lisp`, component | 100,585 / 43,782 | 90,515 / 40,989 |
+  | `examples/clojure/collections.clj` | 115,315 / 60,899 | 111,008 / 58,586 |
+  | `examples/clojure/demo.clj` | 65,045 / 24,681 | 53,050 / 19,641 |
+  | `examples/clojure/collections.clj`, jar | 749,007 / 253,117 | 739,764 / 250,368 |
+
+  A program's own function of the shape is a computed test, alexandria's two among them. The same done
+  to those: 11,895 / 6,953 -> 7,675 / 3,932 for a program of one `alexandria:plist-hash-table` call,
+  and 636 / 187 B less of hello-ningle's Worker.
 
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins, ci-spec `hash-table-computed-test` and
@@ -64,7 +94,9 @@ Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `LispEvaluatorTest.anEqlHashTableKeysNumbersByValueButAggregatesByIdentity` and its
 `compileEqlHashTableKeysNumbersByValueButAggregatesByIdentity` twins; the `_eval` path by
 `EvalReferencesTest` and ci-spec standalone `eval-reaches-a-gated-operator-its-forms-spell` and
-`eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+`eval-reaches-every-standard-name-from-a-form-read-at-run-time`; the functions of one test by
+`LispPreludeLibraryTest.aTableWhoseTestItsCallWritesBringsNoOther`, what their tables answer by
+`HashTableKeyPrograms` ("The key read back").
 
 - `equal`: the structural hash plus real `equal` in the bucket. A structure or CLOS instance, which
   `equal` compares by identity ([instance-syntax.md](instance-syntax.md)), hashes by identity: on WASM

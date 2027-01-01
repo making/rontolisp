@@ -80,6 +80,8 @@ one-argument dispatcher.
   `%json-native-stringify`: the arm is linked anyway, and one serializer is smaller than two.
   No instance reaches a head: a header value is rendered as `princ` renders it before the
   envelope (a Clack app's `defstruct` header answered `#S(THING :NAME x)` before and after).
+  Its table is an `equal` one, made there: an `eql` one was the only table of most Workers that
+  hashes by identity ([hash-tables.md](hash-tables.md), "A computed `:test`").
 - **The request of `--host-fetch` and of a `--native` runner is a head too** (2026-12-22):
   `HostFetchLibrary`'s `%host-fetch-request` calls `%json-stringify-head`. It called
   `json-stringify`, so every program that fetched "named `json-stringify` itself"
@@ -235,7 +237,8 @@ The tree plugin's largest body stays 256 KiB. Module 74,846 / 24,892 gzip, the t
 
 ## Neighbours
 - Prelude defuns (`LispPreludeLibrary`): `rontolisp:plist-hash-table` / `hash-table-plist`,
-  `alist-hash-table` / `hash-table-alist` (`alexandria` subsets; first-key-wins, `eql`),
+  `alist-hash-table` / `hash-table-alist` (`alexandria` subsets; first-key-wins, `eql`; a call
+  that writes its test goes to a function of that test, [hash-tables.md](hash-tables.md)),
   and the hash-table-free `alist-plist` / `plist-alist` (ORDER-PRESERVING, duplicate-keeping).
 - Shipped with this feature: WASM `_equal`'s string branch calls `_string_eq` and `_hash`
   folds content bytes (`h = h*31 + byte`) — `WasmRuntimeBuilder.buildEqualBody`/`buildHashBody`;
