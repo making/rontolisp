@@ -18,14 +18,17 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
+import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.UnmergedPath;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.WitImportDirective;
+import am.ik.rontolisp.eval.AsdContribution;
 import am.ik.rontolisp.eval.AsdfRegistryMarks;
 import am.ik.rontolisp.eval.AsdfRuntimeLibrary;
 import am.ik.rontolisp.eval.AsdfSystems;
@@ -281,33 +284,35 @@ public final class LoadInliner {
 	private static List<LispVal> inline(EntryForms entry, SourceLoader loader, @Nullable String baseDir,
 			List<String> systemPath, Features features, DistClient dists, SourceStandards standards,
 			@Nullable String entryFile) {
-		List<LispVal> result = new ArrayList<>();
+		List<LispVal> out = new ArrayList<>();
 		ReaderMacroReads.clear();
 		ImplementationNameRead.clear();
 		// The system registry and the loaded set are insertion-ordered: the baked
 		// %asdf-registry% (AsdfRuntimeLibrary) is emitted from them, and the emitted
 		// program must be deterministic (.kb/emitted-output-determinism.md).
+		AsdContributions contributions = new AsdContributions();
 		Ctx ctx = new Ctx(loader, new ArrayDeque<>(), new HashSet<>(), new java.util.LinkedHashMap<>(), new HashMap<>(),
-				new java.util.LinkedHashSet<>(), new ArrayDeque<>(), new ArrayList<>(systemPath), new ArrayList<>(),
-				new ArrayList<>(), new SourceRegistryConfig(), features, dists,
-				new java.util.concurrent.atomic.AtomicInteger(), baseDir, standards, new BuildImage(features),
-				new Reading(features), new Registrations());
-		FormSource program = entry.open(ctx, result);
+				new java.util.LinkedHashSet<>(), new ArrayDeque<>(), new HashSet<>(), new ArrayList<>(systemPath),
+				new ArrayList<>(), new ArrayList<>(), new SourceRegistryConfig(), features, dists,
+				new java.util.concurrent.atomic.AtomicInteger(), baseDir, standards,
+				new BuildImage(features, contribution -> contributions.take(contribution, out)), new Reading(features),
+				new Registrations(), contributions);
+		FormSource program = entry.open(ctx, out);
 		if (entryFile == null) {
-			expandInto(program, result, ctx, new Origin(baseDir, null, null));
+			expandInto(program, out, ctx, new Origin(baseDir, null, null));
 		}
 		else {
 			String truename = loader.canonicalPath(entryFile);
-			result.add(beginFile(entryFile, truename, List.of()));
-			expandInto(program, result, ctx, new Origin(baseDir, entryFile, truename));
-			result.add(marker(LispNames.END_FILE));
+			out.add(beginFile(entryFile, truename, List.of()));
+			expandInto(program, out, ctx, new Origin(baseDir, entryFile, truename));
+			out.add(marker(LispNames.END_FILE));
 		}
 		// Every form so far was read from the program's source or a file it loads; the
 		// ASDF runtime spliced below defines implementation names in cl-user itself.
-		refuseClUserImplementationDefinitions(result);
+		refuseClUserImplementationDefinitions(out);
 		// A require or provide left in the program (nested, or a computed name) loads
 		// nothing at run time; the provided set is complete here.
-		result = NestedModuleCalls.lower(result, ctx.provided());
+		List<LispVal> result = NestedModuleCalls.lower(out, ctx.provided());
 		// Fold the ASDF/UIOP pathname primitives + bundle with-open-file bodies of
 		// literal-path files: a real library evaluates them at load time to build a path
 		// pointing at a bundled data file (uax-15's precomputed-tables.lisp), and the
@@ -327,29 +332,32 @@ public final class LoadInliner {
 	 * stack (cycle guard), the provided modules, the ASDF side -- the registered systems,
 	 * the {@code register-system-packages} package-to-system map (what a package-inferred
 	 * system reads when it derives a dependency), the already-loaded systems, the
-	 * in-progress system stack (cycle guard) and the (mutable) {@code .asd} search path,
-	 * which a download extends with the cache directories it brought in, what the program
-	 * pushed on {@code asdf:*central-registry*}, searched first -- the reader features
-	 * for loaded files, the dist downloader and how many {@code ql:quickload}s are
-	 * splicing (while one is, a system no search directory holds is downloaded where it
-	 * is first needed), the entry source's directory (the base every path in the spliced
-	 * program is resolved against once this pass has flattened it), the build image
-	 * {@code .asd} files are loaded into, and where the program has registered its
-	 * systems.
+	 * in-progress system stack (cycle guard), the systems whose dependencies' definitions
+	 * are read ({@link #readPlan}) and the (mutable) {@code .asd} search path, which a
+	 * download extends with the cache directories it brought in, what the program pushed
+	 * on {@code asdf:*central-registry*}, searched first -- the reader features for
+	 * loaded files, the dist downloader and how many {@code ql:quickload}s are splicing
+	 * (while one is, a system no search directory holds is downloaded where it is first
+	 * needed), the entry source's directory (the base every path in the spliced program
+	 * is resolved against once this pass has flattened it), the build image {@code .asd}
+	 * files are loaded into, where the program has registered its systems, and what the
+	 * {@code .asd} files left the sources.
 	 */
 	private record Ctx(SourceLoader loader, Deque<String> loading, Set<String> provided,
 			Map<String, AsdfSystems.LispSystem> systems, Map<String, String> systemPackages, Set<String> loadedSystems,
-			Deque<String> loadingSystems, List<String> systemPath, List<String> distDirs, List<String> centralRegistry,
-			SourceRegistryConfig sourceRegistry, Features features, DistClient dists,
+			Deque<String> loadingSystems, Set<String> plannedSystems, List<String> systemPath, List<String> distDirs,
+			List<String> centralRegistry, SourceRegistryConfig sourceRegistry, Features features, DistClient dists,
 			java.util.concurrent.atomic.AtomicInteger quickloadDepth, @Nullable String entryBaseDir,
-			SourceStandards standards, BuildImage buildImage, Reading reading, Registrations registrations) {
+			SourceStandards standards, BuildImage buildImage, Reading reading, Registrations registrations,
+			AsdContributions contributions) {
 
 		/** This state, its registries shared, reading with {@code features}. */
 		Ctx readingWith(Features features) {
 			return new Ctx(this.loader, this.loading, this.provided, this.systems, this.systemPackages,
-					this.loadedSystems, this.loadingSystems, this.systemPath, this.distDirs, this.centralRegistry,
-					this.sourceRegistry, features, this.dists, this.quickloadDepth, this.entryBaseDir, this.standards,
-					this.buildImage, this.reading, this.registrations);
+					this.loadedSystems, this.loadingSystems, this.plannedSystems, this.systemPath, this.distDirs,
+					this.centralRegistry, this.sourceRegistry, features, this.dists, this.quickloadDepth,
+					this.entryBaseDir, this.standards, this.buildImage, this.reading, this.registrations,
+					this.contributions);
 		}
 
 		/**
@@ -427,6 +435,66 @@ public final class LoadInliner {
 			}
 			if (!names.isEmpty()) {
 				out.add(AsdfRegistryMarks.registered(names));
+			}
+		}
+
+	}
+
+	/**
+	 * What the {@code .asd} files loaded so far left the sources
+	 * ({@link AsdContribution}), as the program takes it: a feature at once, a package
+	 * where a form first names it ({@link #spliceNamedPackages}).
+	 */
+	private static final class AsdContributions {
+
+		/** The features the program has a marker for. */
+		private final Set<String> features = new HashSet<>();
+
+		/**
+		 * The packages no form of the program has named or made yet, by every name of
+		 * theirs.
+		 */
+		private final Map<String, AsdContribution.MadePackage> packages = new java.util.LinkedHashMap<>();
+
+		/** Takes what a file left where the program loads the file. */
+		void take(AsdContribution contribution, List<LispVal> out) {
+			List<String> pushed = contribution.features().stream().filter(this.features::add).toList();
+			if (!pushed.isEmpty()) {
+				out.add(FeaturePushes.ofAsd(pushed));
+			}
+			for (AsdContribution.MadePackage made : contribution.packages()) {
+				made.names().forEach(name -> this.packages.putIfAbsent(name, made));
+			}
+		}
+
+		/**
+		 * The packages a form names and does not make itself, with those their own forms
+		 * name, each behind what its definition names.
+		 */
+		List<AsdContribution.MadePackage> takeNamedIn(LispVal form) {
+			List<AsdContribution.MadePackage> taken = new ArrayList<>();
+			takeNamedIn(form, taken);
+			return taken;
+		}
+
+		private void takeNamedIn(LispVal form, List<AsdContribution.MadePackage> taken) {
+			if (this.packages.isEmpty()) {
+				return;
+			}
+			Set<AsdContribution.MadePackage> named = new java.util.LinkedHashSet<>();
+			LispTrees.anyDatumNode(form, node -> {
+				AsdContribution.MadePackage made = this.packages.get(AsdContribution.packageName(node));
+				if (made != null) {
+					named.add(made);
+				}
+				return false;
+			});
+			for (AsdContribution.MadePackage made : named) {
+				if (this.packages.values().removeIf(made::equals) && !made.isMadeBy(form)) {
+					takeNamedIn(made.definition(), taken);
+					taken.add(made);
+					made.forms().forEach(own -> takeNamedIn(own, taken));
+				}
 			}
 		}
 
@@ -586,17 +654,21 @@ public final class LoadInliner {
 	 * ({@link LispEvaluator#buildImage}): an interpreter at compile time, created on the
 	 * first {@code .asd} -- a program whose systems are all built in or defined inline
 	 * never pays for one. What a file does there stays there; the program gets the plan
-	 * its {@code defsystem} forms record. Its output goes to standard error, where a
-	 * compiler's diagnostics go.
+	 * its {@code defsystem} forms record and what it leaves the sources
+	 * ({@link AsdContributions}). Its output goes to standard error, where a compiler's
+	 * diagnostics go.
 	 */
 	private static final class BuildImage {
 
 		private final Features target;
 
+		private final Consumer<AsdContribution> contributions;
+
 		@Nullable private LispEvaluator image;
 
-		BuildImage(Features target) {
+		BuildImage(Features target, Consumer<AsdContribution> contributions) {
 			this.target = target;
+			this.contributions = contributions;
 		}
 
 		LispEvaluator image(Ctx ctx, List<String> searchDirs) {
@@ -605,6 +677,7 @@ public final class LoadInliner {
 				built = LispEvaluator.buildImage(System.err, this.target, ctx.loader(), ctx.systems(),
 						ctx.systemPackages());
 				built.setProgramSystems(ctx.loadedSystems());
+				built.setAsdContributions(this.contributions);
 				this.image = built;
 			}
 			// A system a .asd loads is searched for where the compile path searches, and
@@ -819,6 +892,7 @@ public final class LoadInliner {
 				rawPath = load == null ? null : load.path();
 			}
 			if (rawPath == null) {
+				spliceNamedPackages(form, out, ctx);
 				out.add(form);
 				continue;
 			}
@@ -835,6 +909,38 @@ public final class LoadInliner {
 			// path load was CALLED with, so the raw spelling rides along beside it.
 			spliceFile(operator, SourceLoader.resolve(baseDir, rawPath), out, ctx, rawPath);
 		}
+	}
+
+	/**
+	 * Splices, ahead of a form, the packages {@code .asd} files made that it names: the
+	 * image real ASDF loads a source into has them all, and a compile path's program
+	 * these. What a file defined in one is bracketed as a file of a system, so the pruner
+	 * drops what nothing uses.
+	 */
+	private static void spliceNamedPackages(LispVal form, List<LispVal> out, Ctx ctx) {
+		List<AsdContribution.MadePackage> named = ctx.contributions().takeNamedIn(form);
+		for (AsdContribution.MadePackage made : named) {
+			spliceReadIn(made.definition(), out, ctx);
+		}
+		for (AsdContribution.MadePackage made : named) {
+			if (made.forms().isEmpty()) {
+				continue;
+			}
+			String file = made.asdPath().substring(made.asdPath().lastIndexOf('/') + 1);
+			out.add(beginSystem(file.replaceFirst("\\.asd$", "")));
+			out.add(beginFile(made.asdPath(), ctx.loader().canonicalPath(made.asdPath()), List.of()));
+			out.add(marker(LispNames.PUSH_PACKAGE));
+			made.forms().forEach(own -> spliceReadIn(own, out, ctx));
+			out.add(marker(LispNames.POP_PACKAGE));
+			out.add(marker(LispNames.END_FILE));
+			out.add(marker(LispNames.END_SYSTEM));
+		}
+	}
+
+	/** Splices a form no file of the program holds, as the read of one hands it on. */
+	private static void spliceReadIn(LispVal form, List<LispVal> out, Ctx ctx) {
+		ctx.reading().follow(out);
+		out.add(ctx.reading().names.readAhead(form));
 	}
 
 	/** Whether the source at the resolved path can be read -- {@code load}'s probe. */
@@ -1026,10 +1132,10 @@ public final class LoadInliner {
 			ctx.loadedSystems().add(name);
 			return;
 		}
-		AsdfSystems.LispSystem definition = readDefinition(name, requiredBy, ctx, requestBaseDir);
-		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(definition, ctx.systems(),
-				weakName -> AsdfSystems.locate(weakName, ctx.searchDirs(weakName, definition.baseDir()),
-						ctx.loader()) != null);
+		List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
+		AsdfSystems.LocatedAsd asd = ctx.systems().containsKey(name) ? null
+				: locateAsd(name, requiredBy, searchDirs, ctx);
+		AsdfSystems.LispSystem system = definitionOf(name, asd, searchDirs, ctx);
 		ctx.loadingSystems().addLast(name);
 		// A system that declares :rontolisp-features has its OWN component files read
 		// with the target backend's features widened by that declaration (the static
@@ -1043,12 +1149,7 @@ public final class LoadInliner {
 		// form to the system whose file it actually came from.
 		out.add(beginSystem(name));
 		try {
-			// :defsystem-depends-on first: real ASDF loads those while the .asd is READ,
-			// so they precede the system's own dependencies (they are not sideway
-			// dependencies of it -- component-sideway-dependencies never lists them).
-			for (String dependency : system.defsystemDependsOn()) {
-				spliceDefiner(dependency, system, out, ctx);
-			}
+			readPlan(system, out, ctx);
 			ctx.registrations().mark(ctx.systems(), out);
 			for (String dependency : system.dependsOn()) {
 				// A dependency's .asd most likely sits next to this system's (or on the
@@ -1085,11 +1186,11 @@ public final class LoadInliner {
 					// The hook runs in the build image, around the read of the component,
 					// and of the program gets what it decided: the features it added
 					// (LispEvaluator.callAroundCompile).
-					List<String> searchDirs = new ArrayList<>();
-					searchDirs.add(system.baseDir());
-					searchDirs.addAll(ctx.systemPath());
+					List<String> hookDirs = new ArrayList<>();
+					hookDirs.add(system.baseDir());
+					hookDirs.addAll(ctx.systemPath());
 					ctx.buildImage()
-						.image(ctx, searchDirs)
+						.image(ctx, hookDirs)
 						.callAroundCompile("system " + name + " component " + file, hook, system.defsystemDependsOn(),
 								added -> spliceComponent(system, read, out, systemCtx, added));
 				}
@@ -1124,15 +1225,59 @@ public final class LoadInliner {
 	}
 
 	/**
-	 * The definition of a system: the registered one, or the one its {@code .asd} gives,
-	 * searched for from the directory of the file asking.
+	 * Reads the definitions a system depends on, and splices what reads each
+	 * ({@code :defsystem-depends-on}), ahead of the first source of the load
+	 * ({@code LispEvaluator.readPlan}): what a {@code .asd} leaves the build image is
+	 * there for every source. A dependency the search does not find is left to the
+	 * splice, which reports it where it needs it: a source spliced before that may define
+	 * it.
 	 */
-	private static AsdfSystems.LispSystem readDefinition(String name, @Nullable String requiredBy, Ctx ctx,
-			@Nullable String requestBaseDir) {
+	private static void readPlan(AsdfSystems.LispSystem system, List<LispVal> out, Ctx ctx) {
+		if (!ctx.plannedSystems().add(system.name())) {
+			return;
+		}
+		// These are not sideway dependencies of the system
+		// (component-sideway-dependencies never lists them).
+		for (String definer : system.defsystemDependsOn()) {
+			spliceDefiner(definer, system, out, ctx);
+		}
+		for (String dependency : system.dependsOn()) {
+			if (ctx.loadedSystems().contains(dependency) || ctx.loadingSystems().contains(dependency)
+					|| BuiltinSystems.isBuiltin(dependency)
+					|| ShimLibraries.refusalReason(dependency, ctx.features()) != null) {
+				continue;
+			}
+			List<String> searchDirs = ctx.searchDirs(dependency, system.baseDir());
+			AsdfSystems.LocatedAsd asd = null;
+			if (!ctx.systems().containsKey(dependency)) {
+				try {
+					asd = locateAsd(dependency, system.name(), searchDirs, ctx);
+				}
+				catch (IllegalStateException ex) {
+					continue;
+				}
+			}
+			AsdfSystems.LispSystem definition = definitionOf(dependency, asd, searchDirs, ctx);
+			ctx.loadingSystems().addLast(dependency);
+			try {
+				readPlan(definition, out, ctx);
+			}
+			finally {
+				ctx.loadingSystems().removeLast();
+			}
+		}
+	}
+
+	/**
+	 * The definition of a system, its weak dependencies resolved: the registered one, or
+	 * the one its {@code .asd} gives.
+	 * @param asd the file the search found, or {@code null} for a registered system
+	 * @param searchDirs the directories the search looked in
+	 */
+	private static AsdfSystems.LispSystem definitionOf(String name, AsdfSystems.@Nullable LocatedAsd asd,
+			List<String> searchDirs, Ctx ctx) {
 		AsdfSystems.LispSystem located = ctx.systems().get(name);
-		if (located == null) {
-			List<String> searchDirs = ctx.searchDirs(name, requestBaseDir);
-			AsdfSystems.LocatedAsd asd = locateAsd(name, requiredBy, searchDirs, ctx);
+		if (located == null && asd != null) {
 			loadDefinitions(asd, searchDirs, ctx, defined -> ctx.systems().putIfAbsent(defined.name(), defined));
 			located = ctx.systems().get(name);
 			if (located == null) {
@@ -1146,7 +1291,9 @@ public final class LoadInliner {
 				throw new IllegalStateException(asd.path() + " does not define system '" + name + "'");
 			}
 		}
-		return located;
+		AsdfSystems.LispSystem definition = Objects.requireNonNull(located);
+		return AsdfSystems.resolveWeakDependencies(definition, ctx.systems(), weakName -> AsdfSystems.locate(weakName,
+				ctx.searchDirs(weakName, definition.baseDir()), ctx.loader()) != null);
 	}
 
 	/**
@@ -1454,7 +1601,7 @@ public final class LoadInliner {
 	 * one that changes what this pass does.
 	 */
 	@Nullable private static LoadForm loadForm(LispVal form, PathFolder folder) {
-		if (!(form instanceof LispCons cons)) {
+		if (!(UnmergedPath.operation(form) instanceof LispCons cons)) {
 			return null;
 		}
 		List<LispVal> items = cons.toList();

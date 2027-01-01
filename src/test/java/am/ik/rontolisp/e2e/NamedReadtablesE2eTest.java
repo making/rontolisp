@@ -13,7 +13,9 @@ import java.util.List;
  * character and a case, and a loaded file that selects it with {@code in-readtable} reads
  * the rest of itself with it, the readtable dying with the load. The compile paths read
  * that file with the readtable the compile-time evaluator holds, which is why the
- * {@code defreadtable} sits in the {@code eval-when} its own documentation asks for.
+ * {@code defreadtable} sits in the {@code eval-when} its own documentation asks for. With
+ * {@code swank} loaded, {@code in-readtable} also enters the file's package in
+ * {@code swank:*readtable-alist*}.
  */
 class NamedReadtablesE2eTest extends AsdfLibraryE2eSupport {
 
@@ -34,6 +36,7 @@ class NamedReadtablesE2eTest extends AsdfLibraryE2eSupport {
 	@Override
 	protected String exercise() {
 		return """
+				(asdf:load-system :swank)
 				(asdf:load-system :named-readtables)
 				(eval-when (:compile-toplevel :load-toplevel :execute)
 				  (named-readtables:defreadtable nr-e2e
@@ -45,12 +48,14 @@ class NamedReadtablesE2eTest extends AsdfLibraryE2eSupport {
 				(print (named-readtables:readtable-name (named-readtables:find-readtable 'nr-e2e)))
 				(print (list (readtable-case *readtable*) (get-macro-character #\\!)))
 				(print (eq (named-readtables:find-readtable :standard) (named-readtables:find-readtable nil)))
+				(print (mapcar #'car swank:*readtable-alist*))
 				""".formatted(USER_FILE);
 	}
 
 	@Override
 	protected List<String> expected() {
-		return List.of("((:BANG FOO) '(:BANG (A B)) |Mixed| |Mixed|)", "NR-E2E", "(:UPCASE NIL)", "T");
+		return List.of("((:BANG FOO) '(:BANG (A B)) |Mixed| |Mixed|)", "NR-E2E", "(:UPCASE NIL)", "T",
+				"(\"COMMON-LISP-USER\")");
 	}
 
 	@Override

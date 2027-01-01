@@ -565,7 +565,7 @@ final class WasmRatioRuntimeBuilder {
 	// division operator reachable); elsewhere the operation traps, as an error does
 	// outside EH mode.
 	private static void emitUndefinedRemainder(WasmWriter w,
-			WasmLispCompiler.StringTable.@Nullable StringEntry nonFiniteMessage, boolean identityHash) {
+			WasmLispCompiler.StringTable.@Nullable StringEntry nonFiniteMessage, IdentitySlots identityHash) {
 		if (nonFiniteMessage == null) {
 			w.write(Instruction.UNREACHABLE);
 			return;
@@ -600,7 +600,7 @@ final class WasmRatioRuntimeBuilder {
 	// variable is handled. A float pair with no remainder signals as the floor/truncate
 	// it is the remainder of does (emitUndefinedRemainder).
 	static byte[] buildRatRemBody(boolean mod, WasmLispCompiler.StringTable.@Nullable StringEntry nonFiniteMessage,
-			boolean identityHash) {
+			IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 

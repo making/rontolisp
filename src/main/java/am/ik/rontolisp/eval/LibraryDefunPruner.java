@@ -93,6 +93,8 @@ import org.jspecify.annotations.Nullable;
  * <li>a shim's definition and one of the program's are also referenced by a walk of a
  * package that hands out its name ({@code do-external-symbols};
  * {@link PackageWalks});</li>
+ * <li>a library's {@code deftype} is also referenced by a live form that asks about a
+ * type it does not show, once one can make a name of data ({@link ComputedTypes});</li>
  * <li>the fixpoint starts from every top-level form that is no candidate and follows
  * references transitively through the kept definitions;</li>
  * <li>a reference a later expansion or a backend makes out of thin air is an edge of the
@@ -333,8 +335,8 @@ public final class LibraryDefunPruner {
 				return AsdfRuntimeLibrary.registersFunctionNames(analyzed.get(i)) ? prunable : inOwnLisp;
 			}
 			return origins.isShim(i) || !origins.isPrunableSystem(i) && !ownDefinitions.holds(i)
-					&& (keysByIndex.containsKey(i) || closCandidates.methodGates().containsKey(i)) ? inOwnLisp
-							: prunable;
+					&& (keysByIndex.containsKey(i) && LispMacroExpander.deftypeDefinedNames(analyzed.get(i)) == null
+							|| closCandidates.methodGates().containsKey(i)) ? inOwnLisp : prunable;
 		};
 		// Fixpoint from the roots (every top-level form that is not a prunable
 		// definition): a definition is kept iff its name is referenced from a kept form,
@@ -369,7 +371,7 @@ public final class LibraryDefunPruner {
 					&& !isDeclamation(resolved.get(i)) && !isComponentImport(resolved.get(i))
 					&& LispMacroExpander.structDefinitionPayload(resolved.get(i)) == null) {
 				GateContext ctx = gateContext(i, provenance, instantiatorGates);
-				collectReferences(resolved.get(i), namesAt.apply(i), roots, ctx);
+				roots.addAll(referencesOf(resolved.get(i), namesAt.apply(i), ctx));
 				if (ctx != null) {
 					rootArms.addAll(ctx.collected);
 				}
@@ -431,6 +433,7 @@ public final class LibraryDefunPruner {
 			.filter(definition -> origins.isShim(definition.getKey()) || ownDefinitions.holds(definition.getKey()))
 			.flatMap(definition -> definition.getValue().stream())
 			.collect(Collectors.toSet()), resolver);
+		ComputedTypes computedTypes = new ComputedTypes(closCandidates.types(), resolved);
 		List<LispVal> stood = forms;
 		Supplier<List<LispVal>> surviving = () -> {
 			List<LispVal> out = new ArrayList<>(stood.size());
@@ -517,6 +520,10 @@ public final class LibraryDefunPruner {
 				References named = new References();
 				collectReferences(new LispString(literal), prunable, named);
 				arriving.addAll(named.byString);
+			}
+			computedTypes.scan(newForms);
+			if (reach.anyString) {
+				arriving.addAll(computedTypes.asked());
 			}
 			reach.addAll(arriving);
 			grows |= !reach.queue.isEmpty();
@@ -630,9 +637,10 @@ public final class LibraryDefunPruner {
 			LispNames.FORMAT_DESTINATION_INTERNAL, LispNames.FORMAT_WRITE_INTERNAL,
 			LispNames.PRINTED_TYPE_NAME_INTERNAL, LispNames.CHECK_FILE_STREAM_INTERNAL,
 			LispNames.PHYSICAL_NAMESTRING_INTERNAL, LispNames.LOGICAL_PATHNAME_P_INTERNAL,
-			LispNames.FILE_PATH_NAMESTRING_INTERNAL, LispNames.TRACE_LIST_INTERNAL, LispNames.TRACE_ON_INTERNAL,
-			LispNames.TRACE_OFF_INTERNAL, LispNames.TRACE_OFF_ALL_INTERNAL, LispNames.TRACE_REFUSE_INTERNAL,
-			LispNames.TRACE_DEFINED_INTERNAL, LispNames.PROCLAIM_CHECK_INTERNAL, LispNames.RANDOM_IN_INTERNAL);
+			LispNames.FILE_PATH_NAMESTRING_INTERNAL, LispNames.DEFAULTED_PATH_INTERNAL, LispNames.TRACE_LIST_INTERNAL,
+			LispNames.TRACE_ON_INTERNAL, LispNames.TRACE_OFF_INTERNAL, LispNames.TRACE_OFF_ALL_INTERNAL,
+			LispNames.TRACE_REFUSE_INTERNAL, LispNames.TRACE_DEFINED_INTERNAL, LispNames.PROCLAIM_CHECK_INTERNAL,
+			LispNames.RANDOM_IN_INTERNAL);
 
 	/**
 	 * Roots every synthesized-call entry whose surface fact the forms kept SO FAR show,
@@ -833,6 +841,51 @@ public final class LibraryDefunPruner {
 
 	}
 
+	/**
+	 * The {@code deftype}s of the libraries whose absence changes an answer, where a run
+	 * makes a type's name of data and no form spells it. {@code typep} signals that such
+	 * a name is no type's, whether the program holds the definition or not, but
+	 * {@code subtypep} answers that it cannot tell of a type without one, and
+	 * {@code make-array} makes a general array of it.
+	 */
+	private static final class ComputedTypes {
+
+		private final Set<String> types;
+
+		private final List<LispVal> program;
+
+		private boolean compared;
+
+		private boolean stored;
+
+		private @Nullable Set<String> elementTypes;
+
+		ComputedTypes(Set<String> types, List<LispVal> program) {
+			this.types = types;
+			this.program = program;
+		}
+
+		void scan(List<LispVal> newForms) {
+			if (!this.types.isEmpty() && !this.compared) {
+				this.compared = LispMacroExpander.comparesAnyType(newForms);
+				this.stored = this.stored || LispMacroExpander.callsMakeArrayWithAnyRuntimeElementType(newForms);
+			}
+		}
+
+		Set<String> asked() {
+			if (this.compared || !this.stored) {
+				return this.compared ? this.types : Set.of();
+			}
+			if (this.elementTypes == null) {
+				Set<String> names = new HashSet<>(LispMacroExpander.elementTypeAliases(this.program));
+				names.retainAll(this.types);
+				this.elementTypes = names;
+			}
+			return this.elementTypes;
+		}
+
+	}
+
 	/** The gate-scan context for a form, or null when arm gating cannot apply to it. */
 	private static @Nullable GateContext gateContext(int index, Provenance provenance,
 			Map<String, List<String>> instantiatorGates) {
@@ -872,13 +925,33 @@ public final class LibraryDefunPruner {
 
 	private static void enqueueReferences(LispVal form, Prunable prunable, Reach reach, Set<String> excludedOwnKeys,
 			@Nullable GateContext ctx, Map<String, List<GatedArm>> armsByGate, List<GatedArm> allArms) {
-		References refs = new References();
-		collectReferences(form, prunable, refs, ctx);
+		References refs = referencesOf(form, prunable, ctx);
 		refs.removeAll(excludedOwnKeys);
 		reach.addAll(refs);
 		if (ctx != null) {
 			registerArms(ctx.collected, excludedOwnKeys, armsByGate, allArms, reach);
 		}
+	}
+
+	/**
+	 * What a top-level form refers to. The record of what a compound type specifier
+	 * expands to refers to what the expansion adds to the specifier, whose own names the
+	 * form that spells it refers to: any list headed by the name of such a type is
+	 * recorded, a call or a binding of that name with its code for the arguments.
+	 */
+	private static References referencesOf(LispVal form, Prunable prunable, @Nullable GateContext ctx) {
+		References refs = new References();
+		if (LispMacroExpander.deftypeInstanceDeclamation(form) instanceof LispCons instance
+				&& instance.cdr() instanceof LispCons payload) {
+			collectReferences(payload.cdr(), prunable, refs, null);
+			References spelled = new References();
+			collectReferences(payload.car(), prunable, spelled, null);
+			refs.removeAll(spelled.bySymbol);
+			refs.removeAll(spelled.byString);
+			return refs;
+		}
+		collectReferences(form, prunable, refs, ctx);
+		return refs;
 	}
 
 	/**
@@ -890,6 +963,11 @@ public final class LibraryDefunPruner {
 		final Set<String> bySymbol = new LinkedHashSet<>();
 
 		final Set<String> byString = new LinkedHashSet<>();
+
+		void addAll(References references) {
+			this.bySymbol.addAll(references.bySymbol);
+			this.byString.addAll(references.byString);
+		}
 
 		void removeAll(Set<String> names) {
 			this.bySymbol.removeAll(names);
@@ -1363,14 +1441,16 @@ public final class LibraryDefunPruner {
 	 * specifier would otherwise anchor F as a root. The form itself STAYS in the program
 	 * (a top-level {@code (declaim (special ...))} is read by
 	 * {@code SpecialVarCollector}); only its symbol occurrences stop counting as
-	 * references.
+	 * references. The record of what a compound type specifier expands to is none: a test
+	 * of the type calls what the expansion names
+	 * ({@link LispMacroExpander#deftypeInstanceDeclamation(LispCons, LispVal)}).
 	 */
 	private static boolean isDeclamation(LispVal form) {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return false;
 		}
 		String member = op.unqualifiedName();
-		return LispNames.DECLAIM.equals(member)
+		return LispNames.DECLAIM.equals(member) && LispMacroExpander.deftypeDefinedNames(form) == null
 				|| LispNames.PROCLAIM.equals(member) && LispMacroExpander.expandProclaim(cons) instanceof LispNil;
 	}
 
@@ -1481,11 +1561,15 @@ public final class LibraryDefunPruner {
 	}
 
 	/**
-	 * The CLOS-definition candidates of the third-party trees and of the bundled
-	 * libraries that define a protocol ({@link BundledDefinitions#protocolHeads}): which
+	 * The type- and CLOS-definition candidates of the third-party trees and of the
+	 * bundled libraries that define a protocol
+	 * ({@link BundledDefinitions#protocolHeads}): which
 	 * {@code defclass}/{@code define-condition}/{@code defstruct}/{@code defgeneric}
 	 * forms are keyed (kept iff any defined name is referenced), and which
-	 * {@code defmethod} forms are gated (see {@link MethodGates}). Everything the
+	 * {@code defmethod} forms are gated (see {@link MethodGates}). A {@code deftype} is
+	 * keyed by its name with every form about the same type: the one
+	 * {@code UserMacroExpander} writes again behind the program, where no bracket tells
+	 * whose it is, and the record of what a compound specifier expands to. Everything the
 	 * summaries cannot read stays a root: a malformed form, a {@code defclass} carrying
 	 * {@code (:metaclass ...)} (its ensure-class driver runs user {@code :around} code at
 	 * load time), a {@code defstruct} whose {@code :include} chain leaves the candidate
@@ -1497,9 +1581,10 @@ public final class LibraryDefunPruner {
 	 * @param keyedNames keyed candidate index -> the names any reference to which keeps
 	 * the form
 	 * @param methodGates defmethod candidate index -> its keep-gates
+	 * @param types the names of the {@code deftype}s among the keyed
 	 */
 	private record Candidates(Map<Integer, List<String>> keyedNames, Map<Integer, MethodGates> methodGates,
-			Map<String, List<String>> instantiatorGates) {
+			Map<String, List<String>> instantiatorGates, Set<String> types) {
 
 		@Nullable List<String> keysAt(int index) {
 			return this.keyedNames.get(index);
@@ -1511,7 +1596,7 @@ public final class LibraryDefunPruner {
 		 * where the method at an index is defined on one
 		 * @param ahead whether the libraries are still to be spliced: the generics of
 		 * theirs a method is defined on are called from there, and a {@code defstruct}
-		 * stays
+		 * and a {@code deftype} stay
 		 */
 		static Candidates collect(List<LispVal> resolved, IntPredicate owned, IntPredicate unseen, boolean ahead) {
 			Map<Integer, List<String>> keyedNames = new HashMap<>();
@@ -1573,6 +1658,19 @@ public final class LibraryDefunPruner {
 					}
 				}
 			}
+			Map<Integer, List<String>> typeAt = new HashMap<>();
+			Set<String> types = new HashSet<>();
+			for (int i = 0; i < resolved.size() && !ahead; i++) {
+				List<String> names = LispMacroExpander.deftypeDefinedNames(resolved.get(i));
+				if (names != null) {
+					typeAt.put(i, names);
+					if (owned.test(i) || names.stream().anyMatch(BundledDefinitions::definesType)) {
+						types.addAll(names);
+					}
+				}
+			}
+			typeAt.values().removeIf(names -> names.stream().noneMatch(types::contains));
+			keyedNames.putAll(typeAt);
 			// A defstruct whose accessor keys need an :include parent OUTSIDE the
 			// candidate set (or a cycle) stays a root -- its inherited accessor names
 			// cannot be derived from the forms at hand.
@@ -1619,7 +1717,8 @@ public final class LibraryDefunPruner {
 				}
 				methodGates.put(i, new MethodGates(genericGate, List.copyOf(specializerGates)));
 			}
-			return new Candidates(Map.copyOf(keyedNames), Map.copyOf(methodGates), Map.copyOf(gateBySpelling));
+			return new Candidates(Map.copyOf(keyedNames), Map.copyOf(methodGates), Map.copyOf(gateBySpelling),
+					Set.copyOf(types));
 		}
 
 		/**

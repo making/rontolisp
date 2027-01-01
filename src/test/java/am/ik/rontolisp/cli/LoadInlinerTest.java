@@ -796,6 +796,42 @@ class LoadInlinerTest {
 	}
 
 	@Test
+	void whatAnAsdLeavesIsInAProgramOnlyWhereASourceAsks() {
+		// Two pushes, and two packages whose definitions name each other. A-USER uses
+		// Z-BASE, whose defpackage goes ahead of its own.
+		String leaves = """
+				(defpackage :z-base (:use :cl) (:export :*level*))
+				(defpackage :a-user (:use :cl :z-base) (:export :level))
+				(in-package :z-base)
+				(defparameter *level* (length '(a-user:level 2)))
+				(in-package :a-user)
+				(defun level () *level*)
+				(pushnew :above *features*)
+				(asdf:defsystem :lib :components ((:file "lib")))
+				(pushnew :below *features*)""";
+		String leavesNothing = "(asdf:defsystem :lib :components ((:file \"lib\")))";
+		for (String asksNothing : List.of("(pushnew :own *features*) (defun lib () :lib)",
+				"(defpackage :z-base (:use :cl)) (in-package :z-base) (defun lib () 'z-base::lib)")) {
+			assertThat(lowered(leaves, asksNothing)).isEqualTo(lowered(leavesNothing, asksNothing));
+		}
+		assertThat(lowered(leaves, "(defun lib () (list (a-user:level) *features*))")).containsSubsequence(
+				"(CL:PUSHNEW :ABOVE CL:*FEATURES*)", "(CL:PUSHNEW :BELOW CL:*FEATURES*)", "(%BEGIN-SYSTEM \"lib\")",
+				"(CL:DEFPACKAGE \"Z-BASE\" (:USE \"CL\") (:NICKNAMES) (:SHADOW) (:EXPORT \"*LEVEL*\"))",
+				"(CL:DEFPACKAGE \"A-USER\" (:USE \"CL\" \"Z-BASE\") (:NICKNAMES) (:SHADOW) (:EXPORT \"LEVEL\"))",
+				"(CL:IN-PACKAGE \"CL-USER\")", "(CL:DEFPARAMETER Z-BASE:*LEVEL* (CL:QUOTE 2))",
+				"(CL:IN-PACKAGE \"A-USER\")", "(DEFUN LEVEL NIL *LEVEL*)",
+				"(DEFUN LIB NIL (LIST (A-USER:LEVEL) *FEATURES*))");
+	}
+
+	private static List<String> lowered(String asd, String source) {
+		return am.ik.rontolisp.macro.LispMacroExpander
+			.lowerLoadContextMarkers(inline("(asdf:load-system :lib)", Map.of("lib.asd", asd, "lib.lisp", source)))
+			.stream()
+			.map(LispVal::print)
+			.toList();
+	}
+
+	@Test
 	void loadedFileWithReadEvalCompilesAndRunsOnJvm() throws Exception {
 		// #. in a loaded file rides the marker read; the markers resolve in
 		// UserMacroExpander against the macro-time evaluator, mirroring the runtime
@@ -1165,6 +1201,17 @@ class LoadInlinerTest {
 			String asked = "(with-open-file (in \"" + dataFile.toAbsolutePath() + "\") " + query + ")";
 			assertThat(LoadInliner.inline(LispReader.readAllFromString(asked), loaderOf(Map.of()))).singleElement()
 				.satisfies(form -> assertThat(form.print()).startsWith("(WITH-OPEN-FILE (IN "));
+		}
+		// A relative path is merged with *default-pathname-defaults* as the program runs:
+		// one that can give the variable a value opens the file then.
+		String relative = "(with-open-file (in \"pom.xml\") (read-line in))";
+		assertThat(inline(relative, Map.of())).singleElement()
+			.satisfies(form -> assertThat(form.print()).startsWith("(WITH-INPUT-FROM-STRING (IN "));
+		for (String given : List.of("(let ((*default-pathname-defaults* #P\"/d/\")) %s)",
+				"(defun f () (setq *default-pathname-defaults* #P\"/d/\")) %s",
+				"(uiop:with-pathname-defaults (#P\"/d/\") %s)")) {
+			assertThat(inline(given.formatted(relative), Map.of()).getLast().print()).as(given)
+				.contains("(WITH-OPEN-FILE (IN \"pom.xml\")");
 		}
 	}
 

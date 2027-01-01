@@ -909,10 +909,10 @@ class AsdfSystemsTest {
 	}
 
 	@Test
-	void anAnnouncedFeatureReachesOnlyTheSystemsDefinedAfterIt() {
-		// A push takes effect where it stands, and it is the FILE's declaration: it does
-		// not stay in the image's *features*, so what another .asd or another system's
-		// read sees never depends on which files happened to load first.
+	void anAnnouncedFeatureReachesTheSystemsDefinedAfterItAndNoOtherAsd() {
+		// A push takes effect where it stands, and stays in the image's *features* for
+		// the sources. The next .asd does not see it, neither in a #+ nor in a pushnew of
+		// its own, so its plan never depends on which files happened to load first.
 		Map<String, AsdfSystems.LispSystem> registry = new java.util.LinkedHashMap<>();
 		LispEvaluator image = LispEvaluator.buildImage(new PrintStream(java.io.OutputStream.nullOutputStream()),
 				Features.INTERPRETER, SourceLoader.fileSystem(), registry, new java.util.HashMap<>());
@@ -923,8 +923,16 @@ class AsdfSystemsTest {
 				defined -> registry.putIfAbsent(defined.name(), defined));
 		assertThat(systems.get(0).features()).isEmpty();
 		assertThat(systems.get(1).features()).containsExactly("lib");
-		assertThat(image.eval(form("(member :lib *features*)")).print()).isEqualTo("NIL");
-		assertThat(registry).containsOnlyKeys("lib/early", "lib");
+		List<AsdfSystems.LispSystem> others = AsdfSystems.loadAsd("""
+				(defsystem :other/early :components (#+lib (:file "a") (:file "b" :if-feature :lib)))
+				(pushnew :lib *features*)
+				(defsystem :other :components (#+lib (:file "a") (:file "b" :if-feature :lib)))""", "other.asd",
+				Features.INTERPRETER, new java.util.HashMap<>(), image.asdImage(),
+				defined -> registry.putIfAbsent(defined.name(), defined));
+		assertThat(others.get(0).files()).isEmpty();
+		assertThat(others.get(1).files()).containsExactly("a.lisp", "b.lisp");
+		assertThat(image.eval(form("(count :lib *features*)")).print()).isEqualTo("1");
+		assertThat(registry).containsOnlyKeys("lib/early", "lib", "other/early", "other");
 	}
 
 	@Test

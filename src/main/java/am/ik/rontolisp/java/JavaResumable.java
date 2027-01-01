@@ -178,6 +178,26 @@ final class JavaResumable {
 		 */
 		final Set<String> library = new HashSet<>();
 
+		/** The variables of the static fields read that are {@code final}. */
+		final Set<String> settled = new HashSet<>();
+
+		/**
+		 * Whether an operand reads the same behind some forms evaluated after it as ahead
+		 * of them: a literal, a local none of them assigns, a {@code final} static field,
+		 * assigned by its class's initialization alone. Any other static field may be
+		 * assigned by whatever they call, or by another thread while this one is
+		 * suspended.
+		 */
+		boolean stays(LispVal operand, List<LispVal> after) {
+			if (operand instanceof LispSymbol variable) {
+				String name = variable.name();
+				return variable.isKeyword() || name.equals("T") || name.equals("NIL")
+						|| (JavaNames.isLocal(name) || this.settled.contains(name))
+								&& after.stream().noneMatch(form -> assigns(form, name));
+			}
+			return !(operand instanceof LispCons) || is(operand, "QUOTE");
+		}
+
 		/**
 		 * Tells that a rewrite of the lowered forms made forms anew: what is known of a
 		 * form is known of the one made of it. A fact is a form's by its identity, so one
@@ -4211,12 +4231,13 @@ final class JavaResumable {
 				read.add(descend(operand));
 				continue;
 			}
-			if (stays(operand, operands.subList(i + 1, last + 1))) {
+			if (this.facts.stays(operand, operands.subList(i + 1, last + 1))) {
 				read.add(operand);
 				continue;
 			}
 			LispVal value = value(operand, bindings);
-			if (i < last && !(value instanceof LispSymbol)) {
+			boolean bound = needs(operand) && value instanceof LispSymbol;
+			if (i < last && !bound) {
 				LispSymbol temporary = temporary();
 				bindings.add(list(temporary, value));
 				value = temporary;
@@ -4251,23 +4272,6 @@ final class JavaResumable {
 		LispSymbol temporary = temporary();
 		bindings.add(list(temporary, await(call)));
 		return temporary;
-	}
-
-	/** Whether an operand reads the same whenever it is read among the ones after it. */
-	private boolean stays(LispVal operand, List<LispVal> after) {
-		if (operand instanceof LispSymbol symbol) {
-			String name = symbol.name();
-			if (name.startsWith(":") || name.equals("T") || name.equals("NIL")) {
-				return true;
-			}
-			if (name.indexOf('.') >= 0) {
-				// a static field, which another thread may write while this one is
-				// suspended
-				return false;
-			}
-			return after.stream().noneMatch(form -> assigns(form, name));
-		}
-		return !(operand instanceof LispCons) || is(operand, "QUOTE");
 	}
 
 	static boolean assigns(LispVal form, String name) {

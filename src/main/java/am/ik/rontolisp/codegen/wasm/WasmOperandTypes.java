@@ -605,9 +605,9 @@ final class WasmOperandTypes {
 		 * @param w the writer
 		 * @param type the type, as {@link OperandTypes#FILL_POINTER_VECTOR_TYPE} spells
 		 * one
-		 * @param identityHash whether a cons carries the identity-hash field
+		 * @param identityHash which objects carry the identity-hash slot
 		 */
-		void emitType(WasmWriter w, Object type, boolean identityHash) {
+		void emitType(WasmWriter w, Object type, IdentitySlots identityHash) {
 			if (type instanceof java.util.List<?> list) {
 				for (Object element : list) {
 					emitType(w, java.util.Objects.requireNonNull(element), identityHash);
@@ -680,11 +680,11 @@ final class WasmOperandTypes {
 	 * @param operators the operator table
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param typeError the type-error shape, or null for the instance-less payload
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
 	static byte[] buildSharedLandingBody(@Nullable Texts texts, Operators operators, int operatorGlobal,
-			@Nullable TypeErrorShape typeError, boolean identityHash) {
+			@Nullable TypeErrorShape typeError, IdentitySlots identityHash) {
 		int operatorTable = operators.base();
 		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -896,11 +896,11 @@ final class WasmOperandTypes {
 	 * @param operators the operator table
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param typeError the type-error shape, or null for the instance-less payload
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
 	static byte[] buildCompoundLandingBody(@Nullable Texts texts, Operators operators, int operatorGlobal,
-			@Nullable TypeErrorShape typeError, boolean identityHash) {
+			@Nullable TypeErrorShape typeError, IdentitySlots identityHash) {
 		java.io.ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		if (texts == null || operatorGlobal < 0) {
@@ -983,10 +983,10 @@ final class WasmOperandTypes {
 	 * {@code unreachable} outside EH mode, where nothing calls it.
 	 * @param texts the interned texts, non-null in EH mode
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
-	static byte[] buildFillPointerCheckBody(@Nullable Texts texts, int operatorGlobal, boolean identityHash) {
+	static byte[] buildFillPointerCheckBody(@Nullable Texts texts, int operatorGlobal, IdentitySlots identityHash) {
 		if (texts == null || operatorGlobal < 0) {
 			return new Asm(2).op(Instruction.UNREACHABLE).finish();
 		}
@@ -1026,9 +1026,9 @@ final class WasmOperandTypes {
 	 * @param closeId {@code STREAM-CLOSE}'s row
 	 * @param texts the interned texts, {@link OperandTypes#ASYNC_STREAM_TYPE}'s names
 	 * among them
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	record StreamCheck(int operatorGlobal, int readId, int closeId, Texts texts, boolean identityHash) {
+	record StreamCheck(int operatorGlobal, int readId, int closeId, Texts texts, IdentitySlots identityHash) {
 	}
 
 	/**

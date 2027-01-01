@@ -10,11 +10,11 @@ import java.util.Map;
  * What the whole-program lowering of a compiled class lowering at run time had decided
  * when its open passes began ({@link ClojureLowering#lowerWhole}): the vars a call reads
  * through their cell, the walked protocols, the interface guards, the root setters, the
- * thread binders, the dynamic vars a bound function conveys -- the misses the passes
- * before had found. The class carries them as text, and its run-time read starts its
- * passes from them: the same call the compile made from that point, so it lowers to the
- * same names without lowering the passes before again. Every collection keeps the order
- * the loop iterated it in, so the replay fills its own in that order.
+ * thread binders, the dynamic vars a bound function conveys, the renamed locals -- the
+ * misses the passes before had found. The class carries them as text, and its run-time
+ * read starts its passes from them: the same call the compile made from that point, so it
+ * lowers to the same names without lowering the passes before again. Every collection
+ * keeps the order the loop iterated it in, so the replay fills its own in that order.
  *
  * @param redefinable the vars every call reads through the var
  * @param walking the protocols whose dispatchers walk a class's supers
@@ -23,9 +23,10 @@ import java.util.Map;
  * @param threadBinders whether a binding a thread conveys was seen
  * @param open whether the program lowers open
  * @param dynamics the dynamic vars a bound function conveys
+ * @param renamedLocals the names whose locals bind a symbol apart from the var's
  */
 record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map<String, List<String>> guards,
-		boolean rootSetters, boolean threadBinders, boolean open, List<String> dynamics) {
+		boolean rootSetters, boolean threadBinders, boolean open, List<String> dynamics, List<String> renamedLocals) {
 
 	ClojureWholeDecisions {
 		redefinable = List.copyOf(redefinable);
@@ -34,6 +35,7 @@ record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map
 		guards.forEach((protocol, tests) -> copied.put(protocol, List.copyOf(tests)));
 		guards = java.util.Collections.unmodifiableMap(copied);
 		dynamics = List.copyOf(dynamics);
+		renamedLocals = List.copyOf(renamedLocals);
 	}
 
 	/**
@@ -41,15 +43,16 @@ record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map
 	 */
 	static ClojureWholeDecisions of(Collection<String> redefinable, Collection<String> walking,
 			Map<String, ? extends Collection<String>> guards, boolean rootSetters, boolean threadBinders, boolean open,
-			Collection<String> dynamics) {
+			Collection<String> dynamics, Collection<String> renamedLocals) {
 		Map<String, List<String>> lists = new LinkedHashMap<>();
 		guards.forEach((protocol, tests) -> lists.put(protocol, List.copyOf(tests)));
 		return new ClojureWholeDecisions(List.copyOf(redefinable), List.copyOf(walking), lists, rootSetters,
-				threadBinders, open, List.copyOf(dynamics));
+				threadBinders, open, List.copyOf(dynamics), List.copyOf(renamedLocals));
 	}
 
 	/**
-	 * The decisions as one string, each field a length-prefixed run.
+	 * The decisions as one string, each field a length-prefixed run; the renamed locals
+	 * end it only where there are any.
 	 * @return the encoded decisions
 	 */
 	String encode() {
@@ -63,6 +66,9 @@ record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map
 		});
 		fields.add((this.rootSetters ? "s" : "-") + (this.threadBinders ? "b" : "-") + (this.open ? "o" : "-"));
 		addAll(fields, this.dynamics);
+		if (!this.renamedLocals.isEmpty()) {
+			addAll(fields, this.renamedLocals);
+		}
 		StringBuilder out = new StringBuilder();
 		for (String field : fields) {
 			out.append(field.length()).append(':').append(field);
@@ -96,8 +102,9 @@ record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map
 			throw new IllegalArgumentException("not the decisions of a whole-program lowering");
 		}
 		List<String> dynamics = in.names();
+		List<String> renamedLocals = in.atEnd() ? List.of() : in.names();
 		return new ClojureWholeDecisions(redefinable, walking, guards, flags.charAt(0) == 's', flags.charAt(1) == 'b',
-				flags.charAt(2) == 'o', dynamics);
+				flags.charAt(2) == 'o', dynamics, renamedLocals);
 	}
 
 	private static final class Fields {
@@ -108,6 +115,10 @@ record ClojureWholeDecisions(List<String> redefinable, List<String> walking, Map
 
 		Fields(String text) {
 			this.text = text;
+		}
+
+		boolean atEnd() {
+			return this.pos == this.text.length();
 		}
 
 		String next() {

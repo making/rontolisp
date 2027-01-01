@@ -25,6 +25,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
+import am.ik.rontolisp.compiler.PathnameDefaults;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.macro.CallSiteWalk;
@@ -1469,6 +1470,16 @@ public final class LispPreludeLibrary {
 				      (if (%fpn-walk %fpn-p)
 				          (%file-error %fpn-path (format nil "wild pathname ~A" %fpn-p))
 				          %fpn-p))))
+				""");
+		// The path a file operator acts on: its designator merged with
+		// *default-pathname-defaults* (compiler.PathnameDefaults). Once only, or a
+		// relative default would name sub/sub/f: a file stream's path was merged when
+		// it was opened.
+		SOURCES.put(LispNames.DEFAULTED_PATH_INTERNAL, """
+				(defun %defaulted-path (%dp-path)
+				  (if (or (string= (namestring *default-pathname-defaults*) "") (streamp %dp-path))
+				      %dp-path
+				      (merge-pathnames %dp-path)))
 				""");
 		SOURCES.put(LispNames.LOGICAL_PATHNAME_P_INTERNAL, """
 				(defun %logical-pathname-p (%lpp-x)
@@ -6010,7 +6021,7 @@ public final class LispPreludeLibrary {
 				                  (setq sub (read-char stream t nil t)))
 				                (let ((fn (get-dispatch-macro-character char sub)))
 				                  (if fn
-				                      (funcall fn stream sub arg)
+				                      (funcall (the rontolisp::%function fn) stream sub arg)
 				                      (error 'reader-error
 				                             :format-control (%text-control
 				                                              (concatenate 'string "no dispatch function defined for "
@@ -6050,7 +6061,8 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.SET_MACRO_CHARACTER, """
 				(defun set-macro-character (char new-function &optional non-terminating-p (readtable *readtable*))
 				  (setf (gethash char (%obj-ref readtable 1))
-				        (list :macro new-function (if non-terminating-p t nil) nil (%rt-std-of new-function)))
+				        (list :macro (the rontolisp::%function-designator new-function) (if non-terminating-p t nil)
+				              nil (%rt-std-of new-function)))
 				  t)
 				""");
 		SOURCES.put(LispNames.MAKE_DISPATCH_MACRO_CHARACTER, """
@@ -6073,7 +6085,8 @@ public final class LispPreludeLibrary {
 				    (error "the sub-character ~S is a decimal digit" sub-char))
 				  (let ((subs (fourth (%rt-own-entry readtable disp-char))))
 				    (if new-function
-				        (setf (gethash (char-upcase sub-char) subs) (cons new-function (%rt-std-sub-of new-function)))
+				        (setf (gethash (char-upcase sub-char) subs)
+				              (cons (the rontolisp::%function-designator new-function) (%rt-std-sub-of new-function)))
 				        (remhash (char-upcase sub-char) subs))
 				    t))
 				""");
@@ -6216,8 +6229,12 @@ public final class LispPreludeLibrary {
 		// (%rd-label= k "n" datum), (%rd-label# k "n"), (%rd-eval k datum), k the
 		// marker's ordinal in the text, which orders a structure's slots by their text.
 		// The label is a string, and the ordinal a decimal integer with a trailing dot,
-		// whatever *read-base* says. A local function taking arguments here would make
-		// every program that reads keep each built-in callable by name on the JVM.
+		// whatever *read-base* says. A list or a string directly behind the sub-character
+		// is the syntax's own; behind a token (#x1f, #*101, #:g) it is the next datum,
+		// but
+		// for #bf16( . A local function taking arguments here would make every program
+		// that
+		// reads keep each built-in callable by name on the JVM.
 		SOURCES.put(LispNames.RD_SHARP, """
 				(defvar %rd-marks nil)
 				(defun %rd-sharp (%rd-s %rd-out)
@@ -6254,8 +6271,8 @@ public final class LispPreludeLibrary {
 				           (write-char #\\) %rd-out))
 				         t)
 				        ((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)
-				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))
-				                  (dolist (%rd-z %rd-arg t) (unless (char= %rd-z #\\0) (return nil)))))
+				             (char= %rd-d #\\c) (char= %rd-d #\\C) (char= %rd-d #\\p) (char= %rd-d #\\P)
+				             (and %rd-arg (or (char= %rd-d #\\a) (char= %rd-d #\\A))))
 				         (%rd-head)
 				         (or (%rd-datum %rd-s %rd-out)
 				             (error 'end-of-file :stream (or %rd-s *standard-input*))))
@@ -6268,14 +6285,17 @@ public final class LispPreludeLibrary {
 				             (%rd-datum %rd-s %rd-out)))
 				        (t
 				         (%rd-head)
-				         (%rd-token-rest %rd-s %rd-out)
 				         (let ((%rd-e (read-char %rd-s nil nil)))
 				           (cond ((null %rd-e) t)
-				                 ((char= %rd-e #\\()
-				                  (write-char %rd-e %rd-out) (%rd-list %rd-s %rd-out) t)
-				                 ((char= %rd-e #\\")
-				                  (write-char %rd-e %rd-out) (%rd-string %rd-s %rd-out) t)
-				                 (t (unread-char %rd-e %rd-s) t))))))))
+				                 ((or (char= %rd-d #\\*) (char= %rd-d #\\:)
+				                      (not (or (char= %rd-e #\\() (char= %rd-e #\\"))))
+				                  (unread-char %rd-e %rd-s)
+				                  (%rd-token-rest %rd-s %rd-out)
+				                  (when (and (or (char= %rd-d #\\b) (char= %rd-d #\\B))
+				                             (or (char= %rd-e #\\f) (char= %rd-e #\\F)))
+				                    (%rd-datum %rd-s %rd-out))
+				                  t)
+				                 (t (%rd-dispatch %rd-e %rd-s %rd-out)))))))))
 				""");
 		// #+ / #- resolved by the scanner itself, against the live *features*: a guard
 		// that fails skips the form behind it and the scan goes on to the next datum
@@ -6735,7 +6755,8 @@ public final class LispPreludeLibrary {
 						         (%rtr-dispatch %rr-s %rr-c (if %rr-e (fourth %rr-e) (%rt-std-subs))))
 						        ((if %rr-e (fifth %rr-e) t)
 						         (%rtr-standard %rr-s %rr-c (if %rr-e (fifth %rr-e) %rr-c)))
-						        (t (let ((%rr-v (multiple-value-list (funcall (second %rr-e) %rr-s %rr-c))))
+						        (t (let ((%rr-v (multiple-value-list
+						                         (funcall (the rontolisp::%function (second %rr-e)) %rr-s %rr-c))))
 						             (if %rr-v (list (car %rr-v)) nil)))))
 						(defun %rtr-dispatch (%rr-s %rr-c %rr-subs)
 						  (let ((%rr-arg nil) (%rr-back 2) (%rr-d (read-char %rr-s nil nil)))
@@ -6752,7 +6773,8 @@ public final class LispPreludeLibrary {
 						                                                                    (%string %rr-c) (%string %rr-d)))
 						                        :stream %rr-s))
 						                ((cdr %rr-f) (%rtr-sharp %rr-s (cdr %rr-f) %rr-arg %rr-back))
-						                (t (let ((%rr-v (multiple-value-list (funcall (car %rr-f) %rr-s %rr-d %rr-arg))))
+						                (t (let ((%rr-v (multiple-value-list
+						                                 (funcall (the rontolisp::%function (car %rr-f)) %rr-s %rr-d %rr-arg))))
 						                     (if %rr-v (list (car %rr-v)) nil))))))))
 						""");
 		// What the standard macro function of STD does for the character C that holds it,
@@ -7407,6 +7429,14 @@ public final class LispPreludeLibrary {
 	private static final Map<String, String> LOGICAL_SOURCES = new LinkedHashMap<>();
 
 	static {
+		// A logical namestring has no directory to append: the physical paths merge.
+		LOGICAL_SOURCES.put(LispNames.DEFAULTED_PATH_INTERNAL, """
+				(defun %defaulted-path (%dp-path)
+				  (let ((%dp-d (%physical-namestring *default-pathname-defaults*)))
+				    (if (or (string= %dp-d "") (streamp %dp-path))
+				        %dp-path
+				        (merge-pathnames (%physical-namestring %dp-path) %dp-d))))
+				""");
 		LOGICAL_SOURCES.put(LispNames.PROBE_FILE, """
 				(defun probe-file (%pf-path)
 				  (let ((%pf-t (%probe-truename (%absolute-path (%file-path-namestring %pf-path)))))
@@ -7961,14 +7991,16 @@ public final class LispPreludeLibrary {
 	 * @param expandsPlaces whether a form its {@code eval} runs can name a place a setf
 	 * expander defines
 	 * @param copiesRandomStates whether it can make a random-state of another
+	 * @param mergesPaths whether its file operators merge their path with
+	 * {@code *default-pathname-defaults*} ({@link PathnameDefaults})
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
 			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
-			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates) {
+			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates, boolean mergesPaths) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true);
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7986,7 +8018,8 @@ public final class LispPreludeLibrary {
 					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
 					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
 					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT),
-					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled));
+					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled),
+					spelled.rebindsPathnameDefaults());
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -8029,6 +8062,9 @@ public final class LispPreludeLibrary {
 				source = savingSlotsSource(String.valueOf(source == null ? SOURCES.get(key) : source),
 						this.namesSavedSlots, this.runsSavingForms);
 			}
+			if (this.mergesPaths && MERGING_FILE_OPERATORS.contains(key)) {
+				source = mergingSource(key, String.valueOf(source == null ? SOURCES.get(key) : source));
+			}
 			return source;
 		}
 
@@ -8044,6 +8080,34 @@ public final class LispPreludeLibrary {
 					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
+	}
+
+	/** The file operators defined here, {@code directory}'s merge being its own. */
+	private static final java.util.Set<String> MERGING_FILE_OPERATORS = java.util.Set.of(LispNames.PROBE_FILE,
+			LispNames.TRUENAME, LispNames.DELETE_FILE, LispNames.RENAME_FILE, LispNames.ENSURE_DIRECTORIES_EXIST);
+
+	/**
+	 * A file operator that acts on its first argument merged with
+	 * {@code *default-pathname-defaults*} ({@link LispNames#DEFAULTED_PATH_INTERNAL}):
+	 * {@code (defun NAME (P ...) (let ((P (%defaulted-path P))
+	 * (*default-pathname-defaults* #P"")) BODY))}, so that what BODY calls merges nothing
+	 * a second time and an error carries the merged path, as SBCL's does.
+	 * {@code ensure-directories-exist} answers the path as given and reports it so.
+	 */
+	private static String mergingSource(String key, String source) {
+		int open = source.indexOf('(', source.indexOf('(') + 1);
+		int close = source.indexOf(')', open);
+		String path = source.substring(open + 1, close).split(" ")[0];
+		if (LispNames.ENSURE_DIRECTORIES_EXIST.equals(key)) {
+			String read = "namestring " + path + ")";
+			if (!source.contains(read)) {
+				throw new IllegalStateException(key + " lost the path it reads: " + read);
+			}
+			return source.replace(read, "namestring (%defaulted-path " + path + "))");
+		}
+		return source.substring(0, close + 1) + "\n  (let ((" + path + " (%defaulted-path " + path
+				+ ")) (*default-pathname-defaults* #P\"\"))" + source.substring(close + 1, source.lastIndexOf(')'))
+				+ "))";
 	}
 
 	/**
@@ -8335,6 +8399,12 @@ public final class LispPreludeLibrary {
 		// the front end of a program that loads an ASDF system: hundreds of entries,
 		// almost all of them absent, times a program of tens of thousands of conses.
 		SymbolCensus census = SymbolCensus.of(resolved);
+		List<LispVal> settled = PathnameDefaults.settle(resolved, census, canonical);
+		if (settled != resolved) {
+			program = canonical ? PathnameDefaults.settle(program, census, true) : settled;
+			resolved = settled;
+			census = SymbolCensus.of(resolved);
+		}
 		java.util.Set<String> programDefines = new java.util.HashSet<>();
 		for (LispVal form : resolved) {
 			String definedHere = defunName(form);
@@ -8689,6 +8759,12 @@ public final class LispPreludeLibrary {
 		}
 		if (LispNames.FILE_PATH_NAMESTRING_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS) || mayHaveWildPathname(spelled);
+		}
+		// %defaulted-path: the compiled open, load and file-write-date hand it their
+		// path, inside the expression compilers, where it is in the program.
+		if (LispNames.DEFAULTED_PATH_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(LispNames.OPEN, LispNames.WITH_OPEN_FILE, LispNames.LOAD,
+					LispNames.FILE_WRITE_DATE) && spelled.rebindsPathnameDefaults();
 		}
 		// %write-to-string-keyed: called only from the #'write-to-string wrapper the
 		// compilers inject after this pass, and needed only where that value can be
@@ -9825,6 +9901,12 @@ public final class LispPreludeLibrary {
 					}
 				}
 			}
+		}
+
+		/** {@link PathnameDefaults#rebinds}. */
+		boolean rebindsPathnameDefaults() {
+			return walkedAny("pathname-defaults", forms -> PathnameDefaults.rebinds(forms, this.canonical),
+					PathnameDefaults.names());
 		}
 
 		/** Whether the program opens a stream of a literal wide element type. */

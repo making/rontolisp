@@ -44,3 +44,7 @@
    "swank:create-server is not supported in a compiled program: only the interpreter serves SWANK (run the program with rontolisp, or rontolisp --swank)"))
 
 #-rontolisp-interpreter (defun swank:stop-server (&rest args) nil)
+
+;; The package-name to readtable alist a library extends for its own packages. The
+;; interpreter has it from the start, as it has the package.
+#-rontolisp-interpreter (defvar swank:*readtable-alist* nil)

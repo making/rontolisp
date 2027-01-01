@@ -838,15 +838,15 @@ final class WasmEmitHelper {
 
 	/**
 	 * Emits {@code struct.new TYPE_CONS} over the car and cdr on the stack. In a module
-	 * whose objects carry the identity-hash slot ({@code Ctx.usesIdentityHashTables},
+	 * whose objects carry the identity-hash slot ({@code Ctx.identitySlots},
 	 * {@code .kb/hash-tables.md}) the cons has a third, {@code (mut i32)} field, so the
 	 * slot's unassigned {@code 0} is pushed first; every cons allocation goes through
 	 * here, so no site can disagree with the type section about the shape.
 	 * @param w the writer
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitNewCons(WasmWriter w, boolean identityHash) {
-		if (identityHash) {
+	static void emitNewCons(WasmWriter w, IdentitySlots identityHash) {
+		if (identityHash.conses()) {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
 		}
@@ -854,9 +854,11 @@ final class WasmEmitHelper {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
 	}
 
-	/** {@link #emitNewCons(WasmWriter, boolean)} for the context's writer and shape. */
+	/**
+	 * {@link #emitNewCons(WasmWriter, IdentitySlots)} for the context's writer and shape.
+	 */
 	static void emitNewCons(WasmLispCompiler.Ctx ctx) {
-		emitNewCons(ctx.writer, ctx.usesIdentityHashTables);
+		emitNewCons(ctx.writer, ctx.identitySlots);
 	}
 
 	/**
@@ -865,14 +867,14 @@ final class WasmEmitHelper {
 	 * ({@link WasmLispCompiler#CELL_STORAGE_FIELD}). The cell's identity-hash slot rides
 	 * behind the three exactly as the cons's does behind the cdr.
 	 * @param w the writer
-	 * @param identityHash whether the module's cells carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitNewCell(WasmWriter w, boolean identityHash) {
+	static void emitNewCell(WasmWriter w, IdentitySlots identityHash) {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(WasmLispCompiler.TYPE_CONS);
-		if (identityHash) {
+		if (identityHash.objects()) {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
 		}
@@ -880,9 +882,11 @@ final class WasmEmitHelper {
 		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
 	}
 
-	/** {@link #emitNewCell(WasmWriter, boolean)} for the context's writer and shape. */
+	/**
+	 * {@link #emitNewCell(WasmWriter, IdentitySlots)} for the context's writer and shape.
+	 */
 	static void emitNewCell(WasmLispCompiler.Ctx ctx) {
-		emitNewCell(ctx.writer, ctx.usesIdentityHashTables);
+		emitNewCell(ctx.writer, ctx.identitySlots);
 	}
 
 	/**
@@ -890,10 +894,10 @@ final class WasmEmitHelper {
 	 * closure's identity-hash slot rides behind the env exactly as the cons's does behind
 	 * the cdr.
 	 * @param w the writer
-	 * @param identityHash whether the module's closures carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitNewClosure(WasmWriter w, boolean identityHash) {
-		if (identityHash) {
+	static void emitNewClosure(WasmWriter w, IdentitySlots identityHash) {
+		if (identityHash.objects()) {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
 		}
@@ -902,10 +906,11 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * {@link #emitNewClosure(WasmWriter, boolean)} for the context's writer and shape.
+	 * {@link #emitNewClosure(WasmWriter, IdentitySlots)} for the context's writer and
+	 * shape.
 	 */
 	static void emitNewClosure(WasmLispCompiler.Ctx ctx) {
-		emitNewClosure(ctx.writer, ctx.usesIdentityHashTables);
+		emitNewClosure(ctx.writer, ctx.identitySlots);
 	}
 
 	/**
@@ -913,13 +918,13 @@ final class WasmEmitHelper {
 	 * the stack; the identity-hash slot is the instance's third field.
 	 * @param w the writer
 	 * @param instanceTypeIndex the {@code TYPE_INSTANCE} index
-	 * @param identityHash whether the module's instances carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitNewInstance(WasmWriter w, int instanceTypeIndex, boolean identityHash) {
+	static void emitNewInstance(WasmWriter w, int instanceTypeIndex, IdentitySlots identityHash) {
 		// the field is of the array's own type; a site hands it over as it holds it
 		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
 		w.writeHeapType(WasmLispCompiler.TYPE_HASH_BUCKETS);
-		if (identityHash) {
+		if (identityHash.objects()) {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);
 		}
@@ -928,11 +933,11 @@ final class WasmEmitHelper {
 	}
 
 	/**
-	 * {@link #emitNewInstance(WasmWriter, int, boolean)} for the context's writer and
-	 * shape.
+	 * {@link #emitNewInstance(WasmWriter, int, IdentitySlots)} for the context's writer
+	 * and shape.
 	 */
 	static void emitNewInstance(WasmLispCompiler.Ctx ctx) {
-		emitNewInstance(ctx.writer, ctx.instanceTypeIndex, ctx.usesIdentityHashTables);
+		emitNewInstance(ctx.writer, ctx.instanceTypeIndex, ctx.identitySlots);
 	}
 
 	static void emitBoxLocal(WasmLispCompiler.Ctx ctx, int slot) {
