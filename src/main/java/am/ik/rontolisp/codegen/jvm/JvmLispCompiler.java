@@ -4960,8 +4960,9 @@ public final class JvmLispCompiler implements LispCompiler {
 						JvmTailBounce.Callee.of(readHome), symbolAccess.reExports(), packageResolver.clUserIsPristine(),
 						readHome == null ? ownSpellingRef : null,
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
-						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), usesComplex,
-						mainCtx.closRegistry.hasBarredSlot())
+						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL),
+						functions.containsKey(LispNames.RD_TEMPLATE), functions.containsKey(LispNames.RTR_READ),
+						usesComplex, mainCtx.closRegistry.hasBarredSlot())
 				.methods();
 		}
 		final List<JvmReadRuntimeBuilder.ReadMethod> readMethodsFinal = readMethods;

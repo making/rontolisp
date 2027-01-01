@@ -55,6 +55,7 @@
 ;; --- decoding ----------------------------------------------------------------
 
 (defun rontolisp::%url-hex-digit (c)
+  (declare (type (signed-byte 31) c))
   (cond ((and (>= c 48) (<= c 57)) (- c 48))
         ((and (>= c 97) (<= c 102)) (- c 87))
         ((and (>= c 65) (<= c 70)) (- c 55))
@@ -65,10 +66,12 @@
   ;; (bytes . next-index) with the decoded bytes in order. The whole run is
   ;; collected before conversion so multi-byte UTF-8 sequences split across
   ;; several escapes reassemble into one code point.
+  (declare (type (signed-byte 31) j n))
   (let ((bytes nil))
     (do ((k j))
         ((or (>= k n) (not (= (char-code (char s k)) 37)))
          (cons (nreverse bytes) k))
+      (declare (type (signed-byte 31) k))
       (when (> (+ k 3) n) (error "url-decode: unterminated percent escape"))
       (setq bytes
             (cons (+ (* 16
@@ -89,6 +92,7 @@
   ;; The 6 payload bits of a UTF-8 continuation byte (10xxxxxx).
   (when (null x) (error "url-decode: truncated UTF-8 percent escape"))
   (let ((b (car x)))
+    (declare (type (signed-byte 31) b))
     (if (and (>= b 128) (< b 192))
         (logand b 63)
         (error "url-decode: invalid UTF-8 in percent escape"))))
@@ -100,6 +104,7 @@
     (do ((dummy nil))
         ((null x) (nreverse parts))
       (let ((b (car x)))
+        (declare (type (signed-byte 31) b))
         (cond ((< b 128)
                (setq parts (cons (rontolisp::%url-char-string b) parts))
                (setq x (cdr x)))
@@ -107,24 +112,34 @@
                (setq parts
                      (cons (rontolisp::%url-utf16-string
                             (+ (* 64 (logand b 31))
-                               (rontolisp::%url-cont-byte (cdr x)))) parts))
+                               (the (signed-byte 31)
+                                    (rontolisp::%url-cont-byte (cdr x)))))
+                           parts))
                (setq x (cdr (cdr x))))
               ((and (>= b 224) (< b 240))
                (setq parts
                      (cons (rontolisp::%url-utf16-string
                             (+ (* 4096 (logand b 15))
-                               (* 64 (rontolisp::%url-cont-byte (cdr x)))
-                               (rontolisp::%url-cont-byte (cdr (cdr x)))))
+                               (* 64
+                                  (the (signed-byte 31)
+                                       (rontolisp::%url-cont-byte (cdr x))))
+                               (the (signed-byte 31)
+                                    (rontolisp::%url-cont-byte (cdr (cdr x))))))
                            parts))
                (setq x (cdr (cdr (cdr x)))))
               ((and (>= b 240) (< b 248))
                (setq parts
                      (cons (rontolisp::%url-utf16-string
                             (+ (* 262144 (logand b 7))
-                               (* 4096 (rontolisp::%url-cont-byte (cdr x)))
-                               (* 64 (rontolisp::%url-cont-byte (cdr (cdr x))))
-                               (rontolisp::%url-cont-byte (cdr (cdr (cdr x))))))
-                           parts))
+                               (* 4096
+                                  (the (signed-byte 31)
+                                       (rontolisp::%url-cont-byte (cdr x))))
+                               (* 64
+                                  (the (signed-byte 31)
+                                   (rontolisp::%url-cont-byte (cdr (cdr x)))))
+                               (the (signed-byte 31)
+                                    (rontolisp::%url-cont-byte
+                                     (cdr (cdr (cdr x))))))) parts))
                (setq x (cdr (cdr (cdr (cdr x))))))
               (t (error "url-decode: invalid UTF-8 in percent escape")))))))
 
@@ -145,9 +160,12 @@
 (defun rontolisp:url-decode (s)
   (when (not (stringp s)) (error "url-decode expects a string"))
   (let ((n (length s)) (parts nil) (start 0))
+    (declare (type (signed-byte 31) n start))
     (do ((j 0))
         ((>= j n))
+      (declare (type (signed-byte 31) j))
       (let ((c (char-code (char s j))))
+        (declare (type (signed-byte 31) c))
         (cond ((= c 43)
                (when (> j start) (setq parts (cons (subseq s start j) parts)))
                (setq parts (cons " " parts))
@@ -168,12 +186,14 @@
 
 (defun rontolisp::%url-hex-byte (b)
   ;; The %XX escape of one byte, uppercase hex.
+  (declare (optimize (speed 0)))
   (concatenate 'string "%"
                (subseq "0123456789ABCDEF" (ash b -4) (+ (ash b -4) 1))
                (subseq "0123456789ABCDEF" (logand b 15) (+ (logand b 15) 1))))
 
 (defun rontolisp::%url-encode-cp (cp)
   ;; The percent-encoded UTF-8 bytes of one code point >= 128.
+  (declare (optimize (speed 0)))
   (cond ((< cp 2048)
          (concatenate 'string (rontolisp::%url-hex-byte (+ 192 (ash cp -6)))
                       (rontolisp::%url-hex-byte (+ 128 (logand cp 63)))))
@@ -188,15 +208,19 @@
 
 (defun rontolisp::%url-unreserved-p (c)
   ;; RFC 3986 unreserved: ALPHA / DIGIT / "-" / "." / "_" / "~".
+  (declare (type (signed-byte 31) c))
   (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122))
       (and (>= c 48) (<= c 57)) (= c 45) (= c 46) (= c 95) (= c 126)))
 
 (defun rontolisp:url-encode (s)
   (when (not (stringp s)) (error "url-encode expects a string"))
   (let ((n (length s)) (parts nil) (start 0) (utf8 (rontolisp::%url-utf8p)))
+    (declare (type (signed-byte 31) n start))
     (do ((j 0))
         ((>= j n))
+      (declare (type (signed-byte 31) j))
       (let ((c (char-code (char s j))))
+        (declare (type (signed-byte 31) c))
         (if (rontolisp::%url-unreserved-p c)
             (setq j (+ j 1))
             (progn
@@ -210,6 +234,7 @@
                      ;; A UTF-16 high surrogate: combine with the low half.
                      (when (>= (+ j 1) n) (error "url-encode: lone surrogate"))
                      (let ((lo (char-code (char s (+ j 1)))))
+                       (declare (type (signed-byte 31) lo))
                        (when (not (and (>= lo 56320) (<= lo 57343)))
                          (error "url-encode: lone surrogate"))
                        (setq parts
@@ -239,8 +264,10 @@
 (defun rontolisp::%url-parse-query (q)
   ;; Splits on &, skipping empty segments; duplicates preserved in order.
   (let ((n (length q)) (acc nil) (start 0))
+    (declare (type (signed-byte 31) n start))
     (do ((j 0))
         ((> j n) (nreverse acc))
+      (declare (type (signed-byte 31) j))
       (if (or (= j n) (= (char-code (char q j)) 38))
           (progn
             (when (> j start)

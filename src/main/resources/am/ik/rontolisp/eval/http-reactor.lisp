@@ -337,14 +337,7 @@
                            chunk)))
                   (setq chunks (cons v chunks))
                   (setq total (+ total (length v)))))))
-        (let ((out (make-array total :element-type '(unsigned-byte 8))) (k 0))
-          (dolist (v (nreverse chunks))
-            (let ((i 0) (n (length v)))
-              (while (< i n)
-                (setf (aref out k) (aref v i))
-                (setq i (+ i 1))
-                (setq k (+ k 1)))))
-          out))))
+        (rontolisp::%http-octets-join (nreverse chunks) total))))
 
 (defun rontolisp::%http-reactor-octet-source (source)
   ;; The body source -> a THUNK answering the next chunk as OCTETS, an

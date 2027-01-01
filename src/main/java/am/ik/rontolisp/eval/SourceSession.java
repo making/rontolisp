@@ -1,6 +1,7 @@
 package am.ik.rontolisp.eval;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
 import org.jspecify.annotations.Nullable;
@@ -13,8 +14,6 @@ import am.ik.rontolisp.clojure.ClojureTopLevel;
 import am.ik.rontolisp.java.JavaSession;
 import am.ik.rontolisp.java.JavaTopLevel;
 import am.ik.rontolisp.reader.Features;
-import am.ik.rontolisp.reader.LispReadException;
-import am.ik.rontolisp.reader.LispReader;
 import am.ik.rontolisp.scheme.Scheme;
 import am.ik.rontolisp.scheme.SchemeSession;
 import am.ik.rontolisp.scheme.SchemeTopLevel;
@@ -74,11 +73,11 @@ public final class SourceSession {
 	private final @Nullable ClojureMacroEvaluator clojureMacros;
 
 	/**
-	 * Whether a Common Lisp {@code t} or {@code nil} token is {@code cl}'s constant in
-	 * the package a buffer is read in: the attached evaluator's current one
-	 * ({@link #attach}); {@code null} before, reading every one as {@code cl}'s.
+	 * The evaluator whose current package, readtable and {@code *features*} a Common Lisp
+	 * buffer is read with ({@link #attach}); {@code null} before, reading it whole by the
+	 * standard syntax.
 	 */
-	private java.util.function.@Nullable Predicate<String> clTOrNil;
+	private @Nullable LispEvaluator evaluator;
 
 	/**
 	 * Starts a session read against every language's default standard.
@@ -131,8 +130,8 @@ public final class SourceSession {
 	 * Binds the session to the evaluator its inputs run on: a Clojure session's lowering
 	 * answers the lowering verbs its inputs reach as they run ({@code eval}, a computed
 	 * {@code resolve} or {@code require} ...), like one more input in the namespace
-	 * {@code *ns*} holds ({@link LispEvaluator#setClojureRunTime}); a Common Lisp buffer
-	 * is read in the evaluator's current package.
+	 * {@code *ns*} holds ({@link LispEvaluator#setClojureRunTime}); each form of a Common
+	 * Lisp buffer is read in the evaluator's current package, with its current readtable.
 	 * @param evaluator the evaluator
 	 */
 	public void attach(LispEvaluator evaluator) {
@@ -140,7 +139,7 @@ public final class SourceSession {
 			evaluator.setClojureRunTime(this.clojure.runTime());
 		}
 		if (this.language == SourceLanguage.COMMON_LISP) {
-			this.clTOrNil = evaluator.packageResolver()::readsClTOrNil;
+			this.evaluator = evaluator;
 		}
 	}
 
@@ -170,7 +169,8 @@ public final class SourceSession {
 		if (this.java != null) {
 			return JavaSession.isComplete(buffer);
 		}
-		return isBalanced(buffer);
+		Boolean whole = this.evaluator == null ? null : this.evaluator.endsOutsideADatum(buffer);
+		return whole != null ? whole : isBalanced(buffer);
 	}
 
 	/**
@@ -180,9 +180,10 @@ public final class SourceSession {
 	 * it runs ({@link SourceLanguage#usesReadEvalMarkers}).
 	 * @param buffer the typed text
 	 * @param features the active reader features
-	 * @return the top-level forms, in order
+	 * @return the top-level forms, in order; of a Common Lisp buffer, each is read when
+	 * the iteration reaches it, so the caller runs a form before it goes on
 	 */
-	public List<Step> read(String buffer, Features features) {
+	public Iterable<Step> read(String buffer, Features features) {
 		List<Step> steps = new ArrayList<>();
 		if (this.scheme != null) {
 			for (SchemeTopLevel topLevel : this.scheme.read(buffer)) {
@@ -208,16 +209,29 @@ public final class SourceSession {
 			}
 			return steps;
 		}
-		LispReader.ReadPrefix read = this.language.readUntilError(buffer, features, null, SourceStandards.DEFAULT, null,
-				this.clTOrNil);
-		LispReadException error = read.error();
-		if (error != null) {
-			throw error;
+		LispEvaluator evaluator = this.evaluator;
+		if (evaluator == null) {
+			for (LispVal form : this.language.read(buffer, features, null)) {
+				steps.add(new Step(List.of(form), true));
+			}
+			return steps;
 		}
-		for (LispVal form : read.forms()) {
-			steps.add(new Step(List.of(form), true));
-		}
-		return steps;
+		return () -> {
+			Iterator<LispVal> forms = evaluator.readingAsRun(buffer, features, null);
+			return new Iterator<>() {
+
+				@Override
+				public boolean hasNext() {
+					return forms.hasNext();
+				}
+
+				@Override
+				public Step next() {
+					return new Step(List.of(forms.next()), true);
+				}
+
+			};
+		};
 	}
 
 	/**

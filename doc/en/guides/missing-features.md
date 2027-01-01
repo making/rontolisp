@@ -227,8 +227,7 @@ constructor is a compile error there.
 - lambda lists: a function is limited to 10 physical parameters on the
   funcall/apply path.
 - in a compiled program, a `lambda` built at run time by `eval` does not parse
-  lambda-list keywords, and the runtime reader does not know backquote (see
-  [Compiled eval Limitations](eval-limitations.md)).
+  lambda-list keywords (see [Compiled eval Limitations](eval-limitations.md)).
 - the PRETTY PRINTER lays out what the pretty-printing operators print: a logical
   block (`pprint-logical-block`, `format`'s `~<...~:>`, `pprint-fill` /
   `pprint-linear` / `pprint-tabular`) breaks its lines at `*print-right-margin*`.
