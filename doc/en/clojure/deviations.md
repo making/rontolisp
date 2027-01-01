@@ -416,7 +416,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   it runs -- the call itself, or
   the verb taken as a value or as a var -- lowers open, like a session, so its protocols
   dispatch through the class walk and a name it only declares stays open. On the interpreter
-  such a program lowers a `go` block a dependency's jar holds (`clojure.core.async`'s own
+  such a program also calls its functions as a session does: a redefinition in its own text,
+  an `alter-var-root` and a `with-redefs` reach every caller ([defn](reference/defn.md)).
+  There it lowers a `go` block a dependency's jar holds (`clojure.core.async`'s own
   functions, say) when a form first names the function around it: a form this front end does
   not take is refused there, and not at all in a function nothing names. A call in a macro
   body, or in a function only macro bodies call, runs while the program lowers and opens it
@@ -427,7 +429,8 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `alter-var-root`, `with-redefs-fn`, `with-bindings*` or `bound-fn*`: one of them reached
   only through a mapping, in a program spelling it nowhere else, finds no var prepared --
   `alter-var-root` and `with-redefs-fn` throw the `UnsupportedOperationException` of a var
-  with no root to replace, `with-bindings*` of a `^:dynamic` var an
+  with no root to replace (an open program on the interpreter needs none prepared),
+  `with-bindings*` of a `^:dynamic` var an
   `IllegalStateException`, and `bound-fn*` captures the dynamic vars declared above the
   mapping. A value no literal spells (a function, an atom) stands in
   an `eval`'d form as itself, where the oracle embeds a function but refuses an
@@ -943,12 +946,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   that var for its extent once it is defined, so a function called there reads the
   local's value; the oracle binds a local lexically, and the function reads the var.
   In a file such a local is lexical.
-- The root `with-redefs` and `alter-var-root` replace is the var's value cell, so inside
-  a `binding` of a `^:dynamic` var they change that binding (the oracle changes the root
-  and the binding stays). A `clojure.core` var is refused by name, and so is a
-  multimethod, record constructor or test that `alter-var-root` or `with-redefs-fn`
-  reaches; in the REPL, so is a `defn` an earlier input defined without `^:redef` and a
-  protocol method an earlier input defined. A protocol method's replaced root reaches every call, where the oracle's
+- Inside a `binding` of a `^:dynamic` var, `with-redefs` and `alter-var-root` of it change
+  that binding (the oracle changes the root and the binding stays). A `clojure.core` var is
+  refused by name, and so is a multimethod, record constructor or test that
+  `alter-var-root` or `with-redefs-fn` reaches; in a form a JVM class evaluates as it runs,
+  so is a protocol method or a `defn` without `^:redef` defined before that form, which the
+  class calls directly. A protocol method's replaced root reaches every call, where the oracle's
   call site with a target implementing the protocol in its body calls the type's method
   directly (schema's `s/defprotocol` adds `:inline` to defeat that).
 - A fn has no protocol method cache: `(.__methodImplCache f)` is `nil` and a `set!` of

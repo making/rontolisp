@@ -217,8 +217,8 @@ clojure-spec `a-declared-name-a-run-time-eval-defines-is-called-where-the-progra
 caller, the host's compiled calls included, as the interpreter's re-pointed cells and the
 oracle's calls through the var do; a function value taken before keeps its code.**
 
-- The lowering: the open lowering re-points on the JVM too (`repointsRedefinitions()` is
-  `incremental`): a fragment's redefinition stores into every version a pinning pass
+- The lowering: the open lowering re-points on the JVM too (`repointsRedefinitions()`:
+  `incremental` there): a fragment's redefinition stores into every version a pinning pass
   defined, `(rontolisp::%run-time-redefine 'cell fn)` where the interpreter has `(setf
   (symbol-function 'cell) fn)`. Where `carriesRuntimes`, each function such a store may
   target -- every version the whole-program pass defines, a fragment's first definition of

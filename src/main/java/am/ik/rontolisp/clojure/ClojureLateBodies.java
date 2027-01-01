@@ -309,7 +309,6 @@ final class ClojureLateBodies {
 		StringBuilder state = new StringBuilder();
 		if (var != null) {
 			ClojureNamespaceLowering.varState(ctx, var, state);
-			state.append(ctx.redefinable.contains(var) ? 'r' : '-');
 		}
 		int slash = ClojureLowering.qualifierSlash(name);
 		String head = slash > 0 ? name.substring(0, slash)
