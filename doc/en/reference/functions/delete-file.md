@@ -2,7 +2,9 @@
 
 `(delete-file pathname)`
 
-Deletes the named file and returns `t`. Anything that leaves the file in place is
+Deletes the named file -- `pathname` merged with
+[`*default-pathname-defaults*`](merge-pathnames.md) -- and returns `t`. Anything that
+leaves the file in place is
 an error -- including "it was not there to begin with", which Common Lisp also
 makes a `file-error`. Probe first with [`probe-file`](probe-file.md) when a
 missing file should be tolerated, or wrap the call in `ignore-errors`.

@@ -2548,38 +2548,47 @@
 (defun rontolisp::%scheme-open-input-file (who path)
   (let ((path (rontolisp::%scheme-file-name who path)))
     (rontolisp::%scheme-file-port who path
-     (handler-case (open path :direction :input) (error () nil)) t nil)))
+                                  (handler-case (let ((*default-pathname-defaults*
+                                                       #P""))
+                                                  (open path :direction :input))
+                                    (error () nil)) t nil)))
 
 #+rontolisp-scheme-files
 (defun rontolisp::%scheme-open-output-file (who path)
   (let ((path (rontolisp::%scheme-file-name who path)))
     (rontolisp::%scheme-file-port who path
-                                  (handler-case (open path
-                                                 :direction :output
-                                                 :if-exists :supersede
-                                                 :if-does-not-exist :create)
+                                  (handler-case (let ((*default-pathname-defaults*
+                                                       #P""))
+                                                  (open path
+                                                   :direction :output
+                                                   :if-exists :supersede
+                                                   :if-does-not-exist :create))
                                     (error () nil)) nil nil)))
 
 #+rontolisp-scheme-files
 (defun rontolisp::%scheme-open-binary-input-file (path)
   (let ((path (rontolisp::%scheme-file-name "open-binary-input-file" path)))
     (rontolisp::%scheme-file-port "open-binary-input-file" path
-                                  (handler-case (open path
-                                                      :direction :input
-                                                      :element-type
-                                                      '(unsigned-byte 8))
+                                  (handler-case (let ((*default-pathname-defaults*
+                                                       #P""))
+                                                  (open path
+                                                        :direction :input
+                                                        :element-type
+                                                        '(unsigned-byte 8)))
                                     (error () nil)) t t)))
 
 #+rontolisp-scheme-files
 (defun rontolisp::%scheme-open-binary-output-file (path)
   (let ((path (rontolisp::%scheme-file-name "open-binary-output-file" path)))
     (rontolisp::%scheme-file-port "open-binary-output-file" path
-                                  (handler-case (open path
-                                                 :direction :output
-                                                 :element-type
-                                                 '(unsigned-byte 8)
-                                                 :if-exists :supersede
-                                                 :if-does-not-exist :create)
+                                  (handler-case (let ((*default-pathname-defaults*
+                                                       #P""))
+                                                  (open path
+                                                   :direction :output
+                                                   :element-type
+                                                   '(unsigned-byte 8)
+                                                   :if-exists :supersede
+                                                   :if-does-not-exist :create))
                                     (error () nil)) nil t)))
 
 ;; Closing a file port closes its stream, once.
@@ -2604,7 +2613,8 @@
   (let ((path (rontolisp::%scheme-file-name "delete-file" path)))
     (if (not
          (handler-case (progn
-                         (delete-file path)
+                         (let ((*default-pathname-defaults* #P""))
+                           (delete-file path))
                          t)
            (error () nil)))
         (rontolisp::%scheme-file-error "delete-file" "cannot delete file:"

@@ -70,7 +70,9 @@
 ;; real UIOP exports it. Over the %delete-file primitive rather than over
 ;; delete-file, so the "missing file" answer is nil in one step.
 (defun uiop/filesystem:delete-file-if-exists (%dfe-path)
-  (if (and %dfe-path (%delete-file (namestring %dfe-path))) t nil))
+  (if (and %dfe-path (%delete-file (namestring (%defaulted-path %dfe-path))))
+      t
+      nil))
 
 ;; The defaults relative names resolve against. Upstream absolutizes them
 ;; against getcwd; here only the truenames are absolute (probe-file, truename,

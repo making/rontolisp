@@ -1,11 +1,8 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.SequencedSet;
 import java.util.Set;
 
 import am.ik.rontolisp.LispCons;
@@ -52,9 +49,6 @@ public final class TerminalDesignators {
 	public static final String HELPER = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
 			LispNames.TERMINAL_DESIGNATOR_INTERNAL);
 
-	private static final SequencedSet<String> VARIABLE = Collections
-		.unmodifiableSequencedSet(new LinkedHashSet<>(List.of(LispNames.TERMINAL_IO_VAR)));
-
 	private final boolean active;
 
 	private final Set<String> defined;
@@ -73,7 +67,7 @@ public final class TerminalDesignators {
 		SymbolCensus census = SymbolCensus.of(program);
 		if (!census.holdsMember(LispNames.TERMINAL_IO_VAR)
 				|| !(rebinds(program) || (census.holdsMember(LispNames.MAKE_THREAD)
-						&& program.stream().anyMatch(form -> quotesVariable(form, false))))) {
+						&& SpecialVarCollector.quotes(program, LispNames.TERMINAL_IO_VAR)))) {
 			return new TerminalDesignators(false, Set.of());
 		}
 		Set<String> defined = new HashSet<>();
@@ -147,83 +141,12 @@ public final class TerminalDesignators {
 	}
 
 	/**
-	 * Whether the forms give {@code *terminal-io*} another value: a binding of it, or of
-	 * variables computed at run time, or an assignment.
+	 * Whether the forms give {@code *terminal-io*} another value.
 	 * @param forms top-level forms
 	 * @return whether they do
 	 */
 	public static boolean rebinds(List<LispVal> forms) {
-		return !SpecialVarCollector.collectDynamicallyBound(forms, VARIABLE).isEmpty()
-				|| forms.stream().anyMatch(TerminalDesignators::assigns);
-	}
-
-	private static boolean assigns(LispVal form) {
-		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
-			String operator = head.unqualifiedName();
-			if (LispNames.isQuote(operator)) {
-				return false;
-			}
-			List<LispVal> parts = cons.toList();
-			boolean assigned = switch (operator) {
-				case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF -> places(parts, 2);
-				case LispNames.SHIFTF, LispNames.ROTATEF -> places(parts, 1);
-				case LispNames.MULTIPLE_VALUE_SETQ ->
-					parts.size() > 1 && parts.get(1) instanceof LispCons variables && variables.isProperList()
-							&& variables.toList().stream().anyMatch(TerminalDesignators::isPlace);
-				case LispNames.SET -> parts.size() > 1 && isQuotedVariable(parts.get(1));
-				default -> false;
-			};
-			if (assigned) {
-				return true;
-			}
-		}
-		LispVal rest = form;
-		while (rest instanceof LispCons cons) {
-			if (assigns(cons.car())) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return false;
-	}
-
-	private static boolean places(List<LispVal> parts, int step) {
-		for (int i = 1; i < parts.size(); i += step) {
-			if (isPlace(parts.get(i))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	// V or (symbol-value 'V)
-	private static boolean isPlace(LispVal form) {
-		return isVariable(form) || (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.SYMBOL_VALUE.equals(head.unqualifiedName()) && cons.cdr() instanceof LispCons argument
-				&& isQuotedVariable(argument.car()));
-	}
-
-	// Whether quoted data holds the variable: the bindings of a thread the program makes.
-	private static boolean quotesVariable(LispVal form, boolean quoted) {
-		LispVal rest = form;
-		boolean data = quoted || (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
-				&& LispNames.isQuote(head.name()));
-		while (rest instanceof LispCons cons) {
-			if (quotesVariable(cons.car(), data)) {
-				return true;
-			}
-			rest = cons.cdr();
-		}
-		return data && isVariable(rest);
-	}
-
-	private static boolean isQuotedVariable(LispVal form) {
-		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && LispNames.isQuote(head)
-				&& cons.cdr() instanceof LispCons quoted && isVariable(quoted.car());
-	}
-
-	private static boolean isVariable(LispVal form) {
-		return form instanceof LispSymbol symbol && LispNames.TERMINAL_IO_VAR.equals(symbol.unqualifiedName());
+		return SpecialVarCollector.givesValue(forms, LispNames.TERMINAL_IO_VAR);
 	}
 
 	private record Rewriter(Set<String> defined) implements CallSiteWalk.Rewriter {

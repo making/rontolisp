@@ -21,7 +21,8 @@ final class WasmLoadCompiler {
 	}
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
-		LispVal options = LispMacroExpander.lowerLoadOptions(cons);
+		boolean defaulted = ctx.openAdmission.mergesPath();
+		LispVal options = LispMacroExpander.lowerLoadOptions(cons, defaulted);
 		if (options != null) {
 			// CL's keyword options: bound in order, then dropped except
 			// :if-does-not-exist, which becomes the probe-file guard.
@@ -35,7 +36,7 @@ final class WasmLoadCompiler {
 		// A file the load cannot open signals a file-error naming the designator; the
 		// expansion unwraps a pathname itself and comes back here for the raw call.
 		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.instanceTypeIndex >= 0,
-				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL));
+				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL), defaulted);
 		if (checked != null) {
 			WasmExprCompiler.compileExpr(checked, ctx);
 			return;

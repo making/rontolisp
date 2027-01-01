@@ -117,8 +117,10 @@ registry entry, and a wasm descriptor is reused by the next `open`.
   (spring-di 1,030,600 / 622,517, httpbin 72,405 / 37,502, hello-clack 148,096 / 81,707,
   hello-ningle 532,964 / 266,870) and to a 1870c4b393 build after the merge (hello-clack
   146,876 / 81,728, hello-ningle 495,753 / 250,427, httpbin and spring-di the same).
-- The value is the namestring AS GIVEN (our `open` merges nothing); SBCL's is merged with its
-  defaults, so absolute. A string stream designates none and signals, as SBCL's type check does.
+- The value is the namestring `open` opened: as given, merged where the program rebinds
+  `*default-pathname-defaults*` ("The default is merged once"). SBCL's default is the working
+  directory, so its is always absolute. A string stream designates none and signals, as SBCL's type
+  check does.
   Not done: a synonym stream (SBCL's `pathname` takes one).
 - Pinned by ci-spec `pathname-of-a-file-stream` and `ClFadE2eTest` (both macros, all four).
 
@@ -179,8 +181,9 @@ for a defined host and a `type-error` otherwise. No host is predefined (SBCL has
   matches a missing component, absoluteness must agree, and a source with NO directory matches
   a wildcard directory opening with `**` (SBCL's `directory-components-match`).
 - LITE: `merge-pathnames` does not know a logical namestring (a relative one would merge under
-  a non-empty `*default-pathname-defaults*`); a relative to-pattern stays relative where SBCL
-  makes the answer absolute. cl-fad's load defines `TEMPORARY-FILES` (`.kb/asdf.md`).
+  a non-empty `*default-pathname-defaults*`; `%defaulted-path`'s logical form merges the physical
+  paths); a relative to-pattern stays relative where SBCL makes the answer absolute. cl-fad's load
+  defines `TEMPORARY-FILES` (`.kb/asdf.md`).
 - **Logical pathnames as files (2026-12-30).** A program that spells
   `logical-pathname-translations` is the only one that can define a host, so only it gets the
   logical forms (`LispPreludeLibrary.LOGICAL_SOURCES`; `Variant.logicalPathnames`): probe-file,
@@ -260,6 +263,38 @@ All prelude Lisp, so the four backends run ONE definition each.
   `mayCreateInstances`, so mentioning it flips the instance gate like a `#P` does.
   `uiop:get-pathname-defaults` reads this special (`.kb/uiop.md`).
 
+### The default is merged once (2027-01-02)
+Every operator naming a file acts on its path merged with `*default-pathname-defaults*` (CLHS
+19.2.3; answers from SBCL 2.2.9). `%defaulted-path` is the one merge: the designator itself while the
+variable holds `#P""` and for a file stream (merged when it was opened), else `merge-pathnames`.
+- Interpreter: always (`LispEvaluator.defaultedPath`; `open` through `Environment.setPathDefaulter`).
+- Compile paths: only in a program that can give the variable a value -- binds or assigns it, quotes
+  its name, or names a uiop operator that binds it (`compiler.PathnameDefaults.rebinds`). Only that
+  program holds `%defaulted-path`, and `OpenAdmission.mergesPath` is read off its presence: the
+  prelude's operators take the merging form (`LispPreludeLibrary.mergingSource`), `open` / `load` /
+  `file-write-date` merge their operand. Every other program keeps its bytes (the 57 size-report rows
+  sha256-identical). Not seen: a binding that only text the program evaluates, or a file it loads
+  when it runs, holds.
+- **`__open_path` is always merged, `__open_arg` never**: an `open` whose filespec is the first is a
+  leaf of the options' lowering and must not merge. A second merge shows only under a RELATIVE
+  default (`sub/sub/f`, SBCL's `rename-file` there; not copied).
+- **No merge in another language's file function**: it stands in
+  `(let ((*default-pathname-defaults* #P"")) FORM)` (`UnmergedPath`; `java.lisp`, `clojure.lisp`,
+  `scheme.lisp`, `localtime.lisp`, and uiop's `%lp-file`, whose name is merged already), which
+  `PathnameDefaults.settle` takes out of a program that merges nothing. A new file operation there
+  stands in it too, and a pass matching the operator looks through `UnmergedPath.operation`
+  (`LoadInliner.loadForm`, `SchemeExitGuardLowering`). Left: Scheme's `file-exists?` is a bare
+  `probe-file`, which merges.
+- A `file-error` carries the merged path; `load`'s and `ensure-directories-exist`'s the designator as
+  given, which the latter also answers.
+- `CompileTimePathnameFolder` bundles a RELATIVE `with-open-file` literal only where the program
+  cannot rebind the variable; a top-level literal `load` ignores it (`.kb/load-inliner.md`).
+- On WASM without a working directory a truename is relative, so under a relative default what
+  `directory` answers merges again: `uiop:delete-directory-tree` signals there (SBCL signals too).
+- Size (`--optimize=size`, raw / `gzip -9`): the variable bound around one `with-open-file` 9,659 /
+  4,933 -> 17,501 / 9,331 (the same program merging by hand: 16,977 / 9,075), around every operator
+  22,476 / 11,006 -> 22,773 / 11,205.
+
 - **`probe-file` answers the truename, as SBCL's does** (2026-10-23): `%probe-truename` is
   `(%probe-file (bare (%real-path ns)))` -- the trailing `/` dropped before the probe, so
   `%probe-file`'s kind answer decides the form: a directory in DIRECTORY form however it is
@@ -301,7 +336,7 @@ All prelude Lisp, so the four backends run ONE definition each.
   done: inventing an absolute path from a preopen that does not name the cwd -- it need not be
   openable. Not absolutized: `ensure-absolute-pathname` / `get-pathname-defaults` /
   `probe-file*`'s parsed answer (rove keys files by the path as given, `.kb/uiop.md`) and
-  `file-error-pathname` (the designator as given). ci-spec cases print these answers through
+  `file-error-pathname` (as given, or merged as above). ci-spec cases print these answers through
   `(enough-namestring p (truename ""))`, so one expectation holds where they are absolute and
   where they are not, and `JvmDeadMethodEliminationCorpusTest`'s two run directories compare
   equal.
@@ -325,6 +360,9 @@ through the link in `truename`, `*default-pathname-defaults*` merged; the interp
 twins also pin `(truename "")` = the real `user.dir`), `relativePathClimbsAboveANamedCurrentDirectory`
 (WASM under the native stub's preopens: `uiop:getcwd` and absolute truenames); ci-spec
 `truename-resolves-symbolic-links` (the same over the staged `e95-links/`),
+`file-operators-merge-default-pathname-defaults` (SBCL's answers;
+`LispPreludeLibraryTest#thePathMergeIsSplicedOnlyWhereTheProgramCanGiveTheDefaultPathnameAValue`,
+`RontoLispCliTest#aCommonLispProgramLoadsFilesOfTheOtherLanguages`),
 `pathname-algebra-over-the-flat-namestring` (logical hosts and `pathname-match-p` too, as are
 the three `pathnameAlgebraOverTheFlatNamestring` / `translatePathname...` suites, and
 `ClFadE2eTest` on all four), `pathname-family-and-broadcast-streams`,

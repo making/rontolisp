@@ -251,32 +251,35 @@
                                         :standard-output :standard)))))
                     (rontolisp::%own-standard-p %lp-index)))
              ;; The file an argument names, there and emptied as its option says.
-             ;; The merge is what makes the program open the file probed here.
+             ;; The merge is what makes the program open the file probed here, which
+             ;; must not be merged again.
              (%lp-file (%lp-index %lp-spec %lp-if)
                (let ((%lp-name
                       (uiop/filesystem:native-namestring
                        (merge-pathnames %lp-spec))))
-                 (cond ((> %lp-index 0)
-                        (ecase %lp-if ((:supersede :append :error)))
-                        (uiop/stream:call-with-output-file %lp-name #'identity
-                                                           :if-exists %lp-if
-                                                           :if-does-not-exist
-                                                           (if (eq %lp-if
-                                                                   :append)
-                                                               :error :create)))
-                       (t
-                        (ecase %lp-if ((:error :create)))
-                        (unless (probe-file %lp-name)
-                          (when (eq %lp-if :error)
-                            (error 'file-error
-                                   :pathname %lp-name
-                                   :format-control
-                                   "~S: the input file ~A does not exist"
-                                   :format-arguments
-                                   (list 'uiop/launch-program:launch-program
-                                         %lp-name)))
-                          (uiop/stream:call-with-output-file %lp-name
-                                                             #'identity))))
+                 (let ((*default-pathname-defaults* #P""))
+                   (cond ((> %lp-index 0)
+                          (ecase %lp-if ((:supersede :append :error)))
+                          (uiop/stream:call-with-output-file %lp-name #'identity
+                                                             :if-exists %lp-if
+                                                             :if-does-not-exist
+                                                             (if (eq %lp-if
+                                                                     :append)
+                                                                 :error
+                                                                 :create)))
+                         (t
+                          (ecase %lp-if ((:error :create)))
+                          (unless (probe-file %lp-name)
+                            (when (eq %lp-if :error)
+                              (error 'file-error
+                                     :pathname %lp-name
+                                     :format-control
+                                     "~S: the input file ~A does not exist"
+                                     :format-arguments
+                                     (list 'uiop/launch-program:launch-program
+                                           %lp-name)))
+                            (uiop/stream:call-with-output-file %lp-name
+                                                               #'identity)))))
                  %lp-name))
              (%lp-redirect (%lp-index %lp-role %lp-spec %lp-if)
                (let ((%lp-stream

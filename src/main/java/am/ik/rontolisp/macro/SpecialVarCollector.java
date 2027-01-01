@@ -300,6 +300,98 @@ public final class SpecialVarCollector {
 	}
 
 	/**
+	 * Whether some forms give a standard variable another value: a binding of it
+	 * ({@link #collectDynamicallyBound}), or an assignment, {@code (setf (symbol-value
+	 * 'V))} and {@code (set 'V)} among them.
+	 * @param forms top-level forms
+	 * @param variable the variable's name
+	 * @return whether they do
+	 */
+	public static boolean givesValue(List<LispVal> forms, String variable) {
+		return !collectDynamicallyBound(forms, new LinkedHashSet<>(List.of(variable))).isEmpty()
+				|| forms.stream().anyMatch(form -> assigns(form, variable));
+	}
+
+	private static boolean assigns(LispVal form, String variable) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {
+			String operator = head.unqualifiedName();
+			if (LispNames.isQuote(operator)) {
+				return false;
+			}
+			List<LispVal> parts = cons.toList();
+			boolean assigned = switch (operator) {
+				case LispNames.SETQ, LispNames.SETF, LispNames.PSETQ, LispNames.PSETF -> holdsPlace(parts, 2, variable);
+				case LispNames.SHIFTF, LispNames.ROTATEF -> holdsPlace(parts, 1, variable);
+				case LispNames.MULTIPLE_VALUE_SETQ ->
+					parts.size() > 1 && parts.get(1) instanceof LispCons variables && variables.isProperList()
+							&& variables.toList().stream().anyMatch(place -> isPlace(place, variable));
+				case LispNames.SET -> parts.size() > 1 && isQuoted(parts.get(1), variable);
+				default -> false;
+			};
+			if (assigned) {
+				return true;
+			}
+		}
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (assigns(cons.car(), variable)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return false;
+	}
+
+	private static boolean holdsPlace(List<LispVal> parts, int step, String variable) {
+		for (int i = 1; i < parts.size(); i += step) {
+			if (isPlace(parts.get(i), variable)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// V or (symbol-value 'V)
+	private static boolean isPlace(LispVal form, String variable) {
+		return isNamed(form, variable) || (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.SYMBOL_VALUE.equals(head.unqualifiedName()) && cons.cdr() instanceof LispCons argument
+				&& isQuoted(argument.car(), variable));
+	}
+
+	private static boolean isQuoted(LispVal form, String variable) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head && LispNames.isQuote(head)
+				&& cons.cdr() instanceof LispCons quoted && isNamed(quoted.car(), variable);
+	}
+
+	private static boolean isNamed(LispVal form, String variable) {
+		return form instanceof LispSymbol symbol && variable.equals(symbol.unqualifiedName());
+	}
+
+	/**
+	 * Whether quoted data of some forms holds a variable, which a thread's bindings, a
+	 * {@code progv} or a form evaluated at run time can take out of it.
+	 * @param forms top-level forms
+	 * @param variable the variable's name
+	 * @return whether it does
+	 */
+	public static boolean quotes(List<LispVal> forms, String variable) {
+		return forms.stream().anyMatch(form -> quotes(form, variable, false));
+	}
+
+	private static boolean quotes(LispVal form, String variable, boolean quoted) {
+		LispVal rest = form;
+		boolean data = quoted || (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& LispNames.isQuote(head.name()));
+		while (rest instanceof LispCons cons) {
+			if (quotes(cons.car(), variable, data)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return data && isNamed(rest, variable);
+	}
+
+	/**
 	 * The specials of a program whose BOUND-NESS it probes and nothing but an assignment
 	 * or a binding gives a value: no {@code defvar}, {@code defparameter} or
 	 * {@code defconstant} with a value names one anywhere, and a {@code boundp} call

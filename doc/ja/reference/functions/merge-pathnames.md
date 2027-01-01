@@ -19,6 +19,28 @@
 `defaults` を省略すると `*default-pathname-defaults*`（初期値は `#P""`）に対してマージ
 され、初期値のままなら `pathname` はそのまま返ります。
 
+ファイルのパスを受け取る演算子は、どれも同じマージをしてから動作します。対象は
+[`open`](open.md)、[`with-open-file`](../macros/with-open-file.md)、[`load`](load.md)、
+[`probe-file`](probe-file.md)、[`truename`](truename.md)、[`directory`](directory.md)、
+[`file-write-date`](file-write-date.md)、[`delete-file`](delete-file.md)、
+[`rename-file`](rename-file.md)、[`ensure-directories-exist`](ensure-directories-exist.md)
+と、これらを使う `uiop` の関数です。そのため、この変数をディレクトリに束縛すると、
+相対パスの名前はそのディレクトリのファイルを指します。
+
+```console
+(let ((*default-pathname-defaults* #P"/var/app/"))
+  (with-open-file (s "app.log")
+    (read-line s)))   ; /var/app/app.log を読む
+```
+
+パスとして渡したファイルストリームはマージしません。そのパスは、ファイルを開いたときに
+マージ済みだからです。プログラムが読み込んだほかの言語のファイル関数は、変数の値に
+かかわらず、相対パスをワーキングディレクトリから解決します。例外は Scheme の
+`file-exists?` で、これはマージします。コンパイル出力で演算子がマージするのは、
+プログラム自身がこの変数を束縛または代入しているか、変数の名前をクォートしているとき
+です。実行時に読み込むファイルや、プログラムが読み取って評価するテキストの中だけにある
+束縛は、演算子に反映されません。
+
 ライブラリが、以前に計算したディレクトリからの相対でファイルを指名するのはこの方法です
 （たとえば自分のソースの隣にあるデータファイル）。`uiop:merge-pathnames*` は同じマージの
 ASDF/UIOP 側の綴りです。
