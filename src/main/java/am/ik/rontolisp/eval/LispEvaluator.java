@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.ClosRegistry;
@@ -9974,10 +9975,11 @@ public final class LispEvaluator {
 	/**
 	 * Everything this evaluator's reader recorded, for the compilers' resolution pass
 	 * ({@link PackageResolver#wholeReadSymbolsMarker}).
+	 * @param held whether a symbol of the name stands in the program
 	 * @return the marker
 	 */
-	public LispVal wholeReadSymbolsMarker() {
-		return this.packageResolver.wholeReadSymbolsMarker();
+	public LispVal wholeReadSymbolsMarker(Predicate<String> held) {
+		return this.packageResolver.wholeReadSymbolsMarker(held);
 	}
 
 	/**

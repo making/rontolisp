@@ -48677,6 +48677,13 @@ standalone:
       (ci-op-make "absent" (car (list :ci-op-asked)))
       (print (ci-op-look "absent"))
       (print (ci-op-make "later" (car (list :ci-op-other))))
+      ;; A symbol an expansion interned is in the program; one only its expander asked for
+      ;; need not be.
+      (defmacro ci-op-in-expander (name)
+        (intern "ONLY-THE-EXPANDER" :ci-op-asked)
+        (list 'quote (intern name :ci-op-asked)))
+      (print (ci-op-in-expander "IN-AN-EXPANSION"))
+      (print (ci-op-look "in-an-expansion"))
     stdout: |
       (CI-OP-ASKED::HELPER :INTERNAL)
       (CI-OP-ASKED:OUT :EXTERNAL)
@@ -48686,6 +48693,8 @@ standalone:
       2
       (CI-OP-ASKED::ABSENT :INTERNAL)
       CI-OP-OTHER::LATER
+      CI-OP-ASKED::IN-AN-EXPANSION
+      (CI-OP-ASKED::IN-AN-EXPANSION :INTERNAL)
   - name: a-cl-user-that-uses-a-package-prints-its-symbols-bare
     source: |
       ;; Standalone: nothing but cl-user is ever current. A symbol cl-user has come to use or
