@@ -553,7 +553,8 @@ class EvalReferencesTest {
 			.doesNotContain("%EVAL-EXPANDED-MULTIPLE-VALUE-CALL");
 		// Sorted, whatever the process: a Set.copyOf iterates in an order of its own.
 		assertThat(definitions("(eval (read))")).filteredOn(name -> name.startsWith("%EVAL-SCOPED-"))
-			.containsExactly("%EVAL-SCOPED-DOLIST", "%EVAL-SCOPED-LET*", "%EVAL-SCOPED-LOCALLY");
+			.containsExactly("%EVAL-SCOPED-DOLIST", "%EVAL-SCOPED-LET*", "%EVAL-SCOPED-LOCALLY",
+					"%EVAL-SCOPED-SYMBOL-MACROLET");
 		assertThat(definitions("(eval (read-preserving-whitespace s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(eval (read-delimited-list c s))")).contains("%EVAL-ROW-HANDLER-CASE");
 		assertThat(definitions("(coerce (read) 'list)")).isEmpty();
