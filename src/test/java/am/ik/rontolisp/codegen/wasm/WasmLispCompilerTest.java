@@ -1717,11 +1717,12 @@ class WasmLispCompilerTest {
 		int printingSize = compile(printing).length;
 		int ignoringSize = compile(ignoring).length;
 		assertThat(printingSize - ignoringSize).isLessThan(20_000);
-		// A program that signals its raw failures itself carries the text of none, and
-		// prints atoms alone.
+		// A program that signals its raw failures itself carries the text of none, prints
+		// atoms alone, and reports a wrong count by its text alone.
 		String failing = """
 				(defun f (x v i) (+ (car x) (aref v i) (truncate i (car x))))
 				(handler-case (princ (f (list 1) (vector 1 2) 3)) (error (e) (princ e)))
+				(handler-case (princ (funcall (if (f (list 1) (vector 1) 0) (lambda (x) x) #'f))) (error (e) (princ e)))
 				""";
 		String signalled = """
 				(defun rontolisp::%raw-failure (datum) (%error "type"))
@@ -1732,6 +1733,8 @@ class WasmLispCompilerTest {
 		assertThat(new String(compileForSize(failing), bytes)).contains(" is not of type ");
 		assertThat(new String(compileForSize(signalled), bytes)).doesNotContain(" is not of type ")
 			.hasSizeLessThan(compileForSize(failing).length / 2);
+		assertThat(occurrences(compileForSize(failing), "PROGRAM-ERROR")).isPositive();
+		assertThat(occurrences(compileForSize(signalled), "PROGRAM-ERROR")).isZero();
 	}
 
 	private static byte[] compileForSize(String source) {

@@ -569,8 +569,23 @@ report spells its payload (a component's `java.net.http` failure says `(:DNS-ERR
 elsewhere `_prin1_to_str` is a call of `_princ_to_str`, the run time's own texts spelling numbers
 with it (`_print_val` and the symbol escaping; hello-mvcfn-spring's Worker 547,759 / 367,559 ->
 545,901 / 366,956 B raw / gzip -9, rest-controller's 1,289,529 / 792,161 -> 1,287,820 / 791,861,
-k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445). A wrong argument count keeps its
-report. The interpreter and the JVM signal their conditions as ever. Pins:
+k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445).
+
+A call of a function value there fails as text too (2027-01-01):
+- **A wrong argument count throws `(nil . message)`**, its words as they were and no `program-error`,
+  whose layout goes with the class nothing asks for. A Java `catch` sees the `RuntimeException` of
+  that text, as on the interpreter and the JVM. No value such a program holds is a built-in function's,
+  so the module has no `_arity_message`.
+- **A symbol is no function**: the run time's own Lisp hands none to a call (a quoted symbol of
+  `java.lisp`, `http-server.lisp`, `http-reactor.lisp` and `runner-sockets.lisp` is a type, a class or a
+  table's test, one of `http-serve.lisp` a handler the module is compiled with), and what a symbol is in
+  Java, a Boolean read as a function, fails as any other value does. So
+  `WasmLispCompiler.designatorSymbolArrives` is false, no name has a registry row, and a dispatcher asks
+  one question, whether the value is a closure, with one arm for what is none
+  (`NotFunctionReport.alike`, `unnamed`). **Lisp of the run time that calls a symbol owes another
+  answer there**: it would be reported as no function.
+
+The interpreter and the JVM signal their conditions as ever. Pins:
 `LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
 `WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
 `WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
@@ -2407,7 +2422,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   Where fewer bytes, the report is made and thrown in one function (`_arity_err (shape, got)`,
   `buildArityErrBody`) every reporting dispatcher and `_arity_chk` call. At the size levels a per-arity
   dispatcher may report nothing itself: a wrong count goes to the spread dispatcher with its arguments
-  in a list, and the report is `_arity_chk`'s
+  in a list, and the report is `_arity_chk`'s, or, where no `apply` runs, to `_arity_miss`
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The spread dispatcher hands
   a short list to a per-arity one").
 - **`apply` is covered by a COUNT GUARD, not by a dispatch miss**. Neither of its shapes can miss: a

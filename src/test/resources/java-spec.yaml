@@ -2236,6 +2236,10 @@ cases:
               String name();
           }
 
+          interface Three {
+              Object of(Object a, Object b, Object c);
+          }
+
           record Cat(String name) implements Named { }
 
           record Dog(String name) implements Named { }
@@ -2381,6 +2385,24 @@ cases:
               } catch (RuntimeException e) {
                   System.out.println("polluted receiver " + e.getClass().getName());
               }
+              // and a function called as another interface's, which takes another count
+              List functions = List.of((Supplier<Object>) () -> "s", (Function<Object, Object>) x -> x, (BiFunction<Object, Object, Object>) (x, y) -> y, (Three) (x, y, z) -> z, new Cat("tama"));
+              List<Supplier<Object>> suppliers = functions;
+              List<Function<Object, Object>> unary = functions;
+              List<BiFunction<Object, Object, Object>> binary = functions;
+              List<Three> ternary = functions;
+              StringBuilder answered = new StringBuilder();
+              for (int i = 0; i < functions.size(); i++) {
+                  int at = i;
+                  for (Supplier<Object> call : List.<Supplier<Object>>of(() -> suppliers.get(at).get(), () -> unary.get(at).apply(1), () -> binary.get(at).apply(1, 2), () -> ternary.get(at).of(1, 2, 3))) {
+                      try {
+                          answered.append(call.get());
+                      } catch (RuntimeException e) {
+                          answered.append('-');
+                      }
+                  }
+              }
+              System.out.println(answered);
               Runnable nothing = args.length > 5 ? () -> { } : null;
               attempt("function", () -> nothing.run());
           }
@@ -2433,6 +2455,7 @@ cases:
       polluted java.lang.ClassCastException
       tama pochi
       polluted receiver java.lang.ClassCastException
+      s----1----2----3----
       function: java.lang.NullPointerException true
   # try-with-resources is the statement the language specifies: the resources closed in
   # reverse, a null one skipped, an exception of close suppressed by the body's, a
