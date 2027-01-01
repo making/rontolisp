@@ -28290,8 +28290,8 @@ cases:
       ;; the operation -- never "undefined function", and the same on all four.
       ;; (uiop:chdir is no longer one of them: it is a real definition that
       ;; signals with a REASON -- see the uiop-os-host-identity case -- and
-      ;; uiop:run-program runs a program on the JVM family.)
-      (print (handler-case (uiop:launch-program "ls")
+      ;; uiop:run-program and uiop:launch-program run a program on the JVM family.)
+      (print (handler-case (uiop:get-folder-path :appdata)
                (uiop:not-implemented-error (c) (princ-to-string c))))
       ;; An unimplemented MACRO drops its argument forms rather than evaluating
       ;; them: ci-uiop-probe must NOT be defined by the time the handler runs.
@@ -28309,7 +28309,7 @@ cases:
       #P"src/"
       (#P"/tmp/x" NIL)
       (#P"/a/b.lisp" #P"/a/b.lisp" #P"a/b.lisp" NIL)
-      "Not (currently) implemented on rontolisp: UIOP/LAUNCH-PROGRAM:LAUNCH-PROGRAM"
+      "Not (currently) implemented on rontolisp: UIOP/CONFIGURATION:GET-FOLDER-PATH"
       :SIGNALLED
       NIL
       "compile failed while 1/2"

@@ -39,6 +39,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static java.util.stream.Collectors.joining;
@@ -65,6 +66,7 @@ import am.ik.rontolisp.testsupport.SocketTest;
 import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import am.ik.rontolisp.testsupport.ThreadStdio;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -4522,6 +4524,7 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
+	@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void compileAndRunUiopRunProgramStartsAProgram() throws Exception {
 		// The interpreter twin is
 		// LispEvaluatorTest#evalUiopRunProgramStartsAProgramAndWaitsForIt: one spawn,
@@ -8320,8 +8323,7 @@ class JvmLispCompilerTest {
 			.doesNotContain("lambda-marker")
 			.doesNotContain("let-marker")
 			.contains("value-marker");
-		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\nNIL\nNIL\n2\n2")
-			.isEqualTo(interpret(source));
+		assertThat(compileAndRun(source)).isEqualTo("6\n\"value-marker\"\nNIL\nNIL\n2\n2").isEqualTo(interpret(source));
 	}
 
 	@Test
