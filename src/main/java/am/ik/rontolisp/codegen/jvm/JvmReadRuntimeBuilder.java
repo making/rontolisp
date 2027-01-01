@@ -3265,13 +3265,11 @@ final class JvmReadRuntimeBuilder {
 		charName(a, "escape", 27);
 		charName(a, "altmode", 27);
 		charName(a, "esc", 27);
-		// U+ and hex digits: the name char-name answers for a character with no other
+		// U and hex digits, with a + between (the name char-name answers for a character
+		// with no other) or without
 		MethodCode.Label unknown = a.newLabel();
+		MethodCode.Label digits = a.newLabel();
 		MethodCode.Label hexLoop = a.newLabel();
-		a.aload(3);
-		a.invokevirtual(this.stringLength);
-		a.loadConstant(2);
-		a.if_icmple(unknown);
 		a.aload(3);
 		a.loadConstant(0);
 		a.invokevirtual(this.stringCharAt);
@@ -3279,15 +3277,21 @@ final class JvmReadRuntimeBuilder {
 		a.ior();
 		a.loadConstant('u');
 		a.if_icmpne(unknown);
+		a.loadConstant(1);
+		a.istore(2); // index
 		a.aload(3);
 		a.loadConstant(1);
 		a.invokevirtual(this.stringCharAt);
 		a.loadConstant('+');
-		a.if_icmpne(unknown);
+		a.if_icmpne(digits);
+		a.iinc(2, 1);
+		a.labelBinding(digits);
+		a.iload(2);
+		a.aload(3);
+		a.invokevirtual(this.stringLength);
+		a.if_icmpge(unknown);
 		a.loadConstant(0);
 		a.istore(0); // code point
-		a.loadConstant(2);
-		a.istore(2); // index
 		a.labelBinding(hexLoop);
 		a.iload(2);
 		a.aload(3);

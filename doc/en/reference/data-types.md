@@ -6,7 +6,7 @@
 | Ratio | `1/3`, `-2/5` | Exact rational number (Common Lisp ratio), always normalized; supported by all three backends |
 | Double | `3.14`, `-0.5`, `3,000.50`, `1d0`, `6.02e23` | 64-bit floating-point number |
 | String | `"hello"` | String literal. `\"` and `\\` escape as in Common Lisp; `\n`, `\t` and `\r` read as a newline, a tab and a carriage return, and a backslash before any other character is kept (`"\q"` is two characters), where Common Lisp reads the character alone |
-| Character | `#\a`, `#\Space`, `#\Newline` | Character literal (`#\` plus a glyph, a standard name: `Space`, `Newline`, `Tab`, `Return`, `Page`, `Backspace`, `Nul`, `Rubout`, a Unicode name with underscores for spaces (`#\No-break_space`), or the `U+` name [`char-name`](functions/char-name.md) answers (`#\U+D800`)). A character is a Unicode code point on every backend |
+| Character | `#\a`, `#\Space`, `#\Newline` | Character literal (`#\` plus a glyph, a standard name: `Space`, `Newline`, `Tab`, `Return`, `Page`, `Backspace`, `Nul`, `Rubout`, a Unicode name with underscores for spaces (`#\No-break_space`), or `U` and hex digits, with a `+` between (`#\U+D800`, the name [`char-name`](functions/char-name.md) answers) or without (`#\u200B`)). A character is a Unicode code point on every backend |
 | Symbol | `x`, `foo` | Identifier |
 | Keyword | `:foo`, `:bar` | Self-evaluating symbol starting with `:` |
 | Nil | `nil` | False / empty list |

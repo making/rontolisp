@@ -8746,6 +8746,11 @@ cases:
       (print (read-from-string (prin1-to-string #\Newline)))
       (print (char-code (read-from-string "#\\A")))
       (print (read-from-string "#\\("))
+      ;; U and hex digits, with a + between or without
+      (print (mapcar #'char-code (list #\U+200B #\u200B #\uC #\u10FFFF #\u)))
+      (print (mapcar (lambda (rrc) (handler-case (char-code (read-from-string (concatenate 'string "#\\" rrc)))
+                                     (reader-error () :reader-error)))
+                     '("u000C" "U41" "uD800" "u1f600" "u" "u+" "ug" "u110000" "x41")))
       ;; U+ and hex digits: the name char-name answers for a character with no other
       (print (list (char-code (read-from-string "#\\U+0001")) (char-code (read-from-string "#\\u+1f600"))
                    (eql (read-from-string (concatenate 'string "#\\" (char-name (code-char 1)))) (code-char 1))
@@ -8757,6 +8762,8 @@ cases:
       #\Newline
       65
       #\(
+      (8203 8203 12 1114111 117)
+      (12 65 55296 128512 117 :READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR)
       (1 128512 T :READER-ERROR 128512)
   - name: runtime-read-ratios-and-radix
     source: |
@@ -22223,7 +22230,8 @@ cases:
       (print (char-name (code-char 1)))
       ;; name-char inverts char-name (cl-unicode's character-named calls it).
       (print (list (name-char "space") (name-char 'linefeed) (char-code (name-char "U+0001"))
-                   (name-char "a") (name-char "Bogus")))
+                   (char-code (name-char "u1F600")) (name-char "a") (name-char "u") (name-char "u+")
+                   (name-char "Bogus")))
       (defun lbr-double (x) (* x 2))
       (print (funcall (fdefinition 'lbr-double) 21))
       ;; pathnamep answers NIL for a string (a pathname is a distinct value)
@@ -22256,7 +22264,7 @@ cases:
       12.0
       "Space"
       "U+0001"
-      (#\Space #\Newline 1 NIL NIL)
+      (#\Space #\Newline 1 128512 NIL NIL NIL NIL)
       42
       (NIL NIL T)
       (T T :TYPE-ERROR)
