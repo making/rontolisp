@@ -811,12 +811,12 @@ loop written by hand:
 | and `:in-new-thread t :multi-threading t` | refused | 83,197 / 33,677 |
 | the handler reads `*remote-port*` | 80,956 / 34,827 | 83,415 / 33,679 |
 | the handler reads `*remote-host*` | 87,185 / 37,243 | 95,249 / 38,126 |
-| `socket-server` after `(asdf:load-system "usocket-server")` | 140,975 / 56,706 | 168,186 / 63,557 |
 
 Of the loop's component, 167 / 72 are the refusals of a closed socket and of a read under a close
-(120 / 106 at `--optimize=size`). The `.class` pays for the threads that may start. The last row is
-`bordeaux-threads`' own: the loop by hand with that system loaded is 139,138 and 139,900
-(`.todo/r39-a-librarys-deftype-keeps-what-it-names-in-every-program.md`).
+(120 / 106 at `--optimize=size`). The `.class` pays for the threads that may start.
+`(asdf:load-system "usocket-server")` changes no byte of the component of the loop or of
+`socket-server`; the `.class` of the latter grows by 7,906 / 2,952 with it, for the threads are
+`bordeaux-threads`' then.
 
 ## The cl+ssl shim (`cl+ssl` package, `cl-ssl.lisp` + `ShimLibraries`)
 Every CL HTTP client reaches TLS through cl+ssl, and the real cl+ssl is a CFFI binding to OpenSSL,
