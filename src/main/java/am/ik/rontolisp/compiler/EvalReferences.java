@@ -804,6 +804,10 @@ public final class EvalReferences {
 						? qualified.member() : null;
 	}
 
+	/** The operators of {@code macroexpand-1}'s answers that stand for a store. */
+	private static final Set<String> FOLDED_STORES = Set.of(LispNames.SETF_INTERNAL, LispNames.CHECK_TYPE_INTERNAL,
+			LispNames.ASSERT_INTERNAL, LispNames.CCASE_INTERNAL, LispNames.CTYPECASE_INTERNAL);
+
 	private static final class Scan {
 
 		final Set<String> spelled = new TreeSet<>();
@@ -1603,10 +1607,11 @@ public final class EvalReferences {
 		/**
 		 * The {@code (setf (accessor argument...) value)} the row of {@code %setf} makes
 		 * of the {@code (%setf 'accessor argument... value)} {@code macroexpand-1}
-		 * answers, which stores where it is written, or null for any other list.
+		 * answers, and the form of a correctable operator behind its answer: each stores
+		 * in the place it holds. Null for any other list.
 		 */
 		private static @Nullable LispCons namedStore(LispCons list) {
-			if (!(list.car() instanceof LispSymbol head) || !LispNames.SETF_INTERNAL.equals(head.name())) {
+			if (!(list.car() instanceof LispSymbol head) || !FOLDED_STORES.contains(head.name())) {
 				return null;
 			}
 			try {

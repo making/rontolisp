@@ -1,0 +1,59 @@
+text 0 rows, hold REFUSED size 2 open 0
+  row 0 | row 0 next false open 0
+text 1 rows, hold REFUSED size 2 open 0
+  row 0 before | 1x1 row 1 first last open 0 | row 0 after next false open 0
+text 2 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 last open 0 | row 0 after next false open 0
+text 4 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 open 1 | 3x3 row 3 open 1 | 4x4 row 4 last open 0 | row 0 after next false open 0
+text 5 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 open 1 | 3x3 row 3 open 1 | 4x4 row 4 open 0 | 5x5 row 5 last open 0 | row 0 after next false open 0
+prepared 0 rows, hold REFUSED size 2 open 0
+  row 0 | row 0 next false open 0
+prepared 1 rows, hold REFUSED size 2 open 0
+  row 0 before | 1x1 row 1 first last open 0 | row 0 after next false open 0
+prepared 2 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 last open 0 | row 0 after next false open 0
+prepared 4 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 open 1 | 3x3 row 3 open 1 | 4x4 row 4 last open 0 | row 0 after next false open 0
+prepared 5 rows, hold REFUSED size 2 open 1
+  row 0 before | 1x1 row 1 first open 1 | 2x2 row 2 open 1 | 3x3 row 3 open 1 | 4x4 row 4 open 0 | 5x5 row 5 last open 0 | row 0 after next false open 0
+closed early: open 1
+  then open 0
+run again: open 1 first closed true
+statement closed: open 0
+commit, the next of the piece -> true 2
+commit, the piece after -> REFUSED 34000: ERROR: portal "C_15" does not exist
+commit, again -> REFUSED 34000: ERROR: portal "C_15" does not exist
+the connection then -> 1
+commit and a new transaction, the piece after -> REFUSED 34000: ERROR: portal "C_17" does not exist
+the new transaction then -> REFUSED 25P02: ERROR: current transaction is aborted, commands ignored until end of transaction block
+rollback, the next of the piece -> true 2
+rollback, the piece after -> REFUSED 34000: ERROR: portal "C_19" does not exist
+rollback, again -> REFUSED 34000: ERROR: portal "C_19" does not exist
+the connection then -> 1
+rollback and a new transaction, the piece after -> REFUSED 34000: ERROR: portal "C_20" does not exist
+the new transaction then -> REFUSED 25P02: ERROR: current transaction is aborted, commands ignored until end of transaction block
+another fails -> REFUSED 42P01: ERROR: relation "nowhere" does not exist   Position: 21
+the piece after -> REFUSED 25P02: ERROR: current transaction is aborted, commands ignored until end of transaction block
+a failing row -> 2 rows then 22012
+  again -> REFUSED 25P02: ERROR: current transaction is aborted, commands ignored until end of transaction block
+max rows 3: 3 open 1
+the size changed: 4
+  row 4 open 0
+   open 0
+the size -1 -> REFUSED 22023: Fetch size must be a value greater than or equal to 0.
+the size 0 -> 0
+  row 3 open 0
+   open 0
+execute true count -1 open 1 more false count -1 open 0
+several commands -> true 5 more true open 0
+returning -> 5 open 1 open 0
+a trailing comment -> REFUSED 0100E: Multiple ResultSets were returned by the query.
+an update -> 5
+the keys -> 5 open 1
+scrolling: open 0 last true 5
+auto-commit: open 0 hold REFUSED size 2
+  5
+copy, prepared -> REFUSED 42P01: ERROR: relation "held" does not exist
+the connection then -> 1

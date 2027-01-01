@@ -51,6 +51,7 @@ page.
 | `string-right-trim` | `(string-right-trim "x" "hixx")` | `"hi"` |
 | `read-line` | `(read-line)`, `(read-line stream)` | Read one line from stdin (or from an input stream), return as string. `nil` on EOF |
 | `y-or-n-p` | `(y-or-n-p "Delete ~A?" f)` | Print the optional `format` control plus `" (y or n) "`, read a LINE from stdin, and answer `t` for `y`/`Y`, `nil` for `n`/`N`, re-asking otherwise. Lite: CL reads single characters without echo, and end of input answers `nil` |
+| [`yes-or-no-p`](yes-or-no-p.md) | `(yes-or-no-p "Delete ~A?" f)` | Like `y-or-n-p`, prompting `" (yes or no) "` |
 | `peek-char` | `(peek-char nil s)`, `(peek-char t s)`, `(peek-char #\; s)` | The next character of a stream WITHOUT consuming it. `peek-type` `nil` skips nothing, `t` skips whitespace, a character skips up to that character; the character returned is left in the stream. At EOF, signal `end-of-file`, or return `eof-value` when `eof-error-p` is `nil` |
 | `read-char-no-hang` | `(read-char-no-hang s)` | One character if one is available without waiting. On a stream handle it is `read-char`; on a [Gray stream](../../guides/gray-streams.md) instance it dispatches to `rontolisp:stream-read-char-no-hang` |
 | `unread-char` | `(unread-char c s)` | Push the character just read back, so the next read returns it again; answers `nil`. One character for one stream, on a [Gray stream](../../guides/gray-streams.md) instance and on a stream handle alike |
@@ -334,6 +335,8 @@ page.
 | `user-homedir-pathname` | `(user-homedir-pathname)` | The `HOME` directory as a DIRECTORY pathname (trailing separator), or `nil` when the variable is unset |
 | `invoke-debugger` | `(invoke-debugger c)` | Signals the condition and never returns -- no backend has a debugger to enter |
 | `compile-file` `compile-file-pathname` | `(compile-file "x.lisp")` | Exist and signal: a rontolisp program is compiled whole (no fasl, no pathname naming one) |
+| [`room`](room.md) | `(room)` | Print one line of memory information to `*standard-output*` and return `nil` |
+| [`disassemble`](disassemble.md) | `(disassemble 'car)` | Check the function designator, print a placeholder line to `*standard-output*`, return `nil` |
 | `exp` | `(exp 0)` | `1.0` (fdlibm on every backend: `StrictMath.exp` on the interpreter/JVM, the same algorithm on WASM) |
 | `log` | `(log 1)` | `0.0` (natural log; fdlibm on every backend) |
 | `sin` `cos` `tan` | `(sin 0)`, `(cos 0)` | `0.0`, `1.0` (fdlibm on every backend) |
@@ -437,6 +440,7 @@ page.
 | `file-position` | `(file-position s)` | the position of a file stream (elements of a binary one, bytes of a character one) or of a string stream (characters), or the reposition when a second argument is given; `nil` for any stream whose position cannot be determined |
 | `file-length` | `(file-length s)` | the byte length of the file a file stream is open on; `nil` for any other stream |
 | `file-write-date` | `(file-write-date "x.txt")` | the file's modification time as a universal time; `nil` when it cannot be determined |
+| [`file-author`](file-author.md) | `(file-author "x.txt")` | `nil` on every backend; a wild pathspec signals a `file-error` |
 | `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | create the pathspec's directory component; two values, the pathspec and whether anything was created |
 | `delete-file` | `(delete-file "notes.txt")` | delete the named file and return `t`; anything that leaves it in place signals, "it was not there" included |
 | `rename-file` | `(rename-file "notes.txt" "notes.bak")` | rename (move) the file; three values, the defaulted new name as a pathname and the truename before and after. The new name is merged with the old one, so a bare file name keeps the directory, and one without a type the type too. Anything that leaves the file in place signals, "it was not there" included |

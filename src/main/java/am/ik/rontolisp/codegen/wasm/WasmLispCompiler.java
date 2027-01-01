@@ -4839,13 +4839,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (apply #'f list) sites live in bodies not yet compiled, and an INJECTED
 		// wrapper can add one after this point -- so it asks only whether the program
 		// mentions apply at all; a module that turns out to have no guarded site pays
-		// one unreferenced function. Where a thrown program-error has no representation
+		// one unreferenced function. A handler-case's :no-error clause counts its values
+		// through it too. Where a thrown program-error has no representation
 		// or no catcher (outside EH mode behind a handler landing pad) the guard traps
 		// instead, as a dispatcher's no-match arm does there -- a wrong count is never
 		// a silent bind (WasmRuntimeBuilder.buildArityChkBody). The SPREAD dispatcher of
 		// a module that has none of these needs no slot: it is built after pass 2.
 		this.emitsArityChk = usesApplyRuntime || programUsesSymbol(program, LispNames.APPLY) || bundlesWideDefuns
-				|| bundlesWideLambdas;
+				|| bundlesWideLambdas || programUsesSymbol(program, ":NO-ERROR");
 		// Whether this module carries _funcref (see emitsFuncref): decided here for
 		// the same reason, over the same pre-pass program the registry gate reads.
 		this.emitsFuncref = settled.runtimeFunctionBox.get() || usesEval;

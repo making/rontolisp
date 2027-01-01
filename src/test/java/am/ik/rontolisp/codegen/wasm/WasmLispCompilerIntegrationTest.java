@@ -25277,21 +25277,15 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void ehHandlerCaseNoErrorClauseReceivesAllValues() throws Exception {
-		// :no-error binds the protected form's full VALUES -- a (values ...) tail, a
-		// values-list and a producing call all spread. Missing values are nil, surplus
-		// values are dropped.
-		assertThat(compileAndRun("(print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))"))
-			.isEqualTo("(1 2 3)");
-		assertThat(compileAndRun("(print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))"))
-			.isEqualTo("(1 2 NIL)");
-		assertThat(compileAndRun("(print (handler-case (values 1 2 3 4) (:no-error (a b) (list a b))))"))
-			.isEqualTo("(1 2)");
-		assertThat(compileAndRun("(print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))"))
-			.isEqualTo("(1 2 3)");
-		assertThat(compileAndRun(
-				"(let ((h (make-hash-table))) (setf (gethash 'k h) 99) (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))"))
-			.isEqualTo("(99 T)");
+	void ehHandlerCaseNoErrorClauseTakesEachValueOfTheForm() throws Exception {
+		// The clause is a function of the protected form's values, which the tail of the
+		// lambda around it leaves alone.
+		assertThat(compileAndRun("""
+				(print (funcall (lambda ()
+				  (handler-case (dolist (i '(1) (floor 9 2)) i) (:no-error (q r) (list q r))))))
+				(print (handler-case (handler-case (values-list (list 1 2 3 4)) (:no-error (a b) (list a b)))
+				         (program-error (e) (princ-to-string e))))
+				""")).isEqualTo("(4 1)\n\"Function expects 2 arguments, got 4\"");
 	}
 
 	@Test
@@ -25384,6 +25378,8 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(
 				compileAndRun(RestartAssociationFixture.DEFINITION + "(print " + RestartAssociationFixture.FORM + ")"))
 			.isEqualTo(RestartAssociationFixture.EXPECTED);
+		assertThat(compileAndRun("(print " + RestartAssociationFixture.BY_NAME + ")"))
+			.isEqualTo(RestartAssociationFixture.BY_NAME_EXPECTED);
 	}
 
 	@Test

@@ -1,0 +1,69 @@
+    sealed interface Ex<T> { } record IntL(int v) implements Ex<Integer> { } record BoolL(boolean v) implements Ex<Boolean> { } record If<T>(Ex<Boolean> c, Ex<T> t, Ex<T> e) implements Ex<T> { }
+    sealed interface M<T> { } record Ra() implements M<Runnable> { } record Sb(String s) implements M<String> { } record Lc(List<String> s) implements M<List<String>> { } record Ld(List<Integer> s) implements M<List<Integer>> { } record Ar(int[] s) implements M<int[]> { } record As(String[] s) implements M<String[]> { }
+    static sealed abstract class Nd<K extends Comparable<K>, V> { } static final class Lf<K extends Comparable<K>, V> extends Nd<K, V> { } static non-sealed class Br<K extends Comparable<K>> extends Nd<K, K> { }
+====
+    @SuppressWarnings("unchecked") static Object go@@() { Ex<Integer> e = (Ex<Integer>) (Ex<?>) new BoolL(true); try { return switch (e) { case IntL i -> "int" + i.v(); case If<Integer> i -> "if"; }; } catch (MatchException x) { return "match " + x.getMessage(); } }
+=> go@@()
+--
+    @SuppressWarnings("unchecked") static Object go@@() { Ex<Integer> e = (Ex<Integer>) (Ex<?>) new BoolL(true); try { switch (e) { case IntL i -> { return "int" + i.v(); } case If<Integer>(var c, var t, var x) -> { return "if"; } } } catch (MatchException x) { return "match " + x.getMessage(); } }
+=> go@@()
+--
+    static Object f@@(M<String> m) { return switch (m) { case Sb b -> b.s(); }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(M<? extends CharSequence> m) { return switch (m) { case Sb b -> b.s(); }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(M<? extends CharSequence> m) { return switch (m) { case Sb b -> b.s(); case Ra r -> 1; }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(M<? extends Comparable<?>> m) { return switch (m) { case Sb b -> b.s(); case Ra r -> 1; }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(M<List<String>> m) { return switch (m) { case Lc b -> b.s().get(0); }; }
+=> f@@(new Lc(List.of("q")))
+--
+    static Object f@@(M<? extends List<?>> m) { return switch (m) { case Lc b -> b.s().get(0); case Ld d -> d.s().get(0) + 1; }; }
+=> f@@(new Lc(List.of("q"))) + "" + f@@(new Ld(List.of(1)))
+--
+    static Object f@@(M<? extends List<?>> m) { return switch (m) { case Lc b -> b.s().get(0); case Ld d -> d.s().get(0) + 1; case Ra r -> 1; }; }
+=> f@@(new Lc(List.of("q"))) + "" + f@@(new Ld(List.of(1)))
+--
+    static Object f@@(M<? extends List<? extends Number>> m) { return switch (m) { case Ld d -> d.s().get(0) + 1; }; }
+=> f@@(new Ld(List.of(1)))
+--
+    static Object f@@(M<int[]> m) { return switch (m) { case Ar d -> d.s()[0]; }; }
+=> f@@(new Ar(new int[] { 4 }))
+--
+    static Object f@@(M<? super String> m) { return switch (m) { case Sb b -> b.s(); case Ra r -> 1; case Lc l -> 2; case Ld l -> 3; case Ar l -> 4; case As l -> 5; }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(M<? super String> m) { return switch (m) { case Sb b -> b.s(); }; }
+=> f@@(new Sb("q"))
+--
+    static Object f@@(Nd<String, Integer> m) { return switch (m) { case Lf<String, Integer> b -> "lf"; }; }
+=> f@@(new Lf<>())
+--
+    static Object f@@(Nd<String, String> m) { return switch (m) { case Lf<String, String> b -> "lf"; case Br<String> b -> "br"; }; }
+=> f@@(new Lf<>()) + "" + f@@(new Br<>())
+--
+    static <K extends Comparable<K>, V> Object f@@(Nd<K, V> m) { return switch (m) { case Lf<K, V> b -> "lf"; case Br<K> b -> "br"; }; }
+=> f@@(new Lf<String, Integer>()) + "" + f@@(new Br<String>())
+--
+    static <V extends Number> Object f@@(Nd<String, V> m) { return switch (m) { case Lf<String, V> b -> "lf"; }; }
+=> f@@(new Lf<String, Integer>())
+--
+    static Object f@@(Nd<String, ? extends Number> m) { return switch (m) { case Lf<String, ?> b -> "lf"; }; }
+=> f@@(new Lf<String, Integer>())
+--
+    static Object f@@(Nd<String, ?> m) { return switch (m) { case Lf<String, ?> b -> "lf"; case Br<String> b -> "br"; }; }
+=> f@@(new Lf<String, Integer>()) + "" + f@@(new Br<String>())
+--
+    static Object f@@(Ex<? extends Number> m) { return switch (m) { case IntL b -> "i"; case If<? extends Number>(var c, var a, var b) -> f@@(a) + "" + f@@(b); }; }
+=> f@@(new If<>(new BoolL(true), new IntL(2), new If<>(new BoolL(true), new IntL(3), new IntL(4))))
+--
+    static Object f@@(List<? extends Ex<Integer>> m) { var s = ""; for (var x : m) s += switch (x) { case IntL b -> "i"; case If<Integer> b -> "f"; }; return s; }
+=> f@@(List.of(new IntL(2), new If<>(new BoolL(true), new IntL(3), new IntL(4))))
+--
+    static Object f@@(Object o) { return o instanceof If<?>(BoolL(var c), IntL(var a), IntL(var b)) ? c ? a : b : o instanceof If<?>(If<Boolean>(BoolL(var c), var x, var y), var a, var b) ? "nested" + c + a : "none"; }
+=> f@@(new If<>(new BoolL(true), new IntL(3), new IntL(4))) + "" + f@@(new If<>(new If<>(new BoolL(false), new BoolL(true), new BoolL(true)), new IntL(3), new IntL(4))) + f@@(1)

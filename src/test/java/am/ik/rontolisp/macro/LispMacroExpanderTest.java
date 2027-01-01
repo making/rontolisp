@@ -1651,6 +1651,33 @@ class LispMacroExpanderTest {
 		assertThat(expanded.stream().map(LispVal::print)).noneMatch(printed -> printed.contains(FormatRenderer.RENDER));
 	}
 
+	@Test
+	void aRestartOnlyItsFunctionsGetIsItsNameAndInvoker() {
+		// A program that only invokes what it finds pays for no report and no printer of
+		// a restart.
+		assertThat(List.of("(let ((r (find-restart 'skip))) (when r (invoke-restart r)))",
+				"(let* ((r (or (find-restart 'skip) (find-restart 'go-on))) (s 1)) (if (not r) s (invoke-restart r)))",
+				"(dolist (r (compute-restarts)) (princ (restart-name r)))", "(invoke-restart 'skip)"))
+			.allSatisfy(body -> assertRestarts(body, ClosRegistry.RestartRecord.NAMED, false));
+		assertThat(List.of("(princ (find-restart 'skip))", "(let ((r (find-restart 'skip))) (when r (f r)))",
+				"(let* ((r (find-restart 'skip)) (s r)) (f s))", "(let (r) (setq r (find-restart 'skip)) (f r))",
+				"(let ((r (find-restart 'skip))) (let ((r (f r))) r))", "(dolist (r (compute-restarts)) (princ r))",
+				"(let ((*skip* (find-restart 'skip))) (when *skip* (f 1)))", "(mapcar #'princ (compute-restarts))",
+				"(funcall 'find-restart 'skip)"))
+			.allSatisfy(body -> assertRestarts(body, ClosRegistry.RestartRecord.WHOLE, true));
+	}
+
+	private static void assertRestarts(String body, ClosRegistry.RestartRecord record, boolean printed) {
+		ClosRegistry registry = new ClosRegistry();
+		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(
+				LispReader.readAllFromString(
+						"(defvar *skip* nil) (restart-case " + body + " (skip () :report \"Skip it\" 0))"),
+				new HashMap<>(), registry);
+		assertThat(registry.restartRecord()).isEqualTo(record);
+		assertThat(registry.printsRestarts()).isEqualTo(printed);
+		assertThat(expanded.stream().anyMatch(form -> isDefunNamed(form, "%POS-WALK"))).isEqualTo(printed);
+	}
+
 	private static boolean isDefunNamed(LispVal form, String name) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.DEFUN.equals(op.name())
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defined

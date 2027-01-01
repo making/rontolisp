@@ -1,0 +1,97 @@
+    record Pair<A, B>(A a, B b) { static <A, B> Pair<A, B> of(A a, B b) { return new Pair<>(a, b); } <C> Pair<C, B> first(Function<? super A, ? extends C> f) { return new Pair<>(f.apply(a), b); } <C> C fold(BiFunction<? super A, ? super B, ? extends C> f) { return f.apply(a, b); } }
+    record Person(String name, int age, String city) { }
+    static final List<Person> PEOPLE = List.of(new Person("Ann", 30, "Oslo"), new Person("Bob", 25, "Rome"), new Person("Cid", 35, "Oslo"), new Person("Dan", 25, "Paris"));
+====
+    static <T, R> Function<T, R> memo@@(Function<? super T, ? extends R> f) { Map<T, R> m = new HashMap<>(); return t -> m.computeIfAbsent(t, f); }
+    static int n@@; static Object go@@() { Function<Integer, Integer> f = memo@@(x -> { n@@++; return x * x; }); return f.apply(3) + f.apply(3) + f.apply(4) + " " + n@@; }
+=> go@@()
+--
+    static <T, R> Function<T, R> memo@@(Function<? super T, ? extends R> f) { Map<T, R> m = new ConcurrentHashMap<>(); return t -> m.computeIfAbsent(t, f::apply); }
+=> memo@@((String s) -> s.length()).apply("abc")
+--
+    static <A, B, C> Function<A, Function<B, C>> curry@@(BiFunction<? super A, ? super B, ? extends C> f) { return a -> b -> f.apply(a, b); }
+    static <A, B, C> BiFunction<A, B, C> uncurry@@(Function<A, Function<B, C>> f) { return (a, b) -> f.apply(a).apply(b); }
+=> curry@@((Integer a, Integer b) -> a - b).apply(5).apply(3) + "" + uncurry@@(curry@@((String a, Integer b) -> a.repeat(b))).apply("x", 3)
+--
+    @SafeVarargs static <T> Predicate<T> all@@(Predicate<? super T>... ps) { return t -> Arrays.stream(ps).allMatch(p -> p.test(t)); }
+    @SafeVarargs static <T> Predicate<T> any@@(Predicate<? super T>... ps) { return Stream.of(ps).<Predicate<T>>map(p -> p::test).reduce(x -> false, Predicate::or); }
+=> IntStream.range(0, 20).boxed().filter(all@@(x -> x % 2 == 0, x -> x > 5)).filter(any@@(x -> x == 8, x -> x > 15)).toList()
+--
+    @SafeVarargs static <T> Function<T, T> pipe@@(Function<T, T>... fs) { return Stream.of(fs).reduce(Function.identity(), Function::andThen); }
+=> pipe@@((Integer x) -> x + 1, x -> x * 2, x -> x - 3).apply(5)
+--
+=> PEOPLE.stream().collect(Collectors.groupingBy(Person::city, TreeMap::new, Collectors.collectingAndThen(Collectors.maxBy(Comparator.comparingInt(Person::age)), o -> o.map(Person::name).orElse("-"))))
+--
+=> PEOPLE.stream().collect(Collectors.teeing(Collectors.averagingInt(Person::age), Collectors.mapping(Person::name, Collectors.joining("/")), (a, s) -> s + "=" + a))
+--
+=> PEOPLE.stream().sorted(Comparator.comparing(Person::city).thenComparing(Person::age, Comparator.reverseOrder()).thenComparing(Person::name)).map(Person::name).collect(Collectors.joining(","))
+--
+=> PEOPLE.stream().collect(Collectors.partitioningBy(p -> p.age() > 28, Collectors.mapping(p -> p.name().charAt(0), Collectors.toCollection(TreeSet::new))))
+--
+=> PEOPLE.stream().collect(Collectors.toMap(Person::city, p -> List.of(p.name()), (a, b) -> Stream.concat(a.stream(), b.stream()).toList(), TreeMap::new))
+--
+=> PEOPLE.stream().flatMap(p -> p.name().chars().mapToObj(c -> (char) c)).collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting()))
+--
+=> PEOPLE.stream().collect(Collectors.groupingBy(Person::age)).entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.reverseOrder())).map(e -> e.getKey() + ":" + e.getValue().size()).toList()
+--
+=> PEOPLE.stream().collect(Collectors.groupingBy(Person::city, Collectors.summingInt(Person::age))).entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElseThrow()
+--
+=> PEOPLE.stream().map(p -> new Pair<>(p.name(), p.age())).filter(p -> p.b() < 31).map(p -> p.first(String::toUpperCase)).map(p -> p.fold((n, a) -> n + a)).toList()
+--
+=> PEOPLE.stream().reduce(new HashMap<String, Integer>(), (m, p) -> { m.merge(p.city(), p.age(), Integer::sum); return m; }, (x, y) -> x).entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()
+--
+=> PEOPLE.stream().mapToInt(Person::age).summaryStatistics()
+--
+=> PEOPLE.stream().map(Person::age).distinct().sorted(Collections.reverseOrder()).map(String::valueOf).collect(Collectors.joining(",", "[", "]"))
+--
+=> Stream.iterate(new int[] { 0, 1 }, f -> new int[] { f[1], f[0] + f[1] }).limit(10).map(f -> f[0]).toList()
+--
+=> Stream.iterate(Pair.of(0, 1), p -> Pair.of(p.b(), p.a() + p.b())).map(Pair::a).takeWhile(x -> x < 50).reduce(Integer::sum).get()
+--
+=> IntStream.rangeClosed(1, 3).boxed().flatMap(a -> IntStream.rangeClosed(a, 3).mapToObj(b -> Pair.of(a, b))).filter(p -> (p.a() + p.b()) % 2 == 0).toList()
+--
+    static <T> Stream<Pair<Integer, T>> indexed@@(List<T> l) { return IntStream.range(0, l.size()).mapToObj(i -> Pair.of(i, l.get(i))); }
+=> indexed@@(List.of("a", "b")).map(p -> p.fold((i, s) -> i + s)).toList()
+--
+    static <A, B> Stream<Pair<A, B>> zip@@(List<A> a, List<B> b) { Iterator<B> i = b.iterator(); return a.stream().takeWhile(x -> i.hasNext()).map(x -> new Pair<>(x, i.next())); }
+=> zip@@(List.of(1, 2, 3), List.of("a", "b")).toList()
+--
+    static <T> Map<Boolean, Long> count@@(Stream<T> s, Predicate<? super T> p) { return s.collect(Collectors.partitioningBy(p, Collectors.counting())); }
+=> count@@(Stream.of(1, 2, 3), x -> x > 1)
+--
+    static <T, K, V> Map<K, Set<V>> multi@@(Collection<? extends T> c, Function<? super T, ? extends K> k, Function<? super T, ? extends V> v) { Map<K, Set<V>> m = new LinkedHashMap<>(); for (T t : c) m.computeIfAbsent(k.apply(t), x -> new TreeSet<>()).add(v.apply(t)); return m; }
+=> multi@@(PEOPLE, Person::city, Person::name)
+--
+    static <T, K, V> Map<K, Set<V>> multi@@(Collection<? extends T> c, Function<? super T, ? extends K> k, Function<? super T, ? extends V> v) { return c.stream().collect(Collectors.groupingBy(k, LinkedHashMap::new, Collectors.mapping(v, Collectors.toCollection(LinkedHashSet::new)))); }
+=> multi@@(PEOPLE, Person::city, Person::name)
+--
+    static <K, V> Map<V, List<K>> invert@@(Map<K, V> m) { return m.entrySet().stream().collect(Collectors.groupingBy(Map.Entry::getValue, TreeMap::new, Collectors.mapping(Map.Entry::getKey, Collectors.toList()))); }
+=> invert@@(new TreeMap<>(Map.of("a", 1, "b", 2, "c", 1)))
+--
+    static <K, V, R> Map<K, R> mapValues@@(Map<K, V> m, Function<? super V, ? extends R> f) { Map<K, R> r = new TreeMap<>(); m.forEach((k, v) -> r.put(k, f.apply(v))); return r; }
+=> mapValues@@(Map.of("a", 1, "b", 2), x -> x * 1.5)
+--
+    static <K, V, R> Map<K, R> mapValues@@(Map<? extends K, ? extends V> m, Function<? super V, ? extends R> f) { return m.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> f.apply(e.getValue()))); }
+=> new TreeMap<>(mapValues@@(Map.of("a", 1, "b", 2), x -> "v" + x))
+--
+    static <T> List<List<T>> perms@@(List<T> l) { if (l.isEmpty()) return List.of(List.of()); return l.stream().flatMap(h -> { var r = new ArrayList<>(l); r.remove(h); return perms@@(r).stream().map(p -> { var q = new ArrayList<T>(); q.add(h); q.addAll(p); return q; }); }).collect(Collectors.toList()); }
+=> perms@@(List.of(1, 2, 3))
+--
+    static <T> Set<Set<T>> power@@(Set<T> s) { Set<Set<T>> r = new HashSet<>(); r.add(new HashSet<>()); for (T t : s) { r.addAll(r.stream().map(x -> { Set<T> y = new HashSet<>(x); y.add(t); return y; }).collect(Collectors.toSet())); } return r; }
+=> power@@(Set.of(1, 2, 3)).stream().map(Set::size).sorted().toList()
+--
+    static <T extends Comparable<? super T>> void qsort@@(T[] a, int lo, int hi) { if (lo >= hi) return; T p = a[(lo + hi) >>> 1]; int i = lo, j = hi; while (i <= j) { while (a[i].compareTo(p) < 0) i++; while (a[j].compareTo(p) > 0) j--; if (i <= j) { T t = a[i]; a[i++] = a[j]; a[j--] = t; } } qsort@@(a, lo, j); qsort@@(a, i, hi); }
+    static Object go@@() { Integer[] a = { 5, 3, 9, 1, 7 }; qsort@@(a, 0, a.length - 1); return Arrays.toString(a); }
+=> go@@()
+--
+    static <T> Comparator<List<T>> lex@@(Comparator<? super T> c) { return (x, y) -> { for (int i = 0; i < Math.min(x.size(), y.size()); i++) { int k = c.compare(x.get(i), y.get(i)); if (k != 0) return k; } return Integer.compare(x.size(), y.size()); }; }
+=> Stream.of(List.of(2, 1), List.of(1, 5), List.of(1)).sorted(lex@@(Comparator.naturalOrder())).toList() + "" + Stream.of(List.of(2, 1), List.of(1, 5), List.of(1)).sorted(lex@@(Comparator.<Integer>naturalOrder()).reversed()).toList()
+--
+    static <T> Optional<T> firstOf@@(List<Supplier<Optional<T>>> l) { return l.stream().map(Supplier::get).flatMap(Optional::stream).findFirst(); }
+=> firstOf@@(List.of(Optional::empty, () -> Optional.of(3), () -> Optional.of(4)))
+--
+    static <T, R> List<R> mapAll@@(List<? extends T> l, Function<? super T, ? extends R> f) { List<R> r = new ArrayList<>(l.size()); for (T t : l) r.add(f.apply(t)); return Collections.unmodifiableList(r); }
+=> mapAll@@(List.of(1, 2), x -> List.of(x, x)) + "" + mapAll@@(List.of("a"), String::length).get(0)
+--
+    static <T> T foldr@@(List<T> l, T z, BinaryOperator<T> f) { return l.isEmpty() ? z : f.apply(l.getFirst(), foldr@@(l.subList(1, l.size()), z, f)); }
+=> foldr@@(List.of(1, 2, 3), 0, (a, b) -> a - b) + foldr@@(List.of("a", "b"), "", (a, b) -> "(" + a + b + ")")

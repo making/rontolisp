@@ -1,0 +1,48 @@
+//// Im1
+//== app/Im1.java
+package app;
+import static app.C0.*;
+import static geo.C1.*;
+public class Im1 {
+    static String own() { return help(1) + help("s") + help(1L) + other(); }
+    public static void main(String[] args) { System.out.println(own() + app.Im2.own() + app.Im3.own() + app.Im4.own() + app.Im5.own()); }
+}
+//== app/Im2.java
+package app;
+import static geo.C1.*;
+import static app.C0.*;
+public class Im2 { static String own() { return "|2 " + help(1) + help("s") + help(1L) + other(); } }
+//== app/Im3.java
+package app;
+import static app.C0.help;
+import static geo.C1.help;
+public class Im3 { static String own() { return "|3 " + help(1) + help("s") + help(1L); } }
+//== app/Im4.java
+package app;
+import static app.C0.*;
+import static geo.C2.*;
+public class Im4 { static String own() { return "|4 " + help(1) + help("s") + help(1L) + other(); } }
+//== app/Im5.java
+package app;
+import static geo.C2.*;
+import static geo.C1.*;
+import static app.C0.*;
+public class Im5 { static String own() { return "|5 " + help(1) + help("s") + help(1L) + other(); } }
+//== app/C0.java
+package app;
+public class C0 {
+    public static String help(int i) { return "C0.int "; }
+    public static String help(Object i) { return "C0.obj "; }
+    protected static String other() { return "C0.other "; }
+}
+//== geo/C1.java
+package geo;
+public class C1 extends app.C0 {
+    public static String help(int i) { return "C1.int "; }
+    protected static String other() { return "C1.other "; }
+}
+//== geo/C2.java
+package geo;
+public class C2 extends C1 {
+    public static String help(long i) { return "C2.long "; }
+}

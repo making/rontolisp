@@ -19142,6 +19142,17 @@ cases:
                                                    :report-function (lambda (s) (write-string "Double" s))))
                         (invoke-restart 'ci-wa-double x))))
       (print (ci-wa-doubled 4))
+      ;; The correctable operators offer their restart and store in the place.
+      (defmacro ci-wa-with-value (value &body body)
+        `(handler-bind ((error (lambda (c) (declare (ignore c)) (store-value ,value)))) ,@body))
+      (defun ci-wa-corrected (x)
+        (list (ci-wa-with-value "s" (ci-wa-walked (check-type (car x) string)) (copy-list x))
+              (ci-wa-with-value 3 (ci-wa-walked (ccase (cadr x) (0 :zero) ((2 3) :more))))
+              (ci-wa-with-value 4 (ci-wa-walked (ctypecase (car x) (integer :integer) (symbol :symbol))))
+              (handler-bind ((error (lambda (c) (declare (ignore c)) (setf (car x) 5) (continue))))
+                (ci-wa-walked (assert (eql (car x) 5) () "~a is no five" x))
+                (ci-wa-walked (assert (integerp (car x)) ((car x)))) x)))
+      (print (ci-wa-corrected (list 0 1)))
       ;; A setf stores into what the program explains: a slot, a property, the place of a
       ;; setf expander or a macro, also one inside another.
       (defvar *ci-wa-cells* (list 0 0))
@@ -19169,6 +19180,13 @@ cases:
                            (macroexpand-1 '(defvar *ci-wa-late* 6))
                            (macroexpand-1 '(setf (get 'ci-wa-late 'count) 8))
                            '(list (ci-wa-late 4) (ci-wa-late 10) *ci-wa-late*))))
+      (defvar *ci-wa-corrected* (list 0 1))
+      (print (ci-wa-with-value "s"
+               (list (mapcar #'eval
+                             (list (macroexpand-1 '(check-type (car *ci-wa-corrected*) string))
+                                   (macroexpand-1 '(ccase (cadr *ci-wa-corrected*) (("s") :no) (("t" 2) :two) (1 :one)))
+                                   (macroexpand-1 '(ctypecase (cadr *ci-wa-corrected*) (symbol :symbol) (string :string)))))
+                     *ci-wa-corrected*)))
     expected: |
       2
       42
@@ -19182,8 +19200,10 @@ cases:
       ((:ERROR) (:NOTICE) (:ERROR) (:RETURNED))
       (:NONE (:USED 3 7))
       8
+      (("s" 1) :MORE :INTEGER (5 3))
       (1 2 (0 3) ((:B 5 :A 4)) "bbc" :NO-CHARACTER)
       (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* 8 (20 :BIG 6))
+      ((NIL :ONE :STRING) ("s" "s"))
   # ',@xs in a backquote template = (quote ,@xs) = (cons 'quote xs): the
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).
@@ -20411,7 +20431,7 @@ cases:
       (defclass fvb-pt3 (fvb-pt) ((z :initform 9) (w :initarg :w)))
       (define-condition fvb-cond (error) ((a :initarg :a :reader fvb-cond-a) (b :initform 4 :initarg :b :reader fvb-cond-b)))
       (print (mapcar (lambda (s) (and (fboundp s) t)) '(complement make-condition make-sequence documentation proclaim change-class slot-value slot-boundp slot-exists-p slot-makunbound)))
-      (print (let ((c (funcall #'make-condition 'fvb-cond :a 5))) (list (fvb-cond-a c) (fvb-cond-b c) (typep c 'error))))
+      (print (mapcar (lambda (type) (let ((c (funcall #'make-condition type :a 5))) (list (fvb-cond-a c) (fvb-cond-b c) (typep c 'error)))) (list 'fvb-cond (find-class 'fvb-cond))))
       (print (princ-to-string (apply #'make-condition 'simple-error '(:format-control "x ~a" :format-arguments (1)))))
       (print (let ((fs '(complement make-sequence documentation proclaim))) (list (funcall (funcall (first fs) #'evenp) 3) (funcall (second fs) 'list 2 :initial-element 7) (funcall (second fs) '(vector t) 2 :initial-element #\a) (funcall (third fs) 'fv-fn 'function) (null (funcall (fourth fs) '(optimize speed))))))
       (print (let ((p (make-instance 'fvb-pt :x 1)) (fs '(slot-value slot-boundp slot-exists-p slot-makunbound change-class))) (list (funcall (first fs) p 'x) (funcall (second fs) p 'y) (funcall (third fs) p 'q) (eq p (funcall (fourth fs) p 'x)) (slot-boundp p 'x) (eq p (funcall (fifth fs) p 'fvb-pt3 :w 3)) (slot-value p 'z) (slot-value p 'w))))
@@ -20427,13 +20447,13 @@ cases:
       T
       (8 2)
       (T T T T T T T T T T)
-      (5 4 T)
+      ((5 4 T) (5 4 T))
       "x 1"
       (T (7 7) #(#\a #\a) NIL T)
       (1 NIL NIL T NIL T 9 3)
       (:ERR :ERR)
   - name: runtime-package-symbol-ops
-    sbcl: 'deviation: find-package answers a keyword; documentation not stored (find-package.md, documentation.md)'
+    sbcl: 'deviation: find-package answers a keyword (find-package.md)'
     source: |
       ;; the postmodern shapes: computed find-package / find-symbol, fmakunbound,
       ;; a string package designator for intern, symbol-package comparison
@@ -20481,7 +20501,7 @@ cases:
       NIL
       NIL
       RPS-NEVER-DEFINED
-      NIL
+      "discarded"
       NIL
   - name: runtime-intern-funcall
     source: |
@@ -20521,7 +20541,6 @@ cases:
       7
       "run:sc"
   - name: split-sequence-residue-features
-    sbcl: 'deviation: docstrings are not stored (macros/documentation.md)'
     source: |
       (defun res-two () (values 40 40))
       (multiple-value-bind (a b) (res-two) (print (+ a b)))
@@ -20545,6 +20564,11 @@ cases:
       (print (etypecase "abc" (list 'res-lst-tag) (vector 'res-vec-tag)))
       (setf (documentation 'res-two 'function) "doc")
       (print (documentation 'res-two 'function))
+      (defun res-docfn () "res doc fn" nil)
+      (defvar *res-docv* 1 "res doc v")
+      (defclass res-docc () () (:documentation "res doc c"))
+      (print (list (documentation 'res-docfn 'function) (documentation '*res-docv* 'variable)
+                   (documentation 'res-docc 'type) (documentation 'res-docfn 'variable)))
     expected: |
       80
       (2 4)
@@ -20560,7 +20584,8 @@ cases:
       (2 1)
       3
       RES-VEC-TAG
-      NIL
+      "doc"
+      ("res doc fn" "res doc v" "res doc c" NIL)
   - name: parse-number-residue-features
     sbcl: 'deviation: one float format printed without exponent marker (reference/data-types.md)'
     source: |
@@ -21516,29 +21541,37 @@ cases:
       (1 4 9 NIL)
       :GOOD
       (7 8)
-  # :no-error binds the protected form's full VALUES -- a (values ...) tail, a
-  # values-list and a producing call (gethash) all spread. Missing values are
-  # nil, surplus values are dropped, as in multiple-value-bind.
+  # :no-error is a function of the protected form's VALUES -- a (values ...) tail, a
+  # values-list, a producing call (gethash), a loop's result form -- and a count that is
+  # not its variables' is the program-error of a call.
   - name: handler-case-no-error-multiple-values
-    sbcl: 'deviation: :no-error nil-pads and drops values as multiple-value-bind (.kb/multiple-values.md)'
     source: |
       (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2 3 4) (:no-error (a b) (list a b))))
-      (print (handler-case (values) (:no-error (a) (list :none a))))
+      (print (handler-case (values) (:no-error () :none)))
       (print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))
       (let ((h (make-hash-table))) (setf (gethash 'k h) 99)
         (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))
-      ;; Inside a lambda every variable is the clause's own, none captured.
+      ;; Inside a lambda every variable is the clause's own, none captured, and the
+      ;; lambda's tail is the clause, not the form.
       (print (funcall (lambda () (handler-case (values 1 2 3) (:no-error (a b c) (list c b a))))))
+      (print (funcall (lambda () (handler-case (dolist (i '(1 2) (floor 9 2)) i) (:no-error (q r) (list q r))))))
+      (defun ci-ne-floored (x) (floor x 5))
+      (print (mapcar (lambda (ci-ne-run)
+                       (handler-case (funcall ci-ne-run) (program-error () :program-error)))
+                     (list (lambda () (handler-case (ci-ne-floored 12) (:no-error (q) q)))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error (q r) (list q r))))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error (q r s) (list q r s))))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error () :none)))
+                           (lambda () (handler-case (values (ci-ne-floored 12)) (:no-error (q) q)))
+                           (lambda () (handler-case (values) (:no-error (a) (list :none a)))))))
     expected: |
       (1 2 3)
-      (1 2 NIL)
-      (1 2)
-      (:NONE NIL)
+      :NONE
       (1 2 3)
       (99 T)
       (3 2 1)
+      (4 1)
+      (:PROGRAM-ERROR (2 2) :PROGRAM-ERROR :PROGRAM-ERROR 2 :PROGRAM-ERROR)
   # CLHS 9.1.4.1: signal returns nil when no applicable handler transfers
   # control, and a handler-case whose clauses do not match the condition is not
   # an applicable handler -- it declines, the forms after the signal run, and
@@ -21778,6 +21811,20 @@ cases:
                  (with-condition-restarts *ci-rs-mine* (list (find-restart 'store-value))
                    (list (store-value 1 *ci-rs-other*) (store-value 2 *ci-rs-mine*)))
                (store-value (v) v)))
+      ;; what is not active, by its name or as the object, is a control-error
+      (print (mapcar (lambda (ci-rs-invoke)
+                       (handler-case (funcall ci-rs-invoke) (control-error (c) (princ-to-string c))))
+                     (let ((ci-rs-left (restart-case (find-restart 'ci-ask) (ci-ask () nil))))
+                       (list (lambda () (invoke-restart 'ci-ask 1))
+                             (lambda () (invoke-restart-interactively 'ci-ask))
+                             (lambda () (handler-case (invoke-restart ci-rs-left) (control-error () :left)))
+                             #'muffle-warning #'abort))))
+      ;; princ writes a restart's report, or its name where it has none, prin1 no report
+      (print (restart-case (mapcar (lambda (ci-rs-r) (format nil "~a|~s" ci-rs-r ci-rs-r))
+                                   (mapcar #'find-restart '(ci-ask ci-told ci-written)))
+               (ci-ask () nil)
+               (ci-told () :report "told" nil)
+               (ci-written () :report (lambda (s) (format s "written ~a" 1)) nil)))
     expected: |
       (:RECONNECTED 42)
       3
@@ -21804,6 +21851,8 @@ cases:
       ((((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) T NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (T 1)) NIL NIL))
       :FREE
       2
+      ("No active restart: CI-ASK" "No active restart: CI-ASK" :LEFT "No active restart: MUFFLE-WARNING" "No active restart: ABORT")
+      ("CI-ASK|#<RESTART CI-ASK>" "told|#<RESTART CI-TOLD>" "written 1|#<RESTART CI-WRITTEN>")
   # The correctable family establishes a store-value restart in restart mode:
   # ccase/ctypecase store into the keyform place, check-type/assert into the
   # place, and re-test in a retry loop (.kb/error-handling.md).
@@ -22423,7 +22472,7 @@ cases:
         (let ((*error-output* gow-s)) (funcall #'warn "w~a" 1))
         (print (slot-value gow-s 'gow-acc)))
       (let ((gow-s (make-instance 'gow-col)))
-        (print (list (let ((*standard-output* gow-s)) (time (+ 1 2)))
+        (print (list (let ((*trace-output* gow-s)) (time (+ 1 2)))
                      (search "Elapsed" (slot-value gow-s 'gow-acc)))))
       ; A broadcast stream is prelude Lisp over the same protocol, so it gained
       ; the line operators for free, and fresh-line on one asks its component.
@@ -37792,20 +37841,6 @@ cases:
       1
       (1 2)
       (HC-CAPTURE :GLOBAL)
-  - name: handler-case-no-error-clause-receives-all-values
-    sbcl: 'deviation: :no-error pads missing values and drops extras (.kb/multiple-values.md)'
-    source: |
-      (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2 3 4) (:no-error (a b) (list a b))))
-      (print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))
-      (let ((h (make-hash-table))) (setf (gethash 'k h) 99) (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))
-    expected: |
-      (1 2 3)
-      (1 2 NIL)
-      (1 2)
-      (1 2 3)
-      (99 T)
   - name: restart-case-returns-the-values-of-its-form-or-clause
     source: |
       (print (restart-case (+ 1 2) (retry () :retried)))
@@ -38151,8 +38186,18 @@ cases:
         (:report (lambda (c s) (format s "base ~a" (cri-n c)))))
       (define-condition cri-sub (cri-base) ())
       (print (handler-case (error 'cri-sub :n 3) (error (e) (princ-to-string e))))
+      ;; print-object's system method writes it too, on a direct call and behind a method
+      ;; that leaves it the unescaped text.
+      (define-condition cri-own (error) ((n :initarg :n)) (:report (lambda (c s) (format s "own ~a" (slot-value c 'n)))))
+      (defmethod print-object ((c cri-own) s)
+        (if *print-escape* (write-string "#<OWN>" s) (call-next-method)))
+      (let ((base (make-condition 'cri-sub :n 4)) (own (make-condition 'cri-own :n 5)))
+        (print (list (let ((*print-escape* nil)) (with-output-to-string (s) (print-object base s)))
+                     (let ((*print-escape* nil)) (with-output-to-string (s) (print-object "other" s)))
+                     (princ-to-string own) (format nil "~a ~s" own (list own)))))
     expected: |
       "base 3"
+      ("base 4" "other" "own 5" "own 5 (#<OWN>)")
   - name: simple-condition-family-reports-through-format-control
     source: |
       (define-condition cr-pg (simple-warning) ())
@@ -43506,6 +43551,8 @@ cases:
       (print (eval '(prog* ((a 1) (b a)) (return b))))
       (print (em-values '(catch 'a (throw 'a (values 1 2)))))
       (print (eval '(catch 'a (catch 'b (throw 'a 1)) 2)))
+      (print (list (catch 'a (eval '(throw 'a 1)) 2)
+                   (restart-case (funcall #'eval '(invoke-restart 'em-r 1)) (em-r (x) (list :left x)))))
       (print (em-values '(unwind-protect (values 1 2) 3)))
       (print (eval '(let ((x 0)) (catch 'a (unwind-protect (throw 'a 1) (setq x 2))) x)))
       (print (eval '(handler-case (error "boom") (string () 1) (error (e) (princ-to-string e)))))
@@ -43554,7 +43601,7 @@ cases:
       (print (eval '(eval-when (:execute) 1)))
       (print (eval '(load-time-value (+ 1 2))))
       (print (eval '(with-compilation-unit (:override t) 1 2)))
-      (print (let ((*standard-output* (make-string-output-stream))) (em-values '(time (floor 7 2)))))
+      (print (let ((*trace-output* (make-string-output-stream))) (em-values '(time (floor 7 2)))))
       (print (eval '(do-symbols (s :cl) (return 1))))
       (print (eval '(do-external-symbols (s :cl (quote none)) (return 1))))
       (print (eval '(declaim (optimize) (special em-dv))))
@@ -43702,6 +43749,7 @@ cases:
       1
       (1 2)
       1
+      (1 (:LEFT 1))
       (1 2)
       2
       "boom"
@@ -44493,6 +44541,10 @@ cases:
       (print (handler-case (warn 'ci-wnw-e :x (incf *ci-wnw-n*)) (type-error () *ci-wnw-n*)))
       (print (handler-case (warn (make-condition 'ci-wnw-e))
                (type-error (c) (list (type-of (type-error-datum c)) (type-error-expected-type c)))))
+      (print (handler-case (warn (make-condition 'ci-wnw-w) :x (incf *ci-wnw-n*))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (handler-bind ((ci-wnw-e (lambda (c) (print (princ-to-string (find-restart 'continue c))) (continue c))))
+               (list (cerror "go ~a" (make-condition 'ci-wnw-e) (incf *ci-wnw-n*)) *ci-wnw-n*)))
       (print (handler-case (warn (ci-wnw-id (make-condition 'ci-wnw-c)))
                (type-error (c) (list (type-of (type-error-datum c)) (type-error-expected-type c)))))
       (print (handler-case (warn (ci-wnw-id 5)) (error (c) (princ-to-string c))))
@@ -44527,6 +44579,9 @@ cases:
       CI-WNW-NO
       1
       (CI-WNW-E WARNING)
+      ((:X 2) NULL)
+      "go 3"
+      (NIL 3)
       (CI-WNW-C WARNING)
       "The value 5 is not of type WARNING"
       TE

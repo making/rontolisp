@@ -6,7 +6,7 @@ The generic function the printer consults. Defining a [`defmethod`](../special-f
 
 The PRINTER only routes through the generic for a type some method specializes on: a type no method covers keeps the built-in rendering, and a program that defines no `print-object` method prints exactly as it did before.
 
-A DIRECT `(print-object object stream)` call is a different matter and always works, with or without a user method on the object -- Common Lisp supplies a system method for every object, and so does rontolisp. It writes the object's built-in rendering (`*print-escape*` picking the `prin1` or the `princ` spelling) and returns the object, so defining a method on one class never loses the printer for the rest, and `(call-next-method)` out of the least specific method reaches it.
+A DIRECT `(print-object object stream)` call is a different matter and always works, with or without a user method on the object -- Common Lisp supplies a system method for every object, and so does rontolisp. It writes the object's built-in rendering (`*print-escape*` picking the `prin1` or the `princ` spelling, which of a condition is its report) and returns the object, so defining a method on one class never loses the printer for the rest, and `(call-next-method)` out of the least specific method reaches it.
 
 ```lisp
 (with-output-to-string (s) (print-object 42 s)) ; => "42"

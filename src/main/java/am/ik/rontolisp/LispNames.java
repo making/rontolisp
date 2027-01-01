@@ -3635,11 +3635,22 @@ public final class LispNames {
 	public static final String MAKE_CONDITION = "MAKE-CONDITION";
 
 	/**
-	 * The {@code documentation} accessor. Lite: reads expand to nil and
-	 * {@code (setf (documentation ...) "...")} discards the docstring (docstrings are not
-	 * stored anywhere). Classified as a macro here (in CL it is a function).
+	 * The {@code documentation} accessor: reads and writes its table (prelude from a
+	 * program that names it, the evaluator's own on the interpreter). Classified as a
+	 * macro here (in CL it is a function).
 	 */
 	public static final String DOCUMENTATION = "DOCUMENTATION";
+
+	/** {@code %documentation-lookup}: the table read behind {@code documentation}. */
+	public static final String DOCUMENTATION_LOOKUP_INTERNAL = "%DOCUMENTATION-LOOKUP";
+
+	/**
+	 * {@code %documentation-store}: the table write behind {@code setf documentation}.
+	 */
+	public static final String DOCUMENTATION_STORE_INTERNAL = "%DOCUMENTATION-STORE";
+
+	/** {@code %documentation-init}: installs the docstrings collected at compile time. */
+	public static final String DOCUMENTATION_INIT_INTERNAL = "%DOCUMENTATION-INIT";
 
 	/**
 	 * The {@code pushnew} macro. Expands like {@link #PUSH} guarded by {@code member};
@@ -4151,6 +4162,33 @@ public final class LispNames {
 	 * {@link #HANDLER_CASE_INTERNAL}.
 	 */
 	public static final String RESTART_BIND_INTERNAL = "%RESTART-BIND";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #CHECK_TYPE}:
+	 * {@code (%check-type place 'type "The value of place" [string])}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String CHECK_TYPE_INTERNAL = "%CHECK-TYPE";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #ASSERT}:
+	 * {@code (%assert test (list place...) datum argument...)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String ASSERT_INTERNAL = "%ASSERT";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #CCASE}:
+	 * {@code (%ccase place 'keys #'(lambda () . body)...)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String CCASE_INTERNAL = "%CCASE";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #CTYPECASE}, as {@link #CCASE_INTERNAL}
+	 * is that for a {@code ccase}.
+	 */
+	public static final String CTYPECASE_INTERNAL = "%CTYPECASE";
 
 	/**
 	 * {@code macroexpand-1}'s answer for a {@code setf} only the program explains:
@@ -6836,6 +6874,78 @@ public final class LispNames {
 	 * non-interactive backend has no way to ask again).
 	 */
 	public static final String Y_OR_N_P = "Y-OR-N-P";
+
+	/**
+	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p}'s line reader,
+	 * requiring a line starting with {@code yes}/{@code YES} or {@code no}/{@code NO}.
+	 * Prelude Lisp over {@code read-line}.
+	 */
+	public static final String YES_OR_NO_P = "YES-OR-NO-P";
+
+	/**
+	 * The {@code room} built-in function: prints one line of memory information to
+	 * {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String ROOM = "ROOM";
+
+	/**
+	 * The {@code file-author} built-in function: nil on every backend (the host owner
+	 * name is not asked); a wild pathspec signals a {@code file-error}. Prelude Lisp.
+	 */
+	public static final String FILE_AUTHOR = "FILE-AUTHOR";
+
+	/**
+	 * The {@code disassemble} standard function: checks its function designator, prints a
+	 * placeholder line to {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String DISASSEMBLE = "DISASSEMBLE";
+
+	/** The {@code trace} CL macro. */
+	public static final String TRACE = "TRACE";
+
+	/** The {@code untrace} CL macro. */
+	public static final String UNTRACE = "UNTRACE";
+
+	/**
+	 * The {@code %trace-list} prelude entry: the trace table, the wrapper maker and the
+	 * install/restore helpers the {@code trace} and {@code untrace} expansions call.
+	 * Selected when a program spells either macro.
+	 */
+	public static final String TRACE_LIST_INTERNAL = "%TRACE-LIST";
+
+	/** {@code %trace-original}: the saved definition of a traced name, or nil. */
+	public static final String TRACE_ORIGINAL_INTERNAL = "%TRACE-ORIGINAL";
+
+	/** {@code %trace-wrapper}: the trace-printing wrapper around a function. */
+	public static final String TRACE_WRAPPER_INTERNAL = "%TRACE-WRAPPER";
+
+	/** {@code %trace-remember}: record a traced name in the trace table. */
+	public static final String TRACE_REMEMBER_INTERNAL = "%TRACE-REMEMBER";
+
+	/** {@code %trace-forget}: drop a name from the trace table. */
+	public static final String TRACE_FORGET_INTERNAL = "%TRACE-FORGET";
+
+	/** {@code %trace-untrace-all}: restore every traced name. */
+	public static final String TRACE_UNTREACE_ALL_INTERNAL = "%TRACE-UNTRACE-ALL";
+
+	/** {@code %trace-find}: the trace table entry of a name. */
+	public static final String TRACE_FIND_INTERNAL = "%TRACE-FIND";
+
+	/** {@code %trace-indent}: the leading spaces of a trace line at a depth. */
+	public static final String TRACE_INDENT_INTERNAL = "%TRACE-INDENT";
+
+	/** {@code %traced-functions%}: the trace table (display name, key, original). */
+	public static final String TRACED_FUNCTIONS_VAR = "%TRACED-FUNCTIONS%";
+
+	/** {@code %trace-depth%}: the dynamic nesting depth of traced calls. */
+	public static final String TRACE_DEPTH_VAR = "%TRACE-DEPTH%";
+
+	/**
+	 * The {@code %proclaim-check} prelude function: the runtime declaration-specifier
+	 * check behind {@code proclaim}'s expansion; selected when a program spells
+	 * {@code proclaim}.
+	 */
+	public static final String PROCLAIM_CHECK_INTERNAL = "%PROCLAIM-CHECK";
 
 	/**
 	 * The {@code directory} built-in, in ANSI's shape: the TRUENAMES of the files

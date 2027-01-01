@@ -6445,7 +6445,7 @@ class LispEvaluatorTest {
 		// compared with eq, so the throw only has to be in the catch's DYNAMIC extent.
 		assertThat(eval("(catch 'done (+ 1 2))").print()).isEqualTo("3");
 		assertThat(eval("(catch 'done (throw 'done :thrown) :not-reached)").print()).isEqualTo(":THROWN");
-		assertThat(eval("(catch 'outer (catch 'inner (throw 'outer :to-outer)) :not-reached)").print())
+		assertThat(eval("(catch 'outer (catch 'inner (eval '(throw 'outer :to-outer))) :not-reached)").print())
 			.isEqualTo(":TO-OUTER");
 		assertThat(evalMulti("""
 				(defun probe (xs)
@@ -8780,7 +8780,8 @@ class LispEvaluatorTest {
 		// inline, and return/prog are CL macros the evaluator runs natively. SBCL 2.2.9.
 		// handler-case, what else establishes handlers and restarts, and the definers
 		// expand to forms a walker reads as code (or, past defun, as data) and that fold
-		// back to the native form, as does a setf only the program explains. The
+		// back to the native form, as do a setf only the program explains and what has a
+		// restart in a program of restarts. The
 		// multiple-value macros answer the calls they are in CL. A type a program can
 		// define a subtype of is asked for where the test runs.
 		assertThat(eval("""
@@ -8797,6 +8798,11 @@ class LispEvaluatorTest {
 				      (macroexpand-1 '(defvar *v* 1))
 				      (macroexpand-1 '(setf a 1 (slot-value o 'n) 2))
 				      (macroexpand-1 '(setf (slot-value o 'n) 2))
+				      (macroexpand-1 '(check-type (car x) string))
+				      (macroexpand-1 '(assert (< a 5) (a (car b)) "a is ~a" a))
+				      (macroexpand-1 '(assert (< a 5)))
+				      (macroexpand-1 '(ccase (car x) (1 :one) ((2 3) :more)))
+				      (macroexpand-1 '(ctypecase x (integer 1)))
 				      (macroexpand-1 '(typecase x (error 1) (integer 2)))
 				      (macroexpand-1 '(multiple-value-list (f)))
 				      (macroexpand-1 '(multiple-value-bind (a b) (f) (g a b)))
@@ -8810,6 +8816,11 @@ class LispEvaluatorTest {
 				+ " (%DEFUN '(SETF F) #'(LAMBDA (V X) \"d\" (DECLARE (IGNORE X)) (BLOCK F V)))"
 				+ " (%DEFINITION '(DEFVAR *V* 1))"
 				+ " (PROGN (SETF A 1) (SETF (SLOT-VALUE O 'N) 2)) (%SETF 'SLOT-VALUE O 'N 2)"
+				+ " (%CHECK-TYPE (CAR X) 'STRING \"The value of (CAR X)\")"
+				+ " (%ASSERT (< A 5) (LIST A (CAR B)) \"a is ~a\" A)"
+				+ " (%ASSERT (< A 5) NIL \"The assertion (< A 5) failed.\")"
+				+ " (%CCASE (CAR X) '1 #'(LAMBDA NIL :ONE) '(2 3) #'(LAMBDA NIL :MORE))"
+				+ " (%CTYPECASE X 'INTEGER #'(LAMBDA NIL 1))"
 				+ " (LET ((|__typecase| X)) (COND ((TYPEP |__typecase| 'ERROR) 1) ((INTEGERP |__typecase|) 2)))"
 				+ " (MULTIPLE-VALUE-CALL #'LIST (F))"
 				+ " (MULTIPLE-VALUE-CALL #'(LAMBDA (&OPTIONAL A B &REST %IGNORED-VALUES)"
@@ -13646,35 +13657,18 @@ class LispEvaluatorTest {
 	}
 
 	@Test
-	void handlerCaseNoErrorClauseReceivesValue() {
-		assertThat(eval("(handler-case (+ 1 2) (error (e) :err) (:no-error (v) (list :ok v)))").print())
-			.isEqualTo("(:OK 3)");
-	}
-
-	@Test
-	void handlerCaseNoErrorClauseReceivesAllValues() {
-		// :no-error is a multiple-value consumer: a (values ...) tail, a values-list,
-		// and a producing call all spread into the variable list. Missing values are
-		// nil and surplus values are dropped, as in multiple-value-bind.
-		assertThat(eval("(handler-case (values 1 2 3) (:no-error (a b c) (list a b c)))").print()).isEqualTo("(1 2 3)");
-		assertThat(eval("(handler-case (values 1 2) (:no-error (a b c) (list a b c)))").print()).isEqualTo("(1 2 NIL)");
-		assertThat(eval("(handler-case (values 1 2 3 4) (:no-error (a b) (list a b)))").print()).isEqualTo("(1 2)");
-		assertThat(eval("(handler-case (values) (:no-error (a) (list :none a)))").print()).isEqualTo("(:NONE NIL)");
-	}
-
-	@Test
-	void handlerCaseNoErrorClauseReceivesValuesFromValuesList() {
+	void handlerCaseNoErrorClauseTakesEachValueOfTheForm() {
 		assertThat(eval("(handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c)))").print())
 			.isEqualTo("(1 2 3)");
-	}
-
-	@Test
-	void handlerCaseNoErrorClauseReceivesValuesFromProducerCall() {
 		// gethash is a syntactic multiple-value producer: a found key yields a second
-		// value of T. The :no-error clause binds (a b) so a is the value and b is T.
+		// value of T.
 		assertThat(eval(
 				"(let ((h (make-hash-table))) (setf (gethash 'k h) 99) (handler-case (gethash 'k h) (:no-error (a b) (list a b))))")
 			.print()).isEqualTo("(99 T)");
+		assertThatThrownBy(() -> eval("(handler-case (values 1 2) (:no-error (a) a))"))
+			.hasMessage("Function expects 1 argument, got 2");
+		assertThatThrownBy(() -> eval("(handler-case (values) (:no-error (a b) (list a b)))"))
+			.hasMessage("Function expects 2 arguments, got 0");
 	}
 
 	@Test
@@ -13833,6 +13827,8 @@ class LispEvaluatorTest {
 		// A restart associated with a condition is none of another's.
 		assertThat(evalMulti(RestartAssociationFixture.DEFINITION + RestartAssociationFixture.FORM).print())
 			.isEqualTo(RestartAssociationFixture.EXPECTED);
+		assertThat(eval(RestartAssociationFixture.BY_NAME).print())
+			.isEqualTo(RestartAssociationFixture.BY_NAME_EXPECTED);
 	}
 
 	@Test
@@ -14107,8 +14103,6 @@ class LispEvaluatorTest {
 	@Test
 	void restartsDisappearOutsideTheirExtent() {
 		assertThat(eval("(progn (restart-case 1 (gone () nil)) (find-restart 'gone))")).isEqualTo(LispNil.INSTANCE);
-		assertThat(eval("(handler-case (invoke-restart :nope) (error (e) :no-restart))").print())
-			.isEqualTo(":NO-RESTART");
 	}
 
 	@Test

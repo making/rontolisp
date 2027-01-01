@@ -1,0 +1,47 @@
+    @SuppressWarnings("unchecked") static <T> T cast(Object o) { return (T) o; }
+    static String show(Object o) { return "o" + o; } static String show(char[] i) { return "c" + i.length; } static String show(int i) { return "i" + i; } static String show(String s) { return "s" + s; } static String show(List<?> l) { return "l" + l.size(); }
+    static class Box<T> { T v; T[] vs; List<T> l = new ArrayList<>(); Box() { } Box(T v) { this.v = v; l.add(v); } static <T> Box<T> of(T t) { return new Box<>(t); } static <T> Box<T> none() { return new Box<>(); } T get() { return v; } Box<T> self() { return this; } <R> Box<R> map(Function<? super T, ? extends R> f) { return new Box<>(f.apply(v)); } class In { T t = v; } In in() { return new In(); } }
+====
+=> show(new Box<>().v) + show(Box.none().v) + show(Box.of(1).map(x -> cast(x)).v)
+--
+=> show(new Box<>().l) + show(Box.of(1).map(x -> cast(x)).l.get(0)) + show(Box.of(1).map(x -> cast(x)).in().t)
+--
+    static Object go@@() { String s = ""; for (var x : new ArrayList<>(List.of(1, "a"))) s += show(x); for (var x : Box.of(1).map(x -> cast(x)).l) s += show(x); return s; }
+=> go@@()
+--
+    static Object go@@() { var b = Box.of(1).map(x -> cast(x)); Supplier<?> s = b::get; return show(s.get()) + show(b.self().get()); }
+=> go@@()
+--
+    static Object go@@() { Supplier<Object> s = Box.of(1).map(x -> cast(x))::get; return show(s.get()); }
+=> go@@()
+--
+=> show(Box.of(1).map(x -> cast(x)).get() == null ? "a" : Box.none().get())
+--
+=> show(switch (1) { case 1 -> Box.none().get(); default -> Box.of("a").get(); })
+--
+    static Object go@@() { if (Box.of(1).map(x -> cast(x)).get() instanceof Integer i) return show(i); return 0; }
+=> go@@()
+--
+    static Object go@@() { switch (Box.of(1).map(x -> cast(x)).get()) { case String s: return show(s); case Integer i: return show(i); default: return 0; } }
+=> go@@()
+--
+=> "" + Box.of(1).map(x -> cast(x)).get() + Box.none().get() + (Box.of("a").map(x -> cast(x)).get() + "b")
+--
+=> Box.of(1).map(x -> cast(x)).get().equals(1) + "" + Box.of(1).map(x -> cast(x)).get().hashCode() + Box.of(1).map(x -> cast(x)).map(x -> x.hashCode()).get()
+--
+=> show((Object) cast("x")) + show((String) cast("x")) + show(cast("x").toString()) + show(Objects.requireNonNull(cast("x")).hashCode())
+--
+    static <T> List<T> listOf@@(Object... o) { return cast(List.of(o)); }
+=> show(listOf@@(1, 2)) + show(listOf@@(1, 2).get(0)) + listOf@@("a").stream().map(x -> show(x)).toList()
+--
+    static <K, V> Map<K, V> mapOf@@(Object k, Object v) { return cast(Map.of(k, v)); }
+=> show(mapOf@@("a", 1).get("a")) + show(mapOf@@("a", 1).entrySet().iterator().next().getValue()) + show(mapOf@@("a", 1).keySet().iterator().next()) + show(mapOf@@(1, 2).values().stream().findFirst().get())
+--
+    interface Ctx@@ { <T> T get(String k); default <T> T get(String k, T d) { T t = get(k); return t == null ? d : t; } }
+    static Object go@@() { var m = new HashMap<String, Object>(Map.of("n", 5, "s", "str")); Ctx@@ c = new Ctx@@() { @SuppressWarnings("unchecked") public <T> T get(String k) { return (T) m.get(k); } }; int n = c.get("n"); String s = c.get("s"); int d = c.get("zz", 9); Object o = c.get("n"); return n + s + d + o + c.<String>get("s").length() + show(c.<Integer>get("n")) + show(c.get("q", "dd")); }
+=> go@@()
+--
+    static Object go@@() { Comparator<String> c = Comparator.comparing(x -> cast(x.length())); return c.compare("a", "bb"); }
+=> go@@()
+--
+=> Stream.of(3, 1, 2).sorted(Comparator.comparing(x -> Box.of(x).<Integer>map(y -> cast(y)).get())).toList()
