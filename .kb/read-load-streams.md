@@ -118,7 +118,9 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
 - **A template takes the same route** (2027-01-02). `LispPreludeLibrary.readsTemplates`: the
   program reads and a string literal spells a backquote before one of `` ( # , ' ` `` (prose
   quotes `` `a word' ``) or at its end, or it evaluates what it reads (`EVAL` with `read` or a
-  `read-from-string` of no literal; `%rd-evaluate` is selected there too). Such a program's
+  `read-from-string` of no literal; `%rd-evaluate` is selected there too; UIOP's `ensure-function`,
+  which reads and evaluates a designator and which its pathname operators reach, does not count: it
+  took a program of those from 306,191 to 332,408 B wasm). Such a program's
   scanner and walk are other forms of the same entries (`TEMPLATE_SOURCES`): the scanner writes
   `(cl-user::%rd-bq k #\c datum)`, `,@` and `,.` under `#\@`, and the walk, which counts its
   level as `%rtr-level` does ([readtables.md](readtables.md)), hands each finished template to

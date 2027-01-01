@@ -242,6 +242,7 @@ class LispPreludeLibraryTest {
 		// or that evaluates what it reads
 		for (String none : List.of("(print (read))", "(print (read-from-string \"a `quoted' word\"))",
 				"(print (list \"`(a)\" (eval '(+ 1 2))))", "(print (eval (read-from-string \"(+ 1 2)\")))",
+				"(defun uiop/utility:ensure-function (f) (eval (list 'function (read-from-string f))))",
 				mutator + "(print (read))")) {
 			assertThat(splicedNames(none)).as(none).doesNotContain("%RD-TEMPLATE", "%RTR-BACKQUOTE");
 		}
