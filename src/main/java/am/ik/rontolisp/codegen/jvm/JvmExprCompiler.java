@@ -1560,8 +1560,10 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDefineSetfExpander(cons), ctx, className);
 			case LispNames.DEFINE_COMPILER_MACRO ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDefineCompilerMacro(cons), ctx, className);
-			case LispNames.RESTART_CASE ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandRestartCase(cons), ctx, className);
+			case LispNames.RESTART_CASE -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandRestartCase(cons, ctx.closRegistry.associatesRestarts()), ctx, className);
+			case LispNames.WITH_CONDITION_RESTARTS ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithConditionRestarts(cons), ctx, className);
 			case LispNames.RESTART_BIND ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandRestartBind(cons), ctx, className);
 			case LispNames.WITH_SIMPLE_RESTART ->
@@ -2473,8 +2475,8 @@ final class JvmExprCompiler {
 			case LispNames.COND -> compileExpansion(cons, LispMacroExpander.expandCond(cons), ctx, className);
 			case LispNames.CASE -> compileExpansion(cons, LispMacroExpander.expandCase(cons), ctx, className);
 			case LispNames.ECASE -> compileExpansion(cons, LispMacroExpander.expandEcase(cons), ctx, className);
-			case LispNames.CCASE ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandCcase(cons, ctx.restartMode), ctx, className);
+			case LispNames.CCASE -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandCcase(cons, ctx.restartMode, ctx.functions::containsKey), ctx, className);
 			case LispNames.ERROR -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, className);
 			case LispNames.CERROR ->
@@ -2723,8 +2725,8 @@ final class JvmExprCompiler {
 				compileExpansion(cons, LispMacroExpander.expandTypecase(cons, ctx.closRegistry), ctx, className);
 			case LispNames.ETYPECASE ->
 				compileExpansion(cons, LispMacroExpander.expandEtypecase(cons, ctx.closRegistry), ctx, className);
-			case LispNames.CTYPECASE -> JvmExprCompiler.compileExpr(
-					LispMacroExpander.expandCtypecase(cons, ctx.closRegistry, ctx.restartMode), ctx, className);
+			case LispNames.CTYPECASE -> JvmExprCompiler.compileExpr(LispMacroExpander.expandCtypecase(cons,
+					ctx.closRegistry, ctx.restartMode, ctx.functions::containsKey), ctx, className);
 			case LispNames.TYPEP ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SUBTYPEP ->
@@ -2733,11 +2735,11 @@ final class JvmExprCompiler {
 				.compileExpr(LispMacroExpander.expandSubtypepValid(cons, ctx.closRegistry), ctx, className);
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandUpgradedComplexPartType(cons), ctx, className);
-			case LispNames.CHECK_TYPE -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandCheckType(cons, ctx.closRegistry, true, ctx.restartMode,
-						ctx.functions.containsKey(LispNames.CHECK_TYPE_FAILED_INTERNAL)), ctx, className);
-			case LispNames.ASSERT ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandAssert(cons, ctx.restartMode), ctx, className);
+			case LispNames.CHECK_TYPE -> JvmExprCompiler.compileExpr(LispMacroExpander.expandCheckType(cons,
+					ctx.closRegistry, true, ctx.restartMode, ctx.functions::containsKey), ctx, className);
+			case LispNames.ASSERT -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandAssert(cons, ctx.restartMode, ctx.closRegistry.continuesAssertions()), ctx,
+					className);
 			case LispNames.DECLARE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDeclare(cons), ctx, className);
 			case LispNames.DECLAIM ->

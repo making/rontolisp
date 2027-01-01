@@ -10,7 +10,7 @@ the [Language Reference](../reference/special-forms.md).
 
 | Feature | Status |
 | --- | --- |
-| restarts | available; no debugger integration (`break`; `*debugger-hook*` only through `invoke-debugger`) and no condition-restart association |
+| restarts | available; no debugger integration (`break`; `*debugger-hook*` only through `invoke-debugger`) |
 | `&environment` | accepted in a `defmacro` lambda list, holding the symbol macros in scope at the call for `macroexpand` to read. `macrolet` macros are found without it, also through a nil environment, and a `with-slots`/`with-accessors` name is not in it. `&whole` works, in `defmacro` and `destructuring-bind` alike |
 | `loop` (extended) | partial (see below) |
 | CLOS | partial (static subset + a definition-time MOP subset) |
@@ -64,6 +64,7 @@ point before unwinding, [`restart-case`](../reference/macros/restart-case.md) /
 restarts, and [`find-restart`](../reference/functions/find-restart.md) /
 [`invoke-restart`](../reference/functions/invoke-restart.md) /
 [`compute-restarts`](../reference/functions/compute-restarts.md) /
+[`invoke-restart-interactively`](../reference/functions/invoke-restart-interactively.md) /
 [`muffle-warning`](../reference/functions/muffle-warning.md) /
 [`abort`](../reference/functions/abort.md) /
 [`continue`](../reference/functions/continue.md) drive them;
@@ -71,13 +72,12 @@ restarts, and [`find-restart`](../reference/functions/find-restart.md) /
 **interactive debugger** of a program: `break` does not exist, `*debugger-hook*` is
 called only by [`invoke-debugger`](../reference/functions/invoke-debugger.md)
 (only [`rontolisp --swank`](../getting-started/swank.md) has a debugger, SLIME's,
-which renders a restart's `:report` and runs its `:interactive` function), and
-restarts are not associated with conditions (the optional condition argument of
-`find-restart`/`compute-restarts` is ignored).
+which renders a restart's `:report`).
 [`check-type`](../reference/macros/check-type.md) /
 [`assert`](../reference/macros/assert.md) /
 [`ccase`](../reference/macros/ccase.md) /
-[`ctypecase`](../reference/macros/ctypecase.md) offer a `store-value` restart
+[`ctypecase`](../reference/macros/ctypecase.md) offer a `store-value` restart, and
+`assert` a `continue` restart,
 only in a program that uses the restart system (the supplied value is stored
 into the place and the test repeated); a program without one keeps the lite
 expansion that signals without a restart. Under `--no-gc` the restart forms

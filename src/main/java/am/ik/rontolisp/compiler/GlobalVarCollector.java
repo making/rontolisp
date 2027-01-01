@@ -34,13 +34,13 @@ public final class GlobalVarCollector {
 
 	/**
 	 * The globals the compilers write for their own bookkeeping on nearly every call: the
-	 * multiple-value spill and the handler / restart cluster stacks. No eval'd form reads
-	 * them -- the eval runtime has no {@code values}, {@code handler-bind} or
-	 * {@code restart-case} of its own, and calls into compiled code, which reads the
-	 * globals directly.
+	 * multiple-value spill, the handler / restart cluster stacks and the restarts left
+	 * for a signal. No eval'd form reads them -- the eval runtime has no {@code values},
+	 * {@code handler-bind} or {@code restart-case} of its own, and calls into compiled
+	 * code, which reads the globals directly.
 	 */
 	private static final Set<String> COMPILER_CHANNELS = Set.of(LispNames.MV_SPILL, LispNames.HANDLER_CLUSTERS_VAR,
-			LispNames.RESTART_CLUSTERS_VAR);
+			LispNames.RESTART_CLUSTERS_VAR, LispNames.SIGNALLED_RESTARTS_VAR);
 
 	/**
 	 * Whether an assignment of the global {@code name} is mirrored into the eval

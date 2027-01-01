@@ -36,6 +36,7 @@ description and a runnable example you can evaluate in your browser.
 | `restart-case` | `(restart-case form (name (args...) body...)...)` | Evaluate `form` with named restarts established; an invoked restart unwinds back here and runs its clause inline (a clause may `go` into an enclosing `tagbody`). Compile error-free everywhere; `--no-gc` keeps the primary-form-only lowering |
 | `restart-bind` | `(restart-bind ((name fn)...) body...)` | Establish restarts whose functions run **at the invocation point** (no unwinding) |
 | `with-simple-restart` | `(with-simple-restart (name fmt args...) body...)` | Sugar over `restart-case`: invoking the restart returns `(values nil t)` from the form |
+| `with-condition-restarts` | `(with-condition-restarts condition restarts body...)` | Evaluate `body` with the restarts associated with `condition`: [`find-restart`](functions/find-restart.md) does not find them for another condition |
 | `setf` | `(setf place value)` | Generalized assignment. Supports `car`, `cdr`, `nth`, `first`..`fourth`, `rest`, `caXXXr` as places |
 | `push` | `(push item place)` | Prepend item to list at place. Returns the new list |
 | `pop` | `(pop place)` | Remove and return the first element from list at place |
@@ -48,7 +49,7 @@ description and a runnable example you can evaluate in your browser.
 | `with-open-file` | `(with-open-file (s "f.txt" :direction :output) (write-line "hi" s))` | Open a file, bind the stream to `s`, evaluate the body, close the file. Returns the body value. Supports the `:direction` option (`:input` default, `:output`) and the `:element-type` option (`'character` default, `'(unsigned-byte 8)` for a binary stream); both must be literal |
 | `with-open-stream` | `(with-open-stream (s (make-string-input-stream "hi")) (read-line s))` | Bind an ALREADY-OPEN stream, evaluate the body, close it. `with-open-file` without the `open` |
 | `check-type` | `(check-type place typespec [string])` | Signal a `type-error` when the value of `place` is not of the given type; return nil when it is. In restart mode a `store-value` restart stores the new value into `place` and re-checks |
-| `assert` | `(assert test-form [(place...) [datum args...]])` | Signal an error when `test-form` is false; return nil when it is true. In restart mode a `store-value` restart stores the new value into every place and re-tests |
+| `assert` | `(assert test-form [(place...) [datum args...]])` | Signal an error when `test-form` is false; return nil when it is true. In restart mode a `continue` restart re-tests and a `store-value` restart first stores the new value into every place |
 | `declare` | `(declare declaration...)` | Parsed no-op: evaluates to nil, arguments never evaluated or validated |
 | `declaim` | `(declaim declaration...)` | Parsed no-op like `declare`, for file-level declarations |
 | `proclaim` | `(proclaim declaration)` | No-op like `declaim`, but the argument is evaluated |

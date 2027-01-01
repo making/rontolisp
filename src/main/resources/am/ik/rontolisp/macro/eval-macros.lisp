@@ -1840,13 +1840,24 @@
                      (%eval-check-type-signal args) nil)
       (%eval-row-check-type args env)))
 
+;; Its continue restart runs the test again with the places as they are.
 (defun %eval-correctable-assert (args env)
-  (if (cadr args)
-      `(while (not ,(car args))
-         (let ((%eval-key
-                (%eval-store-value (lambda () ,(%eval-assert-signal args)))))
-           ,@(mapcar (lambda (place) `(setf ,place %eval-key)) (cadr args))))
-      (%eval-row-assert args env)))
+  (let ((signal `(lambda () ,(%eval-assert-signal args))))
+    `(while (not ,(car args))
+       ,(if (cadr args)
+            `(let ((%eval-items (%eval-asserted-values ,signal)))
+               (if %eval-items
+                   (progn
+                     ,@(mapcar (lambda (place) `(setf ,place (car %eval-items)))
+                               (cadr args)))))
+            `(%eval-assert-again ,signal)))))
+
+;; A list of the value for the places, nil for none.
+(defun %eval-asserted-values (signal)
+  (restart-case (%eval-assert-again signal) (store-value (value) (list value))))
+
+(defun %eval-assert-again (signal)
+  (restart-case (funcall signal) (continue () :report "Retry assertion." nil)))
 
 (defun %eval-stores-p (place)
   (if (consp place)
@@ -2854,9 +2865,21 @@
 
 (defun %eval-row-restart-case (args env)
   (if (cdr args)
-      `(%eval-restart-case (lambda () ,(car args))
+      `(%eval-restart-case (lambda () ,(%eval-signalled-form (car args)))
                            (list ,@(mapcar #'%eval-restart-clause (cdr args))))
       (car args)))
+
+;; The form of a restart-case, a signal leaving the restarts for its condition.
+(defun %eval-signalled-form (form)
+  (if (and (consp form) (member (car form) '(error signal warn cerror)))
+      `(progn
+         (%eval-leave-restarts)
+         ,form)
+      form))
+
+(defun %eval-leave-restarts ()
+  (push (cons %handler-clusters% (car %restart-clusters%))
+        %signalled-restarts%))
 
 ;; (name function report interactive test), the function over the invocation's arguments.
 (defun %eval-restart-clause (clause)
@@ -2917,10 +2940,19 @@
 
 (defun %eval-restart-binding (binding)
   `(list '%restart ',(car binding) (%eval-restart-invoker ,(cadr binding))
-         ,(getf (cddr binding) :report-function) nil nil))
+         ,(getf (cddr binding) :report-function)
+         ,(getf (cddr binding) :interactive-function)
+         ,(getf (cddr binding) :test-function)))
 
 (defun %eval-restart-invoker (function)
   (lambda (arguments) (apply function arguments)))
+
+(defun %eval-row-with-condition-restarts (args env)
+  `(%eval-with-condition-restarts ,(car args) ,(cadr args)
+                                  (lambda () ,@(cddr args))))
+
+(defun %eval-with-condition-restarts (condition restarts thunk)
+  (with-condition-restarts condition restarts (funcall thunk)))
 
 (defun %eval-row-with-simple-restart (args env)
   (let* ((spec (car args)) (control (cadr spec)))

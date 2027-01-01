@@ -452,6 +452,9 @@ public final class FreeVarAnalyzer {
 						case LispNames.WITH_SIMPLE_RESTART ->
 							collectFreeVars(LispMacroExpander.expandWithSimpleRestart(cons), boundVars, knownFunctions,
 									globals, specialNames, freeVars);
+						case LispNames.WITH_CONDITION_RESTARTS ->
+							collectFreeVars(LispMacroExpander.expandWithConditionRestarts(cons), boundVars,
+									knownFunctions, globals, specialNames, freeVars);
 						// The with-* stream macros BIND their stream variable; the
 						// default
 						// walk would read it as a free reference and try to capture a
@@ -848,6 +851,8 @@ public final class FreeVarAnalyzer {
 					acc.add(reach(LispMacroExpander.expandRestartBind(cons), insideLambda, memo));
 				case LispNames.WITH_SIMPLE_RESTART ->
 					acc.add(reach(LispMacroExpander.expandWithSimpleRestart(cons), insideLambda, memo));
+				case LispNames.WITH_CONDITION_RESTARTS ->
+					acc.add(reach(LispMacroExpander.expandWithConditionRestarts(cons), insideLambda, memo));
 				case LispNames.FUNCTION -> {
 					List<LispVal> parts = cons.toList();
 					if (parts.size() == 2 && parts.get(1) instanceof LispCons

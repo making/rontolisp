@@ -35,6 +35,7 @@
 | `restart-case` | `(restart-case form (name (args...) body...)...)` | 名前付きリスタートを確立して `form` を評価します。リスタートが起動されるとここまで巻き戻り、節本体がインラインで実行されます(節から外側の `tagbody` へ `go` できます)。`--no-gc` は主フォームのみの簡易展開を保ちます |
 | `restart-bind` | `(restart-bind ((name fn)...) body...)` | 関数が**起動点で**実行されるリスタートを確立します(巻き戻しなし) |
 | `with-simple-restart` | `(with-simple-restart (name fmt args...) body...)` | `restart-case` の糖衣: リスタートが起動されるとフォームから `(values nil t)` が返ります |
+| `with-condition-restarts` | `(with-condition-restarts condition restarts body...)` | リスタートを `condition` と関連付けて `body` を評価します。別のコンディションに対しては [`find-restart`](functions/find-restart.md) がそれらを見つけません |
 | `setf` | `(setf place value)` | 一般化代入。placeとして `car`, `cdr`, `nth`, `first`..`fourth`, `rest`, `caXXXr` をサポートします |
 | `push` | `(push item place)` | placeにあるリストの先頭にitemを追加します。新しいリストを返します |
 | `pop` | `(pop place)` | placeにあるリストの先頭要素を取り除いて返します |
@@ -47,7 +48,7 @@
 | `with-open-file` | `(with-open-file (s "f.txt" :direction :output) (write-line "hi" s))` | ファイルを開き、ストリームを `s` に束縛し、bodyを評価し、ファイルを閉じます。bodyの値を返します。サポートされるのは `:direction` オプション(`:input` がデフォルト、`:output`)と `:element-type` オプション(`'character` がデフォルト、バイナリストリームには `'(unsigned-byte 8)`)で、どちらもリテラルでなければなりません |
 | `with-open-stream` | `(with-open-stream (s (make-string-input-stream "hi")) (read-line s))` | すでに開いているストリームを束縛して本体を評価し、閉じる。`open` を伴わない `with-open-file` |
 | `check-type` | `(check-type place typespec [string])` | `place` の値が指定された型でなければ `type-error` をシグナルし、型に合致していれば nil を返します。リスタートモードでは `store-value` リスタートが新しい値を `place` に格納して再検査します |
-| `assert` | `(assert test-form [(place...) [datum args...]])` | `test-form` が偽ならエラーをシグナルし、真なら nil を返します。リスタートモードでは `store-value` リスタートが新しい値をすべての place に格納して再テストします |
+| `assert` | `(assert test-form [(place...) [datum args...]])` | `test-form` が偽ならエラーをシグナルし、真なら nil を返します。リスタートモードでは `continue` リスタートが再テストし、`store-value` リスタートは新しい値をすべての place に格納してから再テストします |
 | `declare` | `(declare declaration...)` | 解析されるだけの no-op: nil に評価され、引数は評価も検証もされません |
 | `declaim` | `(declaim declaration...)` | `declare` と同様の no-op（ファイルレベルの宣言用） |
 | `proclaim` | `(proclaim declaration)` | `declaim` と同様の no-op（引数は評価されます） |

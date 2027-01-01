@@ -28,6 +28,7 @@ import am.ik.rontolisp.ReadFeatureGuardFixture;
 import am.ik.rontolisp.ReadFromStringLambdaListFixture;
 import am.ik.rontolisp.ReadFromStringMalformedFixture;
 import am.ik.rontolisp.ReadLineValuesFixture;
+import am.ik.rontolisp.RestartAssociationFixture;
 import am.ik.rontolisp.ScaleFloatOperandsFixture;
 import am.ik.rontolisp.StreamOperandErrorsFixture;
 import am.ik.rontolisp.FormatSpelledNumbersFixture;
@@ -8511,6 +8512,10 @@ class LispEvaluatorTest {
 		assertThat(eval("(let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c)) (store-value 5))))"
 				+ " (assert (= (+ x y) 10) (x y)) (list x y)))")
 			.print()).isEqualTo("(5 5)");
+		// And continue re-tests, with places or without.
+		assertThat(eval("(let ((x nil)) (handler-bind ((error (lambda (c) (setq x (type-of c)) (continue c))))"
+				+ " (list (assert x) x (progn (setq x nil) (assert x (x) 'type-error)) x)))")
+			.print()).isEqualTo("(NIL SIMPLE-ERROR NIL TYPE-ERROR)");
 	}
 
 	@Test
@@ -13724,6 +13729,9 @@ class LispEvaluatorTest {
 				        (retry-me () (go start))))
 				    n))
 				""")).isEqualTo(new LispInteger(3));
+		// A restart associated with a condition is none of another's.
+		assertThat(evalMulti(RestartAssociationFixture.DEFINITION + RestartAssociationFixture.FORM).print())
+			.isEqualTo(RestartAssociationFixture.EXPECTED);
 	}
 
 	@Test

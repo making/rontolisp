@@ -928,8 +928,9 @@ lowering.
   identity, no collision, crosses functions, runs cleanups, passes `handler-case` uncaught.
 - **Clause bodies are compiled INLINE in the dispatch, never wrapped in a lambda** -- postmodern's
   `transaction.lisp` `(go start)` must stay a plain goto/br.
-- A restart record is `(%restart name invoker report interactive test)`; the invoker is called with ONE
-  fixed-arity `funcall` -- `apply` would drag the WASM eval runtime into every restart program. A
+- A restart record is `(%restart name invoker report interactive test . conditions)`, the conditions those it is
+  associated with; the invoker is called with ONE fixed-arity `funcall` of the argument list -- `apply` would drag the
+  WASM eval runtime into every restart program. A
   literal `(typep x 'restart)` and a `restart` specializer test that head (`makeTypeTest`);
   `class-of`/`type-of` still answer `cons`, a computed `restart` type spec nil.
 - **`%run-handlers` walks the clusters and, per CLHS, rebinds the global to the REMAINING clusters
@@ -1018,8 +1019,34 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
-  `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+- Lite deviations (on the doc pages): restart records print as plain lists, `:report` is rendered only by
+  `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+
+### Which restarts a condition sees
+`find-restart`, `compute-restarts` and the functions named after a restart leave out, for a condition, a restart
+associated with others only, and one whose `:test` refuses the condition (`nil` without one). A restart given as the
+object counts while it is active, and `invoke-restart` of one asks no test. SBCL 2.2.9 answers the same (ci-spec
+`restart-system`, `RestartAssociationFixture`).
+
+- **Two sets of restart functions** (`LispMacroExpander.restartRuntimeDefunForms`): the simple one reads names alone;
+  a program gets `DISTINGUISHED_RESTARTS_SOURCE` where `RestartUse.of` finds a `:test`, an interactive invocation, a
+  `with-condition-restarts`, or a name that is both associated (a `restart-case` over a signal, a `cerror`) and looked
+  up with a condition argument. Quoted data counts as code, for `eval`. The interpreter always has the second.
+- **`restart-case` over `error`, `cerror`, `signal` or `warn`, after macro expansion, associates** (CLHS). The
+  condition does not exist where the restarts are established, so the form leaves `(handlers . restarts)` in
+  `%signalled-restarts%` once the signal's arguments are evaluated, and `%run-handlers` associates with its condition
+  what was left under the handlers there are. A handler runs under fewer and an initform's own `handler-case` under
+  more, so what those signal is not taken for it. The restarts are read before the signal: `warn` expands to a
+  `restart-case` of its own around its arguments. An entry whose `restart-case` is left goes at the next signal.
+- Each thread has its own `%signalled-restarts%`, as it has the two stacks.
+- Not associated: in the JVM's linked mode (`JvmLinkage.Mode.RESTART`), where the host may have the simple functions;
+  and a user macro that expands to a signal inside a `restart-case` a compiled `eval` runs.
+- ansi-test (suite `ca06bd9`, 2027-01-01) `conditions`: 615 -> 657 of 673 on the interpreter, the JVM and wasm
+  (`with-condition-restarts.*`, `restart-case.19`, `.25`-`.34`, `restart-bind.21`-`.24`, `compute-restarts.9`,
+  `assert.3`-`.9`, the condition argument of `abort`, `continue`, `muffle-warning`, `store-value` and `use-value`).
+- Sizes (2027-01-01, `--optimize=size`, raw / gzip -9): `(invoke-restart (find-restart 'again c))` under a
+  `restart-case` over `error` 14,130 / 7,328 -> 14,696 / 7,645 B, without the `c` -> 14,116 / 7,325. No row of the size
+  report and no Worker tells its restarts apart: of 59 rows 29 got smaller and none larger.
 
 ### A value no clause takes
 **Invariant: `ecase`, `etypecase`, `ccase` and `ctypecase` signal a `type-error` of the value and
@@ -1057,9 +1084,12 @@ their expansions are unchanged, byte for byte. In restart mode each establishes 
 restart and loops with `tagbody`/`go`: the clause stores the supplied value into the place with
 `setf` -- a place of a setf expander of the program or of a local function by the store left beside it
 ([user-setf-places.md](user-setf-places.md), [flet-labels.md](flet-labels.md)) -- and retries. A place
-`setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion,
-as does an `assert` with no places.
+`setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion.
 
+- **The restart is established in one function for each operator**, `%corrected-key`, `%corrected-type`,
+  `%corrected-check` (`LispMacroExpander.correctedDefun`), which answers the supplied value to the site. It is called
+  only where the function is defined (`Predicate<String> defines`): the JVM's linked mode learns of the restarts after
+  the definitions are chosen, and a program of up to two `check-type`s has no `%check-type-failed`.
 - `ccase`/`ctypecase`: matching clause bodies leave through a
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
@@ -1068,10 +1098,15 @@ as does an `assert` with no places.
   (`lowerMvProducer`) does not know the mode and keeps the form always (ANSI `ccase.31`).
 - `check-type`: the existing `simple-type-error` error call sits inside the restart-case
   primary; the place is re-read each attempt.
-- `assert`: the stored value is written to EVERY place; no `continue` restart (SBCL prompts
-  under continue instead; deviation). The lite expansion names no place, and `FreeVarAnalyzer` does
+- `assert`: the stored value is written to EVERY place (SBCL has no `store-value` here, and its `continue` prompts for
+  new values where there are places). `continue`, with places or without, tests again and asks for nothing; it is there
+  only where the program can look for it (`mayFindRestart`: a name `continue`, or a restart function of a computed
+  name). The lite expansion names no place, and `FreeVarAnalyzer` does
   not know the mode, so a closure missed a variable the places alone name and the store was lost:
   `compiler/CorrectablePlaces` marks such a place (`(%place z)`) in restart mode.
+- **A pass that reads built-in macros through their expansion keeps `assert` and `restart-case` as they are**
+  (`SpecialDeclarationScoping.walkAssert`, `walkRestartCase`): the expansion without the program's facts offers no
+  restart and associates none.
 - **They are expanded late, so an analysis of an unexpanded body has to know that they assign their place in
   restart mode** (`AssignedVariables.writes(operator, restarts)`; the backends pass `ctx.restartMode`). A scan that
   does not ask, or does not look into a `%place`, keeps an integer variable of a function body as an exact `i64`, a
@@ -1091,7 +1126,9 @@ as does an `assert` with no places.
   with `--optimize=size` 17,910 -> 28,175 / 7,671 -> 10,866. `ccase` alone (restart mode):
   15,202 -> 21,773 / 5,990 -> 8,468; component 16,688 -> 23,537 / 6,646 -> 9,311. Programs
   without these operators (a handler-bind/restart-case program) and lite-mode programs stay
-  byte-identical. ANSI suite not run locally (suite absent, no network).
+  byte-identical. One function for each operator (2027-01-01), raw / gzip -9: hello-tiny-routes' Worker 144,328 /
+  81,309 -> 142,522 / 80,673, hello-ningle's 460,271 / 236,052 -> 457,437 / 235,902, hello-clack's 137,343 / 77,419 ->
+  136,502 / 76,999, the type-errors of the section above among it.
 - `use-value`/`store-value` share `LispMacroExpander.valueRestartDefun` (nil when none is active). In
   `RESTART_RUNTIME_FUNCTION_NAMES` and `PackageRegistry.CL_FUNCTIONS`.
 - **ci-spec `restart-system` puts the whole concatenated program into restart mode**, so a hook
@@ -2739,7 +2776,7 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
 
 ## Out of scope (still)
 A program's interactive debugger (`break`, `*debugger-hook*`; only `rontolisp --swank` has one,
-SLIME's, [swank.md](swank.md)), condition-restart association, `--no-gc` catching (the GC path's
+SLIME's, [swank.md](swank.md)), `--no-gc` catching (the GC path's
 `$lisp-cond` tag has no MVP equivalent, which is why `--no-gc` rejects the forms outright rather
 than degrading). Postmodern is the real restart customer
 (`prepare.lisp:54-66`, `transaction.lisp:63-70`); verbatim cl-postgres needs no restart system at

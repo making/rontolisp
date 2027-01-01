@@ -1956,7 +1956,10 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandDefineSetfExpander(cons), ctx, tail);
 			case LispNames.DEFINE_COMPILER_MACRO ->
 				compileExpansion(LispMacroExpander.expandDefineCompilerMacro(cons), ctx, tail);
-			case LispNames.RESTART_CASE -> compileExpansion(LispMacroExpander.expandRestartCase(cons), ctx, tail);
+			case LispNames.RESTART_CASE -> compileExpansion(
+					LispMacroExpander.expandRestartCase(cons, ctx.closRegistry.associatesRestarts()), ctx, tail);
+			case LispNames.WITH_CONDITION_RESTARTS ->
+				compileExpansion(LispMacroExpander.expandWithConditionRestarts(cons), ctx, tail);
 			case LispNames.RESTART_BIND -> compileExpansion(LispMacroExpander.expandRestartBind(cons), ctx, tail);
 			case LispNames.WITH_SIMPLE_RESTART ->
 				compileExpansion(LispMacroExpander.expandWithSimpleRestart(cons), ctx, tail);
@@ -2510,14 +2513,13 @@ final class WasmExprCompiler {
 			// Evaluated on the way to a handler or a report, as what a signal is handed
 			// is.
 			case LispNames.NO_KEY_MATCHES_INTERNAL, LispNames.NO_TYPE_MATCHES_INTERNAL,
-					LispNames.CHECK_TYPE_FAILED_INTERNAL -> {
+					LispNames.CHECK_TYPE_FAILED_INTERNAL, LispNames.CORRECTED_KEY_INTERNAL,
+					LispNames.CORRECTED_TYPE_INTERNAL, LispNames.CORRECTED_CHECK_INTERNAL -> {
 				ctx.signalling++;
 				try {
 					if (ctx.functions.containsKey(sym.name())) {
 						WasmFunctionCallCompiler.compileDefault(sym.name(),
-								LispNames.CHECK_TYPE_FAILED_INTERNAL.equals(sym.name()) ? cons
-										: LispMacroExpander.unspelledNoClauseMatches(cons),
-								ctx, tail);
+								LispMacroExpander.unspelledNoClauseMatches(cons), ctx, tail);
 					}
 					else {
 						compileExpansion(LispMacroExpander.lowerNoClauseMatches(cons,
@@ -2973,7 +2975,8 @@ final class WasmExprCompiler {
 			case LispNames.COND -> compileExpansion(LispMacroExpander.expandCond(cons), ctx, tail);
 			case LispNames.CASE -> compileExpansion(LispMacroExpander.expandCase(cons), ctx, tail);
 			case LispNames.ECASE -> compileExpansion(LispMacroExpander.expandEcase(cons), ctx, tail);
-			case LispNames.CCASE -> compileExpansion(LispMacroExpander.expandCcase(cons, ctx.restartMode), ctx, tail);
+			case LispNames.CCASE -> compileExpansion(
+					LispMacroExpander.expandCcase(cons, ctx.restartMode, ctx.functions::containsKey), ctx, tail);
 			case LispNames.ERROR -> compileSignalling(
 					LispMacroExpander.expandError(cons, ctx.closRegistry, false, ctx.restartMode), ctx, tail);
 			case LispNames.CERROR ->
@@ -3254,8 +3257,8 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandTypecase(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.ETYPECASE ->
 				compileExpansion(LispMacroExpander.expandEtypecase(cons, ctx.closRegistry), ctx, tail);
-			case LispNames.CTYPECASE ->
-				compileExpansion(LispMacroExpander.expandCtypecase(cons, ctx.closRegistry, ctx.restartMode), ctx, tail);
+			case LispNames.CTYPECASE -> compileExpansion(LispMacroExpander.expandCtypecase(cons, ctx.closRegistry,
+					ctx.restartMode, ctx.functions::containsKey), ctx, tail);
 			case LispNames.TYPEP -> compileExpansion(LispMacroExpander.expandTypep(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SUBTYPEP ->
 				compileExpansion(LispMacroExpander.expandSubtypep(cons, ctx.closRegistry), ctx, tail);
@@ -3263,10 +3266,11 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandSubtypepValid(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE ->
 				compileExpansion(LispMacroExpander.expandUpgradedComplexPartType(cons), ctx, tail);
-			case LispNames.CHECK_TYPE ->
-				compileExpansion(LispMacroExpander.expandCheckType(cons, ctx.closRegistry, ctx.ehMode, ctx.restartMode,
-						ctx.functions.containsKey(LispNames.CHECK_TYPE_FAILED_INTERNAL)), ctx, tail);
-			case LispNames.ASSERT -> compileExpansion(LispMacroExpander.expandAssert(cons, ctx.restartMode), ctx, tail);
+			case LispNames.CHECK_TYPE -> compileExpansion(LispMacroExpander.expandCheckType(cons, ctx.closRegistry,
+					ctx.ehMode, ctx.restartMode, ctx.functions::containsKey), ctx, tail);
+			case LispNames.ASSERT -> compileExpansion(
+					LispMacroExpander.expandAssert(cons, ctx.restartMode, ctx.closRegistry.continuesAssertions()), ctx,
+					tail);
 			case LispNames.DECLARE -> compileExpansion(LispMacroExpander.expandDeclare(cons), ctx, tail);
 			case LispNames.DECLAIM -> compileExpansion(LispMacroExpander.expandDeclaim(cons), ctx, tail);
 			case LispNames.PROCLAIM -> compileExpansion(LispMacroExpander.expandProclaim(cons), ctx, tail);

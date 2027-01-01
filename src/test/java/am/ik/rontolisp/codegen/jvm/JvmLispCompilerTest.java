@@ -18,6 +18,7 @@ import am.ik.rontolisp.ReadFeatureGuardFixture;
 import am.ik.rontolisp.ReadFromStringLambdaListFixture;
 import am.ik.rontolisp.ReadFromStringMalformedFixture;
 import am.ik.rontolisp.ReadLineValuesFixture;
+import am.ik.rontolisp.RestartAssociationFixture;
 import am.ik.rontolisp.ScaleFloatOperandsFixture;
 import am.ik.rontolisp.StreamOperandErrorsFixture;
 import am.ik.rontolisp.FormatSpelledNumbersFixture;
@@ -1998,6 +1999,13 @@ class JvmLispCompilerTest {
 				(print (mapcar (lambda (x) (restart-case (rl-h) (use-value (v) (+ v x)))) (list 1 2)))
 				(print (funcall (lambda () (with-simple-restart (rl-skip "s") (rl-h)))))
 				""")).isEqualTo("(4 4)\n4");
+	}
+
+	@Test
+	void compileAndRunARestartAssociatedWithAConditionIsNoneOfAnothers() throws Exception {
+		assertThat(
+				compileAndRun(RestartAssociationFixture.DEFINITION + "(print " + RestartAssociationFixture.FORM + ")"))
+			.isEqualTo(RestartAssociationFixture.EXPECTED);
 	}
 
 	@Test
@@ -9178,6 +9186,11 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(print (let ((x 1) (y 2)) (handler-bind ((error (lambda (c) (declare (ignore c))"
 				+ " (store-value 5)))) (assert (= (+ x y) 10) (x y)) (list x y))))"))
 			.isEqualTo("(5 5)");
+		// And continue re-tests, with places or without.
+		assertThat(compileAndRun(
+				"(print (let ((x nil)) (handler-bind ((error (lambda (c) (setq x (type-of c)) (continue c))))"
+						+ " (list (assert x) x (progn (setq x nil) (assert x (x) 'type-error)) x))))"))
+			.isEqualTo("(NIL SIMPLE-ERROR NIL TYPE-ERROR)");
 	}
 
 	@Test
