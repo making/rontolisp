@@ -30930,16 +30930,33 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The system methods of {@code change-class} as one function, the default method of a
-	 * program's own methods: a class named by a symbol is found and the generic function
-	 * called again with it (CLHS {@code change-class}, the {@code (t symbol)} method); a
-	 * class changes the instance through {@link LispNames#CHANGE_CLASS_RUNTIME}.
-	 * @param name the function's name
-	 * @param generic the generic function's
+	 * The system method of a generic function whose calls expand, as a function: the
+	 * default method of a program's own methods, under
+	 * {@link #builtinDefaultMethodName(String)}.
+	 * @param genericName the generic function's name
+	 * @param dispatcher the function its methods are dispatched by
 	 * @param findClass the function finding a class by its name
-	 * @return the defun
+	 * @return the defun, or null for any other generic function
 	 */
-	public static LispVal changeClassSystemMethod(String name, String generic, String findClass) {
+	public static @Nullable LispVal systemMethod(String genericName, String dispatcher, String findClass) {
+		return switch (genericName) {
+			case LispNames.CHANGE_CLASS ->
+				changeClassSystemMethod(builtinDefaultMethodName(genericName), dispatcher, findClass);
+			// No docstring is kept (expandDocumentation).
+			case LispNames.DOCUMENTATION -> listToCons(
+					List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(builtinDefaultMethodName(genericName)),
+							listToCons(List.of(new LispSymbol("%doc_x"), new LispSymbol("%doc_t"))), LispNil.INSTANCE));
+			default -> null;
+		};
+	}
+
+	/**
+	 * The system methods of {@code change-class} as one function: a class named by a
+	 * symbol is found and the generic function called again with it (CLHS
+	 * {@code change-class}, the {@code (t symbol)} method); a class changes the instance
+	 * through {@link LispNames#CHANGE_CLASS_RUNTIME}.
+	 */
+	private static LispVal changeClassSystemMethod(String name, String generic, String findClass) {
 		LispSymbol obj = new LispSymbol("%ccs_o");
 		LispSymbol cls = new LispSymbol("%ccs_c");
 		LispSymbol args = new LispSymbol("%ccs_a");

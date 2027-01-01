@@ -45530,6 +45530,7 @@ standalone:
       (defmethod length ((x lre-c)) 42)
       (defmethod list ((x lre-c) &rest more) (declare (ignore more)) :listed)
       (defmethod + ((x lre-c) &rest more) (declare (ignore more)) :added)
+      (defmethod documentation ((x lre-c) type) (list :documented type))
       (defvar *lre* (make-instance 'lre-c))
       (print (eval '(close *lre*)))
       (print (eval '(close *lre* :abort t)))
@@ -45545,6 +45546,8 @@ standalone:
       (print (eval '(+ *lre* 1)))
       (print (eval '(+ 1 2 3)))
       (print (eval '(- 3)))
+      (print (list (eval '(documentation *lre* 'type)) (eval (list 'documentation ''lre-c ''type))
+                   (funcall (intern "DOCUMENTATION") *lre* t)))
       (print (eval '(with-open-stream (s *lre*) (length s))))
       (print (eval '(with-open-stream (s (make-string-input-stream "x")) (read-char s))))
       (print (eval '(with-open-file (o "lre.txt" :direction :output :if-exists :supersede) (write-string "ok" o))))
@@ -45573,6 +45576,7 @@ standalone:
       :ADDED
       6
       -3
+      ((:DOCUMENTED TYPE) NIL (:DOCUMENTED T))
       42
       #\x
       "ok"

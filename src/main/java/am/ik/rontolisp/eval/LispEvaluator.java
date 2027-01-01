@@ -15309,10 +15309,10 @@ public final class LispEvaluator {
 			builtin = loadPreludeDefinition(genericName);
 		}
 		String internal = LispMacroExpander.builtinDefaultMethodName(genericName);
-		if (LispNames.CHANGE_CLASS.equals(genericName)) {
+		LispVal systemMethod = LispMacroExpander.systemMethod(genericName, genericName, LispNames.FIND_CLASS);
+		if (systemMethod != null) {
 			// No function is bound to the name: its calls expand.
-			eval(LispMacroExpander.changeClassSystemMethod(internal, genericName, LispNames.FIND_CLASS),
-					this.globalEnv);
+			eval(systemMethod, this.globalEnv);
 		}
 		else if (builtin == null
 				|| !(builtin instanceof LispFunction || builtin == this.preludeDefinitions.get(genericName))) {
