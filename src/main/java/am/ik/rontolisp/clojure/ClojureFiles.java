@@ -90,6 +90,16 @@ public interface ClojureFiles {
 	}
 
 	/**
+	 * Whether this process loads the classes of the program's jars and defines new ones
+	 * while the program lowers and runs: a native image does neither, so a library that
+	 * needs it is refused there ({@link ClojureNamespaceLowering#loadNamespace}).
+	 * @return whether it does
+	 */
+	default boolean loadsClasses() {
+		return true;
+	}
+
+	/**
 	 * Whether a file or directory exists at a path. The default reads it.
 	 * @param path the path
 	 * @return whether it exists

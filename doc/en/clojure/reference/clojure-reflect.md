@@ -3,8 +3,9 @@
 A host class's bases, flags and members as data. Require `clojure.reflect` to use it; it is
 Clojure source written for rontolisp from the documented behavior of Clojure's namespace, over
 the host's `java.lang.reflect`, so it reflects on the interpreter and the JVM. A WebAssembly
-target has no host class: there the namespace loads and a reflection throws
-`UnsupportedOperationException` when it is called.
+target has no host class, and the GraalVM native binary holds only the members it was built
+with: there the namespace loads and a reflection throws `UnsupportedOperationException` when
+it is called.
 
 | Var | Behavior |
 |---|---|
