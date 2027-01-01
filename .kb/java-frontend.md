@@ -12377,7 +12377,10 @@ all wait is refused by name with the status 1, never gone on from.**
   enters" below.
 - **`volatile` is an access under one lock** (`%java-volatile`), and the atomics' methods are
   `synchronized`: the JVM backend's globals and slots are plain fields a JIT may read once for
-  a loop, and a lock is what the pipeline has to order two accesses.
+  a loop, and a lock is what the pipeline has to order two accesses. Only the access is inside,
+  so a store binds its value ahead of the lock, and the object ahead of the value where the value
+  can assign the variable it is read of (`shared.seen = (shared = new Box()).v`, every backend;
+  java-spec `a-compound-assignment-evaluates-its-place-once`).
 - **Static initialization in a program that starts threads is the class's own**
   (`%java-init-busy`): a thread asking for a class another initializes waits, the initializing
   one goes on, an initializer that throws still ends the class; on wasm the wait is a
@@ -12418,14 +12421,30 @@ all wait is refused by name with the status 1, never gone on from.**
   read with no lock: a state is a moment's. Pinned by the corpus's `Turns` (`blocked 2`: a
   thread polls another's state while holding the monitor that one enters).
 - **Pinned by** `java-spec.yaml`'s `standalone:` thread cases (so that the corpus program
-  starts no thread and keeps the thread-free lowering: one `Gatherers.mapConcurrent` in it,
-  2027-01-01, made its wasm 5.5 MB instead of 2.6 and two of its cases answer differently),
+  starts no thread and keeps the thread-free lowering: one `Gatherers.mapConcurrent` in it
+  makes its wasm 5.3 MB instead of 2.6. Its 86 cases so lowered are the widest check there is of
+  a resumable body, to run by hand: 2027-01-02 all 86 answer as a JDK on Preview 1 and the
+  component),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns` (the two wasm
   legs), `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the host's forms,
   then the resumable ones) and `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
-- **Two wrong answers left in a resumable body** (wasm, 2027-01-01, r40): a `return` leaving a
-  `try` through a `close()` that throws closes its resources twice; `i + (i = late(6))`, `late`
-  suspending, reads the first `i` after the second is stored, and so does a field a call is made on.
+- **What a resumable body reads ahead of a suspension is bound ahead of it, unless it reads the
+  same behind it** (`JavaResumable.Facts.stays`; JLS 15.7.1, 15.12.4): a literal, a local nothing
+  between assigns, a `static final` field (`Facts.settled`: assigned by its class's
+  initialization alone). Any other static field is bound: whatever the call does, or another
+  thread meanwhile, may assign it. **Trap: a name `value` answers is the temporary an await was
+  bound to only where the operand held one**; taken for one everywhere, `i + (i = late(6))` and
+  the receiver of `shared.link(new Node(late(5)))` were read after the call. An exit through a
+  `close()` that throws: [error-handling.md](error-handling.md), "A named `return-from`".
+  Measured (2027-01-02, raw / gzip -9, without -> with both): `Turns` less the lines that pin
+  them 129,191 / 47,668 -> 128,955 / 47,548, `--optimize=size` 83,126 / 39,165 -> 83,020 /
+  39,078; the corpus with a thread 5,308,435 / 1,455,464 -> 5,308,344 / 1,455,665; the shiori's
+  component 1,426,029 / 459,305 -> 1,426,210 / 459,280 and hello-jdbc's Worker 191,824 / 111,493
+  -> 191,845 / 111,494, the exit's trampolines alone (their forms are the same). Byte-identical:
+  the Workers of `http/Server`, hello-servlet, hello-mvcfn, hello-session, hello-java, the
+  components of httpbin, guestbook, mvcfn, and `shop`. Pinned by the corpus's `Turns` (`read`,
+  `closes`) and `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (`T3.read`:
+  what is bound, what is not).
 - **A member's function called reflectively runs where it awaits** (2026-12-16, o32): the
   `funcall` of `AccessibleObject.use0`, `write0`, `Constructor.make0`, `make1` reaches the
   member functions the lowering wrote (`%v`, `%a`; `%a` or none for a maker; `%bv`, `%ba`
