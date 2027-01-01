@@ -3159,10 +3159,10 @@
      (multiple-value-prog1 ,(car args) (%eval-report-time %eval-start))))
 
 (defun %eval-report-time (start)
-  (princ "; Elapsed real time: ")
-  (princ (- (get-internal-real-time) start))
-  (princ " ms")
-  (terpri))
+  (princ "; Elapsed real time: " *trace-output*)
+  (princ (- (get-internal-real-time) start) *trace-output*)
+  (princ " ms" *trace-output*)
+  (terpri *trace-output*))
 
 (defun %eval-row-with-hash-table-iterator (args env)
   `(let ((%eval-entries (%eval-hash-entries ,(cadr (car args)))))

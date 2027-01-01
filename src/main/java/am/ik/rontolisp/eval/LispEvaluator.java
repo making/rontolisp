@@ -13153,6 +13153,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.TRACE:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandTrace);
+			case LispNames.UNTRACE:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandUntrace);
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;

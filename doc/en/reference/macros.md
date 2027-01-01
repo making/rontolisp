@@ -20,7 +20,9 @@ description and a runnable example you can evaluate in your browser.
 | `prog1` | `(prog1 first body...)` | Evaluate all forms in order, return the value of `first` |
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | Like `prog1` but returns ALL values of the first form |
 | `prog2` | `(prog2 first second body...)` | Evaluate all forms in order, return the value of `second` |
-| `time` | `(time form)` | Evaluate `form`, print the elapsed real time to standard output (`; Elapsed real time: N ms`), and return the form's values. `N` is an integer of milliseconds on the interpreter/JVM and a float of milliseconds on WASM |
+| `time` | `(time form)` | Evaluate `form`, print the elapsed real time to `*trace-output*` (`; Elapsed real time: N ms`), and return the form's values. `N` is an integer of milliseconds on the interpreter/JVM and a float of milliseconds on WASM |
+| [`trace`](macros/trace.md) | `(trace name...)` | Wrap each literal function name (`f` or `(setf f)`) to print its calls and returns on `*trace-output*`. `(trace)` with no arguments answers the traced names, oldest first |
+| [`untrace`](macros/untrace.md) | `(untrace name...)` | Restore each named traced function; `(untrace)` restores all. Returns `t` |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | Parallel assignment: every right-hand side is evaluated before any variable is assigned. Returns nil |
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` generalized to `setf` places: place subforms and values are all evaluated before any assignment. Returns nil |
 | `block` | `(block name body...)` | Named block: returns the last form's value or the value of a matching `(return-from name v)`. The match is lexical on every backend, so a `return-from` inside a closure exits the block that encloses it in the source |

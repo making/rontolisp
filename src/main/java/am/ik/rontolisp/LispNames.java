@@ -6838,6 +6838,78 @@ public final class LispNames {
 	public static final String Y_OR_N_P = "Y-OR-N-P";
 
 	/**
+	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p}'s line reader,
+	 * requiring a line starting with {@code yes}/{@code YES} or {@code no}/{@code NO}.
+	 * Prelude Lisp over {@code read-line}.
+	 */
+	public static final String YES_OR_NO_P = "YES-OR-NO-P";
+
+	/**
+	 * The {@code room} built-in function: prints one line of memory information to
+	 * {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String ROOM = "ROOM";
+
+	/**
+	 * The {@code file-author} built-in function: nil on every backend (the host owner
+	 * name is not asked); a wild pathspec signals a {@code file-error}. Prelude Lisp.
+	 */
+	public static final String FILE_AUTHOR = "FILE-AUTHOR";
+
+	/**
+	 * The {@code disassemble} standard function: checks its function designator, prints a
+	 * placeholder line to {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String DISASSEMBLE = "DISASSEMBLE";
+
+	/** The {@code trace} CL macro. */
+	public static final String TRACE = "TRACE";
+
+	/** The {@code untrace} CL macro. */
+	public static final String UNTRACE = "UNTRACE";
+
+	/**
+	 * The {@code %trace-list} prelude entry: the trace table, the wrapper maker and the
+	 * install/restore helpers the {@code trace} and {@code untrace} expansions call.
+	 * Selected when a program spells either macro.
+	 */
+	public static final String TRACE_LIST_INTERNAL = "%TRACE-LIST";
+
+	/** {@code %trace-original}: the saved definition of a traced name, or nil. */
+	public static final String TRACE_ORIGINAL_INTERNAL = "%TRACE-ORIGINAL";
+
+	/** {@code %trace-wrapper}: the trace-printing wrapper around a function. */
+	public static final String TRACE_WRAPPER_INTERNAL = "%TRACE-WRAPPER";
+
+	/** {@code %trace-remember}: record a traced name in the trace table. */
+	public static final String TRACE_REMEMBER_INTERNAL = "%TRACE-REMEMBER";
+
+	/** {@code %trace-forget}: drop a name from the trace table. */
+	public static final String TRACE_FORGET_INTERNAL = "%TRACE-FORGET";
+
+	/** {@code %trace-untrace-all}: restore every traced name. */
+	public static final String TRACE_UNTREACE_ALL_INTERNAL = "%TRACE-UNTRACE-ALL";
+
+	/** {@code %trace-find}: the trace table entry of a name. */
+	public static final String TRACE_FIND_INTERNAL = "%TRACE-FIND";
+
+	/** {@code %trace-indent}: the leading spaces of a trace line at a depth. */
+	public static final String TRACE_INDENT_INTERNAL = "%TRACE-INDENT";
+
+	/** {@code %traced-functions%}: the trace table (display name, key, original). */
+	public static final String TRACED_FUNCTIONS_VAR = "%TRACED-FUNCTIONS%";
+
+	/** {@code %trace-depth%}: the dynamic nesting depth of traced calls. */
+	public static final String TRACE_DEPTH_VAR = "%TRACE-DEPTH%";
+
+	/**
+	 * The {@code %proclaim-check} prelude function: the runtime declaration-specifier
+	 * check behind {@code proclaim}'s expansion; selected when a program spells
+	 * {@code proclaim}.
+	 */
+	public static final String PROCLAIM_CHECK_INTERNAL = "%PROCLAIM-CHECK";
+
+	/**
 	 * The {@code directory} built-in, in ANSI's shape: the TRUENAMES of the files
 	 * MATCHING the pathspec, each once, sorted with {@code string<} so every backend
 	 * answers in the same order whatever the host's readdir order is, and nil when

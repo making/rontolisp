@@ -3002,6 +3002,8 @@ final class WasmExprCompiler {
 			case LispNames.DOTIMES -> WasmDotimesCompiler.compile(cons, ctx, tail);
 			case LispNames.PROG1 -> compileExpansion(LispMacroExpander.expandProg1(cons), ctx, tail);
 			case LispNames.TIME -> compileExpansion(LispMacroExpander.expandTime(cons), ctx, tail);
+			case LispNames.TRACE -> compileExpansion(LispMacroExpander.expandTrace(cons), ctx, tail);
+			case LispNames.UNTRACE -> compileExpansion(LispMacroExpander.expandUntrace(cons), ctx, tail);
 			case LispNames.UNLESS -> compileExpansion(LispMacroExpander.expandUnless(cons), ctx, tail);
 			case LispNames.ONE_PLUS -> compileExpansion(LispMacroExpander.expandOnePlus(cons), ctx, tail);
 			case LispNames.ONE_MINUS -> compileExpansion(LispMacroExpander.expandOneMinus(cons), ctx, tail);
