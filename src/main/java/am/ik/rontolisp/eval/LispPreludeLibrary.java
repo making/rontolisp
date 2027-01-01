@@ -6618,14 +6618,37 @@ public final class LispPreludeLibrary {
 		// ordinal of each one's first marker), not the layout's, so a label is defined
 		// and a #. runs as the text has them. A program that holds no instance compiles
 		// %obj-p to nil.
-		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, false));
+		SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, false, false));
 		// %rd-evaluate: %read-guarded's twin for a program that may read a #. -- the same
 		// walk, spelled apart and with the arm that evaluates, so that no other program
 		// carries eval or a funcall of a computed function (which, in a program that
 		// reads, keeps every built-in callable by name). The form runs after the scan,
 		// outside the binding of %rd-marks, so a read it makes is an ordinary one;
 		// *read-eval* false refuses it (CLHS 2.4.8.6).
-		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, false));
+		SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, false, false));
+		// The array or the pathname a #nA or a #P in front of any object stands for: the
+		// object is what make-array's :initial-contents takes, or a namestring.
+		SOURCES.put(LispNames.RD_BUILD,
+				"""
+						(defun %rd-build (%rdb-rank %rdb-x &optional %rdb-text)
+						  (let ((%rdb-v nil))
+						    (handler-case
+						        (if %rdb-rank
+						            (let ((%rdb-dims nil) (%rdb-l %rdb-x))
+						              (dotimes (%rdb-i %rdb-rank)
+						                (setq %rdb-dims (cons (if (listp %rdb-l) (list-length %rdb-l) (length %rdb-l)) %rdb-dims))
+						                (setq %rdb-l (if (= (car %rdb-dims) 0) nil (elt %rdb-l 0))))
+						              (setq %rdb-v (make-array (nreverse %rdb-dims) :initial-contents %rdb-x))
+						              (dotimes (%rdb-i (array-total-size %rdb-v))
+						                (let ((%rdb-e (row-major-aref %rdb-v %rdb-i)))
+						                  (when (and (consp %rdb-e) (eq (car %rdb-e) '%rd-build)) (setq %rdb-v nil) (return nil)))))
+						            (setq %rdb-v (pathname %rdb-x)))
+						      (error () nil))
+						    (or %rdb-v
+						        (error 'reader-error
+						               :format-control "the object behind #A or #P builds no array or pathname"
+						               :stream (if %rdb-text (make-string-input-stream %rdb-text) *standard-input*)))))
+						""");
 		// A backquote template read when the program runs. The datum is the template's
 		// with
 		// each backquote and comma a list (%rd-bq ordinal character datum), ,@ and ,.
@@ -7081,7 +7104,8 @@ public final class LispPreludeLibrary {
 				      (do ((%rr-n %rr-arg (floor %rr-n 10))) ((< %rr-n 10) (setq %rr-head (+ %rr-head 1)))
 				        (setq %rr-head (+ %rr-head 1))))
 				    (write-char %rr-std %rr-out)
-				    (cond ((or (char= %rr-std #\\.) (char= %rr-std #\\=) (and (char= %rr-std #\\A) (eql %rr-arg 0)))
+				    (cond ((or (char= %rr-std #\\.) (char= %rr-std #\\=) (char= %rr-std #\\P)
+				               (and (char= %rr-std #\\A) %rr-arg))
 				           (or (%rd-datum %rr-s %rr-out) (error 'end-of-file :stream %rr-s)))
 				          ((char= %rr-std #\\#) nil)
 				          (t (%rd-token-rest %rr-s %rr-out)
@@ -7506,8 +7530,8 @@ public final class LispPreludeLibrary {
 						(t (write-char %rd-c %rd-out)
 						   (setq %rd-q %rd-c)
 						""", "(defun %rd-list (", "(defvar %rd-marks nil)\n(defun %rd-list ("));
-		TEMPLATE_SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, true));
-		TEMPLATE_SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, true));
+		TEMPLATE_SOURCES.put(LispNames.READ_GUARDED_INTERNAL, guardedRead("%read-guarded", false, true, false));
+		TEMPLATE_SOURCES.put(LispNames.RD_EVALUATE_INTERNAL, guardedRead("%rd-evaluate", true, true, false));
 		TEMPLATE_SOURCES.put(LispNames.RTR_STANDARD, altered(LispNames.RTR_STANDARD, "(unread-char %rr-c %rr-s)", "",
 				"(%rtr-template %rr-s %rr-std)", "(%rtr-backquote %rr-s %rr-std)"));
 		TEMPLATE_SOURCES.put(LispNames.RTR_READ,
@@ -7534,13 +7558,39 @@ public final class LispPreludeLibrary {
 	}
 
 	/**
+	 * {@code %rd-sharp} of a program that may read a {@code #nA} or a {@code #P} in front
+	 * of any object ({@link #buildsObjects}): with {@code %rd-marks} bound both are
+	 * written as {@code (%rd-build k rank datum)}, the rank {@code ()} for a pathname.
+	 */
+	private static final String BUILDING_SHARP_SOURCE = altered(LispNames.RD_SHARP,
+			"((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)", """
+					((and %rd-marks
+					      (if (or (char= %rd-d #\\a) (char= %rd-d #\\A))
+					          (dolist (%rd-a %rd-arg nil) (unless (char= %rd-a #\\0) (return t)))
+					          (or (char= %rd-d #\\p) (char= %rd-d #\\P))))
+					 (write-string "(cl-user::%rd-build " %rd-out)
+					 (write-string (%princ-to-string (setf (cdr %rd-marks) (+ (cdr %rd-marks) 1))) %rd-out)
+					 (write-string ". " %rd-out)
+					 (cond ((char-equal %rd-d #\\p) (write-string "() " %rd-out))
+					       (t (dolist (%rd-a (reverse %rd-arg)) (write-char %rd-a %rd-out))
+					          (write-string ". " %rd-out)))
+					 (or (%rd-datum %rd-s %rd-out)
+					     (error 'end-of-file :stream (or %rd-s *standard-input*)))
+					 (write-char #\\) %rd-out)
+					 t)
+					((or (char= %rd-d #\\') (char= %rd-d #\\.) (char= %rd-d #\\=)""");
+
+	/**
 	 * An entry of {@link #SOURCES} with parts of it written another way.
 	 * @param entry the entry
 	 * @param parts each part, and what stands in its place
 	 * @return the source
 	 */
 	private static String altered(String entry, String... parts) {
-		String source = String.valueOf(SOURCES.get(entry));
+		return rewritten(entry, String.valueOf(SOURCES.get(entry)), parts);
+	}
+
+	private static String rewritten(String entry, String source, String... parts) {
 		for (int i = 0; i < parts.length; i += 2) {
 			if (!source.contains(parts[i])) {
 				throw new IllegalStateException(entry + " lost " + parts[i]);
@@ -7846,9 +7896,11 @@ public final class LispPreludeLibrary {
 	 * @param templates whether a backquote and a comma are, in a program that may read
 	 * one ({@link #readsTemplates}): the table then ends in the level of the walk, as
 	 * {@code %rtr-level} counts it
+	 * @param builds whether a {@code #nA} or a {@code #P} is, in a program that may read
+	 * one in front of any object ({@link #buildsObjects})
 	 * @return the entry's source
 	 */
-	private static String guardedRead(String name, boolean evaluates, boolean templates) {
+	private static String guardedRead(String name, boolean evaluates, boolean templates, boolean builds) {
 		String source = """
 				(defvar %rd-marks nil)
 				(defun NAME (%rgu-text)
@@ -7857,7 +7909,7 @@ public final class LispPreludeLibrary {
 				    (values (%rd-unmark (car %rgu-read) TABLE) (cadr %rgu-read))))
 				(defun %rd-mark-p (%rdm-x)
 				  (and (consp %rdm-x)
-				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval)TEMPLATE-MARK)))
+				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval)TEMPLATE-MARKBUILD-MARK)))
 				(defun %rd-label-entry (%rdl-name %rdl-alist)
 				  (dolist (%rdl-e %rdl-alist nil)
 				    (when (string= (car %rdl-e) %rdl-name) (return %rdl-e))))
@@ -7914,7 +7966,7 @@ public final class LispPreludeLibrary {
 				                                   (concatenate 'string "#" (car (cddr %rdr-m))
 				                                                "# references an undefined reader label"))
 				                  :stream (make-string-input-stream (cadr %rdr-tbl))))))
-				EVAL-ARMTEMPLATE-ARM    (t
+				EVAL-ARMTEMPLATE-ARMBUILD-ARM    (t
 				     (let ((%rdr-names nil) (%rdr-d %rdr-m))
 				       (do () ((not (and (consp %rdr-d) (eq (car %rdr-d) '%rd-label=))))
 				         (when (or (dolist (%rdr-n %rdr-names nil) (when (string= %rdr-n (car (cddr %rdr-d))) (return t)))
@@ -7931,6 +7983,14 @@ public final class LispPreludeLibrary {
 			.replace("MARKS", evaluates ? ":read-eval" : "t")
 			.replace("TABLE", templates ? "(cons nil (cons %rgu-text 0))" : "(list nil %rgu-text)")
 			.replace("TEMPLATE-MARK", templates ? " (eq (car %rdm-x) '%rd-bq)" : "")
+			.replace("BUILD-MARK", builds ? " (eq (car %rdm-x) '%rd-build)" : "")
+			.replace("BUILD-ARM",
+					!builds ? ""
+							: """
+									    ((eq (car %rdr-m) '%rd-build)
+									     LEVEL(%rd-build (car (cddr %rdr-m)) (%rd-unmark (car (cdddr %rdr-m)) %rdr-tbl) (cadr %rdr-tbl)))
+									"""
+								.replace("LEVEL", templates ? "(rplacd (cdr %rdr-tbl) 0)\n     " : ""))
 			.replace("LEVEL-OPEN", !templates ? "" : """
 					(let ((%rdu-n (cddr %rdu-tbl)))
 					  (unless (or (consp %rdu-x) (vectorp %rdu-x)) (rplacd (cdr %rdu-tbl) 0))
@@ -8231,13 +8291,14 @@ public final class LispPreludeLibrary {
 	 * @param mergesPaths whether its file operators merge their path with
 	 * {@code *default-pathname-defaults*} ({@link PathnameDefaults})
 	 */
-	private record Variant(boolean readtables, boolean templates, boolean writesMacros, boolean writesCompilerMacros,
-			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
-			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
-			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates, boolean mergesPaths) {
+	private record Variant(boolean readtables, boolean templates, boolean builds, boolean writesMacros,
+			boolean writesCompilerMacros, java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames,
+			boolean checksPathnameKeywords, boolean makesPackages, String typeName, LispLayout.Keys slotKeys,
+			boolean namesSavedSlots, boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates,
+			boolean mergesPaths) {
 
-		static final Variant INTERPRETER = new Variant(true, false, false, false, VALUES_SOURCES.keySet(), true, true,
-				true, true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
+		static final Variant INTERPRETER = new Variant(true, false, false, false, false, VALUES_SOURCES.keySet(), true,
+				true, true, true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -8246,7 +8307,7 @@ public final class LispPreludeLibrary {
 
 		static Variant of(Spellings spelled) {
 			boolean logicalPathnames = spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS);
-			return new Variant(honorsReadtables(spelled), readsTemplates(spelled),
+			return new Variant(honorsReadtables(spelled), readsTemplates(spelled), buildsObjects(spelled),
 					selectedBy(LispNames.SET_MACRO_FUNCTION, spelled),
 					selectedBy(LispNames.SET_COMPILER_MACRO_FUNCTION, spelled),
 					VALUES_SOURCES.keySet()
@@ -8277,6 +8338,20 @@ public final class LispPreludeLibrary {
 			}
 			if (!this.copiesRandomStates && LispNames.MAKE_RANDOM_STATE.equals(key)) {
 				return FRESH_RANDOM_STATE_SOURCE;
+			}
+			if (this.builds && LispNames.RD_SHARP.equals(key)) {
+				return BUILDING_SHARP_SOURCE;
+			}
+			if (this.builds && LispNames.RD_LIST.equals(key)) {
+				return rewritten(key, String.valueOf((this.templates ? TEMPLATE_SOURCES : SOURCES).get(key)),
+						"(or (digit-char-p %rd-d) (char= %rd-d #\\.))",
+						"(or (digit-char-p %rd-d) (char= %rd-d #\\.) (char-equal %rd-d #\\p))");
+			}
+			if (this.builds && LispNames.READ_GUARDED_INTERNAL.equals(key)) {
+				return guardedRead("%read-guarded", false, this.templates, true);
+			}
+			if (this.builds && LispNames.RD_EVALUATE_INTERNAL.equals(key)) {
+				return guardedRead("%rd-evaluate", true, this.templates, true);
 			}
 			if (this.templates && TEMPLATE_SOURCES.containsKey(key)) {
 				return TEMPLATE_SOURCES.get(key);
@@ -8491,6 +8566,51 @@ public final class LispPreludeLibrary {
 	static boolean readsTemplates(Spellings spelled) {
 		return evaluatesWhatItReads(spelled) || reads(spelled) && spelled.walkedAny("read-from-string-template",
 				forms -> forms.stream().anyMatch(form -> anyString(form, LispPreludeLibrary::holdsTemplate)));
+	}
+
+	/**
+	 * Whether a program may read a {@code #nA} in front of an object that is no list of
+	 * lists, or a {@code #P} in front of one that is no string, when it runs: it reads,
+	 * and a string literal of it spells one.
+	 * @param spelled the names the program's symbols spell
+	 * @return whether its reader builds them of any object
+	 */
+	private static boolean buildsObjects(Spellings spelled) {
+		return reads(spelled) && spelled.walkedAny("read-from-string-built",
+				forms -> forms.stream().anyMatch(form -> anyString(form, LispPreludeLibrary::holdsBuiltObject)));
+	}
+
+	// The rank is one digit: a longer run is a color's (#12a).
+	private static boolean holdsBuiltObject(String text) {
+		for (int i = text.indexOf('#'); i >= 0 && i + 2 < text.length(); i = text.indexOf('#', i + 1)) {
+			char digit = text.charAt(i + 1);
+			if (Character.toUpperCase(digit) == 'P' && text.charAt(i + 2) == '#' || digit >= '1' && digit <= '9'
+					&& Character.toUpperCase(text.charAt(i + 2)) == 'A' && holdsNoLists(text, i + 3, digit - '0')) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Whether something but a list stands where a list of lists of the given depth has
+	// one: another object, nil among them.
+	private static boolean holdsNoLists(String text, int from, int levels) {
+		int depth = 0;
+		for (int i = from; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (c == '(') {
+				depth++;
+			}
+			else if (c == ')') {
+				if (--depth <= 0) {
+					return false;
+				}
+			}
+			else if (depth < levels && (depth == 0 || !Character.isWhitespace(c))) {
+				return depth > 0 || "\"#' ".indexOf(c) >= 0 || text.regionMatches(true, i, "nil", 0, 3);
+			}
+		}
+		return false;
 	}
 
 	/** Whether a program reads when it runs. */
@@ -9139,7 +9259,7 @@ public final class LispPreludeLibrary {
 			if (!reads(spelled)) {
 				return false;
 			}
-			if (spelled.spells(LispNames.PRINT_CIRCLE_VAR) || readsTemplates(spelled)
+			if (spelled.spells(LispNames.PRINT_CIRCLE_VAR) || readsTemplates(spelled) || buildsObjects(spelled)
 					|| spelled.walkedAny("read-from-string-label",
 							forms -> forms.stream().anyMatch(form -> spellsLabel(form) || spellsSharpDot(form)))) {
 				return true;

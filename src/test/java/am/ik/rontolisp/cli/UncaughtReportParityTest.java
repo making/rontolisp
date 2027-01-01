@@ -653,6 +653,19 @@ class UncaughtReportParityTest {
 		assertThat(run(out)).isEqualTo(new Report(1, List.of("Unhandled condition: no file: 1")));
 	}
 
+	@Test
+	void anExceptionAnEvaledFormThrowsReportsWhatTheProgramsOwnWould() throws Exception {
+		// A compiled Clojure program compiles each form it evals into a class of its
+		// own, which knew the program's exception class without its report: the last
+		// throw read "Condition of type C%E-EXCEPTION was signalled.".
+		Path program = write("evaled-throw.clj", """
+				(eval '(defn checked [x] (if (neg? x) (throw (IllegalArgumentException. "negative")) x)))
+				(def caught (try (eval '(checked -1)) (catch Exception e (ex-message e))))
+				(eval '(throw (ex-info (str "not " caught " " (checked 1)) {:a 1})))
+				""");
+		assertSameReport(program, "Unhandled condition: clojure.lang.ExceptionInfo: not negative 1 {:a 1}");
+	}
+
 	private Report assertSameReport(Path program, String... expected) throws Exception {
 		Report interpreted = interpret(program);
 		assertThat(interpreted.exitCode()).isEqualTo(1);

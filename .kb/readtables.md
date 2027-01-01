@@ -94,7 +94,7 @@ honored or signalled, never misread.**
   standard read must consume the whole text**, or it is refused.
 - **A datum only the standard syntax builds** -- `#S`, `#C`, `#nA`, `#P`, `#.`, `#f(`/`#d(`
   (`%rtr-sharp-datum`) -- is delimited by
-  the scanner and read by the standard syntax when `%rtr-check-standard` passes: no character
+  the scanner, `#nA` and `#P` with whatever object stands behind, and read by the standard syntax when `%rtr-check-standard` passes: no character
   outside a string has a non-standard entry, no letter converts another way than `:upcase`
   does; inside a string only an escape counts. Otherwise a `reader-error`. Native `#nA` and
   `#P` were measured and dropped: `make-array` over computed dimensions and `pathname` made

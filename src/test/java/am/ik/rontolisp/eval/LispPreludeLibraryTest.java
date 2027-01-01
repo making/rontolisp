@@ -253,6 +253,19 @@ class LispPreludeLibraryTest {
 			assertThat(splicedNames(mutator + template)).as(mutator + template)
 				.contains("%RD-TEMPLATE", "%RTR-BACKQUOTE");
 		}
+		// an array or a pathname is built of any object for a program that spells one in
+		// a
+		// string literal, and for no other: every reading program would pay for it
+		for (String none : List.of("(print (read))", "(print (eval (read)))", "(print \"#1Anil\")",
+				"(print (read-from-string \"(#1A(1) #2A((1) (2)) #P\\\"a\\\")\"))",
+				"(print (list (read) \"#1a2b3c\" \"#12a \" \"#P\" \"#1A\"))")) {
+			assertThat(splicedNames(none)).as(none).doesNotContain("%RD-BUILD");
+		}
+		for (String built : List.of("(print (read-from-string \"#1A\\\"a\\\"\"))",
+				"(print (list \"#2A(#(1))\" (read)))", "(print (read-from-string \"#1Anil\"))",
+				"(print (read-from-string \"#P#.(f)\"))")) {
+			assertThat(splicedNames(built)).as(built).contains("%RD-BUILD", "%READ-GUARDED");
+		}
 		// the read a plain program has is the standard scan alone
 		assertThat(printed(LispPreludeLibrary.process(LispReader.readAllFromString("(print (read))"))))
 			.doesNotContain("%RT-PLAIN-P");

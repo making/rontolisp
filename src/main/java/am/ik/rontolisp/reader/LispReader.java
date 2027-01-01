@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -17,6 +18,8 @@ import am.ik.rontolisp.LispDouble;
 import am.ik.rontolisp.BFloat16;
 import am.ik.rontolisp.LispBFloat16Array;
 import am.ik.rontolisp.LispDoubleFloatArray;
+import am.ik.rontolisp.LispFloatArray;
+import am.ik.rontolisp.LispIntVector;
 import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -916,6 +919,7 @@ public final class LispReader {
 			case Token.ArrayOpen array -> readArray(array.rank());
 			case Token.StructOpen ignored -> readStruct();
 			case Token.PathnameOpen ignored -> readPathname();
+			case Token.BuiltFrom object -> readBuiltFrom(object.rank());
 			case Token.FloatArrayOpen open -> readFloatArray(open.width());
 			case Token.IntVectorOpen open -> readIntVector(open.width());
 			case Token.Quote ignored -> readQuote();
@@ -937,7 +941,9 @@ public final class LispReader {
 				refuseRelabel(def);
 				LispCons placeholder = new LispCons(LispNil.INSTANCE, LispNil.INSTANCE);
 				this.labels.put(def.label(), placeholder);
+				this.openLabels.add(placeholder);
 				LispVal datum = readExpr();
+				this.openLabels.remove(placeholder);
 				if (datum == placeholder) {
 					throw err("#" + def.label() + "= labels nothing but its own reference");
 				}
@@ -981,6 +987,10 @@ public final class LispReader {
 
 	/** The datums recorded by {@code #n=} reader labels, shared across the read. */
 	private final java.util.Map<String, LispVal> labels = new java.util.HashMap<>();
+
+	/** What stands for the labels whose datum is still being read. */
+	private final java.util.Set<LispVal> openLabels = java.util.Collections
+		.newSetFromMap(new java.util.IdentityHashMap<>());
 
 	/** The labels a template defines, whose datums are template too. */
 	private final java.util.Set<String> templateLabels = new java.util.HashSet<>();
@@ -1246,11 +1256,59 @@ public final class LispReader {
 			return new LispArray(new int[0], new LispVal[] { readExpr() });
 		}
 		List<LispVal> rows = readGroupedElements();
+		if (rows.stream().anyMatch(row -> holdsReadTimeLevel(row, rank - 1))) {
+			return builtWhenEvaluated(new LispInteger(rank), properList(rows.get(0), rows.subList(1, rows.size())));
+		}
+		return arrayOf(rows, rank);
+	}
+
+	private LispVal arrayOf(List<LispVal> rows, int rank) {
 		String label = "#" + rank + "A";
 		int[] dims = arrayDimensions(rows, rank, label);
 		List<LispVal> flat = new ArrayList<>();
 		flattenArrayContents(rows, 0, dims, label, flat);
 		return new LispArray(dims, flat.toArray(new LispVal[0]));
+	}
+
+	// #nA or #P in front of any object (CLHS 2.4.8.12 and 2.4.8.14), which is read whole:
+	// the contents are what make-array's :initial-contents takes, sequences of sequences.
+	private LispVal readBuiltFrom(int rank) {
+		LispVal object = readExpr();
+		if (holdsReadTimeLevel(object, Math.max(rank, 1))) {
+			return builtWhenEvaluated(rank < 0 ? LispNil.INSTANCE : new LispInteger(rank), object);
+		}
+		if (rank > 0) {
+			return arrayOf(arrayLevelContents(object, "#" + rank + "A"), rank);
+		}
+		if (!(object instanceof LispString namestring)) {
+			throw err("#P must be followed by a string namestring");
+		}
+		return pathname(namestring.value());
+	}
+
+	// Whether a #. spells one of the outer levels of an array's contents, which are not
+	// known then before the form is evaluated.
+	private boolean holdsReadTimeLevel(LispVal level, int levels) {
+		if (levels == 0 || !(level instanceof LispCons cons)) {
+			return false;
+		}
+		if (names(cons.car(), LispNames.READ_EVAL) || names(cons.car(), LispNames.READ_EVAL_UNREADABLE)) {
+			return true;
+		}
+		LispVal rest = cons;
+		for (int i = 0; levels > 1 && i <= this.input.length() && rest instanceof LispCons cell; i++) {
+			if (holdsReadTimeLevel(cell.car(), levels - 1)) {
+				return true;
+			}
+			rest = cell.cdr();
+		}
+		return false;
+	}
+
+	// The #. that builds the array or the pathname, behind the ones its contents hold.
+	private static LispVal builtWhenEvaluated(LispVal rank, LispVal contents) {
+		return list2(new LispSymbol(LispNames.READ_EVAL),
+				listOf3(new LispSymbol(LispNames.RD_BUILD), rank, list2(ReaderSymbols.QUOTE, contents)));
 	}
 
 	// Reads a #f(...) / #d(...) packed float-array literal into a self-evaluating packed
@@ -1364,8 +1422,12 @@ public final class LispReader {
 			throw err("#P must be followed by a string namestring");
 		}
 		this.pos++;
+		return pathname(str.value());
+	}
+
+	private static LispVal pathname(String namestring) {
 		return new am.ik.rontolisp.LispInstance(am.ik.rontolisp.LispLayout.PATHNAME,
-				new LispVal[] { new LispString(str.value()) });
+				new LispVal[] { new LispString(namestring) });
 	}
 
 	// Reads the elements of a #(...)/#nA(...)/#f(...) literal up to the closing ')'.
@@ -1441,18 +1503,32 @@ public final class LispReader {
 		}
 	}
 
-	// Converts one nested level of #nA/#f contents (a proper list or nil) to its
-	// elements.
+	// Converts one nested level of #nA/#f contents (a sequence) to its elements.
 	private List<LispVal> arrayLevelContents(LispVal level, String label) {
 		if (level instanceof LispNil) {
 			return List.of();
 		}
-		if (!(level instanceof LispCons)) {
-			throw err(label + ": expected a nested list, got " + level.print());
+		if (level instanceof LispString text) {
+			return text.value().codePoints().<LispVal>mapToObj(LispChar::new).toList();
+		}
+		if (level instanceof LispArray vector && vector.dimensions().length == 1) {
+			return List.of(vector.data());
+		}
+		if (level instanceof LispFloatArray packed && packed.rank() == 1) {
+			return IntStream.range(0, packed.totalSize()).mapToObj(packed::readFlat).toList();
+		}
+		if (level instanceof LispIntVector packed) {
+			return IntStream.range(0, packed.length())
+				.<LispVal>mapToObj(i -> new LispInteger(packed.elementAt(i)))
+				.toList();
+		}
+		if (!(level instanceof LispCons) || this.openLabels.contains(level)) {
+			throw err(label + ": expected a nested sequence, got " + level.print());
 		}
 		List<LispVal> items = new ArrayList<>();
 		LispVal tail = level;
-		while (tail instanceof LispCons cons) {
+		// A circle has more elements than the text has characters.
+		while (tail instanceof LispCons cons && items.size() <= this.input.length()) {
 			items.add(cons.car());
 			tail = cons.cdr();
 		}

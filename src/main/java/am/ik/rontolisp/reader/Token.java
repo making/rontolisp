@@ -98,6 +98,15 @@ public sealed interface Token {
 	}
 
 	/**
+	 * A {@code #nA} or a {@code #P} whose object is not spelled as the list or the string
+	 * it mostly is: the next datum is the contents of the array, or the namestring.
+	 *
+	 * @param rank the array rank, or -1 for a pathname
+	 */
+	record BuiltFrom(int rank) implements Token {
+	}
+
+	/**
 	 * Reader-label definition ({@code #n=}) token: the next datum is recorded under the
 	 * label, and a {@code #n#} INSIDE that datum refers to it, which is what makes a
 	 * circular structure readable.

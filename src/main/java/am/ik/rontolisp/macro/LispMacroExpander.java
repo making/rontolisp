@@ -32771,9 +32771,34 @@ public final class LispMacroExpander {
 	 * or {@code --dynamic}), the "can program code hold one" gate where signal messages
 	 * are never rendered, and under {@link SignalMessages#ENTRY_REPORT} the broad gate
 	 * for the renderer and the narrow one for the printing operators (see
-	 * {@link SignalMessages}).
+	 * {@link SignalMessages}). A condition the program makes none of may still be one of
+	 * the classes compiled before it ({@link ClosRegistry#linksConditionReports()}): a
+	 * signal handing one on says what it reports.
 	 */
 	private static void recordConditionRouting(List<LispVal> program, ClosRegistry closRegistry,
+			SignalMessages signalMessages, boolean dynamic, boolean restartMode) {
+		recordOwnConditionRouting(program, closRegistry, signalMessages, dynamic, restartMode);
+		if (closRegistry.linksConditionReports() && !closRegistry.routesConditionReports()
+				&& program.stream().anyMatch(LispMacroExpander::signalsHeldCondition)) {
+			closRegistry.setRoutesConditionReports(true, false);
+		}
+	}
+
+	/**
+	 * Whether a signal of the form is handed a condition something else may have made: a
+	 * computed datum, one {@link #heldCondition held}, or the operator taken as a value.
+	 */
+	private static boolean signalsHeldCondition(LispVal form) {
+		return CallSiteWalk.anyCall(form, (call, head) -> {
+			String member = head.unqualifiedName();
+			LispVal datum = LispNames.MAKE_CONDITION.equals(member) ? null : signalDatum(member, call);
+			return datum != null && (isRuntimeDatum(datum) || heldCondition(datum) != null);
+		}) || List.of(LispNames.ERROR, LispNames.CERROR, LispNames.SIGNAL, LispNames.WARN)
+			.stream()
+			.anyMatch(operator -> containsFunctionReference(form, operator));
+	}
+
+	private static void recordOwnConditionRouting(List<LispVal> program, ClosRegistry closRegistry,
 			SignalMessages signalMessages, boolean dynamic, boolean restartMode) {
 		if (dynamic || restartMode) {
 			closRegistry.setRoutesConditionReports(mayCreateConditions(program, closRegistry));
@@ -50657,6 +50682,10 @@ public final class LispMacroExpander {
 				}
 			}
 			clauses.add(listToCons(List.of(objIs(value, group.tags()), rendered)));
+		}
+		if (closRegistry.linksConditionReports()) {
+			clauses.add(listToCons(
+					List.of(LispTrue.INSTANCE, callOf(LispNames.LINKED_CONDITION_REPORT_STR_INTERNAL, value))));
 		}
 		LispVal reportDefun = listToCons(List.of(new LispSymbol(LispNames.DEFUN),
 				new LispSymbol(LispNames.CONDITION_REPORT_STR_INTERNAL), listToCons(List.<LispVal>of(value)),
