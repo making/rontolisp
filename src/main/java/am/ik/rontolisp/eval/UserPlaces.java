@@ -47,6 +47,9 @@ final class UserPlaces {
 		/** The expansion of a symbol macro, or null where the name is a variable. */
 		@Nullable LispVal symbolMacro(String name);
 
+		/** What an expander's {@code &environment} parameter is bound to. */
+		LispVal environment();
+
 	}
 
 	/**
@@ -106,11 +109,14 @@ final class UserPlaces {
 	 * {@code get-setf-expansion}). A user place has its expander's, one that stores into
 	 * a place inside it has that place's, and a character of a string has
 	 * {@link #ofBuiltinPlace}'s: a literal is changed in a copy, which has to reach the
-	 * variable.
+	 * variable. A symbol macro has the one of the place it stands for.
 	 * @param place the place
 	 * @return whether it has
 	 */
 	boolean expandsAsCall(LispVal place) {
+		if (place instanceof LispSymbol variable) {
+			return symbolMacro(variable) == null;
+		}
 		return !isUserPlace(place) && !(place instanceof LispCons cons && (!LispMacroExpander.subplaces(cons).isEmpty()
 				|| cons.car() instanceof LispSymbol head && LispMacroExpander.isCharacterPlace(head.name())));
 	}
@@ -190,7 +196,34 @@ final class UserPlaces {
 		return subforms.around(List.of(list(dispatch)));
 	}
 
-	/** The places a form writes, none for a form of another operator or shape. */
+	/**
+	 * The places a form writes as the operators that take a variable and those that take
+	 * a place do, every pair of a {@code setf} included.
+	 * @param form the form
+	 * @return the places, none for a form of another operator or shape
+	 */
+	static List<LispVal> writtenPlaces(LispCons form) {
+		if (!form.isProperList() || !(form.car() instanceof LispSymbol head)) {
+			return List.of();
+		}
+		if (LispMacroExpander.uiopModification(form) instanceof LispCons modification) {
+			return writtenPlaces(modification);
+		}
+		String operator = head.unqualifiedName();
+		List<LispVal> parts = form.toList();
+		return switch (operator) {
+			case LispNames.SETF, LispNames.PSETQ -> writtenPlaces(LispNames.PSETF, parts);
+			case LispNames.MULTIPLE_VALUE_SETQ ->
+				parts.size() == 3 && parts.get(1) instanceof LispCons variables && variables.isProperList()
+						? variables.toList() : List.of();
+			default -> writtenPlaces(operator, parts);
+		};
+	}
+
+	/**
+	 * The places the expansion of a form is made of, none for a form of another operator
+	 * or shape.
+	 */
 	private static List<LispVal> writtenPlaces(String operator, List<LispVal> parts) {
 		int size = parts.size();
 		return switch (operator) {
@@ -333,7 +366,7 @@ final class UserPlaces {
 		}
 		if (isExpanderPlace(head)) {
 			return this.scope.isLocalFunction(head.name()) ? ofFunctionCall(head, cons.toList())
-					: this.evaluator.expanderExpansion(cons);
+					: this.evaluator.expanderExpansion(cons, this.scope.environment());
 		}
 		if (this.scope.isMacro(head.name())) {
 			return of(this.scope.expandMacro(cons));

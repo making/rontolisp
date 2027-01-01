@@ -27,6 +27,12 @@
 ;;    %string-concat, sliced by %substring, anything built another way wrapped in
 ;;    %normalize-string (.kb/string-write-runtime.md).
 ;;  - An `error`'s control is a literal string.
+;;
+;; A position of a string or of a text of the compiler's own is declared (signed-byte
+;; 31), which a wasm module reads with one cast; a number of the program is at most an
+;; int's (signed-byte 32). What no loop of a program runs over -- the texts a class is
+;; described with, the conversions between decimal and binary -- declares speed 0, the
+;; module's small form.
 
 ;; --- exceptions -----------------------------------------------------------------
 
@@ -162,6 +168,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The message of ArrayIndexOutOfBoundsException for a condition that is an index
 ;; outside an array -- a type error whose type is (integer 0 (length)) -- else nil.
 (defun rontolisp::%java-index-error (condition)
+  (declare (optimize (speed 0)))
   (let ((type (type-error-expected-type condition))
         (index (type-error-datum condition)))
     (if (and (consp type) (eq (car type) 'integer) (eql (cadr type) 0)
@@ -195,7 +202,8 @@ Caused by: " (%substring line 27 (length line)))
 ;; outside an array, a structure's accessor, an array's element or a string's character
 ;; read on NIL, which is null, a value of another class used or called -- else nil. A
 ;; call of what is no function names neither a datum nor a type; one of a Boolean, which
-;; is a symbol, is of an undefined function.
+;; is a symbol, is of an undefined function; one of a function that takes another number
+;; of arguments, a lambda of another interface, is a program error by its text.
 (defun rontolisp::%java-host-text (condition)
   (cond ((typep condition 'division-by-zero)
          "java.lang.ArithmeticException: / by zero")
@@ -207,12 +215,23 @@ Caused by: " (%substring line 27 (length line)))
                        (type-error-expected-type condition))
                   "java.lang.NullPointerException")
                  (t "java.lang.ClassCastException"))))
-        ;; the condition named, a module of Java alone would hold it
+        ;; the conditions named, a module of Java alone would hold them
         #-rontolisp-java-alone
         ((and (typep condition 'undefined-function)
               (rontolisp::%java-boolean-p (cell-error-name condition)))
          "java.lang.ClassCastException")
+        #-rontolisp-java-alone
+        ((and (typep condition 'program-error)
+              (rontolisp::%java-count-report-p
+               (rontolisp::%java-condition-text condition)))
+         "java.lang.ClassCastException")
         (t nil)))
+
+;; Whether the text of an error is the host's of a function called with a number of
+;; arguments it does not take (ClosRegistry.ARITY_MESSAGE_PREFIX).
+#-rontolisp-java-alone
+(defun rontolisp::%java-count-report-p (text)
+  (eql (rontolisp::%java-text-at "Function expects " text) 0))
 
 ;; The same failures of a module whose program is Java alone, which signals them itself
 ;; where its code meets them (LispNames.RAW_FAILURE_INTERNAL): no condition is built and
@@ -293,7 +312,8 @@ Caused by: " (%substring line 27 (length line)))
                (eql
                 (rontolisp::%java-text-at "The function T is undefined" text) 0)
                (eql (rontolisp::%java-text-at "The function :FALSE is undefined"
-                                              text) 0))
+                                              text) 0)
+               (rontolisp::%java-count-report-p text))
            "java.lang.ClassCastException")
           (t nil))))
 
@@ -504,6 +524,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; its class objects where they are first asked for defines this function itself.
 #-rontolisp-java-named
 (defun rontolisp::%java-structure-name (object)
+  (declare (optimize (speed 0)))
   (let ((name
          #+rontolisp-java-alone (%obj-bare-name object)
          #-rontolisp-java-alone
@@ -591,9 +612,9 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The number of WIDTH digits of a base of 64 from #\0 at AT of TEXT.
 (defun rontolisp::%java-text-digits (text at width)
-  (declare (type (signed-byte 32) at width))
+  (declare (type (signed-byte 31) at width))
   (let ((value 0) (stop (+ at width)))
-    (declare (type (signed-byte 32) value stop))
+    (declare (type (signed-byte 31) value stop))
     (while (< at stop)
       (setq value (+ (* value 64) (- (char-code (char text at)) 48)))
       (setq at (+ at 1)))
@@ -621,6 +642,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; before each package, the numbers and each rest; every number in digits of a base of
 ;; 64 from #\0. A new vector, NIL at place 0.
 (defun rontolisp::%java-class-names (text)
+  (declare (optimize (speed 0)))
   (let* ((pieces
           (or (%string-split text " " -1) (rontolisp::%java-spaced text)))
          (head (aref pieces 0))
@@ -630,12 +652,12 @@ Caused by: " (%substring line 27 (length line)))
          (places (- (length pieces) count 2))
          (names (make-array (+ places 1) :initial-element nil))
          (place 1))
-    (declare (type (signed-byte 32) width count places place))
+    (declare (type (signed-byte 31) width count places place))
     (while (<= place places)
       (let ((number
              (rontolisp::%java-text-digits numbers (* (- place 1) width) width))
             (rest (aref pieces (+ count 1 place))))
-        (declare (type (signed-byte 32) number))
+        (declare (type (signed-byte 31) number))
         (setf (svref names place)
          (if (= number 0) rest (%string-concat (aref pieces number) rest))))
       (setq place (+ place 1)))
@@ -644,11 +666,12 @@ Caused by: " (%substring line 27 (length line)))
 ;; The pieces of TEXT between its spaces, in a vector: what %string-split answers where
 ;; the backend has no split of its own.
 (defun rontolisp::%java-spaced (text)
+  (declare (optimize (speed 0)))
   (let ((pieces (make-array 16 :adjustable t :fill-pointer 0))
         (at 0)
         (i 0)
         (n (length text)))
-    (declare (type (signed-byte 32) at i n))
+    (declare (type (signed-byte 31) at i n))
     (while (< i n)
       (if (= (char-code (char text i)) 32)
           (progn
@@ -806,7 +829,7 @@ Caused by: " (%substring line 27 (length line)))
 (defvar rontolisp::%java-array-records nil)
 
 (defun rontolisp::%java-array-record (text place count simple name names)
-  (declare (type (signed-byte 32) place count))
+  (declare (type (signed-byte 31) place count))
   (let ((records rontolisp::%java-array-records))
     (if (null records)
         (progn
@@ -822,8 +845,9 @@ Caused by: " (%substring line 27 (length line)))
         nil)))
 
 (defun rontolisp::%java-array-read (line simple name names)
+  (declare (optimize (speed 0)))
   (let ((form (char line 0)) (at 1) (end (length line)) (entries nil))
-    (declare (type (signed-byte 32) at end))
+    (declare (type (signed-byte 31) at end))
     (while (< at end)
       (let ((dimensions "["))
         (while (char= (char line at) #\[)
@@ -832,7 +856,7 @@ Caused by: " (%substring line 27 (length line)))
         (let ((c (char line at)))
           (cond ((digit-char-p c)
                  (let ((place 0))
-                   (declare (type (signed-byte 32) place))
+                   (declare (type (signed-byte 31) place))
                    (while (char/= (char line at) #\;)
                      (setq place
                            (+ (* place 10) (- (char-code (char line at)) 48)))
@@ -870,13 +894,13 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The number at INDEX, from 0, of a text's numbers.
 (defun rontolisp::%java-text-number (text index)
-  (declare (type (signed-byte 32) index))
+  (declare (type (signed-byte 31) index))
   (let ((width (- (char-code (char text 0)) 48)) (value 0))
-    (declare (type (signed-byte 32) width value))
+    (declare (type (signed-byte 31) width value))
     (let ((at (+ 1 (* index width))))
-      (declare (type (signed-byte 32) at))
+      (declare (type (signed-byte 31) at))
       (let ((stop (+ at width)))
-        (declare (type (signed-byte 32) stop))
+        (declare (type (signed-byte 31) stop))
         (while (< at stop)
           (setq value (+ (* value 64) (- (char-code (char text at)) 48)))
           (setq at (+ at 1)))))
@@ -884,7 +908,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The number of PLACE, from 1, among a text's numbers; 0 where there is none.
 (defun rontolisp::%java-text-placed (text place)
-  (declare (type (signed-byte 32) place))
+  (declare (type (signed-byte 31) place))
   (if (and (> place 0)
            (< (* place (- (char-code (char text 0)) 48)) (length text)))
       (rontolisp::%java-text-number text (- place 1))
@@ -894,7 +918,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-text-placed-name (text name names)
   (declare (optimize (speed 0)))
   (let ((i 1) (place (rontolisp::%java-text-placed text 1)))
-    (declare (type (signed-byte 32) i place))
+    (declare (type (signed-byte 31) i place))
     (while (and (> place 0) (not (equal name (svref names place))))
       (setq i (+ i 1))
       (setq place (rontolisp::%java-text-placed text i)))
@@ -905,17 +929,17 @@ Caused by: " (%substring line 27 (length line)))
 ;; number, 0 where each place answers 1; then each place and its number, in the order of
 ;; the places, found by halving the entries.
 (defun rontolisp::%java-text-sparse (text place)
-  (declare (type (signed-byte 32) place))
+  (declare (type (signed-byte 31) place))
   (let ((width (- (char-code (char text 0)) 48))
         (digits (- (char-code (char text 1)) 48))
         (low 0)
         (high 0)
         (found 0))
-    (declare (type (signed-byte 32) width digits low high found))
+    (declare (type (signed-byte 31) width digits low high found))
     (setq high (truncate (- (length text) 2) (+ width digits)))
     (while (< low high)
       (let ((middle (ash (+ low high) -1)) (at 0) (stop 0) (key 0))
-        (declare (type (signed-byte 32) middle at stop key))
+        (declare (type (signed-byte 31) middle at stop key))
         (setq at (+ 2 (* middle (+ width digits))))
         (setq stop (+ at width))
         (while (< at stop)
@@ -938,9 +962,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; The field INDEX, from 0, of a line of fields between #\| (a class of the JDK's line of
 ;; %class-members' text, JavaLowering.jdkMembersText), or DEFAULT where it is empty.
 (defun rontolisp::%java-line-field (line index default)
-  (declare (type (signed-byte 32) index))
+  (declare (optimize (speed 0)))
+  (declare (type (signed-byte 31) index))
   (let ((start 0) (at 0) (end (length line)) (field 0))
-    (declare (type (signed-byte 32) start at end field))
+    (declare (type (signed-byte 31) start at end field))
     (while (and (< at end)
                 (or (< field index) (/= (char-code (char line at)) 124)))
       (if (= (char-code (char line at)) 124)
@@ -952,11 +977,12 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The number, in decimal, a field of a line holds, or DEFAULT where it is empty.
 (defun rontolisp::%java-line-number (line index default)
+  (declare (optimize (speed 0)))
   (let ((text (rontolisp::%java-line-field line index nil))
         (at 0)
         (value 0)
         (sign 1))
-    (declare (type (signed-byte 32) at))
+    (declare (type (signed-byte 31) at))
     (if (null text)
         default
         (progn
@@ -971,11 +997,12 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The numbers, in decimal between spaces, a field of a line holds, as a list.
 (defun rontolisp::%java-line-numbers (line index)
+  (declare (optimize (speed 0)))
   (let ((text (rontolisp::%java-line-field line index ""))
         (at 0)
         (value 0)
         (numbers nil))
-    (declare (type (signed-byte 32) at))
+    (declare (type (signed-byte 31) at))
     (while (< at (length text))
       (if (= (char-code (char text at)) 32)
           (progn
@@ -990,9 +1017,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; place: the class objects a table holds, where each is made where first asked for.
 (defun rontolisp::%java-placed-objects (text object)
   (let ((width (- (char-code (char text 0)) 48)) (i 0))
-    (declare (type (signed-byte 32) width i))
+    (declare (type (signed-byte 31) width i))
     (let ((count (truncate (- (length text) 1) width)))
-      (declare (type (signed-byte 32) count))
+      (declare (type (signed-byte 31) count))
       (let ((made (make-array count :initial-element nil)))
         (while (< i count)
           (setf (svref made i)
@@ -1003,7 +1030,8 @@ Caused by: " (%substring line 27 (length line)))
 ;; The line of PLACE among the COUNT of a text of lines; NIL where it is empty or there is
 ;; none.
 (defun rontolisp::%java-text-line (text place count)
-  (declare (type (signed-byte 32) place count))
+  (declare (optimize (speed 0)))
+  (declare (type (signed-byte 31) place count))
   (if (and (> place 0) (<= place count))
       (let* ((group (rontolisp::%java-text-number text 0))
              (before (- place 1))
@@ -1014,12 +1042,12 @@ Caused by: " (%substring line 27 (length line)))
                (* (truncate (+ count group -1) group)
                   (- (char-code (char text 0)) 48))
                (if (> groups 0) (rontolisp::%java-text-number text groups) 0))))
-        (declare (type (signed-byte 32) group before groups skipped at))
+        (declare (type (signed-byte 31) group before groups skipped at))
         (while (> skipped 0)
           (setq at (+ 1 (rontolisp::%java-index-of-char text 10 at)))
           (setq skipped (- skipped 1)))
         (let ((end (rontolisp::%java-index-of-char text 10 at)))
-          (declare (type (signed-byte 32) end))
+          (declare (type (signed-byte 31) end))
           (if (< at end) (subseq text at end) nil)))
       nil))
 
@@ -1029,6 +1057,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; #\, (WHAT 0, of the class 0 or 1), or #\: and each parameter's between #\/ (WHAT 2).
 ;; MAKE makes a new annotation of a number. A new vector, NIL where no entry answers.
 (defun rontolisp::%java-jdk-annotations (line member what make)
+  (declare (optimize (speed 0)))
   (let ((at
          (if (or (eql what 0) (eql what 2) (and (null member) (eql what 1)))
              (search (%string-concat (cond ((null member) ";_")
@@ -1066,18 +1095,19 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The index of the first character of CODE in LINE from START, or its length.
 (defun rontolisp::%java-jdk-stop (line start code)
-  (declare (type (signed-byte 32) start code))
+  (declare (type (signed-byte 31) start code))
   (let ((at start) (end (length line)))
-    (declare (type (signed-byte 32) at end))
+    (declare (type (signed-byte 31) at end))
     (while (and (< at end) (/= (char-code (char line at)) code))
       (setq at (+ at 1)))
     at))
 
 ;; A new vector of what MAKE makes of each number between #\, from START to STOP of LINE.
 (defun rontolisp::%java-jdk-annotation-vector (line start stop make)
-  (declare (type (signed-byte 32) start stop))
+  (declare (optimize (speed 0)))
+  (declare (type (signed-byte 31) start stop))
   (let ((made nil) (value 0) (at start))
-    (declare (type (signed-byte 32) value at))
+    (declare (type (signed-byte 31) value at))
     (while (< at stop)
       (if (char= (char line at) #\,)
           (progn
@@ -1091,9 +1121,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; The elements of a simple vector from the flat NAME MODIFIERS pairs of TEXT between
 ;; START and STOP, each name a string or #\- for none, added before MADE.
 (defun rontolisp::%java-own-parameter-list (text start stop made)
-  (declare (type (signed-byte 32) start stop))
+  (declare (type (signed-byte 31) start stop))
   (let ((at start))
-    (declare (type (signed-byte 32) at))
+    (declare (type (signed-byte 31) at))
     (while (< at stop)
       (if (and (= (char-code (char text at)) 45)
                (or (= (+ at 1) stop) (= (char-code (char text (+ at 1))) 44)))
@@ -1106,7 +1136,7 @@ Caused by: " (%substring line 27 (length line)))
             (setq made (cons (subseq text start2 at) made))))
       (setq at (+ at 1))
       (let ((value 0))
-        (declare (type (signed-byte 32) value))
+        (declare (type (signed-byte 31) value))
         (while (and (< at stop) (/= (char-code (char text at)) 44))
           (setq value (+ (* value 10) (- (char-code (char text at)) 48)))
           (setq at (+ at 1)))
@@ -1118,9 +1148,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; (JavaLowering.ownParametersLine): entries after #\;, a member's place then #\: and its
 ;; names (#\- none) and modifiers between #\,; a new vector, or NIL where none.
 (defun rontolisp::%java-own-parameters (text member)
-  (declare (type (signed-byte 32) member))
+  (declare (type (signed-byte 31) member))
   (let ((at 0) (end (length text)) (key 0) (sign 1) (found nil) (made nil))
-    (declare (type (signed-byte 32) at end key sign))
+    (declare (type (signed-byte 31) at end key sign))
     (while (and (< at end) (not found))
       (setq sign 1)
       (if (= (char-code (char text at)) 45)
@@ -1228,9 +1258,12 @@ Caused by: " (%substring line 27 (length line)))
 ;; LISTS holds at PLACE, in the text's order. Read from its end, so the vector is filled
 ;; from its last element. No variable is named as a function of the prelude is.
 (defun rontolisp::%java-gathered (lists text outside)
+  (declare (optimize (speed 0)))
   (let ((numbers nil) (number 0) (at 0) (end (length text)))
+    (declare (type (signed-byte 31) number at end))
     (while (< at end)
       (let ((code (char-code (char text at))))
+        (declare (type (signed-byte 31) code))
         (if (= code 32)
             (progn
               (setq numbers (cons number numbers))
@@ -1379,12 +1412,15 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-string-compare (a b)
   (if (null b) (rontolisp::%java-npe))
   (let ((i 0) (n (min (length a) (length b))) (found nil))
+    (declare (type (signed-byte 31) i n))
     (while (and (< i n) (null found))
       (let ((x (char-code (char a i))) (y (char-code (char b i))))
+        (declare (type (signed-byte 31) x y))
         (if (= x y)
             (setq i (+ i 1))
             (let ((p (rontolisp::%java-leading-unit x))
                   (q (rontolisp::%java-leading-unit y)))
+              (declare (type (signed-byte 31) p q))
               (setq found
                (if (= p q) (- (logand x 1023) (logand y 1023)) (- p q)))))))
     (if found found (- (length a) (length b)))))
@@ -1401,6 +1437,7 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-sb-append (builder text)
   (let ((i 0) (n (length text)))
+    (declare (type (signed-byte 31) i n))
     (while (< i n)
       (vector-push-extend (char text i) builder)
       (setq i (+ i 1))))
@@ -1622,6 +1659,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((digits "") (rest (abs n)) (more t))
     (while more
       (let ((digit (mod rest radix)))
+        (declare (type (signed-byte 31) digit))
         (setq digits
               (%string-concat
                (rontolisp::%java-char-string (+ digit (if (< digit 10) 48 87)))
@@ -1723,6 +1761,7 @@ Caused by: " (%substring line 27 (length line)))
   (rontolisp::%java-read-number text 24 -149 128))
 
 (defun rontolisp::%java-read-number (text precision least most)
+  (declare (optimize (speed 0)))
   (let ((s (rontolisp::%java-strip text t t)))
     (let ((n (length s))
           (i 0)
@@ -1735,6 +1774,7 @@ Caused by: " (%substring line 27 (length line)))
           (seen-point nil)
           (exponent 0)
           (bad nil))
+      (declare (type (signed-byte 31) i n radix scale digits exponent))
       (if (and (< i n) (or (char= (char s i) #\-) (char= (char s i) #\+)))
           (progn
             (setq negative (char= (char s i) #\-))
@@ -1832,6 +1872,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; smallest subnormal, MOST the exponent past which the value is infinite.
 (defun rontolisp::%java-nearest-binary
     (numerator denominator precision least most)
+  (declare (optimize (speed 0)))
   (let ((shift
          (- (integer-length numerator) (integer-length denominator)
             (+ precision 1))))
@@ -1909,6 +1950,7 @@ Caused by: " (%substring line 27 (length line)))
             (i 0)
             (found nil))
         (let ((n (length zeros)))
+          (declare (type (signed-byte 31) n))
           (while (< i n)
             (let ((above (- code (char-code (char zeros i)))))
               (if (and (>= above 0) (< above 10)) (setq found above)))
@@ -1996,6 +2038,7 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-blank-p (s)
   (let ((i 0) (n (length s)) (blank t))
+    (declare (type (signed-byte 31) i n))
     (while (and blank (< i n))
       (if (rontolisp::%java-char-whitespace-p (char-code (char s i)))
           (setq i (+ i 1))
@@ -2117,6 +2160,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; String.trim: the characters up to the space are cut from both ends.
 (defun rontolisp::%java-trim (s)
   (let ((start 0) (end (length s)))
+    (declare (type (signed-byte 31) start end))
     (while (and (< start end) (<= (char-code (char s start)) 32))
       (setq start (+ start 1)))
     (while (and (< start end) (<= (char-code (char s (- end 1))) 32))
@@ -2125,6 +2169,7 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-strip (s leading trailing)
   (let ((start 0) (end (length s)))
+    (declare (type (signed-byte 31) start end))
     (if leading
         (while (and (< start end)
                 (rontolisp::%java-char-whitespace-p (char-code (char s start))))
@@ -2159,6 +2204,7 @@ Caused by: " (%substring line 27 (length line)))
         (i 0)
         (n (length s))
         (m (length target)))
+    (declare (type (signed-byte 31) i n m))
     (if (= m 0)
         (progn
           (while (< i n)
@@ -2236,6 +2282,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; surrogates.
 (defun rontolisp::%java-to-chars (s)
   (let ((count 0) (i 0) (n (length s)))
+    (declare (type (signed-byte 31) count i n))
     (while (< i n)
       (setq count (+ count (if (< (char-code (char s i)) 65536) 1 2)))
       (setq i (+ i 1)))
@@ -2244,14 +2291,17 @@ Caused by: " (%substring line 27 (length line)))
                        :element-type '(unsigned-byte 16)
                        :initial-element 0))
           (j 0))
+      (declare (type (signed-byte 31) j))
       (setq i 0)
       (while (< i n)
         (let ((code (char-code (char s i))))
+          (declare (type (signed-byte 31) code))
           (if (< code 65536)
               (progn
                 (%aset codes j code)
                 (setq j (+ j 1)))
               (let ((v (- code 65536)))
+                (declare (type (signed-byte 31) v))
                 (%aset codes j (+ 55296 (ash v -10)))
                 (%aset codes (+ j 1) (+ 56320 (logand v 1023)))
                 (setq j (+ j 2)))))
@@ -2277,6 +2327,7 @@ Caused by: " (%substring line 27 (length line)))
   (let ((builder (rontolisp::%java-sb-new))
         (i offset)
         (end (if count (+ offset count) (length codes))))
+    (declare (type (signed-byte 31) i end))
     ;; a surrogate pair is the one character it encodes, which the string made of the
     ;; units is (%normalize-string)
     (while (< i end)
@@ -2287,6 +2338,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; An array of the elements of a list.
 (defun rontolisp::%java-list-array (items)
   (let ((result (make-array (length items) :initial-element nil)) (k 0))
+    (declare (type (signed-byte 31) k))
     (dolist (item items result)
       (%aset result k item)
       (setq k (+ k 1)))))
@@ -2297,6 +2349,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; one piece.
 (defun rontolisp::%java-split-text (s text limit)
   (let ((pieces nil) (count 0) (at 0) (i nil) (n (length s)) (k (length text)))
+    (declare (type (signed-byte 31) count at n k))
     (while (and (or (<= limit 0) (< count (- limit 1)))
                 (setq i (search text s :start2 at)))
       (setq pieces (cons (%substring s at i) pieces))
@@ -2758,6 +2811,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The names in the directory at PATH in the host's order, nil for anything else.
 (defun rontolisp::%java-file-names (path)
+  (declare (optimize (speed 0)))
   (let ((listing
          (%list-directory
           (if (char= (char path (- (length path) 1)) #\/)
@@ -2824,8 +2878,10 @@ Caused by: " (%substring line 27 (length line)))
   (let ((builder (rontolisp::%java-sb-new))
         (i offset)
         (end (if count (+ offset count) (length bytes))))
+    (declare (type (signed-byte 31) i end))
     (while (< i end)
       (let ((b (aref bytes i)))
+        (declare (type (signed-byte 31) b))
         (cond
          ((< b 128)
           (vector-push-extend (code-char b) builder)
@@ -2840,10 +2896,12 @@ Caused by: " (%substring line 27 (length line)))
                   (high (if (= b 244) 143 191))
                   (taken 1)
                   (cut nil))
+              (declare (type (signed-byte 31) size code low high taken))
               (while (and (< taken size) (not cut))
                 (if (>= (+ i taken) end)
                     (setq cut t)
                     (let ((c (aref bytes (+ i taken))))
+                      (declare (type (signed-byte 31) c))
                       (if (and (>= c (if (= taken 1) low 128))
                                (<= c (if (= taken 1) high 191)))
                           (progn
@@ -2874,6 +2932,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; %java-nearest-binary takes them.
 (defun rontolisp::%java-bits-binary
     (bits fraction exponent precision least most)
+  (declare (optimize (speed 0)))
   (let ((negative (logbitp (+ fraction exponent) bits))
         (scale (logand (ash bits (- fraction)) (- (ash 1 exponent) 1)))
         (digits (logand bits (- (ash 1 fraction) 1))))
@@ -3014,7 +3073,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; it has one: 1 where it is a NaN's or an infinity's.
 (defun rontolisp::%java-whole-end (text)
   (let ((i 1))
-    (declare (type (signed-byte 32) i))
+    (declare (type (signed-byte 31) i))
     (while (and (< i (length text)) (char<= #\0 (char text i) #\9))
       (setq i (%mask-signed-field 32 (+ i 1))))
     i))
@@ -3024,7 +3083,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-grouped-text (text)
   (let ((from (if (char= (char text 0) #\-) 1 0))
         (at (rontolisp::%java-whole-end text)))
-    (declare (type (signed-byte 32) from at))
+    (declare (type (signed-byte 31) from at))
     (while (> (setq at (%mask-signed-field 32 (- at 3))) from)
       (setq text (rontolisp::%java-inserted text at ",")))
     text))
@@ -3064,9 +3123,9 @@ Caused by: " (%substring line 27 (length line)))
 ;; of them: a position written at each is a scan of any sequence in line, 0.5 to 0.9 KB
 ;; of wasm a site.
 (defun rontolisp::%java-find-char (c text start)
-  (declare (type (signed-byte 32) start))
+  (declare (type (signed-byte 31) start))
   (let ((i start) (n (length text)) (found nil))
-    (declare (type (signed-byte 32) i n))
+    (declare (type (signed-byte 31) i n))
     (while (and (< i n) (null found))
       (if (char= (char text i) c) (setq found i))
       (setq i (%mask-signed-field 32 (+ i 1))))
@@ -3328,6 +3387,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; DIGITS / 10^SCALE, not negative, with PRECISION places, rounded half up:
 ;; (whole . fraction).
 (defun rontolisp::%java-rounded-digits (digits scale precision)
+  (declare (optimize (speed 0)))
   (let ((shifted (- scale precision)))
     (let ((rounded
            (cond ((<= shifted 0) (* digits (expt 10 (- shifted))))
@@ -3349,6 +3409,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; %f of a number written by its own digits, EXACT #(digits scale), before its flags.
 (defun rontolisp::%java-exact-fixed (exact places)
+  (declare (optimize (speed 0)))
   (let ((digits (aref exact 0)))
     (rontolisp::%java-exact-text (< digits 0)
      (rontolisp::%java-rounded-digits (abs digits) (aref exact 1) places))))
@@ -3356,6 +3417,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; %e of one: the exponent is the place of its first digit, of a zero the place its scale
 ;; gives it.
 (defun rontolisp::%java-exact-scientific (exact places)
+  (declare (optimize (speed 0)))
   (let ((size (abs (aref exact 0))) (scale (aref exact 1)))
     (let ((exponent (- (- (length (%decimal-piece size)) 1) scale)))
       (let ((parts
@@ -3397,6 +3459,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; where the conversion reads no number (%s, %b, %h, %t); %g is
 ;; %java-format-exact-general's.
 (defun rontolisp::%java-format-exact (code flags width precision exact)
+  (declare (optimize (speed 0)))
   (let ((conversion (code-char code))
         (scale (aref exact 1))
         (places (if (< precision 0) 6 precision)))
@@ -3437,6 +3500,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; and a long are written as the bits they are held in. The zeros that fill a width
 ;; stand between the prefix and the digits.
 (defun rontolisp::%java-exact-radix (n conversion flags width)
+  (declare (optimize (speed 0)))
   (let ((digits
          (rontolisp::%java-digits (abs n) (if (char= conversion #\o) 8 16)))
         (prefix
@@ -4457,6 +4521,7 @@ Caused by: " (%substring line 27 (length line)))
 
 #+(or (and rontolisp-wasm (not rontolisp-reactor) (not (and rontolisp-component rontolisp-one-thread))) rontolisp-host-timer)
 (defun rontolisp::%java-sleep-until (time)
+  (declare (optimize (speed 0)))
   (let ((left (- time (%nano-time)))) (if (> left 0) (sleep (/ left 1.0d9)))))
 
 ;; One thread of a component waits for a time on the stack, and a component's stack is
@@ -4489,6 +4554,7 @@ Caused by: " (%substring line 27 (length line)))
 
 #+(and rontolisp-component rontolisp-one-thread)
 (defun rontolisp::%java-sleep-until (time)
+  (declare (optimize (speed 0)))
   (let* ((now (%nano-time)) (left (- time now)))
     (if (> left 0)
         (progn
@@ -4503,6 +4569,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; its host waits for it (--host-timer), where sleep is the host's timer.
 #+(and rontolisp-reactor (not rontolisp-host-timer))
 (defun rontolisp::%java-sleep-until (time)
+  (declare (optimize (speed 0)))
   (declare (ignore time))
   (rontolisp::%java-refused
    "a thread waits for a time and no other can go on: a reactor answers within its host's call, where no time passes, so the experimental Java subset ends the instance here"))
@@ -5447,7 +5514,7 @@ Caused by: " (%substring line 27 (length line)))
         (rontolisp:mutex-acquire (rontolisp::%java-monitor-mutex monitor)))
       (setf (rontolisp::%java-monitor-owner monitor) carrier)
       (let ((count (rontolisp::%java-monitor-count monitor)))
-        (declare (type (signed-byte 32) count))
+        (declare (type (signed-byte 31) count))
         (setf (rontolisp::%java-monitor-count monitor) (+ count 1)))
       monitor)))
 
@@ -5467,11 +5534,11 @@ Caused by: " (%substring line 27 (length line)))
         (cond ((null owner)
                (setf (rontolisp::%java-monitor-owner monitor) carrier)
                (let ((holds (rontolisp::%java-carrier-holds carrier)))
-                 (declare (type (signed-byte 32) holds))
+                 (declare (type (signed-byte 31) holds))
                  (setf (rontolisp::%java-carrier-holds carrier) (+ holds 1))))
               ((not (eq owner carrier)) (rontolisp::%java-unforeseen))))
       (let ((count (rontolisp::%java-monitor-count monitor)))
-        (declare (type (signed-byte 32) count))
+        (declare (type (signed-byte 31) count))
         (setf (rontolisp::%java-monitor-count monitor) (+ count 1)))
       monitor)))
 
@@ -5520,7 +5587,7 @@ Caused by: " (%substring line 27 (length line)))
 #+rontolisp-wasm
 (defun rontolisp::%java-monitor-left (monitor carrier)
   (let ((holds (rontolisp::%java-carrier-holds carrier)))
-    (declare (type (signed-byte 32) holds))
+    (declare (type (signed-byte 31) holds))
     (setf (rontolisp::%java-carrier-holds carrier) (- holds 1)))
   (rontolisp::%java-monitor-let-in monitor))
 
@@ -5529,7 +5596,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; thread that found the monitor earlier takes before it reads it.
 (defun rontolisp::%java-monitor-exit (monitor)
   (let ((count (rontolisp::%java-monitor-count monitor)))
-    (declare (type (signed-byte 32) count))
+    (declare (type (signed-byte 31) count))
     (setq count (- count 1))
     (setf (rontolisp::%java-monitor-count monitor) count)
     (if (= count 0)
@@ -5537,13 +5604,13 @@ Caused by: " (%substring line 27 (length line)))
           #+rontolisp-wasm
           (let ((carrier (rontolisp::%java-monitor-owner monitor)))
             (let ((holds (rontolisp::%java-carrier-holds carrier)))
-              (declare (type (signed-byte 32) holds))
+              (declare (type (signed-byte 31) holds))
               (setf (rontolisp::%java-carrier-holds carrier) (- holds 1)))
             (if (rontolisp::%java-monitor-entering monitor)
                 (rontolisp::%java-monitor-let-in monitor)))
           (setf (rontolisp::%java-monitor-owner monitor) nil)
           (if (and (eql (rontolisp::%java-monitor-in-wait monitor) 0)
-               (> (the (signed-byte 32) rontolisp::%java-monitors-held) 4096)
+               (> (the (signed-byte 31) rontolisp::%java-monitors-held) 4096)
                #+rontolisp-wasm
                (null (rontolisp::%java-monitor-entering monitor)))
               (progn
@@ -5573,6 +5640,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; taken again before it goes on.
 #-rontolisp-wasm
 (defun rontolisp::%java-monitor-wait (object millis)
+  (declare (optimize (speed 0)))
   (let* ((carrier (rontolisp::%java-self))
          (monitor (rontolisp::%java-monitor-owned object carrier)))
     (if (rontolisp::%java-thread-interrupted carrier t)
@@ -5634,6 +5702,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; and of one whose threads run where another waits.
 #+rontolisp-wasm
 (defun rontolisp::%java-monitor-wait (object millis)
+  (declare (optimize (speed 0)))
   (let ((carrier (rontolisp::%java-self)))
     (if (rontolisp::%java-thread-interrupted carrier t)
         t

@@ -22,10 +22,14 @@
 ;;;; The answer is the primitive's encoding: the total offset east of UTC in seconds,
 ;;;; doubled, plus 1 under daylight saving time (the TZif type's isdst; under a rule,
 ;;;; between its two transitions). LocalTimeLibraryTest pins it to java.time.
+;;;;
+;;;; What reads the zone, once a run, and the rule's calendar, a few operations an
+;;;; answer, declare speed 0: the module's small form.
 
 (defvar rontolisp::*%tz-zone* nil)
 
 (defun %local-time-offset (unix)
+  (declare (optimize (speed 0)))
   (unless rontolisp::*%tz-zone*
     (setq rontolisp::*%tz-zone*
           (or (rontolisp::%tz-zone (%host-getenv "TZ"))
@@ -68,6 +72,7 @@
                (svref (svref zone 2) (svref (svref zone 1) lo)))))))
 
 (defun rontolisp::%tz-read-file (path)
+  (declare (optimize (speed 0)))
   (let ((in
          (open path :element-type '(unsigned-byte 8) :if-does-not-exist nil)))
     (when in
@@ -77,19 +82,23 @@
         (rontolisp::%tz-parse-tzif octets got)))))
 
 (defun rontolisp::%tz-u32 (b i)
+  (declare (optimize (speed 0)))
   (+ (* (aref b i) 16777216) (* (aref b (+ i 1)) 65536) (* (aref b (+ i 2)) 256)
      (aref b (+ i 3))))
 
 (defun rontolisp::%tz-s32 (b i)
+  (declare (optimize (speed 0)))
   (let ((v (rontolisp::%tz-u32 b i)))
     (if (>= v 2147483648) (- v 4294967296) v)))
 
 (defun rontolisp::%tz-magic-p (b n at)
+  (declare (optimize (speed 0)))
   (and (<= (+ at 44) n) (= (aref b at) 84) (= (aref b (+ at 1)) 90)
        (= (aref b (+ at 2)) 105) (= (aref b (+ at 3)) 102)))
 
 ;; The size of the data block behind the header at AT, for times WIDTH octets wide.
 (defun rontolisp::%tz-block-size (b at width)
+  (declare (optimize (speed 0)))
   (let ((timecnt (rontolisp::%tz-u32 b (+ at 32))))
     (+ (* timecnt (+ width 1)) (* (rontolisp::%tz-u32 b (+ at 36)) 6)
        (rontolisp::%tz-u32 b (+ at 40))
@@ -97,6 +106,7 @@
        (rontolisp::%tz-u32 b (+ at 24)) (rontolisp::%tz-u32 b (+ at 20)))))
 
 (defun rontolisp::%tz-parse-tzif (b n)
+  (declare (optimize (speed 0)))
   (when (rontolisp::%tz-magic-p b n 0)
     (if (>= (aref b 4) 50)
         (let ((at (+ 44 (rontolisp::%tz-block-size b 0 4))))
@@ -105,6 +115,7 @@
         (rontolisp::%tz-parse-block b n 0 4))))
 
 (defun rontolisp::%tz-parse-block (b n at width)
+  (declare (optimize (speed 0)))
   (let* ((timecnt (rontolisp::%tz-u32 b (+ at 32)))
          (typecnt (rontolisp::%tz-u32 b (+ at 36)))
          (data (+ at 44))
@@ -133,6 +144,7 @@
 
 ;; The footer's rule text: the octets from START to the next newline.
 (defun rontolisp::%tz-footer (b n start)
+  (declare (optimize (speed 0)))
   (let ((stop start))
     (do ()
         ((or (>= stop n) (= (aref b stop) 10)))
@@ -148,6 +160,7 @@
 ;;; (:j day) or (:n day) and each time seconds after local midnight.
 
 (defun rontolisp::%tz-posix (s)
+  (declare (optimize (speed 0)))
   (let* ((n (length s))
          (std-end (rontolisp::%tz-name-end s 0))
          (std (and std-end (rontolisp::%tz-hms s std-end))))
@@ -178,6 +191,7 @@
 
 ;; The end of the zone abbreviation at I: three or more letters, or <...>.
 (defun rontolisp::%tz-name-end (s i)
+  (declare (optimize (speed 0)))
   (let ((n (length s)))
     (if (and (< i n) (char= (char s i) #\<))
         (let ((gt (position #\> s :start i))) (and gt (+ gt 1)))
@@ -189,6 +203,7 @@
 
 ;; The decimal digits at I as (value . end), or nil.
 (defun rontolisp::%tz-digits (s i)
+  (declare (optimize (speed 0)))
   (let ((n (length s)) (v 0) (j i))
     (do ()
         ((or (>= j n) (not (digit-char-p (char s j)))))
@@ -198,6 +213,7 @@
 
 ;; [+-]hh[:mm[:ss]] at I as (seconds . end), or nil.
 (defun rontolisp::%tz-hms (s i)
+  (declare (optimize (speed 0)))
   (let* ((n (length s))
          (sign (if (and (< i n) (char= (char s i) #\-)) -1 1))
          (at
@@ -227,6 +243,7 @@
           (cons (cons (car d) 7200) (cdr d))))))
 
 (defun rontolisp::%tz-day (s i)
+  (declare (optimize (speed 0)))
   (let ((n (length s)))
     (cond ((>= i n) nil)
           ((char= (char s i) #\M)
@@ -249,6 +266,7 @@
 ;; instant falls in by standard time: the start is given in standard time, the end in
 ;; daylight saving time; a start after the end is a southern-hemisphere rule.
 (defun rontolisp::%tz-rule-offset (rule unix)
+  (declare (optimize (speed 0)))
   (if (null (cdr rule))
       (car rule)
       (let* ((std (nth 0 rule))
@@ -267,6 +285,7 @@
 
 ;; Local midnight of a rule's day in YEAR, in seconds since 1970-01-01.
 (defun rontolisp::%tz-rule-day (spec year)
+  (declare (optimize (speed 0)))
   (let ((jan1 (rontolisp::%tz-days year 1 1)))
     (* 86400
        (case (car spec)
@@ -285,6 +304,7 @@
                      day))))))))
 
 (defun rontolisp::%tz-leap-p (year)
+  (declare (optimize (speed 0)))
   (and (= (mod year 4) 0) (or (/= (mod year 100) 0) (= (mod year 400) 0))))
 
 (defun rontolisp::%tz-month-length (year month)
@@ -295,6 +315,7 @@
 
 ;; Days from 1970-01-01 to a civil date (the prelude codec's era arithmetic).
 (defun rontolisp::%tz-days (year month date)
+  (declare (optimize (speed 0)))
   (let* ((y (if (<= month 2) (- year 1) year))
          (era (floor y 400))
          (yoe (- y (* era 400)))
@@ -305,6 +326,7 @@
 
 ;; The civil year of a count of seconds since 1970-01-01.
 (defun rontolisp::%tz-year (seconds)
+  (declare (optimize (speed 0)))
   (let* ((z (+ (floor seconds 86400) 719468))
          (era (floor z 146097))
          (doe (- z (* era 146097)))

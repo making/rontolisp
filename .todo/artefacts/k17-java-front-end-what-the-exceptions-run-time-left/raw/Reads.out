@@ -1,0 +1,161 @@
+0 dropped: ok
+1 as Object: ok
+2 assigned to an Object: ok
+3 to var: CCE
+4 to CharSequence: CCE
+5 to Comparable, which it is: ok
+6 to Number, which it is: ok
+7 to Shape from a Square: ok
+8 returned as Object: ok
+9 returned as String: CCE
+10 returned as CharSequence: CCE
+11 handed as Object: taken ok
+12 handed as String: CCE
+13 handed as a type variable: CCE
+14 handed as a bounded type variable: CCE
+15 handed as Object...: taken ok
+16 handed as String...: CCE
+17 handed, overloaded: CCE
+18 == null:false ok
+19 != itself:false ok
+20 == an Object:false ok
+21 instanceof String:false ok
+22 instanceof Object:true ok
+23 instanceof with a name: ok
+24 cast to Object: ok
+25 cast to String: CCE
+26 cast to CharSequence: CCE
+27 cast to Object and called:1 ok
+28 in parentheses: ok
+29 a conditional as Object: ok
+30 a conditional as String: CCE
+31 a conditional joined: CCE
+32 a conditional, mixed, as Object: ok
+33 a conditional of two, as Object: CCE
+34 a conditional, unboxed, as Object: CCE
+35 a switch as Object: CCE
+36 a switch as String: CCE
+37 joined: CCE
+38 joined, an Object's:a1 ok
+39 joined to a variable: CCE
+40 String.valueOf:1 ok
+41 requireNonNull, dropped: CCE
+42 requireNonNull, called: CCE
+43 List.of: CCE
+44 List.of two: CCE
+45 Arrays.asList: CCE
+46 an Object[] of it: ok
+47 a String[] of it: CCE
+48 stored into an Object[]: ok
+49 synchronized: CCE
+50 getClass(): CCE
+51 hashCode(): CCE
+52 toString(): CCE
+53 equals(..): CCE
+54 an argument of equals(..):false ok
+55 hashCode() of an interface: CCE
+56 for String: CCE
+57 for Object: in ok
+58 for var: CCE
+59 for CharSequence: CCE
+60 for Comparable, which it is: in ok
+61 for int: CCE
+62 for long of an int: CCE
+63 for over an Iterable: CCE
+64 an iterator, dropped: ok
+65 forEach, the parameter unused: CCE
+66 forEach, a parameter of Object: in ok
+67 forEach, println: CCE
+68 map, a parameter unused: CCE
+69 map, String::length: CCE
+70 map, Object::toString: CCE
+71 map, String::valueOf: CCE
+72 filter, Objects::nonNull: CCE
+73 map, a method reference of its own: CCE
+74 a lambda's Object: ok
+75 a lambda's String: CCE
+76 a lambda's String, a block: CCE
+77 a lambda's nothing: ok
+78 a reference's String: ok
+79 a reference's Object: ok
+80 a reference's int: CCE
+81 a reference's nothing: ok
+82 a field: CCE
+83 a field as Object: ok
+84 a field dropped through a call: ok
+85 a field of the class itself:1 ok
+86 a field assigned:x ok
+87 a field joined: ok
+88 a field counted: CCE
+89 a field added to: CCE
+90 a field given to its class: CCE
+91 an array read: CCE
+92 an array as Object[]: ok
+93 an array as Object: ok
+94 an array's length: CCE
+95 an array's element: CCE
+96 an array's element as Object: CCE
+97 an array walked: CCE
+98 an array of Object:1 ok
+99 an array of a wildcard:1 ok
+100 an array of a bounded wildcard: CCE
+101 a record's component: CCE
+102 a record's component dropped: ok
+103 a record's components told apart: CCE
+104 the same, var: CCE
+105 the same, Object: CCE
+106 a generic method's: CCE
+107 a generic method's, dropped: ok
+108 a generic method's as Object: ok
+109 a generic method's, called: CCE
+110 a generic method's, handed: CCE
+111 a generic method's, handed as Object: taken ok
+112 a generic method's, as int: CCE
+113 a generic method's, as int of a Long: CCE
+114 a generic method's, as boolean: CCE
+115 a generic method's, as a condition: CCE
+116 a generic method's of a bound: CCE
+117 a generic method's of a bound, as Number: ok
+118 a generic method's of a bound, as Object: ok
+119 a generic method's of a bound, broken inside: CCE
+120 an entry's key: object CCE
+121 an entry's value as int: CCE
+122 a class of a list: CCE
+123 a class of a list, dropped: ok
+124 an Optional's: CCE
+125 an Optional's, orElse:false ok
+126 an Optional's, ifPresent: CCE
+127 in a method of a bound: CCE
+128 in a method of a bound, as Object: ok
+129 in a method of no bound: read1 ok
+130 a class of its own, its next: ok
+131 a class of its own, a field: CCE
+132 an interface: CCE
+133 an interface, a lambda of another: CCE
+134 an interface, a lambda of as many: CCE
+135 an enum: CCE
+136 an enum switched: CCE
+137 a String switched: CCE
+138 a pattern switched: other ok
+139 a pattern switched, a CharSequence: CCE
+140 null as String: ok
+141 null as int: java.lang.NullPointerException
+142 an argument evaluated after: CCE
+143 an argument evaluated before: said CCE
+144 a chain: ok
+145 a chain, broken first: CCE
+146 an assignment's value: CCE
+147 a comparator: CCE
+148 a comparator, compareTo: CCE
+149 no comparator:[1, 2] ok
+150 a predicate, negated: CCE
+151 a predicate, String::isEmpty: CCE
+152 identity:[1] ok
+153 toArray:1 ok
+154 a stream's: ok
+155 merged: CCE
+156 computed: CCE
+157 a double of an int: CCE
+158 an assert: CCE
+159 a negation: CCE
+160 a thrown: CCE

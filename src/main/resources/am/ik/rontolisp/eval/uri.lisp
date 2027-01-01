@@ -9,6 +9,9 @@
 ;;; it departs from them: nothing is copied or translated from a JDK
 ;;; (.kb/java-frontend-provenance.md). Spliced by eval/UriLibrary into a program whose
 ;;; front end's run-time library names one of these functions.
+;;;
+;;; The cut and the resolution run once a URI and declare speed 0, a WASM module's
+;;; small form; the tests of a character do not.
 
 (defun rontolisp::%uri-first-of (url chars start)
   "The index of the first character of URL from START that is one of CHARS,
@@ -40,6 +43,7 @@
   "Checks the characters START..END of URL against java.net.URI's rule for the
    component WHAT, whose punctuation is SET, a % having to start an escape
    pair: nil when every character is taken, else the refusal (text . index)."
+  (declare (optimize (speed 0)))
   (let ((i start) (refusal nil))
     (loop
       (if (or refusal (>= i end)) (return refusal))
@@ -59,6 +63,7 @@
   "The refusal of the authority START..END of URI when its host is an address
    in brackets that has no closing bracket or holds what no IPv6 address
    does; nil for any other authority."
+  (declare (optimize (speed 0)))
   (let ((at (position #\@ uri :start start :end end :from-end t)))
     (let ((host (if at (+ at 1) start)))
       (if (and (< host end) (char= (char uri host) #\[))
@@ -80,6 +85,7 @@
    scheme of a letter then letters, digits and + - ., an authority, a path, a
    query and a fragment of the characters each takes, or after a scheme with
    no slash an opaque part that is not empty."
+  (declare (optimize (speed 0)))
   (let* ((n (length uri))
          (stop (rontolisp::%uri-first-of uri "/?#" 0))
          (colon (position #\: uri :end stop))
@@ -140,6 +146,7 @@
    path, a string. Two slashes with nothing before the next slash are no
    authority, and the path is what follows them (java.net.URI resolves ///g as
    /g and //?q as ?q)."
+  (declare (optimize (speed 0)))
   (let* ((n (length url))
          (stop (rontolisp::%uri-first-of url ":/?#" 0))
          (scheme
@@ -168,6 +175,7 @@
    a/b). A .. with no segment of its own before it stays where it is
    (/a/../../g is /../g, where the RFC answers /g). The result ends in a slash
    when the input's last step was one, a ., or a .. that removed a segment."
+  (declare (optimize (speed 0)))
   (let ((kept nil) (trailing nil) (from 0) (n (length path)))
     (loop
       (let* ((slash (or (position #\/ path :start from) n))
@@ -200,6 +208,7 @@
    taken as written. A LOCATION of a fragment alone keeps the base's path and
    query; any other empty path is the base's directory, and the base's query
    goes (where the RFC keeps both)."
+  (declare (optimize (speed 0)))
   (let ((ref (rontolisp::%uri-split location)))
     (if (car ref)
         location

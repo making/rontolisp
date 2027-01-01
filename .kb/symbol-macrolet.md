@@ -92,13 +92,18 @@ is never referenced, only stored into by one macro and read by a later one).
 
 - Interpreter: `LispEvaluator.globalSymbolMacros` (written by `DEFINE-SYMBOL-MACRO` in
   `evalConsRareOperator`); `evalSymbolRef` consults it only after `env.lookupOrNull` is empty,
-  `evalSetq` rewrites to `(setf expansion value)`. `symbol-value` does not see the name. In a
+  `evalSetq` rewrites to `(setf expansion value)`. `symbol-value` does not see the name. A form that writes a place
+  naming one is walked first (`withPlacesExpanded`, once per site; `setfExpansion` for `setf`; `expandForConsumer` for a
+  multiple-value consumer): the operator's own expansion takes the name for a variable and ran the subforms behind it two or
+  three times. In a
   `symbol-macrolet`, `with-slots` or `with-accessors` body it is replaced before the lexical names are
   (`withoutGlobalSymbolMacros`): its expansion may name one, which no environment holds.
 - Compile paths: `UserMacroExpander.harvestSymbolMacros` runs per top-level form after `expandAll`,
   registers and REMOVES definitions reachable through `progn`/`eval-when`; `Session.emitted`
   substitutes each form emitted after that. Activated by `usesDefineSymbolMacro`. A form a compiled
-  `eval` runs is data to all of this; `_eval` has its own table ([eval-runtime.md](eval-runtime.md)).
+  `eval` runs is data to all of this: a literal one that names a symbol macro is compiled ahead, and for a form
+  known at run time the definition is handed to `_eval`'s own table
+  ([eval-runtime.md](eval-runtime.md), "A place of the program").
 - **The table holds RESOLVED names**, and the pass emits an untouched form in its original spelling.
   A form mentioning a symbol macro therefore emits its resolved spelling: until 2026-11-04 the
   substitution ran over the original one at the end of the pass, so a bare `SM` under

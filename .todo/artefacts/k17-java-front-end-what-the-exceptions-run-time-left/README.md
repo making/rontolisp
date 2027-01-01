@@ -141,7 +141,8 @@ throws a `ClassCastException` with a message for each, "CCE" below one without.
 | a call of an interface's method | `RuntimeException: slot: ..` -> CCE | trap (`cast failure`), both |
 | an unboxing as `int` | `RuntimeException: +: ..`, the JVM `NullPointerException` -> CCE | trap (`cast failure`), both |
 | a call as a lambda | `NullPointerException`, of a `Boolean` `RuntimeException` -> CCE | the same |
-| the same through an interface a class implements too, or of a lambda of another count | `RuntimeException`, both | the same |
+| the same through an interface a class implements too | `RuntimeException`, both | the same |
+| a call of a lambda of another count | `RuntimeException`, both; CCE since 2027-01-01 | the same |
 
 `Kinds.java` is the control: twenty uses of `null`, each a `NullPointerException` on the JDK and
 the four backends.
@@ -158,9 +159,34 @@ identity hash, where a JDK writes `hashCode()`'s.
 `WrongCount.java` (2027-01-01): ten function values (lambdas of none to three parameters,
 `Comparator.naturalOrder()`, `Function.identity()`, `BinaryOperator.maxBy(..)`, method references)
 each called as a `Supplier`, a `Function`, a `BiFunction` and an interface of three parameters. Of
-another count a JDK throws a `ClassCastException` at the cast in front of the call; the four
-backends throw `java.lang.RuntimeException: Function expects N argument[s], got M`, before
-(`e02dc879a`) and after the report became its text alone, line for line.
+another count a JDK throws a `ClassCastException` at the cast in front of the call; so do the four
+backends at the call, with no message (`java.lang.RuntimeException: Function expects N argument[s],
+got M` until then).
+
+`CountPlaces.java` and `CountUncaught.java` (2027-01-01) ask a JDK where and when it throws that
+exception: 40 kinds of place a lambda of another count is read at. Always a `ClassCastException`,
+where the value the type variable types is read as the interface: before a variable takes it, before
+the call's arguments are evaluated, at the entry of the lambda whose parameter it is. An element
+used as an `Object`, or whose value is dropped, throws none. The message is `class X$$Lambda/0xN
+cannot be cast to class java.util.function.Function (..)`, N another number each run; a method
+reference, an interface a class implements too and a method of no value make no difference. Nothing
+caught it: the `finally` blocks run, standard error gets `Exception in thread "main"
+java.lang.ClassCastException: class ..` and the frames, the exit code is 1. The four backends throw
+at the same places in the same order, with no message: both programs have an unchecked operation of
+their own, so what they read through a type argument is tested. Where it is trusted (a library's
+source, a file Common Lisp loads) they throw at the call, its arguments evaluated; the `finally`
+blocks run and the exit code is 1 (a `.wasm` of a program with no `catch` trapped until then, its
+`finally` blocks not run).
+
+`Reads.java` (JDK 25.0.5.1: `Reads.out`), `Uses.java` and `Bridge.java` (2027-01-01) ask a JDK where a
+value of another class is refused once it is read through a type argument: 161 contexts, 68 uses
+each in a run of its own (`java Uses.java N`), ten calls of a method through a wider one.
+`.kb/java-frontend.md`, "A value read through a type argument", has the rules. The four backends
+print the JDK's lines but seven of `Reads.java`: 91, 94 to 97 and 100 read an array of a generic
+class as a `String[]`, which is not told from an `Object[]`, and 143 hands `String.replace` an
+`Integer`. Every use of `Uses.java` is a `ClassCastException`; before, a `boolean` was a
+`NullPointerException`, a `.wasm` trapped at an `int` and at an interface's method, and a value no
+operation failed on was used as it was.
 
 `NullText.java` (2027-01-01): an uncaught exception whose `toString()` is null. A JDK's standard
 error is `Exception in thread "main" null` and the frames; the four backends' is that line, and was

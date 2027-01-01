@@ -586,11 +586,17 @@ with it (`_print_val` and the symbol escaping; hello-mvcfn-spring's Worker 547,7
 545,901 / 366,956 B raw / gzip -9, rest-controller's 1,289,529 / 792,161 -> 1,287,820 / 791,861,
 k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445).
 
-A call of a function value there fails as text too (2027-01-01):
-- **A wrong argument count throws `(nil . message)`**, its words as they were and no `program-error`,
-  whose layout goes with the class nothing asks for. A Java `catch` sees the `RuntimeException` of
-  that text, as on the interpreter and the JVM. No value such a program holds is a built-in function's,
-  so the module has no `_arity_message`.
+A call of a function value there fails by `%raw-failure` of the function (2027-01-01):
+- **A wrong argument count is the failure of a value of another type**, as it is in Java (a
+  `ClassCastException`; [java-frontend.md](java-frontend.md), "Exceptions"), not a report: the
+  dispatcher's default branch goes where a value that is no function goes
+  (`WasmRuntimeBuilder.dispatchOver`, `failing`), only where a callable of the module takes another
+  count; a dispatcher of no callable is that one call; `_arity_chk` hands over an integer, as the list
+  may be empty. So there is no `ArityReport`, `_arity_err` nor `_arity_miss`, and it needs no landing
+  pad: the report did, and a program with a `finally` and no `catch` trapped, its `finally` not run.
+  Raw / gzip -9: -135 / -85 B of `java/http/Server.java`'s Worker, -135 / -107 of hello-servlet's,
+  -130 / -66 of hello-mvcfn-spring's, -173 / -238 of rest-controller's; of 39 Java rows 6 are smaller
+  and 33 the same size.
 - **A symbol is no function**: the run time's own Lisp hands none to a call (a quoted symbol of
   `java.lisp`, `http-server.lisp`, `http-reactor.lisp` and `runner-sockets.lisp` is a type, a class or a
   table's test, one of `http-serve.lisp` a handler the module is compiled with), and what a symbol is in

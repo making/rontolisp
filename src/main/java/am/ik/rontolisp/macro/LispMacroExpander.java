@@ -247,6 +247,21 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The expansion of a macro that stores in the places it is given, for a walk that has
+	 * to see the calls the expansion spells.
+	 * @param form the macro call
+	 * @param operator its operator
+	 * @return the expansion, or {@code null} when the operator is not a built-in macro
+	 */
+	public static @Nullable LispVal expandPlaceMacro(LispCons form, String operator) {
+		return switch (operator) {
+			case LispNames.PSETF -> expandPsetf(form);
+			case LispNames.SHIFTF -> expandShiftf(form);
+			default -> expandBuiltinMacro(form);
+		};
+	}
+
+	/**
 	 * What {@code macroexpand-1} alone answers for a CL macro, where that is not the
 	 * {@link #expandBuiltinMacro} expansion the compile passes read. A code walker that
 	 * trusts {@code macro-function} emits the answer where the form stood, so it runs on
@@ -2017,121 +2032,117 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (trace name...)}: each literal function name is wrapped through
-	 * {@code %trace-one} (a {@code symbol} or {@code (setf name)}; anything else warns
-	 * and is skipped, as SBCL does), and the answer is the list of names traced by this
-	 * call. {@code (trace)} answers the list of currently traced names.
+	 * Expands {@code (trace name...)} into a {@code %trace-on} call for each name, whose
+	 * lists of the names it traced make the value, and {@code (trace)} into the list of
+	 * the names traced.
 	 * @param cons the trace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandTrace(LispCons cons) {
-		if (cons.cdr() instanceof LispNil) {
-			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
-		}
-		List<LispVal> results = new ArrayList<>();
-		LispVal arg = cons.cdr();
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name == null) {
-				results.add(listToCons(List.of(new LispSymbol(LispNames.PROGN),
-						listToCons(List.of(new LispSymbol(LispNames.WARN),
-								new LispString("~S is not a valid function name, not tracing."), quoteOf(cell.car()))),
-						LispNil.INSTANCE)));
-			}
-			else {
-				results.add(traceOneForm(name));
-			}
-			arg = cell.cdr();
-		}
-		return listToCons(
-				List.of(new LispSymbol(LispNames.REMOVE), LispNil.INSTANCE, prepend(LispNames.LIST, results)));
+		return expandTrace(cons, name -> false);
 	}
 
 	/**
-	 * Expands {@code (untrace)} (restore every traced function, answer t) and
-	 * {@code (untrace name...)} (restore each literal name when it is traced, answer t).
+	 * {@link #expandTrace(LispCons)} where the program's own macros are known: a macro
+	 * has no function to trace.
+	 * @param cons the trace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandTrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
+		}
+		List<LispVal> traced = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				traced.add(refusedTrace(cell.car()));
+				continue;
+			}
+			LispVal read = LispNil.INSTANCE;
+			if (!PackageRegistry.isStandardOperatorName(key.name()) && !macros.test(key.name())) {
+				read = makeIf(fboundpOf(key), listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quoteOf(key))),
+						LispNil.INSTANCE);
+			}
+			traced.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_ON_INTERNAL), quoteOf(cell.car()),
+					quoteOf(key), listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, read)))));
+		}
+		return traced.size() == 1 ? traced.get(0) : prepend(LispNames.APPEND, traced);
+	}
+
+	/**
+	 * Expands {@code (untrace name...)} into a {@code %trace-off} call for each name, and
+	 * {@code (untrace)} into the call that ends every trace; the value is t.
 	 * @param cons the untrace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandUntrace(LispCons cons) {
-		List<LispVal> body = new ArrayList<>();
-		body.add(new LispSymbol(LispNames.PROGN));
-		LispVal arg = cons.cdr();
-		if (arg instanceof LispNil) {
-			body.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_UNTREACE_ALL_INTERNAL))));
-			return listToCons(body);
+		return expandUntrace(cons, name -> false);
+	}
+
+	/**
+	 * {@link #expandUntrace(LispCons)} where the program's own macros are known.
+	 * @param cons the untrace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandUntrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_OFF_ALL_INTERNAL)));
 		}
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name != null) {
-				LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-				LispVal original = listToCons(
-						List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quoteOf(name)));
-				LispVal restore = makeIf(original,
-						makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.SETF),
-								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey)), original)),
-								listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quoteOf(name))))),
-						LispNil.INSTANCE);
-				body.add(restore);
+		List<LispVal> forms = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				forms.add(refusedTrace(cell.car()));
+				continue;
 			}
-			arg = cell.cdr();
+			LispVal defined = PackageRegistry.isStandardOperatorName(key.name()) || macros.test(key.name())
+					? LispNil.INSTANCE : fboundpOf(key);
+			forms.add(listToCons(
+					List.of(new LispSymbol(LispNames.TRACE_OFF_INTERNAL), quoteOf(cell.car()), quoteOf(key), defined)));
 		}
-		body.add(LispTrue.INSTANCE);
-		return listToCons(body);
+		forms.add(LispTrue.INSTANCE);
+		return makeProgn(forms);
 	}
 
-	/** The literal function name data of a trace argument: a symbol or (setf symbol). */
-	private static @Nullable LispVal traceFunctionName(LispVal arg) {
-		if (arg instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * Whether an argument of a {@code trace} or {@code untrace} call names no function:
+	 * it is no function name, or a special operator.
+	 * @param call the call
+	 * @return whether the expansion warns of one
+	 */
+	public static boolean tracesNoFunction(LispCons call) {
+		for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (tracedKey(cell.car()) == null) {
+				return true;
+			}
 		}
-		LispSymbol place = LambdaLists.setfFunctionPlaceName(arg);
-		if (place != null) {
-			return listToCons(List.of(new LispSymbol(LispNames.SETF), place));
-		}
-		return null;
+		return false;
 	}
 
-	/** The symbol the function namespace stores {@code name} under. */
-	private static LispVal functionStorageSymbol(LispVal name) {
-		if (name instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * The symbol the function namespace has an argument of {@code trace} under: the name
+	 * itself, or the writer of a {@code (setf name)} list. Null for a special operator
+	 * and for what is no function name.
+	 */
+	private static @Nullable LispSymbol tracedKey(LispVal name) {
+		if (name instanceof LispSymbol symbol) {
+			return PackageRegistry.ansiSpecialOperatorNames().contains(symbol.name()) ? null : symbol;
 		}
 		LispSymbol place = LambdaLists.setfFunctionPlaceName(name);
-		return new LispSymbol(place == null ? "" : setfFunctionName(place.name()));
+		return place == null ? null : new LispSymbol(setfFunctionName(place.name()));
 	}
 
-	/** The {@code %trace-one} call of one literal function name. */
-	private static LispVal traceOneForm(LispVal name) {
-		LispVal quotedName = quoteOf(name);
-		LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-		LispVal previousCall = listToCons(List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quotedName));
-		LispSymbol previousVar = new LispSymbol("%tr_prev");
-		LispVal symbolFunctionPlace = listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey));
-		// A traced name is untraced first: the saved definition is the one to wrap.
-		LispVal restorePrevious = makeProgn(List.of(
-				listToCons(List.of(new LispSymbol(LispNames.WARN),
-						new LispString("~S is already TRACE'd, untracing it first."), quotedName)),
-				listToCons(List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, previousVar)),
-				listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quotedName)), previousVar));
-		LispVal current = makeIf(listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quotedKey)),
-				listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quotedKey)), LispNil.INSTANCE);
-		LispVal original = makeIf(previousVar, restorePrevious, current);
-		LispVal wrapper = listToCons(
-				List.of(new LispSymbol(LispNames.TRACE_WRAPPER_INTERNAL), quotedName, new LispSymbol("%tr_orig")));
-		LispVal install = makeLet("%tr_w", wrapper,
-				makeProgn(List.of(
-						listToCons(
-								List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, new LispSymbol("%tr_w"))),
-						listToCons(List.of(new LispSymbol(LispNames.TRACE_REMEMBER_INTERNAL), quotedName, quotedKey,
-								new LispSymbol("%tr_orig"))),
-						quotedName)));
-		LispVal missing = listToCons(List.of(
-				new LispSymbol(LispNames.PROGN), makeIf(previousVar, LispNil.INSTANCE, listToCons(List
-					.of(new LispSymbol(LispNames.WARN), new LispString("~S is undefined, not tracing."), quotedName))),
-				LispNil.INSTANCE));
-		return makeLet("%tr_prev", previousCall,
-				makeLet("%tr_orig", original, makeIf(new LispSymbol("%tr_orig"), install, missing)));
+	/** The call that warns of an argument {@link #tracedKey} has no symbol for. */
+	private static LispVal refusedTrace(LispVal name) {
+		return listToCons(List.of(new LispSymbol(LispNames.TRACE_REFUSE_INTERNAL), quoteOf(name),
+				name instanceof LispSymbol ? LispTrue.INSTANCE : LispNil.INSTANCE));
+	}
+
+	private static LispVal fboundpOf(LispSymbol key) {
+		return listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quoteOf(key)));
 	}
 
 	/** {@code (head items...)} built from a Java list. */
@@ -18140,24 +18151,64 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Normalizes {@code (random limit state)} -- CL's optional random-state argument --
-	 * onto the 1-argument {@code random} the backends implement: a random-state carries
-	 * no generator here (.kb/random.md), so the state is evaluated for effect after the
-	 * limit (left to right, like any argument list) and dropped; the backend's own
-	 * entropy draws. uuid's {@code (random #xffffffffffff *uuid-random-state*)} is the
-	 * driving consumer.
-	 * @param cons the 2-argument random expression
+	 * Expands a {@code random} that draws from a random-state -- the one it is given, or
+	 * {@code *random-state*} -- onto {@code %random-in}. In a program without it (one
+	 * that can make no state, where {@code #'random} still takes two arguments) the state
+	 * is evaluated behind the limit and the backend's own generator draws.
+	 * @param cons the random expression
+	 * @param states whether the program has {@code %random-in}
 	 * @return the expanded expression
 	 */
-	public static LispVal expandRandomWithState(LispCons cons) {
+	public static LispVal expandRandomWithState(LispCons cons, boolean states) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 3) {
+		if (parts.size() != 3 && !(states && parts.size() == 2)) {
 			return programErrorForm(cons, LispNames.RANDOM + " expects 1 or 2 arguments, got " + (parts.size() - 1));
+		}
+		if (states) {
+			return mvCall(LispNames.RANDOM_IN_INTERNAL, parts.get(1),
+					parts.size() == 3 ? parts.get(2) : new LispSymbol(LispNames.RANDOM_STATE_VAR));
 		}
 		String prefix = "__rnd" + MV_COUNTER.getAndIncrement();
 		LispSymbol limit = new LispSymbol(prefix + "_l");
 		return makeLet(limit.name(), parts.get(1), makeProgn(List.of(parts.get(2), mvCall(LispNames.RANDOM, limit))));
 	}
+
+	/**
+	 * Expands {@code (%random-from limit seed)} for the interpreter and the JVM, whose
+	 * own generator takes no seed: L'Ecuyer's combination of two multiplicative
+	 * congruential generators (Communications of the ACM 31(6), 1988), whose products
+	 * stay below 2^63. The seed holds the first one's state in its low 32 bits and the
+	 * second one's above them; any integer is brought into their ranges. Steps are
+	 * combined until their range is 2^32 times the limit, two for a float, whose 53 bits
+	 * they hold.
+	 * @param cons the call
+	 * @return the expansion
+	 */
+	public static LispVal expandRandomFrom(LispCons cons) {
+		return new LispCons(RANDOM_FROM_SOURCE, cons.cdr());
+	}
+
+	private static final LispVal RANDOM_FROM_SOURCE = LispReader.readAllFromString("""
+			(lambda (%rf-limit %rf-seed)
+			  (if (if (floatp %rf-limit) (> %rf-limit 0.0) (if (integerp %rf-limit) (> %rf-limit 0) nil))
+			      nil
+			      (%random %rf-limit))
+			  (let* ((%rf-seed (or %rf-seed (%random 4611686018427387904)))
+			         (%rf-a (+ 1 (mod (- (logand %rf-seed 4294967295) 1) 2147483562)))
+			         (%rf-b (+ 1 (mod (- (ash %rf-seed -32) 1) 2147483398)))
+			         (%rf-reach (if (floatp %rf-limit) 2305843009213693952 (* %rf-limit 4294967296)))
+			         (%rf-range 1)
+			         (%rf-draw 0))
+			    (do () ((>= %rf-range %rf-reach))
+			      (setq %rf-a (mod (* 40014 %rf-a) 2147483563))
+			      (setq %rf-b (mod (* 40692 %rf-b) 2147483399))
+			      (setq %rf-draw (+ (* %rf-draw 2147483562) (mod (- %rf-a %rf-b) 2147483562)))
+			      (setq %rf-range (* %rf-range 2147483562)))
+			    (cons (if (floatp %rf-limit)
+			              (* %rf-limit (/ (ash %rf-draw -9) 9007199254740992.0))
+			              (mod %rf-draw %rf-limit))
+			          (+ %rf-a (ash %rf-b 32)))))
+			""", Features.INTERPRETER).get(0);
 
 	/**
 	 * Expands a lite always-constant operator ({@code file-position},
@@ -33431,6 +33482,13 @@ public final class LispMacroExpander {
 		return LispCons.rebuiltList(cons, out);
 	}
 
+	/** Whether a variable is a symbol macro of a place whose subforms can run code. */
+	private static boolean namesSymbolMacroPlace(List<LispVal> variables, java.util.Map<String, LispVal> macros) {
+		return variables.stream()
+			.anyMatch(variable -> variable instanceof LispSymbol
+					&& substituteSymbolMacros(variable, macros) instanceof LispCons);
+	}
+
 	private static LispVal substituteSymbolMacros(LispVal form, java.util.Map<String, LispVal> macros) {
 		if (macros.isEmpty()) {
 			return form;
@@ -33681,8 +33739,15 @@ public final class LispMacroExpander {
 				return listToCons(out);
 			}
 			case LispNames.MULTIPLE_VALUE_SETQ: {
-				// (multiple-value-setq (vars...) form): a var naming a symbol macro needs
-				// the setf semantics of the lowering; otherwise the vars are data.
+				// (multiple-value-setq (vars...) form): with a symbol macro among the
+				// variables a setf of their values (CLHS), which runs the subforms of
+				// the places before the form; otherwise the vars are data.
+				if (parts.size() == 3 && parts.get(1) instanceof LispCons vars && vars.isProperList()
+						&& namesSymbolMacroPlace(vars.toList(), macros)) {
+					LispVal setf = listToCons(List.of(new LispSymbol(LispNames.SETF),
+							new LispCons(new LispSymbol(LispNames.VALUES), vars), parts.get(2)));
+					return substituteSymbolMacros(listToCons(List.of(new LispSymbol(LispNames.VALUES), setf)), macros);
+				}
 				if (parts.size() >= 2 && parts.get(1) instanceof LispCons vars && vars.isProperList()
 						&& vars.toList()
 							.stream()
@@ -33692,8 +33757,16 @@ public final class LispMacroExpander {
 				return parts.size() < 2 ? form : substituteSymbolMacroTail(parts, 2, macros, parts.get(1));
 			}
 			case LispNames.PSETQ: {
-				// (psetq a 1 b 2): a target naming a symbol macro needs the setf
-				// semantics of the lowering; otherwise the targets are data.
+				// (psetq a 1 b 2): with a symbol macro among the targets a psetf (CLHS),
+				// which runs the subforms of each place before its value; otherwise the
+				// targets are data.
+				List<LispVal> targets = new java.util.ArrayList<>();
+				for (int i = 1; i < parts.size(); i += 2) {
+					targets.add(parts.get(i));
+				}
+				if (namesSymbolMacroPlace(targets, macros)) {
+					return substituteSymbolMacros(new LispCons(new LispSymbol(LispNames.PSETF), cons.cdr()), macros);
+				}
 				boolean macroTarget = false;
 				for (int i = 1; i < parts.size(); i += 2) {
 					if (parts.get(i) instanceof LispSymbol target && macros.containsKey(target.name())) {
@@ -58111,7 +58184,7 @@ public final class LispMacroExpander {
 					// A place that names a local function: the expansion's setf reaches
 					// it.
 					AssignedVariables.places(head.name(), parts).stream().anyMatch(this::isLocalPlace)
-							&& placeMacroExpansion(form, head.name()) instanceof LispVal expansion ? walk(expansion)
+							&& expandPlaceMacro(form, head.name()) instanceof LispVal expansion ? walk(expansion)
 									: null;
 				case LispNames.PLACE_INTERNAL -> storedPlace(form, parts);
 				// The body may store into a local place by the name it has here, so the
@@ -58141,14 +58214,6 @@ public final class LispMacroExpander {
 							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
-			};
-		}
-
-		private static @Nullable LispVal placeMacroExpansion(LispCons form, String operator) {
-			return switch (operator) {
-				case LispNames.PSETF -> expandPsetf(form);
-				case LispNames.SHIFTF -> expandShiftf(form);
-				default -> expandBuiltinMacro(form);
 			};
 		}
 
@@ -58905,6 +58970,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * {@link #spillEscapingMvProducers} for the interpreter, which expands a
+	 * {@code (setf (values ...))} and a {@code (shiftf (values ...))} where it runs them,
+	 * answering every value: only there does a name in a place say whether it is a
+	 * variable or a symbol macro.
+	 * @param form a function-body form in tail position
+	 * @return the rewritten form, or {@code form} itself when nothing changed
+	 */
+	public static LispVal spillEscapingMvProducersAsRun(LispVal form) {
+		return settleTail(form, TailMode.PUBLISH_AS_RUN, false).form();
+	}
+
+	/**
 	 * Settles the value of every {@code return}, {@code return-from} and {@code throw} a
 	 * form holds, wherever it sits, as a tail of the compile paths: the value leaves
 	 * through a block however deep the exit is (trivia's {@code match} returns from
@@ -59204,6 +59281,13 @@ public final class LispMacroExpander {
 		 * protected form: a syntactic producer in the tail publishes its secondary value;
 		 * nothing is cleared (the value-count register does that at run time).
 		 */
+		PUBLISH_AS_RUN,
+
+		/**
+		 * The compile paths' first walk over a {@code lambda} body, before the variables
+		 * are analyzed: as the interpreter's, a {@code setf} or {@code shiftf} of a
+		 * {@code values} place expanded.
+		 */
 		PUBLISH,
 
 		/**
@@ -59226,7 +59310,7 @@ public final class LispMacroExpander {
 		}
 
 		boolean clears() {
-			return this != PUBLISH;
+			return this == PUBLISH_AND_CLEAR || this == CLEAR;
 		}
 
 	}
@@ -59335,10 +59419,12 @@ public final class LispMacroExpander {
 			case LispNames.ERROR, LispNames.GO -> new SettledTail(form, true);
 			case LispNames.SETF -> {
 				LispVal values = setfAnsweringValues(cons, parts);
-				yield values == null ? singleCall(form, mode) : settleTail(values, mode, restartMode);
+				yield values == null ? singleCall(form, mode) : mode == TailMode.PUBLISH_AS_RUN
+						? new SettledTail(form, false) : settleTail(values, mode, restartMode);
 			}
 			case LispNames.SHIFTF -> parts.size() < 3 || !isValuesPlace(parts.get(1)) ? singleCall(form, mode)
-					: settleTail(SourceProvenance.inherit(cons, expandShiftf(cons)), mode, restartMode);
+					: mode == TailMode.PUBLISH_AS_RUN ? new SettledTail(form, false)
+							: settleTail(SourceProvenance.inherit(cons, expandShiftf(cons)), mode, restartMode);
 			// The fresh-string form answers its string; one that names a string to append
 			// to answers the body's values.
 			case LispNames.WITH_OUTPUT_TO_STRING -> parts.size() >= 2 && parts.get(1) instanceof LispCons spec
@@ -59356,17 +59442,17 @@ public final class LispMacroExpander {
 			// (UserMacroExpander.isPure).
 			case LispNames.COND ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCond(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 1);
+						: settleClauseTails(cons, parts, 1, mode);
 			case LispNames.CASE ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandCase(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 2);
+						: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.ECASE ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandEcase(cons)), mode, restartMode)
-						: settleClauseTails(cons, parts, 2);
+						: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.CCASE -> mode.clears()
 					? (restartMode ? settleCase(cons, parts, mode)
 							: settleTail(SourceProvenance.inherit(cons, expandCcase(cons)), mode, restartMode))
-					: settleClauseTails(cons, parts, 2);
+					: settleClauseTails(cons, parts, 2, mode);
 			case LispNames.AND ->
 				mode.clears() ? settleTail(SourceProvenance.inherit(cons, expandAnd(cons)), mode, restartMode)
 						: settleLast(cons, parts, 1, mode, restartMode);
@@ -59884,7 +59970,8 @@ public final class LispMacroExpander {
 	 * the last body form of every clause is a tail. A clause with no body forms is left
 	 * alone -- {@code (cond (test))} answers the test's PRIMARY value only in CL.
 	 */
-	private static SettledTail settleClauseTails(LispCons original, List<LispVal> parts, int firstClause) {
+	private static SettledTail settleClauseTails(LispCons original, List<LispVal> parts, int firstClause,
+			TailMode mode) {
 		List<LispVal> out = new java.util.ArrayList<>(parts);
 		boolean changed = false;
 		for (int i = firstClause; i < parts.size(); i++) {
@@ -59895,7 +59982,7 @@ public final class LispMacroExpander {
 			if (clauseParts.size() < 2) {
 				continue;
 			}
-			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, TailMode.PUBLISH, false);
+			SettledTail body = settleAt(clause, clauseParts, clauseParts.size() - 1, mode, false);
 			if (body.form() != clause) {
 				out.set(i, body.form());
 				changed = true;
@@ -61420,8 +61507,8 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandRotatef(LispCons cons, java.util.function.Predicate<String> reachable) {
 		List<LispVal> places = cons.toList().subList(1, cons.toList().size());
-		// Zero or one place: nothing to rotate (a single place is left unchanged in CL).
-		if (places.size() < 2) {
+		// A place alone takes its own value: nothing to see of a variable.
+		if (places.isEmpty() || places.size() == 1 && places.get(0) instanceof LispSymbol) {
 			return LispNil.INSTANCE;
 		}
 		PlaceTemps placeTemps = new PlaceTemps(cons, reachable, true);
@@ -66742,11 +66829,13 @@ public final class LispMacroExpander {
 		// its own #+ conditionals were resolved against.
 		boolean usesFeatures = mentioned.contains(LispNames.FEATURES_VAR);
 		// *gensym-counter* and *random-state*: bound on the interpreter so a reference is
-		// not unbound (Environment.createGlobal). The interpreter never reads them --
-		// gensym counts on a private counter and random draws from the in-program
-		// generator (.kb/random.md) -- so their values are the initial ones. The compile
-		// paths seed the same initial values with defvar: a reference answers what the
-		// interpreter answers, and a setq works on both.
+		// not unbound (Environment.createGlobal). The interpreter never reads the first
+		// --
+		// gensym counts on a private counter -- so its value is the initial one; random
+		// draws from the second (.kb/random.md). The compile paths seed the same initial
+		// values with defvar: a reference answers what the interpreter answers, and a
+		// setq
+		// works on both.
 		boolean usesGensymCounter = mentioned.contains(LispNames.GENSYM_COUNTER_VAR);
 		boolean usesMacroexpandHook = mentioned.contains(LispNames.MACROEXPAND_HOOK_VAR);
 		boolean usesRandomState = mentioned.contains(LispNames.RANDOM_STATE_VAR);
@@ -66840,7 +66929,7 @@ public final class LispMacroExpander {
 		}
 		if (usesRandomState) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.RANDOM_STATE_VAR),
-					objNew(LispLayout.RANDOM_STATE_TAG, List.of()))));
+					objNew(LispLayout.RANDOM_STATE_TAG, List.of(LispNil.INSTANCE)))));
 		}
 		if (usesJavaWarnVar) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR),

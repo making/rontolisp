@@ -39,7 +39,7 @@ public final class RawBlame {
 		int box = WasmValuesOnce.box(entries.get(boxer - imported), types);
 		Constructor<?> c = WasmRawIntegers.class.getDeclaredConstructors()[0];
 		c.setAccessible(true);
-		Object pass = c.newInstance(sections, types, entries, boxer, box, new WasmCodeModel.Body[0]);
+		Object pass = c.newInstance(sections, types, entries, boxer, box, null, new BitSet());
 		System.out.println("pin " + call(pass, "pin"));
 		call(pass, "choose");
 		BitSet integers = (BitSet) get(pass, "integers"), raw = (BitSet) get(pass, "raw"), pinned = (BitSet) get(pass, "pinned"), unknown = (BitSet) get(pass, "unknown");

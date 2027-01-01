@@ -21,3 +21,7 @@ work is a Lisp-source addition to
 Datagram `send`/`receive` are `async func`s, so their call sites need
 `rontolisp:await` promotion in `codegen/wasm/WasmSocketsRewrite`, like
 `tcp-connect` / `tcp-accept`. wasmtime gates UDP with `-S udp=y`.
+
+`usocket:socket-server :protocol :datagram` (`usocket-server.lisp`) signals until then, as
+`socket-connect` does. A datagram server is what `:timeout` and `:max-buffer-size` are
+for, both accepted and ignored by a stream server.

@@ -5,9 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.AsdfExports;
@@ -17,6 +20,7 @@ import am.ik.rontolisp.LispArray;
 import am.ik.rontolisp.LispCircularLiteral;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInstance;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
@@ -131,6 +135,10 @@ public final class EvalReferences {
 	 * says nothing.
 	 */
 	private static final Set<String> COMPILING_OPERATORS = Set.of(LispNames.COMPILE, LispNames.COERCE);
+
+	/** The operators of the places that store through places inside them. */
+	private static final Set<String> INNER_PLACES = Set.of(LispNames.GETF, LispNames.LDB, LispNames.MASK_FIELD,
+			LispNames.VALUES);
 
 	/** The heads of the type specifiers a function can be of. */
 	private static final Set<String> FUNCTION_TYPES = Set.of(LispNames.FUNCTION, "COMPILED-FUNCTION", LispNames.AND,
@@ -298,6 +306,15 @@ public final class EvalReferences {
 	 * @return the program, itself when it evaluates no form or needs no reference
 	 */
 	public static List<LispVal> process(List<LispVal> program, UserMacroRows macros, Set<String> libraryFunctions) {
+		PlaceDefinitions places = PlaceDefinitions.of(program);
+		if (!places.isEmpty()) {
+			return process(places.others(), macros, places, libraryFunctions);
+		}
+		return process(program, macros, places, libraryFunctions);
+	}
+
+	private static List<LispVal> process(List<LispVal> program, UserMacroRows macros, PlaceDefinitions places,
+			Set<String> libraryFunctions) {
 		Scan library = new Scan(true);
 		Scan user = new Scan(false);
 		List<LispVal> userForms = new ArrayList<>();
@@ -316,7 +333,8 @@ public final class EvalReferences {
 		Set<String> spelled = new TreeSet<>(user.spelled);
 		spelled.addAll(library.spelled);
 		List<LispVal> macroRows = new ArrayList<>();
-		Map<String, EvalMacroRows.UserRow> macroRowNames = macroRows(macros, readForms, userForms, user, macroRows);
+		Map<String, EvalMacroRows.UserRow> macroRowNames = macroRows(macros, places, readForms, userForms, user,
+				macroRows);
 		Set<String> rowOperators = new TreeSet<>(readForms ? EvalMacroRows.operators() : spelled);
 		rowOperators.addAll(user.spelled);
 		if (user.symbols.contains(LispNames.DEFUN) || library.symbols.contains(LispNames.DEFUN)) {
@@ -332,10 +350,14 @@ public final class EvalReferences {
 		if (restarts) {
 			stores.addAll(user.corrections);
 		}
-		if (stores.expand(user.symbolMacros, user.definesAnySymbolMacro,
-				name -> user.definedMacros.contains(name) || macroRowNames.containsKey(dispatchName(name)))) {
+		Predicate<String> macro = name -> user.definedMacros.contains(name)
+				|| macroRowNames.containsKey(dispatchName(name));
+		if (stores.expand(user.symbolMacros, user.definesAnySymbolMacro, macro)) {
 			// A setq of a symbol macro is a setf of what it stands for.
 			rowOperators.add(LispNames.SETF);
+			if (rowOperators.contains(LispNames.MULTIPLE_VALUE_SETQ)) {
+				stores.operators().add(LispNames.VALUES);
+			}
 		}
 		if (readForms || stores.anywhere() && user.symbols.contains(LispNames.VALUES)) {
 			stores.operators().add(LispNames.VALUES);
@@ -343,10 +365,16 @@ public final class EvalReferences {
 		// A place a symbol macro expands may hold arguments of its own: _eval resolves it
 		// through the ordered store, which then sees them.
 		boolean symbolMacros = rowOperators.contains(LispNames.SYMBOL_MACROLET)
-				|| rowOperators.contains(LispNames.DEFINE_SYMBOL_MACRO);
+				|| rowOperators.contains(LispNames.DEFINE_SYMBOL_MACRO)
+				|| user.places.stream().anyMatch(PlaceDefinitions::ofSymbolMacro);
 		boolean declaredPlaces = readForms || stores.operators().contains(LispNames.THE)
 				|| stores.anywhere() && user.symbols.contains(LispNames.THE);
+		boolean innerPlaces = readForms
+				|| stores.inner(name -> user.symbolMacros.containsKey(name) || user.definesAnySymbolMacro, macro)
+				|| stores.anywhere() && INNER_PLACES.stream().anyMatch(user.symbols::contains) && (symbolMacros
+						|| declaredPlaces || !macroRowNames.isEmpty() || !user.definedMacros.isEmpty());
 		removeWritten(program, stores.operators(), user.definesSetf || library.definesSetf);
+		List<LispCons> definedPlaces = Stream.concat(user.places.stream(), library.places.stream()).toList();
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
 				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
 				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
@@ -354,7 +382,11 @@ public final class EvalReferences {
 				readForms || user.ordersStores || symbolMacros, declaredPlaces, writesMacroFunctions(program), restarts,
 				stores.operators(), readForms || stores.anywhere(), readForms || user.definesSetf,
 				readForms || user.namesFunctions, readForms || user.localSetf,
-				readForms || LispMacroExpander.indexesStringInput(program), savesObjects(spelledByUser, program));
+				readForms || LispMacroExpander.indexesStringInput(program), savesObjects(spelledByUser, program),
+				definedPlaces, innerPlaces,
+				readForms || user.symbols.contains(LispNames.GET_SETF_EXPANSION)
+						|| spelledByUser.holds(LispNames.GET_SETF_EXPANSION)
+						|| SymbolCensus.of(List.copyOf(definedPlaces)).holds(LispNames.GET_SETF_EXPANSION));
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
 		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
@@ -413,7 +445,7 @@ public final class EvalReferences {
 			out.add(form(LispNames.QUOTE, list(names)));
 		}
 		out.addAll(rows.forms());
-		out.addAll(program);
+		out.addAll(places.isEmpty() ? program : places.program());
 		out.addAll(macroRows);
 		if (rows.macroDispatch() != null) {
 			out.add(macros.trailing(rows.macroDispatch()));
@@ -429,21 +461,39 @@ public final class EvalReferences {
 	 * @return the definitions, none where the program runs no form
 	 */
 	public static List<LispVal> macroRows(List<LispVal> program, UserMacroRows macros) {
+		return macros.names().isEmpty() ? List.of() : macroRows(program, macros, PlaceDefinitions.of(program));
+	}
+
+	/**
+	 * Puts what hands a definition of a place to the compiled {@code eval} where the mark
+	 * of it stands ({@link LispNames#PLACE_DEFINITION}), when a form the program
+	 * evaluates can name the place, and takes every other mark out.
+	 * @param program the program as user-macro expansion answered it
+	 * @param macros the macros and the places the expansion consumed
+	 * @return the program without marks, itself when it holds none
+	 */
+	public static List<LispVal> placed(List<LispVal> program, UserMacroRows macros) {
+		PlaceDefinitions places = PlaceDefinitions.marked(program, macros);
+		if (!places.isEmpty()) {
+			macroRows(program, macros, places);
+		}
+		return places.program();
+	}
+
+	private static List<LispVal> macroRows(List<LispVal> program, UserMacroRows macros, PlaceDefinitions places) {
 		List<LispVal> rows = new ArrayList<>();
-		if (!macros.names().isEmpty()) {
-			Scan library = new Scan(true);
-			Scan user = new Scan(false);
-			List<LispVal> userForms = new ArrayList<>();
-			scan(program, user, library, userForms);
-			SymbolCensus spelledByUser = SymbolCensus.of(userForms);
-			Set<String> stringNamed = stringNamed(user, spelledByUser);
-			if (stringNamed.contains(LispNames.EVAL)) {
-				user.evaluates = true;
-			}
-			boolean readForms = readForms(user, spelledByUser, program);
-			if (readForms || runsForms(user, library) || !stringNamed.isEmpty()) {
-				macroRows(macros, readForms, userForms, user, rows);
-			}
+		Scan library = new Scan(true);
+		Scan user = new Scan(false);
+		List<LispVal> userForms = new ArrayList<>();
+		scan(places.others(), user, library, userForms);
+		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
+		Set<String> stringNamed = stringNamed(user, spelledByUser);
+		if (stringNamed.contains(LispNames.EVAL)) {
+			user.evaluates = true;
+		}
+		boolean readForms = readForms(user, spelledByUser, program);
+		if (readForms || runsForms(user, library) || !stringNamed.isEmpty()) {
+			macroRows(macros, places, readForms, userForms, user, rows);
 		}
 		return rows;
 	}
@@ -700,32 +750,39 @@ public final class EvalReferences {
 	/**
 	 * Selects the macros of the program a form its {@code eval} runs can name -- every
 	 * one of the program's own when the forms are read at run time, else those a quoted
-	 * form spells, and those the rows of those spell -- and makes their rows.
+	 * form spells, and those the rows of those spell -- and makes their rows. The
+	 * definitions of places are kept by the same rule.
 	 * @param userForms the forms {@code user} walked
 	 * @param rowDefinitions receives the definitions
 	 * @return the dispatch names of the macros by name, and what their rows spell is
 	 * added to {@code user}
 	 */
-	private static Map<String, EvalMacroRows.UserRow> macroRows(UserMacroRows macros, boolean readForms,
-			List<LispVal> userForms, Scan user, List<LispVal> rowDefinitions) {
+	private static Map<String, EvalMacroRows.UserRow> macroRows(UserMacroRows macros, PlaceDefinitions places,
+			boolean readForms, List<LispVal> userForms, Scan user, List<LispVal> rowDefinitions) {
 		Map<String, EvalMacroRows.UserRow> byName = new LinkedHashMap<>();
-		if (macros.names().isEmpty()) {
+		if (macros.names().isEmpty() && places.isEmpty()) {
 			return byName;
 		}
 		Set<String> candidates = new TreeSet<>(macros.names());
 		Set<String> wanted = quotedNames(userForms);
 		if (readForms) {
 			wanted.addAll(macros.programNames());
+			wanted.addAll(places.programNames());
 		}
+		Predicate<String> named = name -> wanted.contains(name) || user.symbols.contains(unqualified(name))
+				|| user.held.contains(member(name));
 		boolean grew = true;
 		while (grew) {
 			grew = false;
+			for (LispVal form : places.keep(named)) {
+				user.place(form);
+				grew = true;
+			}
 			for (String name : candidates) {
 				if (byName.containsKey(dispatchName(name))) {
 					continue;
 				}
-				if (!wanted.contains(name) && !user.symbols.contains(unqualified(name))
-						&& !user.held.contains(member(name))) {
+				if (!named.test(name)) {
 					continue;
 				}
 				String rowName = MintedName.MACRO_ROW.of(name);
@@ -743,6 +800,139 @@ public final class EvalReferences {
 	}
 
 	/**
+	 * The definitions of places among a program's top-level forms, a global symbol
+	 * macro's and a setf expander's, each kept where a form the program evaluates can
+	 * name it: the calls that hand them to the compiled {@code eval}, or the marks the
+	 * walk left where they stood ({@link #placed}).
+	 */
+	private static final class PlaceDefinitions {
+
+		/**
+		 * One definition.
+		 *
+		 * @param name what it defines
+		 * @param ofSystem whether it is a spliced system's, which a form read at run time
+		 * does not name
+		 * @param handed answers the forms that hand it to {@code eval}, its call last
+		 */
+		private record Definition(String name, boolean ofSystem, Supplier<List<LispVal>> handed) {
+		}
+
+		private final List<LispVal> program;
+
+		private final Map<LispVal, Definition> definitions = new java.util.IdentityHashMap<>();
+
+		/** What the program has in the place of a form that holds one. */
+		private final Map<LispVal, List<LispVal>> kept = new java.util.IdentityHashMap<>();
+
+		private PlaceDefinitions(List<LispVal> program) {
+			this.program = program;
+		}
+
+		/** The calls a program holds. */
+		static PlaceDefinitions of(List<LispVal> program) {
+			PlaceDefinitions places = new PlaceDefinitions(program);
+			int systems = 0;
+			for (LispVal form : program) {
+				switch (operator(form)) {
+					case LispNames.BEGIN_SYSTEM -> systems++;
+					case LispNames.END_SYSTEM -> systems--;
+					case LispNames.EVAL_DEFINE_SYMBOL_MACRO, LispNames.EVAL_DEFINE_SETF_EXPANDER -> places.definitions
+						.put(form, new Definition(name((LispCons) form), systems > 0, () -> List.of(form)));
+					default -> {
+					}
+				}
+			}
+			return places;
+		}
+
+		/** The marks a program holds. */
+		static PlaceDefinitions marked(List<LispVal> program, UserMacroRows macros) {
+			PlaceDefinitions places = new PlaceDefinitions(program);
+			List<UserMacroRows.Place> held = macros.places();
+			if (!held.isEmpty()) {
+				for (LispVal form : program) {
+					if (LispNames.PLACE_DEFINITION.equals(operator(form))) {
+						int number = (int) ((LispInteger) ((LispCons) ((LispCons) form).cdr()).car()).value();
+						places.definitions.put(form, new Definition(held.get(number).name(),
+								held.get(number).ofSystem(), () -> macros.place(number)));
+					}
+				}
+			}
+			return places;
+		}
+
+		private static String operator(LispVal form) {
+			return form instanceof LispCons cons && cons.car() instanceof LispSymbol head ? head.unqualifiedName() : "";
+		}
+
+		boolean isEmpty() {
+			return this.definitions.isEmpty();
+		}
+
+		/** The program's forms that are none of them. */
+		List<LispVal> others() {
+			return isEmpty() ? this.program
+					: this.program.stream().filter(form -> !this.definitions.containsKey(form)).toList();
+		}
+
+		/** The program with those kept. */
+		List<LispVal> program() {
+			if (isEmpty()) {
+				return this.program;
+			}
+			List<LispVal> forms = new ArrayList<>();
+			for (LispVal form : this.program) {
+				if (this.definitions.containsKey(form)) {
+					forms.addAll(this.kept.getOrDefault(form, List.of()));
+				}
+				else {
+					forms.add(form);
+				}
+			}
+			return forms;
+		}
+
+		/** What the program's own define. */
+		Set<String> programNames() {
+			Set<String> names = new TreeSet<>();
+			this.definitions.values().forEach(definition -> {
+				if (!definition.ofSystem()) {
+					names.add(definition.name());
+				}
+			});
+			return names;
+		}
+
+		/** The symbol macro, or the accessor, a call defines. */
+		static String name(LispCons call) {
+			return ((LispSymbol) Objects.requireNonNull(Scan.quoted(((LispCons) call.cdr()).car()))).name();
+		}
+
+		/** Whether a form is the call of a symbol macro's. */
+		static boolean ofSymbolMacro(LispVal form) {
+			return LispNames.EVAL_DEFINE_SYMBOL_MACRO.equals(operator(form));
+		}
+
+		/**
+		 * Keeps those of the names, and answers the forms of the ones not kept before.
+		 */
+		List<LispVal> keep(Predicate<String> named) {
+			List<LispVal> added = new ArrayList<>();
+			for (LispVal form : this.program) {
+				Definition definition = this.definitions.get(form);
+				if (definition != null && !this.kept.containsKey(form) && named.test(definition.name())) {
+					List<LispVal> handed = definition.handed().get();
+					this.kept.put(form, handed);
+					added.addAll(handed);
+				}
+			}
+			return added;
+		}
+
+	}
+
+	/**
 	 * The symbols quoted data spells, each as the package its form stands in reads it.
 	 */
 	private static Set<String> quotedNames(List<LispVal> forms) {
@@ -753,6 +943,7 @@ public final class EvalReferences {
 			Scan scan = new Scan(false);
 			scan.code(form);
 			scan.symbols.forEach(symbol -> names.add(packages.readSpelling(symbol)));
+			scan.variables.forEach(symbol -> names.add(packages.readSpelling(symbol)));
 		}
 		return names;
 	}
@@ -814,6 +1005,18 @@ public final class EvalReferences {
 
 		/** Every symbol quoted data spells a call with ({@link #datum}). */
 		final Set<String> symbols = new TreeSet<>();
+
+		/**
+		 * The other symbols of the forms evaluated where they stand, a variable each or
+		 * the word of a clause: what can name a symbol macro.
+		 */
+		final Set<String> variables = new TreeSet<>();
+
+		/**
+		 * The calls that hand {@code eval} a definition of a place, one below the top
+		 * level too.
+		 */
+		final List<LispCons> places = new ArrayList<>();
 
 		/**
 		 * The walks ({@link EvalMacroRows#loopWordWalk}) the symbols quoted alone name.
@@ -1053,6 +1256,9 @@ public final class EvalReferences {
 					&& definition.cdr() instanceof LispCons rest) {
 				String name = standardName(definer);
 				definedSpecial(name, rest);
+				if (LispNames.EVAL_DEFINE_SETF_EXPANDER.equals(definer.unqualifiedName())) {
+					this.places.add(definition);
+				}
 				if (LispNames.DEFUN.equals(name) && rest.car() instanceof LispSymbol function) {
 					this.definedFunctions.add(function.name());
 				}
@@ -1118,6 +1324,23 @@ public final class EvalReferences {
 				}
 				cursor = cons.cdr();
 			}
+		}
+
+		/**
+		 * Counts a form that hands {@code eval} a definition of a place: the expansion of
+		 * a symbol macro as the form it is where the macro stands, a setf expander's
+		 * function as the program's code.
+		 */
+		void place(LispVal form) {
+			if (!PlaceDefinitions.ofSymbolMacro(form)) {
+				code(form);
+				return;
+			}
+			LispCons call = (LispCons) form;
+			this.places.add(call);
+			LispVal expansion = Objects.requireNonNull(quoted(((LispCons) ((LispCons) call.cdr()).cdr()).car()));
+			this.symbolMacros.computeIfAbsent(PlaceDefinitions.name(call), name -> new ArrayList<>()).add(expansion);
+			datum(expansion, false);
 		}
 
 		/** Counts the variable a {@code defvar} or a {@code defparameter} defines. */
@@ -1593,6 +1816,9 @@ public final class EvalReferences {
 				else if (LispNames.IGNORED_VALUES.equals(symbol.name())) {
 					// It stands in a lambda list, and selects the row of the call around.
 					named(symbol);
+				}
+				else {
+					this.variables.add(symbol.name());
 				}
 				if (LispNames.EVAL_WHEN.equals(standardName(symbol)) && cursor instanceof LispCons situations) {
 					// (compile load eval) is a list of situations, no call of compile.

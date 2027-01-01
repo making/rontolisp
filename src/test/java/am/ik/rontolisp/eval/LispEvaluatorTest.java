@@ -9112,6 +9112,20 @@ class LispEvaluatorTest {
 				(define-symbol-macro *sm-next* (incf *sm-n*))
 				(list *sm-next* *sm-next* *sm-n*)
 				""").print()).isEqualTo("(1 2 2)");
+		// What modifies it runs the subforms of the expansion once, alone, inside another
+		// place and among others.
+		assertThat(evalMulti("""
+				(defvar *sm-l* (list 1 (list :a 1)))
+				(defvar *sm-runs* 0)
+				(defun sm-once (x) (setq *sm-runs* (+ *sm-runs* 1)) x)
+				(define-symbol-macro *sm-head* (car (sm-once *sm-l*)))
+				(define-symbol-macro *sm-plist* (cadr (sm-once *sm-l*)))
+				(defun sm-runs () (prog1 *sm-runs* (setq *sm-runs* 0)))
+				(list (progn (incf *sm-head*) (sm-runs)) (progn (pop *sm-plist*) (sm-runs))
+				      (progn (pushnew :b *sm-plist*) (sm-runs)) (progn (setf (getf *sm-plist* :b) 2) (sm-runs))
+				      (progn (remf (the list *sm-plist*) :c) (sm-runs)) (progn (rotatef *sm-head* *sm-plist*) (sm-runs))
+				      (progn (shiftf *sm-plist* 5) (sm-runs)) (progn (psetf *sm-head* 6) (sm-runs)) *sm-l*)
+				""").print()).isEqualTo("(1 1 1 1 1 2 1 1 (6 5))");
 		// A definition inside a function body still registers globally (the interpreter
 		// has no compile-time top-level notion), and a computed name is an error.
 		assertThatThrownBy(() -> evalMulti("(define-symbol-macro (foo) 1)"))
@@ -13473,26 +13487,6 @@ class LispEvaluatorTest {
 	}
 
 	@SocketTest
-	void usocketEchoOverLoopback() {
-		// The Postmodern (cl-postgres) shape: socket-connect with :element-type,
-		// socket-stream, stream I/O, socket-close. Same single-threaded loopback
-		// choreography as the tcp tests.
-		String program = """
-				(let* ((listener (usocket:socket-listen "127.0.0.1" usocket:*auto-port*))
-				       (port (usocket:get-local-port listener))
-				       (client (usocket:socket-connect "127.0.0.1" port :element-type '(unsigned-byte 8))))
-				  (write-line "hello" (usocket:socket-stream client))
-				  (let* ((server (usocket:socket-accept listener))
-				         (line (read-line (usocket:socket-stream server))))
-				    (usocket:socket-close server)
-				    (usocket:socket-close client)
-				    (usocket:socket-close listener)
-				    line))
-				""";
-		assertThat(eval(program)).isEqualTo(new LispString("hello"));
-	}
-
-	@SocketTest
 	void usocketAddressAccessors() {
 		// The wildcard listener only listens: a connection to 127.0.0.1:P would go to
 		// another test's 127.0.0.1:P listener before this one (.kb/tcp-sockets.md,
@@ -13522,6 +13516,19 @@ class LispEvaluatorTest {
 		// The program's FIRST usocket reference is a variable read, not a function
 		// call: the evalSymbolRef lazy-load hook must fire.
 		assertThat(eval("usocket:*wildcard-host*")).isEqualTo(new LispString("0.0.0.0"));
+		// A LET around a handler the program calls itself binds what the server would:
+		// the two are special before anything has loaded their defvars.
+		assertThat(evalMulti("""
+				(defun peer () (list usocket:*remote-host* usocket:*remote-port*))
+				(let ((usocket:*remote-host* #(127 0 0 1)) (usocket:*remote-port* 7)) (peer))
+				""").print()).isEqualTo("(#(127 0 0 1) 7)");
+		// The system loaded by name is the library: a name the system does not define
+		// (the name service's) evaluates no second copy over the program's stores.
+		assertThat(evalMulti("""
+				(asdf:load-system "usocket")
+				(setq usocket:*wildcard-host* "127.0.0.1")
+				(list (usocket:get-host-by-name "127.0.0.1") usocket:*wildcard-host*)
+				""").print()).isEqualTo("(#(127 0 0 1) \"127.0.0.1\")");
 	}
 
 	@Test
@@ -13579,11 +13586,9 @@ class LispEvaluatorTest {
 
 	@SocketTest
 	void usocketWithMacrosEchoOverLoopback() {
-		// with-socket-listener + with-client-socket + with-connected-socket compose;
-		// each closes its handle on normal exit (lite: no unwind-protect, so a body
-		// error would leak -- documented).
+		// with-socket-listener + with-client-socket + with-connected-socket compose.
 		String program = """
-				(usocket:with-socket-listener (listener "127.0.0.1" 0)
+				(usocket:with-socket-listener (listener "127.0.0.1" usocket:*auto-port*)
 				  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener)
 				                               :element-type '(unsigned-byte 8))
 				    (write-line "ping" stream)
@@ -14849,11 +14854,20 @@ class LispEvaluatorTest {
 				         (line (read-line client)))
 				    (write-line line client)
 				    (close client)
-				    (close listener)
-				    line))
+				    ;; destroy-thread ends the wait for the handshake of a silent peer
+				    (let* ((peer (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port listener)))
+				           (waits (let ((accepted (rontolisp:tcp-accept listener)))
+				                    (rontolisp:make-thread
+				                     (lambda ()
+				                       (handler-case (read-line accepted)
+				                         (error (c) (princ-to-string c))))))))
+				      (rontolisp:destroy-thread waits)
+				      (close listener)
+				      (list line (rontolisp:join-thread waits) (read-line peer nil :eof)))))
 				""".formatted(am.ik.rontolisp.TlsTestSupport.keyStore(), am.ik.rontolisp.TlsTestSupport.STORE_PASSWORD,
 				am.ik.rontolisp.TlsTestSupport.reportPortForm(portFile, "listener"));
-		assertThat(eval(program)).isEqualTo(new LispString("hello over server tls"));
+		assertThat(eval(program).print())
+			.isEqualTo("(\"hello over server tls\" \"read-line: Closed by interrupt\" :EOF)");
 		client.join();
 	}
 
@@ -22500,9 +22514,8 @@ class LispEvaluatorTest {
 	void userHomedirPathnameIsADirectoryPathname() {
 		assertThat(evalMulti("""
 				(let ((h (user-homedir-pathname)))
-				  (or (null h)
-				      (and (pathnamep h)
-				           (char= (char (namestring h) (1- (length (namestring h)))) #\\/))))
+				  (and (pathnamep h)
+				       (char= (char (namestring h) (1- (length (namestring h)))) #\\/)))
 				""")).isEqualTo(LispTrue.INSTANCE);
 	}
 

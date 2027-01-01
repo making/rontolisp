@@ -1903,7 +1903,7 @@ final class JvmEvalRuntimeBuilder {
 		storeSymbolBinding(a, PLACE, ENV, VALUE, TMP, false);
 		storeSymbolBinding(a, PLACE, ENV, VALUE, TMP, true);
 		// A global symbol macro: what no variable holds.
-		if (carries(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO)) {
+		if (carries(LispNames.EVAL_DEFINE_SYMBOL_MACRO)) {
 			MethodCode.Label noMacro = a.newLabel();
 			globalSymbolMacro(a, PLACE, TMP, noMacro);
 			cdr(a, TMP);
@@ -2390,7 +2390,7 @@ final class JvmEvalRuntimeBuilder {
 		a.areturn();
 		a.labelBinding(unbound);
 		// A global symbol macro: what no variable holds.
-		if (carries(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO)) {
+		if (carries(LispNames.EVAL_DEFINE_SYMBOL_MACRO)) {
 			MethodCode.Label noMacro = a.newLabel();
 			globalSymbolMacro(a, VAL, TMP, noMacro);
 			cdr(a, TMP);

@@ -5105,6 +5105,93 @@ cases:
       :late2 :k2
       10
       :redefined :redefined (1)
+  - name: an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars
+    # The interpreter keeps one function cell per var where the program lowers as it
+    # runs, so whatever replaces a root -- a defn or def below, an eval'd one, an
+    # alter-var-root of a var the program computes, a with-redefs -- reaches the callers
+    # above it, and what an eval or a resolve lowers reads the definition the run
+    # reached, not the last one in the file. A root that is no function is called like
+    # one, a function captured before keeps its own code and recur, a record's own
+    # method is no root, a macro body alters and rebinds as it expands, a dispatch
+    # function calls a class-calling function through its var too, and a multimethod holds
+    # the dispatch function it was given. A compiled program links its calls. Every line is
+    # the oracle's (clj 1.12.6, 2027-01-01).
+    skip:
+      jvm: a compiled class calls its functions as linked, so a call above a redefinition keeps the older one
+      wasm: a wasm module carries no lowering, so the verbs refuse at run time
+      wasm_component: a wasm module carries no lowering, so the verbs refuse at run time
+    source: |
+      (ns ip-roots)
+      (defn ip-named [s] (resolve (symbol "ip-roots" s)))
+      (defn ip-f [x] [:f x])
+      (defn ip-g [x] (ip-f x))
+      (def ip-old ip-f)
+      (println (eval '(ip-g 1)) (eval '(map ip-f [1])) ((ip-named "ip-f") 1))
+      (defn ip-f [x] [:f2 x])
+      (println (ip-g 1) (ip-old 1) (eval '(map ip-f [1])) ((ip-named "ip-f") 1))
+      (alter-var-root (ip-named "ip-f") (fn [f] (fn [x] [:altered (f x)])))
+      (println (ip-g 1) (ip-f 2) (map ip-f [3]) (ip-old 1))
+      (println (let [ip-f 5] (with-redefs [ip-roots/ip-f {5 :five}] [(ip-g ip-f) (ip-g 6) ip-roots/ip-f])) (ip-g 1))
+      (println (with-redefs-fn {(ip-named "ip-f") :k} #(ip-g {:k 1})) (fn? ip-f))
+      (eval '(defn ip-f [x] [:evald x]))
+      (println (ip-g 1) ((ip-named "ip-f") 2))
+      (def ip-f {1 :one})
+      (def ip-mid ip-f)
+      (println (ip-g 1) (eval '(ip-f 1)) ((ip-named "ip-f") 2) ip-f)
+      (alter-var-root (ip-named "ip-f") assoc 2 :two)
+      (println (ip-g 2) (eval 'ip-f))
+      (defn ip-f [x] [:back x])
+      (println (ip-g 1) (eval '(ip-f 1)) (fn? (eval 'ip-f)))
+      (def ip-calls (atom 0))
+      (defn ip-fib [n] (swap! ip-calls inc) (if (< n 2) n (+ (ip-fib (- n 1)) (ip-fib (- n 2)))))
+      (def ip-fib (memoize ip-fib))
+      (println (ip-fib 25) @ip-calls)
+      (defn ip-loop [n acc] (if (zero? n) acc (recur (dec n) (conj acc n))))
+      (def ip-loop0 ip-loop)
+      (alter-var-root (ip-named "ip-loop") (fn [f] (fn [n acc] [:looped (f n acc)])))
+      (println (ip-loop 2 []) (ip-loop0 2 []))
+      (defprotocol IpP (ip-m [x]))
+      (defrecord IpR [a] IpP (ip-m [_] [:r a]))
+      (extend-type Long IpP (ip-m [x] [:long x]))
+      (defn ip-call-m [x] (ip-m x))
+      (alter-var-root (ip-named "ip-m") (fn [f] (fn [x] [:m (f x)])))
+      (println (ip-call-m 1) (map ip-m [2]) (.ip-m (->IpR 3)))
+      (defn ip-e [x] [:e x])
+      (def ip-e0 ip-e)
+      (defmacro ip-at-expansion []
+        (alter-var-root (ip-named "ip-e") (constantly (fn [x] [:expanding x])))
+        (with-redefs [ip-old (fn [x] [:redefined x])] `'~[(ip-old 1) (ip-e 2) (ip-e0 2) (ip-mid 1)]))
+      (println (ip-at-expansion) (ip-old 1))
+      (add-watch #'ip-g :w (fn [_ v o n] (println v (o 1) (n 1))))
+      (alter-var-root (ip-named "ip-g") (fn [f] (fn [x] [:g (f x)])))
+      (println (try (with-redefs [ip-f (fn [_] (throw (ex-info "stop" {})))] (ip-g 1)) (catch Exception e (ex-message e))) (ip-g 1))
+      (defn ip-kind [x] (class x))
+      (defmulti ip-held ip-kind)
+      (defmethod ip-held String [x] [:held x])
+      (defmulti ip-desc (fn [x] (ip-kind x)))
+      (defmethod ip-desc String [x] [:string x])
+      (defmethod ip-desc nil [x] [:nil x])
+      (defmethod ip-desc :other [x] [:other x])
+      (print (ip-desc "a") (ip-desc nil) "")
+      (alter-var-root (ip-named "ip-kind") (fn [f] (fn [x] (if (= x "a") :other (f x)))))
+      (println (ip-desc "a") (ip-desc "b") (ip-desc nil) (ip-held "a"))
+    expected: |
+      [:f 1] ([:f 1]) [:f 1]
+      [:f2 1] [:f 1] ([:f2 1]) [:f2 1]
+      [:altered [:f2 1]] [:altered [:f2 2]] ([:altered [:f2 3]]) [:f 1]
+      [:five nil {5 :five}] [:altered [:f2 1]]
+      1 true
+      [:evald 1] [:evald 2]
+      :one :one nil {1 :one}
+      :two {1 :one, 2 :two}
+      [:back 1] [:back 1] true
+      75025 26
+      [:looped [2 1]] [2 1]
+      [:m [:long 1]] ([:m [:long 2]]) [:r 3]
+      [[:redefined 1] [:expanding 2] [:e 2] :one] [:f 1]
+      #'ip-roots/ip-g [:back 1] [:g [:back 1]]
+      stop [:g [:back 1]]
+      [:string a] [:nil nil] [:other a] [:string b] [:nil nil] [:held a]
   - name: macro-env-and-form-ns-resolve-and-a-require-that-runs-later
     # A macro body's &form is the call and &env the call's locals (nil without one, so
     # instaparse's defclone and set-global-var! take their clj branch); a run-time

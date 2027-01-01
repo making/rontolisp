@@ -5,9 +5,13 @@ import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispChar;
@@ -88,6 +92,55 @@ public final class ClojureMacroTime {
 	}
 
 	private record Lazy(LispSymbol var, LispVal value, boolean special, boolean once) implements Pending {
+	}
+
+	/** A store pointing a var's function or value cell at another function. */
+	private record Repoint(LispSymbol cell, boolean function, LispVal form) implements Pending {
+	}
+
+	/**
+	 * A cell a {@link Repoint}, or a macro body's store of a var's root, wrote.
+	 *
+	 * @param name its name in the global environment
+	 * @param function whether it is the function cell, rather than the value cell
+	 */
+	private record Written(String name, boolean function) {
+
+		/**
+		 * What the cell holds, or null for nothing: a function's registered definition
+		 * runs first, a value no expansion read yet stays one.
+		 */
+		@Nullable Supplier<@Nullable LispVal> root(Environment globals) {
+			if (!this.function) {
+				return globals.rootOf(this.name);
+			}
+			LispVal function = globals.lookupFunctionOrNull(this.name);
+			return function == null ? null : () -> function;
+		}
+
+		void hold(Environment globals, Supplier<@Nullable LispVal> root) {
+			if (!this.function) {
+				globals.defineLazy(this.name, root);
+			}
+			else if (root.get() instanceof LispVal function) {
+				globals.defineFunction(this.name, function);
+			}
+		}
+
+	}
+
+	/** One of the roots a {@link Written} cell had, kept here while it has another. */
+	private static final class Root {
+
+		private final Written cell;
+
+		private Supplier<@Nullable LispVal> value;
+
+		private Root(Written cell, Supplier<@Nullable LispVal> value) {
+			this.cell = cell;
+			this.value = value;
+		}
+
 	}
 
 	/** The run-time library's {@code eval}, refused there. */
@@ -202,6 +255,12 @@ public final class ClojureMacroTime {
 		/** The parts of mappings that namespaces hold alike, by what each is made of. */
 		private final Map<String, LispVal> mappingParts = new HashMap<>();
 
+		/** The roots stores replaced so far, in order. */
+		private final List<Root> replaced = new CopyOnWriteArrayList<>();
+
+		/** The root each cell has for now where it is not the newest. */
+		private final Map<Written, Root> standing = new HashMap<>();
+
 		/** What each method table's search answered, by the table. */
 		private final Map<LispHashTable, Found> found = new IdentityHashMap<>();
 
@@ -270,6 +329,9 @@ public final class ClojureMacroTime {
 				macroEval.eval(callingBack(TYPES_PROTOCOL_VAR, ClojureMacroEvaluator.Lowering::resolveForm, false));
 				macroEval.eval(callingBack(NS_RESOLVE_IN, ClojureMacroEvaluator.Lowering::nsResolveForm, false));
 				macroEval.eval(callingBack(MACRO_SCOPE, ClojureMacroEvaluator.Lowering::macroScopeForm, false));
+				Environment globals = macroEval.globalEnvironment();
+				ClojureRootCells.install(macroEval, this::askRoot,
+						(cell, function) -> replacing(globals, new Written(cell, function)));
 				macroEval.eval(tellingInterns(macroEval.eval(list(new LispSymbol("FUNCTION"), INTERN_BARE))));
 				macroEval.eval(mappingNamespaces());
 				macroEval
@@ -293,12 +355,109 @@ public final class ClojureMacroTime {
 						}
 					}
 					case Defun(LispSymbol name, LispVal defun) -> macroEval.defineLazyFunction(name, defun);
-					case Lazy lazy ->
-						macroEval.defineLazyGlobal(lazy.var().name(), lazy.value(), lazy.special(), lazy.once());
+					case Repoint repoint -> repointed(macroEval, repoint);
+					case Lazy lazy -> macroEval.defineLazyGlobal(lazy.var().name(), readAsHandedOver(lazy),
+							lazy.special(), lazy.once());
 				}
 			}
 			this.pending.clear();
 			return macroEval.eval(form);
+		}
+
+		/**
+		 * Has the lowering's setter of a var recorded before a verb stores its root --
+		 * not for a thread a body started, which the evaluation under way may wait for.
+		 */
+		private void askRoot(LispString key) {
+			ClojureMacroEvaluator.Lowering current = this.lowering;
+			if (current == null || Thread.currentThread() != this.evaluatingThread) {
+				return;
+			}
+			LispVal form;
+			try {
+				form = current.settableForm(key);
+			}
+			catch (LispReadException ex) {
+				throw new LispEvalException(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+			}
+			if (!(form instanceof LispNil)) {
+				evaluate(form);
+			}
+		}
+
+		/**
+		 * A cell's store evaluated where its turn comes, what it replaces kept for the
+		 * roots handed over ahead of it -- or, over no function, when an expansion looks
+		 * the cell up, like a {@code defun}.
+		 */
+		private void repointed(LispEvaluator macroEval, Repoint repoint) {
+			Written cell = new Written(macroEval.globalName(repoint.cell()), repoint.function());
+			if (!replacing(macroEval.globalEnvironment(), cell) && cell.function()) {
+				macroEval.defineLazyFunction(repoint.cell(), repoint.form());
+				return;
+			}
+			try {
+				macroEval.eval(repoint.form());
+			}
+			catch (RuntimeException ex) {
+				// like any definition only the run time can make
+			}
+		}
+
+		/**
+		 * Keeps the root a cell holds for the roots handed over before its store.
+		 * @return whether it holds one
+		 */
+		private boolean replacing(Environment globals, Written cell) {
+			Supplier<@Nullable LispVal> root = cell.root(globals);
+			return root != null && this.replaced.add(new Root(cell, root));
+		}
+
+		/**
+		 * A root's value form for the evaluation its first read runs: over what the cells
+		 * held when the root was handed over. So {@code (def f (memoize f))} takes the
+		 * {@code defn} above it, whose cell calls the root from there on, and
+		 * {@code (def g f)} the {@code f} a macro body altered since. The root's own
+		 * value cell is the evaluator's to set.
+		 */
+		private LispVal readAsHandedOver(Lazy root) {
+			int handedOver = this.replaced.size();
+			Written own = new Written(root.var().name(), false);
+			LispFunction read = new LispFunction("clojure-root", args -> {
+				LispEvaluator macroEval = Objects.requireNonNull(this.evaluator);
+				Environment globals = macroEval.globalEnvironment();
+				List<Root> all = List.copyOf(this.replaced);
+				Map<Written, Root> then = new LinkedHashMap<>();
+				for (Root replaced : all.subList(handedOver, all.size())) {
+					if (!replaced.cell.equals(own)) {
+						then.putIfAbsent(replaced.cell, replaced);
+					}
+				}
+				List<Root> now = new ArrayList<>();
+				then.values().forEach(replaced -> now.add(stand(globals, replaced)));
+				try {
+					return macroEval.eval(root.value());
+				}
+				finally {
+					now.forEach(stood -> stand(globals, stood));
+				}
+			});
+			return list(new LispSymbol("FUNCALL"), list(QUOTE, read));
+		}
+
+		/**
+		 * Gives a cell one of its roots, and the one it had what the cell holds, so a
+		 * value form runs once whichever read is the first.
+		 * @return the one it had
+		 */
+		private Root stand(Environment globals, Root root) {
+			Root stood = this.standing.computeIfAbsent(root.cell, cell -> new Root(cell, () -> null));
+			if (stood != root) {
+				stood.value = Objects.requireNonNullElse(root.cell.root(globals), () -> null);
+				root.cell.hold(globals, root.value);
+				this.standing.put(root.cell, root);
+			}
+			return stood;
 		}
 
 		/**
@@ -551,6 +710,11 @@ public final class ClojureMacroTime {
 			return form instanceof LispCons defun && defun.car() instanceof LispSymbol head
 					&& LispNames.DEFUN.equals(head.name()) && defun.cdr() instanceof LispCons rest
 					&& rest.car() instanceof LispSymbol name ? new Defun(name, form) : new Eager(form);
+		}
+
+		@Override
+		public synchronized void repoint(LispSymbol cell, boolean function, LispVal form) {
+			this.pending.add(new Repoint(cell, function, form));
 		}
 
 		@Override

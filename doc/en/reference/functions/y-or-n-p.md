@@ -2,9 +2,9 @@
 
 `(y-or-n-p &optional format-control &rest format-arguments)`
 
-Asks a yes/no question and returns `t` or `nil`. The optional
-[`format`](../macros/format.md) control and its arguments are printed first,
-followed by `" (y or n) "`; then one line is read from standard input. A line
+Asks a yes/no question and returns `t` or `nil`. On a fresh line of `*query-io*` the
+optional [`format`](../macros/format.md) control and its arguments are printed, then
+`"(y or n) "`; then one line is read there. A line
 starting with `y` or `Y` answers `t`, one starting with `n` or `N` answers `nil`,
 and anything else -- an empty line included -- re-asks, reprinting the whole
 prompt.

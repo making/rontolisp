@@ -3968,15 +3968,13 @@ final class WasmIoRuntimeBuilder {
 	 * <strong>Why this is not the fabricated input the sink rule forbids</strong> (the
 	 * re-evaluation trigger, decided 2026-08-09): {@code random} is not an entropy API.
 	 * CL specifies it as a pseudo-random draw from {@code *random-state*}, and a
-	 * conforming image may start from a fixed state -- here {@code make-random-state}
-	 * already answers {@code nil}, so no state object is observable and "the sequence
-	 * repeats" is inside the contract, not a lie about the host. The primitive that DOES
-	 * promise entropy, {@code rontolisp::%random-byte} behind
-	 * {@code rontolisp:random-bytes}, is therefore NOT served from here on
-	 * {@code --no-wasi}: {@code WasmExprCompiler} lowers it to a call-time error instead,
-	 * because answering it from a fixed-seed PRNG would be exactly the "data the program
-	 * cannot tell from real" the {@code fd_read} / {@code clock_time_get} stubs still
-	 * trap over.
+	 * conforming image may start from a fixed state, so "the sequence repeats" is inside
+	 * the contract, not a lie about the host. The primitive that DOES promise entropy,
+	 * {@code rontolisp::%random-byte} behind {@code rontolisp:random-bytes}, is therefore
+	 * NOT served from here on {@code --no-wasi}: {@code WasmExprCompiler} lowers it to a
+	 * call-time error instead, because answering it from a fixed-seed PRNG would be
+	 * exactly the "data the program cannot tell from real" the {@code fd_read} /
+	 * {@code clock_time_get} stubs still trap over.
 	 *
 	 * <p>
 	 * The state cell starts at the zero of untouched linear memory, so every instance of

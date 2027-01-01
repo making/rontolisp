@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Body;
@@ -19,6 +20,7 @@ import am.ik.wasm.WasmCodeModel.GlobalType;
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
 import am.ik.wasm.WasmCodeModel.ValType;
+import am.ik.wasm.WasmLocalFlow.Ints;
 import am.ik.wasm.WasmSections.ElementSegment;
 import am.ik.wasm.WasmSections.GlobalEntry;
 import am.ik.wasm.WasmSections.Ref;
@@ -235,8 +237,8 @@ public final class WasmRawIntegers {
 		/** The parameters each call passes on as they came, by the instruction. */
 		final Map<Integer, int[]> passes = new HashMap<>();
 
-		/** The parameters read as integers, by the instruction that reads them. */
-		final Map<Integer, Integer> asks = new HashMap<>();
+		/** The instructions that load a parameter to read it as an integer. */
+		final BitSet asks = new BitSet();
 
 		/** The instructions but direct calls that do what is seen past a trap. */
 		final BitSet acts = new BitSet();
@@ -301,8 +303,45 @@ public final class WasmRawIntegers {
 	/** What each body does with the places, {@code null} until it is asked. */
 	private final @Nullable Facts[] facts;
 
+	/**
+	 * What of a body the places are numbered and named by.
+	 *
+	 * @param locals how many locals it has, its parameters excluded
+	 * @param openers the instructions that open its frames
+	 * @param called the functions it calls, each as often as it does
+	 * @param named the functions it names otherwise
+	 */
+	private record Shape(int locals, int[] openers, int[] called, int[] named) {
+
+		static Shape of(Body body) {
+			Ints openers = new Ints();
+			Ints called = new Ints();
+			Ints named = new Ints();
+			for (int i = 0; i < body.code().size(); i++) {
+				Instr in = body.code().get(i);
+				if (in.isOpener()) {
+					openers.add(i);
+				}
+				else if (isCall(in)) {
+					called.add((int) in.a);
+				}
+				else if (in.op == Instruction.REF_FUNC) {
+					named.add((int) in.a);
+				}
+			}
+			return new Shape(body.locals().size(), openers.toArray(), called.toArray(), named.toArray());
+		}
+
+	}
+
+	/** The bodies' shapes, {@code null} for one the decoder refuses. */
+	private final @Nullable Shape[] shapes;
+
+	/** What {@link Walk#trapReads} counted in each body, {@code null} until it does. */
+	private final int[] @Nullable [] trapReads;
+
 	private WasmRawIntegers(List<Section> sections, TypeSection types, List<byte[]> entries, int boxer, int box,
-			@Nullable Body[] known) {
+			@Nullable WasmRawIntegers from, BitSet changed) {
 		this.sections = sections;
 		this.types = types;
 		this.functionTypes = WasmSections.functionTypes(sections);
@@ -313,17 +352,26 @@ public final class WasmRawIntegers {
 		this.box = box;
 		this.bodies = new Body[entries.size()];
 		this.facts = new Facts[entries.size()];
-		WasmParallel.forEach(entries.size(), WasmParallel.threads(),
-				d -> this.bodies[d] = d < known.length && known[d] != null ? known[d]
-						: WasmCodeModel.tryDecode(entries.get(d), types));
+		this.shapes = new Shape[entries.size()];
+		this.trapReads = new int[entries.size()][];
+		WasmParallel.forEach(entries.size(), WasmParallel.threads(), d -> {
+			if (from != null && d < from.bodies.length && !changed.get(d)) {
+				this.bodies[d] = from.bodies[d];
+				this.shapes[d] = from.shapes[d];
+				this.facts[d] = from.facts[d];
+				this.trapReads[d] = from.trapReads[d];
+				return;
+			}
+			@Nullable Body body = WasmCodeModel.tryDecode(entries.get(d), types);
+			this.bodies[d] = body;
+			this.shapes[d] = body == null ? null : Shape.of(body);
+		});
 		this.base = new int[this.functionTypes.length + 1];
 		this.answers = new int[this.functionTypes.length];
 		for (int f = 0; f < this.functionTypes.length; f++) {
-			@Nullable Body body = f < this.imported ? null : this.bodies[f - this.imported];
-			int locals = type(f).params().size() + (body == null ? 0 : body.locals().size());
-			this.answers[f] = this.base[f] + locals;
-			int frames = body == null ? 0 : (int) body.code().stream().filter(Instr::isOpener).count();
-			this.base[f + 1] = this.answers[f] + 1 + frames;
+			@Nullable Shape shape = f < this.imported ? null : this.shapes[f - this.imported];
+			this.answers[f] = this.base[f] + type(f).params().size() + (shape == null ? 0 : shape.locals());
+			this.base[f + 1] = this.answers[f] + 1 + (shape == null ? 0 : shape.openers().length);
 		}
 	}
 
@@ -350,7 +398,7 @@ public final class WasmRawIntegers {
 		if (box < 0) {
 			return module;
 		}
-		WasmRawIntegers pass = new WasmRawIntegers(sections, types, entries, boxer, box, new Body[0]);
+		WasmRawIntegers pass = new WasmRawIntegers(sections, types, entries, boxer, box, null, new BitSet());
 		if (!pass.pin()) {
 			return module;
 		}
@@ -425,60 +473,61 @@ public final class WasmRawIntegers {
 			}
 		}
 		for (int d = 0; d < this.entries.size(); d++) {
-			byte[] entry = this.entries.get(d);
-			boolean read = this.bodies[d] != null;
-			for (Ref ref : WasmSections.scanFinishedBody(entry)) {
-				if (ref.kind() == RefKind.FUNC) {
-					int op = entry[ref.start() - 1] & 0xff;
-					if (!read || op != Instruction.CALL && op != Instruction.RETURN_CALL) {
-						named.set(ref.index());
-					}
+			@Nullable Shape shape = this.bodies[d] == null ? null : this.shapes[d];
+			if (shape != null) {
+				for (int f : shape.named()) {
+					named.set(f);
 				}
-			}
-			if (!read) {
-				named.set(this.imported + d);
-			}
-		}
-		named.stream().forEach(f -> this.pinned.set(this.base[f], this.base[f + 1]));
-		for (int f = 0; f < this.functionTypes.length; f++) {
-			List<ValType> locals = locals(f);
-			for (int x = 0; x < locals.size(); x++) {
-				type(this.base[f] + x, locals.get(x));
-			}
-			List<ValType> results = type(f).results();
-			if (results.size() == 1) {
-				type(this.answers[f], results.get(0));
-			}
-			else {
-				this.pinned.set(this.answers[f]);
-			}
-			@Nullable Body body = f < this.imported ? null : this.bodies[f - this.imported];
-			if (body == null) {
 				continue;
 			}
-			if (named.get(f)) {
-				// its own locals and frames are nobody else's
-				this.pinned.clear(this.base[f] + type(f).params().size(), this.answers[f]);
-				this.pinned.clear(this.answers[f] + 1, this.base[f + 1]);
-				for (int x = type(f).params().size(); x < locals.size(); x++) {
-					type(this.base[f] + x, locals.get(x));
+			// one that is not read: the functions it calls too
+			for (Ref ref : WasmSections.scanFinishedBody(this.entries.get(d))) {
+				if (ref.kind() == RefKind.FUNC) {
+					named.set(ref.index());
 				}
 			}
-			int frame = this.answers[f];
-			for (Instr in : body.code()) {
-				if (in.isOpener()) {
-					frame++;
-					BlockType leaves = Objects.requireNonNull(in.blockType);
-					if (leaves.results().size() == 1) {
-						type(frame, leaves.results().get(0));
-					}
-					if (leaves.results().size() != 1 || !leaves.params().isEmpty()) {
-						this.pinned.set(frame);
-					}
-				}
-			}
+			named.set(this.imported + d);
+		}
+		for (int f = 0; f < this.functionTypes.length; f++) {
+			pin(f);
 		}
 		return true;
+	}
+
+	private void pin(int function) {
+		int first = this.base[function];
+		int answer = this.answers[function];
+		List<ValType> locals = locals(function);
+		for (int x = 0; x < locals.size(); x++) {
+			type(first + x, locals.get(x));
+		}
+		List<ValType> results = type(function).results();
+		if (results.size() == 1) {
+			type(answer, results.get(0));
+		}
+		else {
+			this.pinned.set(answer);
+		}
+		if (this.named.get(function)) {
+			// its own locals and frames are nobody else's
+			this.pinned.set(first, first + type(function).params().size());
+			this.pinned.set(answer);
+		}
+		@Nullable Body body = function < this.imported ? null : this.bodies[function - this.imported];
+		if (body == null) {
+			return;
+		}
+		int frame = answer;
+		for (int opener : Objects.requireNonNull(this.shapes[function - this.imported]).openers()) {
+			frame++;
+			BlockType leaves = Objects.requireNonNull(body.code().get(opener).blockType);
+			if (leaves.results().size() == 1) {
+				type(frame, leaves.results().get(0));
+			}
+			if (leaves.results().size() != 1 || !leaves.params().isEmpty()) {
+				this.pinned.set(frame);
+			}
+		}
 	}
 
 	private void type(int place, ValType type) {
@@ -972,11 +1021,10 @@ public final class WasmRawIntegers {
 			return read.trapLocal() < 0 || trapReads()[read.trapLocal()] == 0;
 		}
 
-		private int @Nullable [] trapReads;
-
 		// How often each local is loaded outside the traps of the reads that write it.
 		private int[] trapReads() {
-			int[] reads = this.trapReads;
+			int d = this.function - WasmRawIntegers.this.imported;
+			int @Nullable [] reads = WasmRawIntegers.this.trapReads[d];
 			if (reads == null) {
 				reads = new int[this.locals.size()];
 				for (int i = 0; i < this.code.size(); i++) {
@@ -990,7 +1038,7 @@ public final class WasmRawIntegers {
 						reads[read.trapLocal()] -= 2;
 					}
 				}
-				this.trapReads = reads;
+				WasmRawIntegers.this.trapReads[d] = reads;
 			}
 			return reads;
 		}
@@ -1089,11 +1137,20 @@ public final class WasmRawIntegers {
 			called(i, callee, passed);
 			disturb(0);
 			if (in.op == Instruction.RETURN_CALL) {
-				answers(i, callee, this.frames.stream().anyMatch(open -> this.code.get(open[0]).catches != null));
+				answers(i, callee, handled());
 				gone(0, 0);
 				return;
 			}
 			push(i, WasmRawIntegers.this.answers[callee], type(callee).results());
+		}
+
+		private boolean handled() {
+			for (int[] open : this.frames) {
+				if (this.code.get(open[0]).catches != null) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		private void other(int i, Instr in) {
@@ -1193,7 +1250,7 @@ public final class WasmRawIntegers {
 			this.facts.reads.add(new Read(value.place(), width, leaves, calm));
 			Instr load = this.code.get(value.at());
 			if (!leaves && load.op == Instruction.GET_LOCAL && load.a < Math.min(this.parameters, Long.SIZE)) {
-				this.facts.asks.put(value.at(), (int) load.a);
+				this.facts.asks.set(value.at());
 			}
 		}
 
@@ -1260,10 +1317,64 @@ public final class WasmRawIntegers {
 			}
 		}
 		this.asked = new int[this.base[this.functionTypes.length]];
-		ask(asks(facts), taken, reads, references, dropped, ties);
-		prove(taken, ties);
-		measure(taken, ties);
+		Ways ways = new Ways(taken, this.asked.length);
+		ask(asks(facts), ways, reads, references, dropped, ties);
+		prove(ways, ties);
+		measure(ways, ties);
 		cut(taken, reads, references, tested, ties);
+	}
+
+	/**
+	 * The values places take, by the place each is of and by the one that takes it.
+	 */
+	private static final class Ways {
+
+		final List<Taken> taken;
+
+		/** For each place the last value that is of it, for each value the one before. */
+		private final int[] of;
+
+		private final int[] beforeOf;
+
+		/** And the last it takes of another place. */
+		private final int[] by;
+
+		private final int[] beforeBy;
+
+		Ways(List<Taken> taken, int places) {
+			this.taken = taken;
+			this.of = new int[places];
+			this.by = new int[places];
+			this.beforeOf = new int[taken.size()];
+			this.beforeBy = new int[taken.size()];
+			Arrays.fill(this.of, -1);
+			Arrays.fill(this.by, -1);
+			for (int i = 0; i < taken.size(); i++) {
+				int place = taken.get(i).value().place();
+				if (place >= 0) {
+					this.beforeOf[i] = this.of[place];
+					this.of[place] = i;
+					int to = taken.get(i).place();
+					this.beforeBy[i] = this.by[to];
+					this.by[to] = i;
+				}
+			}
+		}
+
+		/** Hands on every value a place takes that is of another. */
+		void by(int place, Consumer<Taken> each) {
+			for (int i = this.by[place]; i >= 0; i = this.beforeBy[i]) {
+				each.accept(this.taken.get(i));
+			}
+		}
+
+		/** Hands on every value of a place that another takes. */
+		void of(int place, Consumer<Taken> each) {
+			for (int i = this.of[place]; i >= 0; i = this.beforeOf[i]) {
+				each.accept(this.taken.get(i));
+			}
+		}
+
 	}
 
 	// The functions tail calls may come back to, by what they answer, and those on a way
@@ -1314,10 +1425,9 @@ public final class WasmRawIntegers {
 		}
 		if (references) {
 			// A local read before it is written holds null there.
-			BitSet unset = new WasmLocalFlow(walk.code).live(walk.locals.size()).read()[0];
-			for (int x = unset.nextSetBit(walk.parameters); x >= 0; x = unset.nextSetBit(x + 1)) {
-				walk.facts.pinned.add(first + x);
-			}
+			WasmLocalFlow.unset(walk.code, walk.parameters, walk.locals.size())
+				.stream()
+				.forEach(x -> walk.facts.pinned.add(first + x));
 		}
 		return walk.facts;
 	}
@@ -1329,18 +1439,29 @@ public final class WasmRawIntegers {
 	 */
 	private long[] asks(@Nullable Facts[] facts) {
 		long[] asks = new long[this.functionTypes.length];
-		for (boolean more = true; more;) {
-			more = false;
-			for (int d = 0; d < facts.length; d++) {
-				Facts of = Objects.requireNonNull(facts[d]);
-				@Nullable Body body = this.bodies[d];
-				if (body == null || of.asks.isEmpty() && of.passes.isEmpty()) {
-					continue;
-				}
-				long found = asks(body.code(), of, asks);
+		// The bodies that hand their parameters to each function, and those still to be
+		// asked: all once, then again where a function they call asks for more.
+		Map<Integer, BitSet> callers = new HashMap<>();
+		BitSet left = new BitSet();
+		for (int d = 0; d < facts.length; d++) {
+			Facts of = Objects.requireNonNull(facts[d]);
+			@Nullable Body body = this.bodies[d];
+			if (body == null || of.asks.isEmpty() && of.passes.isEmpty()) {
+				continue;
+			}
+			left.set(d);
+			for (int at : of.passes.keySet()) {
+				callers.computeIfAbsent((int) body.code().get(at).a, f -> new BitSet()).set(d);
+			}
+		}
+		while (!left.isEmpty()) {
+			for (int d = left.nextSetBit(0); d >= 0; d = left.nextSetBit(d + 1)) {
+				left.clear(d);
+				long found = asks(Objects.requireNonNull(this.bodies[d]).code(), Objects.requireNonNull(facts[d]),
+						asks);
 				if (found != asks[this.imported + d]) {
 					asks[this.imported + d] = found;
-					more = true;
+					left.or(callers.getOrDefault(this.imported + d, new BitSet()));
 				}
 			}
 		}
@@ -1348,23 +1469,41 @@ public final class WasmRawIntegers {
 	}
 
 	private static long asks(List<Instr> code, Facts facts, long[] asks) {
-		int[] parents = WasmCodeModel.parents(code);
-		long[] behind = new long[code.size()];
-		long[] other = new long[code.size()];
+		// Nothing behind the first call, end or act that stands in no frame can ask.
+		int end = 0;
+		int depth = 0;
+		int most = 0;
+		for (boolean on = true; on; end++) {
+			Instr in = code.get(end);
+			depth += in.isOpener() ? 1 : in.op == Instruction.END ? -1 : 0;
+			most = Math.max(most, depth);
+			on = depth > 0 || depth == 0 && !isCall(in) && !in.transfers() && !facts.acts.get(end);
+		}
+		// The frames around the instruction the walk from there to the start is at, and
+		// what is asked behind each and behind its first arm.
+		int[] frames = new int[most];
+		long[] behind = new long[most];
+		long[] other = new long[most];
+		depth = 0;
 		long now = 0;
-		for (int i = code.size() - 1; i >= 0; i--) {
+		for (int i = end - 1; i >= 0; i--) {
 			Instr in = code.get(i);
 			switch (in.op) {
 				case Instruction.END -> {
 					if (in.match >= 0) {
-						behind[in.match] = now;
+						frames[depth] = in.match;
+						behind[depth++] = now;
 					}
 				}
 				case Instruction.ELSE -> {
-					other[in.match] = now;
-					now = behind[in.match];
+					other[depth - 1] = now;
+					now = behind[depth - 1];
 				}
-				case Instruction.IF -> now &= in.elseIndex >= 0 ? other[i] : behind[i];
+				case Instruction.IF -> {
+					depth--;
+					now &= in.elseIndex >= 0 ? other[depth] : behind[depth];
+				}
+				case Instruction.BLOCK, Instruction.LOOP, Instruction.TRY_TABLE -> depth--;
 				// a path that ends in a trap asks for anything
 				case Instruction.UNREACHABLE -> now = -1;
 				case Instruction.CALL, Instruction.RETURN_CALL -> {
@@ -1384,35 +1523,33 @@ public final class WasmRawIntegers {
 				case Instruction.BR, Instruction.BR_TABLE -> {
 					now = -1;
 					for (int label : in.named()) {
-						now &= behind(code, parents, i, label, behind);
+						now &= behind(code, frames, behind, depth - 1 - label);
 					}
 				}
 				default -> {
 					if (in.isConditionalBranch()) {
-						now &= behind(code, parents, i, (int) in.a, behind);
+						now &= behind(code, frames, behind, depth - 1 - (int) in.a);
 					}
 					else if (in.transfers() || facts.acts.get(i)) {
 						now = 0;
 					}
 				}
 			}
-			@Nullable Integer asked = facts.asks.get(i);
-			if (asked != null) {
-				now |= 1L << asked;
+			if (facts.asks.get(i)) {
+				now |= 1L << in.a;
 			}
 		}
 		return now;
 	}
 
-	private static long behind(List<Instr> code, int[] parents, int at, int label, long[] behind) {
-		int target = WasmCodeModel.target(parents, at, label);
-		return target < 0 || code.get(target).op == Instruction.LOOP ? 0 : behind[target];
+	private static long behind(List<Instr> code, int[] frames, long[] behind, int frame) {
+		return frame < 0 || code.get(frames[frame]).op == Instruction.LOOP ? 0 : behind[frame];
 	}
 
 	// The places a value of anything may be read as an integer in front of: a parameter
 	// its function asks for, and a function's answer nothing but such reads take. With
 	// the bits they ask.
-	private void ask(long[] asks, List<Taken> taken, List<Read> reads, List<Integer> references, List<Integer> dropped,
+	private void ask(long[] asks, Ways ways, List<Read> reads, List<Integer> references, List<Integer> dropped,
 			List<int[]> ties) {
 		BitSet answers = new BitSet();
 		for (int f = this.imported; f < this.functionTypes.length; f++) {
@@ -1434,44 +1571,51 @@ public final class WasmRawIntegers {
 				answers.clear(read.place());
 			}
 		}
+		Ints left = new Ints();
+		Consumer<Taken> clears = t -> {
+			int of = t.value().place();
+			if (t.value().kind() == Kind.PLACE && answers.get(of)
+					&& !(t.calm() && (t.asked() > 0 || answers.get(t.place()) || parameters.get(t.place())))) {
+				answers.clear(of);
+				left.add(of);
+			}
+		};
+		ways.taken.forEach(clears);
 		for (boolean more = true; more;) {
-			more = false;
-			for (Taken t : taken) {
-				Value value = t.value();
-				if (value.kind() == Kind.PLACE && answers.get(value.place())
-						&& !(t.calm() && (t.asked() > 0 || answers.get(t.place()) || parameters.get(t.place())))) {
-					answers.clear(value.place());
-					more = true;
-				}
+			while (left.size() > 0) {
+				ways.by(left.pop(), clears);
 			}
 			for (int[] tie : ties) {
 				if (answers.get(tie[1]) && !answers.get(tie[0])) {
 					answers.clear(tie[1]);
-					more = true;
+					left.add(tie[1]);
 				}
 			}
+			more = left.size() > 0;
 		}
 		for (Read read : reads) {
 			if (!read.leaves() && (answers.get(read.place()) || parameters.get(read.place()))) {
 				asks(read.place(), read.width());
 			}
 		}
+		Consumer<Taken> widens = t -> {
+			int of = t.value().place();
+			if (t.value().kind() == Kind.PLACE && (answers.get(of) || parameters.get(of))
+					&& asks(of, Math.max(t.asked(), this.asked[t.place()]))) {
+				left.add(of);
+			}
+		};
+		ways.taken.forEach(widens);
 		for (boolean more = true; more;) {
-			more = false;
-			for (Taken t : taken) {
-				if (t.value().kind() != Kind.PLACE) {
-					continue;
-				}
-				int from = t.value().place();
-				if (answers.get(from) || parameters.get(from)) {
-					more |= asks(from, Math.max(t.asked(), this.asked[t.place()]));
-				}
+			while (left.size() > 0) {
+				ways.by(left.pop(), widens);
 			}
 			for (int[] tie : ties) {
-				if (answers.get(tie[1])) {
-					more |= asks(tie[1], this.asked[tie[0]]);
+				if (answers.get(tie[1]) && asks(tie[1], this.asked[tie[0]])) {
+					left.add(tie[1]);
 				}
 			}
+			more = left.size() > 0;
 		}
 		// one nobody reads, or only ever by way of each other
 		answers.stream().filter(place -> this.asked[place] == 0).forEach(place -> this.asked[place] = Long.SIZE);
@@ -1487,24 +1631,29 @@ public final class WasmRawIntegers {
 	}
 
 	// The places that take nothing but integers, or what is read as one in front of them.
-	private void prove(List<Taken> taken, List<int[]> ties) {
+	private void prove(Ways ways, List<int[]> ties) {
 		this.integers.set(0, this.base[this.functionTypes.length]);
 		this.integers.andNot(this.pinned);
+		Ints left = new Ints();
+		Consumer<Taken> clears = t -> {
+			if (this.integers.get(t.place()) && !isInteger(t)) {
+				this.integers.clear(t.place());
+				left.add(t.place());
+			}
+		};
+		ways.taken.forEach(clears);
 		for (boolean more = true; more;) {
-			more = false;
-			for (Taken t : taken) {
-				if (this.integers.get(t.place()) && !isInteger(t)) {
-					this.integers.clear(t.place());
-					more = true;
-				}
+			while (left.size() > 0) {
+				ways.of(left.pop(), clears);
 			}
 			for (int[] tie : ties) {
 				if (this.integers.get(tie[0]) != this.integers.get(tie[1])) {
+					left.add(this.integers.get(tie[0]) ? tie[0] : tie[1]);
 					this.integers.clear(tie[0]);
 					this.integers.clear(tie[1]);
-					more = true;
 				}
 			}
+			more = left.size() > 0;
 		}
 	}
 
@@ -1519,24 +1668,34 @@ public final class WasmRawIntegers {
 	}
 
 	// The widths of the numbers: the widest a place takes.
-	private void measure(List<Taken> taken, List<int[]> ties) {
+	private void measure(Ways ways, List<int[]> ties) {
 		this.widths = new int[this.base[this.functionTypes.length]];
 		for (int f = this.named.nextSetBit(0); f >= 0; f = this.named.nextSetBit(f + 1)) {
 			Arrays.fill(this.widths, this.base[f], this.base[f] + type(f).params().size(), Long.SIZE);
 			this.widths[this.answers[f]] = Long.SIZE;
 		}
 		this.unknown.stream().forEach(place -> this.widths[place] = Long.SIZE);
+		Ints left = new Ints();
+		Consumer<Taken> widens = t -> {
+			if ((this.integers.get(t.place()) || this.numbers.get(t.place()))
+					&& widens(t.place(), width(t.place(), t.value(), t.asked()))) {
+				left.add(t.place());
+			}
+		};
+		ways.taken.forEach(widens);
 		for (boolean more = true; more;) {
-			more = false;
-			for (Taken t : taken) {
-				if (this.integers.get(t.place()) || this.numbers.get(t.place())) {
-					more |= widens(t.place(), width(t.place(), t.value(), t.asked()));
-				}
+			while (left.size() > 0) {
+				ways.of(left.pop(), widens);
 			}
 			for (int[] tie : ties) {
-				more |= widens(tie[0], this.widths[tie[1]]);
-				more |= widens(tie[1], this.widths[tie[0]]);
+				if (widens(tie[0], this.widths[tie[1]])) {
+					left.add(tie[0]);
+				}
+				if (widens(tie[1], this.widths[tie[0]])) {
+					left.add(tie[1]);
+				}
 			}
+			more = left.size() > 0;
 		}
 	}
 
@@ -1730,31 +1889,8 @@ public final class WasmRawIntegers {
 		BitSet stored = new BitSet();
 		long[] inside = new long[this.base[this.functionTypes.length]];
 		for (int d = 0; d < this.facts.length; d++) {
-			@Nullable Call call = null;
+			calls(d, calls, stored);
 			Facts facts = Objects.requireNonNull(this.facts[d]);
-			for (Taken t : facts.taken) {
-				int place = t.place();
-				if (this.integers.get(place) || this.pinned.get(place)) {
-					continue;
-				}
-				int callee = owner(place);
-				int k = place - this.base[callee];
-				int count = type(callee).params().size();
-				if (k >= count) {
-					continue;
-				}
-				long worth = worth(t.value());
-				if (!isCall(Objects.requireNonNull(this.bodies[d]).code().get(t.at()))) {
-					stored.set(place, stored.get(place) || worth < 0 && t.above() < 0);
-					continue;
-				}
-				if (call == null || call.at() != t.at()) {
-					call = new Call(d, t.at(), new long[count]);
-					Arrays.fill(call.worth(), -1);
-					calls.computeIfAbsent(callee, f -> new ArrayList<>()).add(call);
-				}
-				call.worth()[k] = worth;
-			}
 			facts.references.forEach(place -> inside[place] += BOX);
 			facts.tested.forEach(place -> inside[place] += TEST);
 			facts.reads.forEach(read -> inside[read.place()] -= read(read.width()));
@@ -1781,24 +1917,46 @@ public final class WasmRawIntegers {
 		if (moved.isEmpty()) {
 			return null;
 		}
-		@Nullable Body[] known = this.bodies.clone();
+		BitSet changed = new BitSet();
 		moved.forEach((d, sites) -> {
 			bodies.set(d, renamed(d, sites));
-			known[d] = null;
+			changed.set(d);
 		});
 		ByteArrayOutputStream functions = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(functions, types.size());
 		types.forEach(type -> WasmSections.writeU(functions, type));
 		List<Section> sections = new ArrayList<>(this.sections);
 		sections.replaceAll(s -> s.id() == SEC_FUNCTION ? new Section(SEC_FUNCTION, functions.toByteArray()) : s);
-		WasmRawIntegers split = new WasmRawIntegers(sections, this.types, bodies, this.boxer, this.box, known);
-		for (int d = 0; d < this.bodies.length; d++) {
-			if (!moved.containsKey(d)) {
-				split.bodies[d] = this.bodies[d];
-				split.facts[d] = this.facts[d];
+		return new WasmRawIntegers(sections, this.types, bodies, this.boxer, this.box, this, changed);
+	}
+
+	// A body's calls that hand a parameter no integer, and the parameters it stores one
+	// into.
+	private void calls(int d, Map<Integer, List<Call>> calls, BitSet stored) {
+		@Nullable Call call = null;
+		for (Taken t : Objects.requireNonNull(this.facts[d]).taken) {
+			int place = t.place();
+			if (this.integers.get(place) || this.pinned.get(place)) {
+				continue;
 			}
+			int callee = owner(place);
+			int k = place - this.base[callee];
+			int count = type(callee).params().size();
+			if (k >= count) {
+				continue;
+			}
+			long worth = worth(t.value());
+			if (!isCall(Objects.requireNonNull(this.bodies[d]).code().get(t.at()))) {
+				stored.set(place, stored.get(place) || worth < 0 && t.above() < 0);
+				continue;
+			}
+			if (call == null || call.at() != t.at()) {
+				call = new Call(d, t.at(), new long[count]);
+				Arrays.fill(call.worth(), -1);
+				calls.computeIfAbsent(callee, f -> new ArrayList<>()).add(call);
+			}
+			call.worth()[k] = worth;
 		}
-		return split;
 	}
 
 	// The parameters a second body of a function takes numbers for, none where it saves
@@ -1806,15 +1964,34 @@ public final class WasmRawIntegers {
 	// of the calls.
 	private BitSet numbers(int callee, List<Call> sites, BitSet stored, long[] inside) {
 		BitSet numbers = new BitSet();
+		int first = this.base[callee];
+		int count = type(callee).params().size();
+		int least = this.entries.get(callee - this.imported).length + MIN_SPLIT;
+		// Most functions are worth less whatever they take.
+		long all = 0;
+		for (int k = 0; k < count; k++) {
+			if (!stored.get(first + k)) {
+				all += Math.max(0, -inside[first + k]);
+				for (Call site : sites) {
+					all += Math.max(0, site.worth()[k]);
+				}
+			}
+		}
+		if (all < least) {
+			return numbers;
+		}
 		long most = 0;
 		for (int next = 0; next >= 0;) {
 			next = -1;
-			for (int k = 0; k < type(callee).params().size(); k++) {
-				if (numbers.get(k) || stored.get(this.base[callee] + k)) {
+			for (int k = 0; k < count; k++) {
+				if (numbers.get(k) || stored.get(first + k)) {
 					continue;
 				}
 				numbers.set(k);
-				long saved = numbers.stream().mapToLong(p -> -inside[this.base[callee] + p]).sum();
+				long saved = 0;
+				for (int p = numbers.nextSetBit(0); p >= 0; p = numbers.nextSetBit(p + 1)) {
+					saved -= inside[first + p];
+				}
 				for (Call site : sites) {
 					saved += Math.max(0, shown(site, numbers));
 				}
@@ -1828,7 +2005,7 @@ public final class WasmRawIntegers {
 				numbers.set(next);
 			}
 		}
-		if (most < this.entries.get(callee - this.imported).length + MIN_SPLIT) {
+		if (most < least) {
 			numbers.clear();
 		}
 		return numbers;
@@ -1837,10 +2014,14 @@ public final class WasmRawIntegers {
 	// What a call saves where parameters take numbers, -1 where nothing shows one of its
 	// arguments to be an integer.
 	private static long shown(Call site, BitSet numbers) {
-		if (numbers.stream().anyMatch(k -> site.worth()[k] < 0)) {
-			return -1;
+		long shown = 0;
+		for (int k = numbers.nextSetBit(0); k >= 0; k = numbers.nextSetBit(k + 1)) {
+			if (site.worth()[k] < 0) {
+				return -1;
+			}
+			shown += site.worth()[k];
 		}
-		return numbers.stream().mapToLong(k -> site.worth()[k]).sum();
+		return shown;
 	}
 
 	private long worth(Value value) {
@@ -2242,11 +2423,33 @@ public final class WasmRawIntegers {
 
 	}
 
+	// Whether a body has a place that is to hold a number, or calls a function that takes
+	// or answers one.
+	private boolean changes(int d, BitSet handing) {
+		int own = this.raw.nextSetBit(this.base[this.imported + d]);
+		if (own >= 0 && own < this.base[this.imported + d + 1]) {
+			return true;
+		}
+		for (int f : Objects.requireNonNull(this.shapes[d]).called()) {
+			if (handing.get(f)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private byte[] write() {
 		int count = this.entries.size();
+		BitSet handing = new BitSet();
+		for (int f = this.imported; f < this.functionTypes.length; f++) {
+			int first = this.raw.nextSetBit(this.base[f]);
+			handing.set(f,
+					first >= 0 && first < this.base[f] + type(f).params().size() || this.raw.get(this.answers[f]));
+		}
 		byte[][] written = new byte[count][];
-		WasmParallel.forEach(count, WasmParallel.threads(), d -> written[d] = this.bodies[d] == null
-				? this.entries.get(d) : new Writing(this.imported + d).write());
+		WasmParallel.forEach(count, WasmParallel.threads(),
+				d -> written[d] = this.bodies[d] == null || !changes(d, handing) ? this.entries.get(d)
+						: new Writing(this.imported + d).write());
 		ByteArrayOutputStream code = new UnsynchronizedByteArrayOutputStream();
 		WasmSections.writeU(code, count);
 		for (byte[] entry : written) {

@@ -1,0 +1,16 @@
+accept/nothing queued threw java.net.SocketException: Closed by interrupt status=true
+  closed=true
+accept/one queued answered true status=true
+  closed=false
+read/nothing threw java.net.SocketException: Closed by interrupt status=true
+  closed=true
+read/one octet there answered 65 status=true
+  closed=false
+connect(constructor) threw java.net.SocketException: Closed by interrupt status=true
+  closed=true
+connect(method) threw java.net.SocketException: Closed by interrupt status=true
+connect(method, limit) answered true status=true
+write/peer does not read threw java.net.SocketException: Closed by interrupt status=true
+  closed=true
+read/limit threw java.net.SocketException: Closed by interrupt status=true
+  closed=true
