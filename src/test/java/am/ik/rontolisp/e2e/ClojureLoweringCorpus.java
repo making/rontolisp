@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
@@ -20,18 +21,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The Clojure programs whose lowering must not depend on where the classes their host
  * forms name are read from -- reflection on a JVM, class files in a native image
- * ({@code .kb/clojure-frontend.md}, "Host classes"): {@code clojure-spec.yaml}'s program,
- * every Clojure example {@code examples.yaml} lists without a {@code cli} (its
- * {@code javaSources} compiled onto its Java class path), the Clojure examples it does
- * not list, a program of the host forms a native image's own classes answered wrongly, a
- * program whose host forms name only the JDK classes the image registers, which the
- * binary must lower alike with no JDK found, and a program over a library read from its
- * ClojureScript port, which only the classes of its jar tell
- * ({@link ClojureScriptPortFixture}).
+ * ({@code .kb/clojure-frontend.md}, "Host classes"): the program of the
+ * {@code clojure-spec.yaml} cases a compiled leg runs, every Clojure example
+ * {@code examples.yaml} lists without a {@code cli} (its {@code javaSources} compiled
+ * onto its Java class path), the Clojure examples it does not list, a program of the host
+ * forms a native image's own classes answered wrongly, a program whose host forms name
+ * only the JDK classes the image registers, which the binary must lower alike with no JDK
+ * found, and a program over a library read from its ClojureScript port, which only the
+ * classes of its jar tell ({@link ClojureScriptPortFixture}).
  */
 final class ClojureLoweringCorpus {
 
 	private static final Path EXAMPLES_DIR = Path.of("").toAbsolutePath().resolve("examples");
+
+	/** The legs of {@code clojure-spec.yaml} that compile the program. */
+	private static final Set<String> COMPILED_LEGS = Set.of("jvm", "wasm", "wasm_component");
 
 	/** Clojure examples the manifest does not run, lowered all the same. */
 	private static final List<String> UNLISTED = List.of("clojure/java-interop.clj");
@@ -139,7 +143,10 @@ final class ClojureLoweringCorpus {
 						YamlResources.Spec.class);
 			StringBuilder program = new StringBuilder();
 			for (YamlResources.Case c : spec.cases()) {
-				program.append(c.source());
+				// what only the interpreter runs, a compiler may refuse
+				if (c.skip() == null || !c.skip().keySet().containsAll(COMPILED_LEGS)) {
+					program.append(c.source());
+				}
 			}
 			return program.toString();
 		}
