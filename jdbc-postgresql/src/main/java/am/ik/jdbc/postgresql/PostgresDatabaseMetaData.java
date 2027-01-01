@@ -381,22 +381,22 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 
 	@Override
 	public String getNumericFunctions() throws SQLException {
-		return "";
+		return Escapes.NUMERIC;
 	}
 
 	@Override
 	public String getStringFunctions() throws SQLException {
-		return "";
+		return Escapes.STRING;
 	}
 
 	@Override
 	public String getSystemFunctions() throws SQLException {
-		return "";
+		return Escapes.SYSTEM;
 	}
 
 	@Override
 	public String getTimeDateFunctions() throws SQLException {
-		return "";
+		return Escapes.TIME_DATE;
 	}
 
 	@Override

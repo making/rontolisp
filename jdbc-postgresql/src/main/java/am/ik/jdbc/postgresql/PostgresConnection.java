@@ -284,13 +284,11 @@ final class PostgresConnection extends UnsupportedConnection {
 		return type;
 	}
 
-	/**
-	 * The JDBC escapes in braces are not read: a statement goes to the server as it is.
-	 */
+	/** The text with its parameters numbered and the escapes of JDBC read. */
 	@Override
 	public String nativeSQL(String sql) throws SQLException {
 		open();
-		return sql;
+		return Sql.parse(sql, true).read(new Escapes()).text;
 	}
 
 	// Transactions.

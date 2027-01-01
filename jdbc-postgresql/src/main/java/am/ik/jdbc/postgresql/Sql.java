@@ -1,5 +1,8 @@
 package am.ik.jdbc.postgresql;
 
+import java.sql.SQLException;
+import java.util.Locale;
+
 /**
  * A statement's text as the server takes it: each {@code ?} of JDBC outside a string, a
  * quoted identifier and a comment is the server's {@code $1}, {@code $2}, ..., and
@@ -55,7 +58,7 @@ final class Sql {
 			if (Character.isLetter(c) || c == '_') {
 				String word = sql.substring(i, end);
 				if (command.isEmpty()) {
-					command = word.toUpperCase();
+					command = word.toUpperCase(Locale.ROOT);
 				}
 				returning |= word.equalsIgnoreCase("returning");
 			}
@@ -86,9 +89,11 @@ final class Sql {
 		return true;
 	}
 
-	// The end of what starts at a place: a string, a quoted identifier, a comment or a
-	// word, else one character.
-	private static int end(String sql, int i) {
+	/**
+	 * The end of what starts at a place: a string, a quoted identifier, a comment or a
+	 * word, else one character.
+	 */
+	static int end(String sql, int i) {
 		char c = sql.charAt(i);
 		int end = i + 1;
 		if (c == '\'') {
@@ -115,6 +120,11 @@ final class Sql {
 			}
 		}
 		return end;
+	}
+
+	/** The text with its escapes read. */
+	Sql read(Escapes escapes) throws SQLException {
+		return new Sql(escapes.read(this.text), this.parameters, this.command, this.returning);
 	}
 
 	/**
