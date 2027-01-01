@@ -1707,13 +1707,12 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(recording, ctx);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission, ctx.pathMayTakeStream);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
 				if (lowered != null) {
 					WasmExprCompiler.compileExpr(lowered, ctx);
 					break;
 				}
-				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.instanceTypeIndex >= 0,
-						ctx.pathMayTakeStream);
+				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.instanceTypeIndex >= 0);
 				LispVal registered = registeredOpenLeaf(cons, checked, ctx);
 				if (registered != null) {
 					// Already the stream VALUE (%file-stream-register answers it).
@@ -1973,7 +1972,7 @@ final class WasmExprCompiler {
 			case LispNames.WITH_OPEN_STREAM ->
 				compileExpansion(LispMacroExpander.expandWithOpenStream(cons, ctx.ehMode), ctx, tail);
 			case LispNames.WITH_OPEN_FILE ->
-				compileExpansion(LispMacroExpander.expandWithOpenFile(cons, ctx.ehMode, ctx.openAdmission), ctx, tail);
+				compileExpansion(LispMacroExpander.expandWithOpenFile(cons, ctx.ehMode), ctx, tail);
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;
@@ -3596,7 +3595,10 @@ final class WasmExprCompiler {
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, WasmLispCompiler.Ctx ctx) {
 		LispCons merged = ctx.openAdmission.mergesPath()
 				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
-		LispCons coerced = ctx.instanceTypeIndex >= 0 ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
+		LispCons coerced = !(ctx.instanceTypeIndex >= 0) ? merged
+				: ctx.pathMayTakeStream
+						? LispMacroExpander.coerceStreamPathArg(merged, argIndex, ctx.functions::containsKey)
+						: LispMacroExpander.coercePathArg(merged, argIndex);
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

@@ -152,7 +152,8 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   `#nA` and `#P`, `(cl-user::%rd-build k n datum)`. Elsewhere both stay refused. Cost, wasm P1 raw /
   gzip -9 and class: `(read-from-string "#1A\"ab\"")` 27,469 / 13,800 -> 77,545 / 33,397, 59,784 ->
   188,805, most of it the label walk; not selected by `load` or `(eval (read))`, which it would
-  cost 4,566 / 1,618 each. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked),
+  cost 4,566 / 1,618 each. A program that changes a readtable and reads pays 7 B (`%rtr-sharp-datum`),
+  any other nothing. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked),
   `LispReaderTest#anArrayOrAPathnameIsOfAnyObjectBehindIt`.
 - **`_read_expr` grows the memory for the text left before it assembles a string literal**
   (`emitReadString`, +19 B in a program that reads; [wasm-gc-strings.md](wasm-gc-strings.md), "Every
@@ -543,8 +544,8 @@ Pinned by `LispEvaluatorTest#evalOpenAppendKeepsTheExistingContent`,
 
 **No backend learned a mode for it.** The whole table plus `:direction :probe` is a GUARD around the
 literal open, built once in `LispMacroExpander.lowerRuntimeOpenOptions` and reached by `open`'s two
-compilers, `expandWithOpenFile` and the `#'open` wrapper. The interpreter's `open` built-in is the
-fourth reading, natively over `Files.exists`; the two must stay in step, pinned across backends by
+compilers. The interpreter's `open` built-in is the
+other reading, natively over `Files.exists`; the two must stay in step, pinned across backends by
 ci-spec `open-if-exists-if-does-not-exist-and-probe`.
 
 - The guard reads `(%probe-file path)` ONCE and the base open appears once below it. Both arms folding
@@ -640,8 +641,8 @@ mode — the dispatch IS the mechanism.
   are `ImplementationNames`, not `CL_INTERNALS`**: only a lowering after name resolution emits
   them. The emitted calls resolve in a program package and through a user macro on
   all four backends (probed).
-- **The interpreter's `with-open-file` hands any non-folded option list to its own `open`**
-  (`OpenAdmission.NATIVE`), which takes every value; its messages are `open`'s. `open` refuses an
+- **`with-open-file` hands any non-folded option list to `open`** as written, on every path; its
+  messages are `open`'s. `open` refuses an
   `:if-exists` (output) / `:if-does-not-exist` value outside its table whether or not the file's
   existence consults it, as the compiled open does
   (`LispEvaluatorTest#withOpenFileUnsupportedOptionThrows`).
@@ -659,9 +660,9 @@ mode — the dispatch IS the mechanism.
   `open-if-exists-append-keeps-the-existing-content`.
 - **The options are a keyword tail, judged by `open`'s row** ([error-handling.md](error-handling.md),
   "Argument-shape errors") behind the evaluated arguments and before the path is looked at.
-- **Three entries, one lowering**: `expandWithOpenFile`, `OpenModes.lowerRuntimeOptions` in front of
-  `Jvm/WasmOpenCompiler`, and `BuiltinFunctionWrappers.openWrapper`. The interpreter's runtime `open`
-  is the fourth reading of the same table; **keep the two in step**.
+- **One entry**: `OpenModes.lowerRuntimeOptions` in front of `Jvm/WasmOpenCompiler`. What
+  `expandWithOpenFile` and `BuiltinFunctionWrappers.openWrapper` build is an `open` call. The
+  interpreter's runtime `open` is the other reading of the same table; **keep the two in step**.
 
 Pinned by `LispEvaluatorTest#withOpenFileComputedOptions*`,
 `JvmLispCompilerTest#compileAndRunComputedOpenOptions`, its WASM twin, ci-spec
