@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -1075,16 +1076,18 @@ public final class UserMacroExpander {
 			// pass at all because it is the last one holding an evaluator to ask -- the
 			// quote compilers see only the creation form. See LoadFormSubstituter and
 			// .kb/make-load-form.md.
+			// What a form left that emitted nothing: its calls went with it.
+			if (this.aheadForms != null) {
+				this.aheadForms.drain();
+			}
 			for (int i = 0; i < result.size(); i++) {
 				// The failing position is the form being dumped: a method that signals,
 				// or an object whose creation form reaches itself, has no source of its
 				// own.
 				SourceProvenance.enterTopLevelForm(result.get(i));
-				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval, this.resultPackages.get(i)));
-			}
-			// What a form left that emitted nothing: its calls went with it.
-			if (this.aheadForms != null) {
-				this.aheadForms.drain();
+				String packageName = this.resultPackages.get(i);
+				result.set(i, LoadFormSubstituter.substitute(result.get(i), macroEval, packageName));
+				i += emitDumpedAhead(i, packageName);
 			}
 			emitPackages();
 			emitConsumed();
@@ -1100,6 +1103,29 @@ public final class UserMacroExpander {
 			}
 			result.replaceAll(this::settled);
 			return result;
+		}
+
+		/**
+		 * Adds the functions of the literal forms the load forms of a form's objects hand
+		 * {@code eval} (cl-yacc's actions), ahead of it and in its package.
+		 * @return how many there are
+		 */
+		private int emitDumpedAhead(int index, String packageName) {
+			List<LispVal> definitions = this.aheadForms == null ? List.of() : this.aheadForms.drain();
+			if (!definitions.isEmpty()) {
+				PackageResolver resolver = this.macroEval.packageResolver();
+				String current = resolver.currentPackageName();
+				resolver.setCurrentPackage(packageName);
+				try {
+					this.canonicalForms.addAll(definitions);
+					this.result.addAll(index, definitions.stream().map(this::emitted).toList());
+					this.resultPackages.addAll(index, Collections.nCopies(definitions.size(), packageName));
+				}
+				finally {
+					resolver.setCurrentPackage(current);
+				}
+			}
+			return definitions.size();
 		}
 
 		/**

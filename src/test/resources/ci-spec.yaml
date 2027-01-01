@@ -14084,6 +14084,24 @@ cases:
         (make-load-form-saving-slots k :slot-names '(name) :environment env))
       (defmacro mlf-splice-kept () (make-instance 'mlf-kept :name "kept" :cache (make-hash-table)))
       (print (slot-value (mlf-splice-kept) 'name))
+      ;; The object inside an array of a literal, one object wherever it stands there, its
+      ;; slot filled by an initialization form that evaluates a call of the program's own
+      ;; macro (yacc's tables of actions).
+      (defstruct mlf-act name fn form)
+      (defmethod make-load-form ((a mlf-act) &optional env)
+        (declare (ignore env))
+        (values `(make-mlf-act :name ',(mlf-act-name a) :form ',(mlf-act-form a))
+                `(setf (mlf-act-fn ,a) (eval ',(mlf-act-form a)))))
+      (defmacro mlf-lam (args &body body)
+        `(lambda ,(mapcar (lambda (arg) (or arg '&optional)) args) ,@body))
+      (defmacro mlf-splice-array ()
+        (let ((a (make-mlf-act :name 'x :fn (lambda (a &optional b) (list :lam a b))
+                               :form '(mlf-lam (a nil b) (list :lam a b)))))
+          `'(:cells ,(vector 1 (list a) a (make-array '(2 2) :initial-contents `((a ,a) ("s" nil)))))))
+      (let ((v (second (mlf-splice-array))))
+        (print (list (funcall (mlf-act-fn (aref v 2)) 7 8) (eq (first (aref v 1)) (aref v 2))
+                     (array-dimensions (aref v 3)) (eq (aref (aref v 3) 0 1) (aref v 2))
+                     (aref v 0) (aref (aref v 3) 0 0) (aref (aref v 3) 1 0))))
       ;; A class of another package holding an object only its own method makes: the
       ;; tag its creation form quotes carries the package's name, which is no package
       ;; qualifier (coalton's source-file). The package has a cons of its own (coalton's
@@ -14118,6 +14136,7 @@ cases:
       (3 "four" T)
       ("four" 3 (1 NIL 3 9) (NIL NIL NIL 9) (1 NIL "3" 9))
       "kept"
+      ((:LAM 7 8) T (2 2) T 1 A "s")
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
   - name: setf-function-definitions
