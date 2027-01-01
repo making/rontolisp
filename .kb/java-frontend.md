@@ -6406,6 +6406,13 @@ interface).
 - Pins: java-spec `the-run-time-raises-the-language-s-exceptions` (45 contexts; the corpus as a
   whole is such a program, so every case of it reads through the tests),
   `JavaLoweringTest#typeParametersLambdasAndBoxes` (what makes a program one).
+- **Checked by generated programs; run both after a change to the tests.** What a JDK refuses:
+  `fuzz/polluted.py` of k17's artefacts puts leaves of another class into the programs of k95's
+  generators. 6,400 tests (2,240 a `ClassCastException` of JDK 25) on the interpreter and 2,200 on
+  the JVM and wasm answer alike, but for a message's length, a store into an array and a `sorted()`
+  in front of a `limit(0)`, which a JDK runs. What it does not refuse: with `JavaClasses.pollutes`
+  true from the start, k95's generators as they are (3,000 tests; 1,650 on the JVM and wasm) and
+  the 414 legs of java-spec's standalone cases pass.
 
 ## What an expression is worth beside a JDK (2026-12-25, k95)
 
