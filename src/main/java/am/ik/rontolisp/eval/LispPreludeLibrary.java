@@ -154,7 +154,23 @@ public final class LispPreludeLibrary {
 	private static final Map<LispLayout.Keys, String> BARRED_SLOT_INSTANCE_SOURCES = new java.util.EnumMap<>(
 			LispLayout.Keys.class);
 
+	// A method a section, in the order the definitions are spliced in: the initializer of
+	// a class is as little compiled as any other method past HotSpot's size limit.
 	static {
+		languageSources();
+		pathnameSources();
+		introspectionSources();
+		streamSources();
+		packageSources();
+		fileAndHostSources();
+		dataSources();
+		printerSources();
+		readerSources();
+		setfFunctionSources();
+	}
+
+	/** Equality, bits, operators and macros as values, conditions, symbols. */
+	private static void languageSources() {
 		// Two eql instances are equalp before any slot is walked: on wasm-GC a --native
 		// program's Objective-C wrapper is eql by address while its handle slots differ
 		// (.kb/objc.md, "--native"). Any other pair ends in equal, which is eql for every
@@ -982,6 +998,10 @@ public final class LispPreludeLibrary {
 				              (cons (cons %gos-name %gos-value) %getenv-overrides)))
 				    %gos-value))
 				""");
+	}
+
+	/** Pathnames as values, and the two operators that rename and delete a file. */
+	private static void pathnameSources() {
 		// merge-pathnames / truename: namestring work over primitives every backend
 		// has, so ONE Lisp definition serves all four. The pattern of the whole path
 		// family: coerce a pathname designator through namestring, which refuses anything
@@ -1605,6 +1625,10 @@ public final class LispPreludeLibrary {
 				        (%file-error %rnf-file
 				                     (format nil "RENAME-FILE: cannot rename ~A to ~A" %rnf-from %rnf-to)))))
 				""");
+	}
+
+	/** What asks the user, the process or the program about itself. */
+	private static void introspectionSources() {
 		// y-or-n-p: prompt + a line of standard input, re-asking on anything that is
 		// neither y nor n. Lite: CL reads single characters without echo, and end of
 		// input answers nil here rather than looping forever on a non-interactive
@@ -1754,6 +1778,10 @@ public final class LispPreludeLibrary {
 				          (terpri *trace-output*)
 				          (values-list %tf-vals))))))
 				""");
+	}
+
+	/** Arrays and tables of a type known at run time, and streams. */
+	private static void streamSources() {
 		// A broadcast stream WITH components is a Gray output stream whose two write
 		// generics loop the components (.kb/gray-streams.md): no runtime learns a new
 		// stream kind, the dispatch that already exists carries it, and the four backends
@@ -2556,6 +2584,10 @@ public final class LispPreludeLibrary {
 				(defun constantly (%ct-value)
 				  (lambda (&rest %ct-args) %ct-value))
 				""");
+	}
+
+	/** Packages. */
+	private static void packageSources() {
 		// package-name: a "package" is its canonical upcased name as a keyword
 		// (.kb/symbol-runtime-api.md), so the name string is that keyword's string;
 		// resolving through find-package first honors designators and nicknames, and
@@ -3247,6 +3279,10 @@ public final class LispPreludeLibrary {
 				        %ns-n
 				        (%operand-type-error %ns-path nil '%pathname-designator))))
 				""");
+	}
+
+	/** Files, octets, futures, the clock and the host. */
+	private static void fileAndHostSources() {
 		// truename: probe-file plus the signal on a missing file.
 		SOURCES.put(LispNames.TRUENAME, """
 				(defun truename (%tn-path)
@@ -4251,6 +4287,10 @@ public final class LispPreludeLibrary {
 				  (let ((%ut-ns (%unix-nano-time)))
 				    (values (floor %ut-ns 1000000000) (mod %ut-ns 1000000000))))
 				""");
+	}
+
+	/** Trees, numbers, sequences, sets, strings and characters. */
+	private static void dataSources() {
 		// subst walks the CDR direction with a loop like tree-equal below -- one frame
 		// per
 		// element is a StackOverflowError on an ordinary flat list. The structure-sharing
@@ -5138,6 +5178,10 @@ public final class LispPreludeLibrary {
 				  (let ((n (char-code (%check-character character 'standard-char-p))))
 				    (if (or (and (> n 31) (< n 127)) (= n 10)) t nil)))
 				""");
+	}
+
+	/** The printer. */
+	private static void printerSources() {
 		// The printer-control renderer: the ONE walk every backend prints through when
 		// the program mentions *print-case* / *print-length* / *print-level* /
 		// *print-gensym* / *print-base* / *print-radix* -- or calls write /
@@ -5749,6 +5793,10 @@ public final class LispPreludeLibrary {
 				(defun %pprint-dispatch-default (stream object)
 				  (write object :stream stream))
 				""");
+	}
+
+	/** Readtables, random states and the reader. */
+	private static void readerSources() {
 		// The readtable family (.kb/readtables.md): a readtable is an instance of the
 		// fixed LispLayout.READTABLE layout -- slot 0 the readtable-case keyword, slot 1
 		// an eql table from a character to its syntax entry, holding ONLY the characters
@@ -7060,6 +7108,10 @@ public final class LispPreludeLibrary {
 				  (cdr %rtr-last))
 
 				""");
+	}
+
+	/** The (setf name) functions, and the entry that stays the last. */
+	private static void setfFunctionSources() {
 		// The (setf name) functions of the standard accessors whose place a setf lowers
 		// where it stands, for a program that names one (referencedBySurfaceForm). CLHS
 		// 5.1.2.9 leaves it to the implementation which exist; SBCL has each of these.
