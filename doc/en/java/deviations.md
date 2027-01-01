@@ -392,7 +392,8 @@ characters gives the tokens before another read than a JDK's does.
 **A format refuses what a JDK refuses, a few in other words.** It reads the whole control
 before it writes anything, as a JDK does. The compiler writes a format conversion by
 conversion where its control is a constant, constants joined to `int`s
-(`"%" + width + "d"`), or one of a few constants: a choice between them, or those the whole
+(`"%" + width + "d"`) or to values whose text the program gives no `%`
+(`"  ".repeat(depth) + "%s"`), or one of a few constants: a choice between them, or those the whole
 program gives a parameter, a field, a local or a method's answer. So the format of a method
 or a constructor that hands on the control and the arguments it is given
 (`log(String control, Object... args)`) is written so if every call in the program gives it

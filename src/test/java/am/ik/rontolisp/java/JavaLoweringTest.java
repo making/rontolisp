@@ -1179,7 +1179,8 @@ class JavaLoweringTest {
 		assertThat(lower(handed.formatted("\"%s %1$c\""), "L5.java")).anyMatch(form -> form
 			.contains("(RONTOLISP::%JAVA-FORMAT |format| |args| #'RONTOLISP::%JAVA-NUMBER-STRING NIL)"));
 		assertThat(lower(doubles.formatted("args[0]"), "L5.java"))
-			.anyMatch(form -> form.contains("#'RONTOLISP::%JAVA-NUMBER-STRING (LAMBDA (")
+			.anyMatch(form -> form.contains("#'RONTOLISP::%JAVA-NUMBER-STRING #'|%format-more|)"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%format-more| (")
 					&& form.contains("(RONTOLISP::%JAVA-FORMAT-FLOAT "));
 		// A format checks its control where it runs only in a program one of whose
 		// controls is no constant, or a constant one a JDK refuses
@@ -1442,6 +1443,33 @@ class JavaLoweringTest {
 			assertThat(lower(few.formatted(any), "L5.java")).as(any)
 				.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
 		}
+		// a text that holds no % whatever the program gives it is a part of the format's
+		// text where the control is joined of it, a recursion's growing one too; one that
+		// can hold a % is the walk's
+		String unmarked = """
+				class L5 {
+				    static String mark = "m";
+
+				    static void tree(int depth, String indent) {
+				        System.out.printf(indent + "%%s%%n", "node");
+				        if (depth > 0) { tree(depth - 1, indent + "  "); }
+				    }
+
+				    public static void main(String[] args) {
+				        int n = args.length;
+				        mark = "k" + n;
+				        tree(n, "-".repeat(n));
+				        System.out.println(String.format(mark + "%%d" + 1.5 * n, n));
+				        %s
+				    }
+				}
+				""";
+		assertThat(lower(unmarked.formatted(""), "L5.java")).noneMatch(form -> form.contains("%JAVA-FORMAT"));
+		for (String any : List.of("tree(1, \"%\");", "tree(1, args[0]);", "mark = args[0];",
+				"String.format(\"%\" + mark + \"d\", 1);", "String.format((char) n + \"%d\", 1);")) {
+			assertThat(lower(unmarked.formatted(any), "L5.java")).as(any)
+				.anyMatch(form -> form.contains("(RONTOLISP::%JAVA-FORMAT-CHECKED "));
+		}
 		// a local of each file by its own assignments, declared alike at the same place
 		String beside = """
 				class %s { static String of(int n) { String c = null; if (n > 1) { c = "%s%%d"; } return String.format(c, n); }
@@ -1480,7 +1508,9 @@ class JavaLoweringTest {
 		// long or a Date given to a format needs.
 		List<String> big = lower(handed.replace("1.5", "new java.math.BigInteger(\"1\"), 1").formatted("\"%d %c\""),
 				"L5.java");
-		assertThat(big).anyMatch(form -> form.contains("#'|%string| (LAMBDA ("))
+		assertThat(big).anyMatch(form -> form.contains("#'|%string| #'|%format-more|)"))
+			.anyMatch(form -> form.startsWith("(DEFUN |%format-more| (")
+					&& form.contains("(|java.util.Conversions.more("))
 			.anyMatch(form -> form.startsWith("(DEFUN |java.util.Conversions.more(")
 					&& form.contains("(RONTOLISP::%JAVA-FORMAT-EXACT "))
 			.noneMatch(form -> form.contains("java.util.Conversions.Moment"));
@@ -2112,6 +2142,34 @@ class JavaLoweringTest {
 		assertThat(lower(told.formatted(" System.out.println((Object) args.length);"), "L10.java"))
 			.contains("(DEFUN |L10.show(L10.Shape)| (|shape|) (%STRING-CONCAT \"shape \" (|%string| |shape|)))")
 			.noneMatch(form -> form.contains("toString()%s|"));
+		// A CharSequence or an Appendable is a String or a StringBuilder too, which tell
+		// themselves from every instance; so are the elements of a join.
+		String sequences = """
+				class L10 {
+				    static String show(CharSequence text, Appendable to) {
+				        return text + "|" + to + String.join("-", text, "b") + String.join("+", "c", "d");
+				    }
+				    public static void main(String[] args) { System.out.println(show("a", new StringBuilder()));%s }
+				}
+				""";
+		assertThat(lower(sequences.formatted(""), "L10.java")).contains(
+				"(DEFUN |CharSequence.toString()%s| (|%o|) (COND ((NULL |%o|) \"null\") (T (RONTOLISP::%JAVA-SEQUENCE-STRING |%o|))))")
+			.anyMatch(form -> form.startsWith("(DEFUN |L10.show(CharSequence,Appendable)| ")
+					&& form.contains("(|Appendable.toString()%s| |to|)")
+					&& form.contains("#'|CharSequence.toString()%s|)")
+					&& form.contains("#'RONTOLISP::%JAVA-STRING-TEXT)"))
+			.noneMatch(form -> form.contains("|%string|") || form.contains("%JAVA-TO-STRING"));
+		assertThat(lower(sequences.formatted(" System.out.println((Object) args.length);"), "L10.java"))
+			.anyMatch(form -> form.startsWith("(DEFUN |L10.show(CharSequence,Appendable)| ")
+					&& form.contains("(|%string| |to|)") && form.contains("#'|%string|)"))
+			.noneMatch(form -> form.contains("toString()%s|") || form.contains("%JAVA-STRING-TEXT"));
+		// an array is a Serializable and a Cloneable, whose text no class tells
+		for (String type : List.of("java.io.Serializable", "Cloneable")) {
+			assertThat(lower(sequences.formatted(" " + type + " any = new int[0]; System.out.println(\"\" + any);"),
+					"L10.java"))
+				.as(type)
+				.anyMatch(form -> form.contains("(|%string| |any|)"));
+		}
 		// The hash code of an object whose static type tells its classes is what those
 		// answer, and Objects.hashCode and Objects.hash by the static types of their
 		// arguments -- 0 for a null, a primitive's own, a text's characters, the
