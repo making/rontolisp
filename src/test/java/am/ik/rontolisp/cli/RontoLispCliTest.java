@@ -2014,7 +2014,7 @@ class RontoLispCliTest {
 				                1))
 				""", "bad.lisp:2:19:"), new Case("""
 				(handler-case
-				    (defgeneric g (x) (:method-combination times))
+				    (defgeneric g (x) (:method))
 				  (error (e) (print e)))
 				""", "bad.lisp:2:5:") };
 		Path file = this.tempDir.resolve("bad.lisp");
