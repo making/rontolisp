@@ -5440,12 +5440,14 @@ public final class LispMacroExpander {
 					LispSymbol valVar = new LispSymbol(freshObjVar("__setf_getf_val", cons));
 					LispSymbol cellVar = new LispSymbol("__setf_getf_cell");
 					LispSymbol walkVar = new LispSymbol("__setf_getf_tail");
+					LispVal plist = hasProgramAccessor(plistPlace) || holdsSlotValue(plistPlace)
+							? new LispSymbol(PLACE_VALUE_VAR) : plistPlace;
 					// (do ((tail place (cddr tail))) ((or (null tail) (eq (car tail)
 					// ind))
 					// tail))
 					LispVal walk = scanLoop(
 							listToCons(List.of(listToCons(
-									List.of(walkVar, plistPlace, callOf(CDDR_COMPOSITION, walkVar))))),
+									List.of(walkVar, plist, callOf(CDDR_COMPOSITION, walkVar))))),
 							listToCons(List
 								.of(listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, walkVar),
 										listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
@@ -5456,14 +5458,12 @@ public final class LispMacroExpander {
 									List.of(new LispSymbol(LispNames.RPLACA), callOf(LispNames.CDR, cellVar), valVar)),
 							valVar));
 					LispVal pushed = listToCons(List.of(new LispSymbol(LispNames.CONS), indVar,
-							listToCons(List.of(new LispSymbol(LispNames.CONS), valVar, plistPlace))));
-					LispVal store = makeProgn(List.of(
-							expandSetf(
-									(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), plistPlace, pushed)),
-									structAccessors, closRegistry, stringsExist, setfFunctions, false, reachable),
-							valVar));
+							listToCons(List.of(new LispSymbol(LispNames.CONS), valVar, plist))));
+					LispVal store = makeProgn(List.of(expandSetf(setfOf(plistPlace, pushed), structAccessors,
+							closRegistry, stringsExist, setfFunctions, false, reachable), valVar));
+					LispVal found = makeLet(cellVar.name(), walk, makeIf(cellVar, update, store));
 					yield temps.wrap(makeLet(indVar.name(), placeParts.get(2), makeLet(valVar.name(), stored,
-							makeLet(cellVar.name(), walk, makeIf(cellVar, update, store)))));
+							plist == plistPlace ? found : makeLet(PLACE_VALUE_VAR, plistPlace, found))));
 				}
 				case LispNames.ROW_MAJOR_AREF -> {
 					// (setf (row-major-aref array k) val) -> (%row-major-aset array k
@@ -6303,13 +6303,15 @@ public final class LispMacroExpander {
 	 * to the item AND to each element, the {@code :test}/{@code :test-not} designator to
 	 * the two keys, while the pushed item stays unkeyed. The item evaluates first, then
 	 * the place's subforms, then the keyword values in the order the call spells them,
-	 * each once ({@link KeywordTail}).
+	 * each once ({@link KeywordTail}), then the place, which is stored into only when the
+	 * item is new. A {@code slot-value} stands where its value is taken, as under
+	 * {@code pop}.
 	 *
 	 * <pre>
 	 * (pushnew item place :key k) ->
-	 *   (let ((__push_item item))
-	 *     (if (member (funcall k __push_item) place :key k) place
-	 *         (setf place (cons __push_item place))))
+	 *   (let* ((__push_item item) (__place_value place))
+	 *     (if (member (funcall k __push_item) __place_value :key k) __place_value
+	 *         (setf place (cons __push_item __place_value))))
 	 * </pre>
 	 *
 	 * A literal quoted-list place is a no-op returning the list unchanged: the one
@@ -6356,11 +6358,13 @@ public final class LispMacroExpander {
 		List<LispVal> keywords = tail.parts();
 		LispVal keyForm = keywordValue(keywords, 3, LispNames.KEY_KEYWORD);
 		LispSymbol pushed = new LispSymbol(PUSH_VAR);
-		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), checkListOf(place, LispNames.PUSHNEW),
+		LispVal list = place instanceof LispSymbol || isSlotValue(place) ? place : new LispSymbol(PLACE_VALUE_VAR);
+		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), checkListOf(list, LispNames.PUSHNEW),
 				testSpec(keywords, 3), keyForm);
-		LispVal consExpr = listToCons(List.of(new LispSymbol(LispNames.CONS), pushed, place));
-		LispVal setfExpr = listToCons(List.of(new LispSymbol(LispNames.SETF), place, consExpr));
-		return makeLet(PUSH_VAR, item, temps.wrap(tail.wrap(makeIf(memberTest, place, setfExpr))));
+		LispVal consExpr = listToCons(List.of(new LispSymbol(LispNames.CONS), pushed, list));
+		LispVal stored = makeIf(memberTest, list, setfOf(place, consExpr));
+		return makeLet(PUSH_VAR, item,
+				temps.wrap(tail.wrap(list == place ? stored : makeLet(PLACE_VALUE_VAR, place, stored))));
 	}
 
 	/**
@@ -6383,7 +6387,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands (pop place) into a prog1 expression: save the head, advance the place, and
-	 * return the saved head.
+	 * return the saved head. What an accessor of the program reads is bound to a
+	 * temporary first; a {@code slot-value} is not, which would grow a program.
 	 *
 	 * <pre>
 	 * (pop place) -> (prog1 (car place) (setf place (cdr place)))
@@ -6406,14 +6411,10 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		PlaceTemps temps = new PlaceTemps(cons, reachable);
 		LispVal place = temps.once(parts.get(1), List.of());
-		// (car place)
-		LispVal carExpr = listToCons(List.of(new LispSymbol(LispNames.CAR), place));
-		// (cdr place)
-		LispVal cdrExpr = listToCons(List.of(new LispSymbol(LispNames.CDR), place));
-		// (setf place (cdr place))
-		LispVal setfExpr = listToCons(List.of(new LispSymbol(LispNames.SETF), place, cdrExpr));
-		// (prog1 (car place) (setf place (cdr place)))
-		LispCons prog1Expr = (LispCons) listToCons(List.of(new LispSymbol(LispNames.PROG1), carExpr, setfExpr));
+		LispVal list = hasProgramAccessor(place) ? temps.bound(place) : place;
+		// (prog1 (car list) (setf place (cdr list)))
+		LispCons prog1Expr = (LispCons) listToCons(List.of(new LispSymbol(LispNames.PROG1), callOf(LispNames.CAR, list),
+				setfOf(place, callOf(LispNames.CDR, list))));
 		return temps.wrap(expandProg1(prog1Expr));
 	}
 
@@ -8070,6 +8071,35 @@ public final class LispMacroExpander {
 			}
 		}
 		return calls;
+	}
+
+	/**
+	 * Whether an accessor of the program reads the place, which then has to run once:
+	 * what a standard one answers a second time is the same.
+	 */
+	private static boolean hasProgramAccessor(LispVal place) {
+		return !accessorCalls(List.of(place)).isEmpty();
+	}
+
+	private static boolean isSlotValue(LispVal place) {
+		return place instanceof LispCons cons && cons.car() instanceof LispSymbol accessor
+				&& LispNames.SLOT_VALUE.equals(accessor.name());
+	}
+
+	/**
+	 * Whether the place is a {@code slot-value} or one inside it, which a
+	 * {@code slot-unbound} or {@code slot-missing} method of the program may answer.
+	 */
+	private static boolean holdsSlotValue(LispVal place) {
+		return isSlotValue(place) || place instanceof LispCons cons
+				&& subplaces(cons).stream().anyMatch(LispMacroExpander::holdsSlotValue);
+	}
+
+	/** What a place held, where it is read once. */
+	private static final String PLACE_VALUE_VAR = "__place_value";
+
+	private static LispCons setfOf(LispVal place, LispVal value) {
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), place, value));
 	}
 
 	/**
