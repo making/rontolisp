@@ -942,10 +942,6 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   restored by leaving (an `unwind-protect` restores every cell, so a throw still
   restores); the cells print `#'ns/name` (the oracle's are unnamed), and a `recur`
   across the body is refused like the oracle's `try` boundary.
-- In the REPL, a local named like a `^:dynamic` var that a later input defines binds
-  that var for its extent once it is defined, so a function called there reads the
-  local's value; the oracle binds a local lexically, and the function reads the var.
-  In a file such a local is lexical.
 - Inside a `binding` of a `^:dynamic` var, `with-redefs` and `alter-var-root` of it change
   that binding (the oracle changes the root and the binding stays). A `clojure.core` var is
   refused by name, and so is a multimethod, record constructor or test that

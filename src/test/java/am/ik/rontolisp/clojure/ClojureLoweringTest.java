@@ -3705,7 +3705,8 @@ class ClojureLoweringTest {
 		// the
 		// open pass starts over with a fresh macro evaluator, so a read from where it
 		// began -- the class's own as it runs -- lowers to the same global names
-		String source = "(defmacro defg [] `(def ~(gensym \"g\") 1)) (defg) (prn (eval (list '+ 1 2)))";
+		String source = "(defmacro defg [] `(def ~(gensym \"g\") 1)) (defg)"
+				+ " (def x 1) (let [x 2] (prn x user/x (eval (list '+ 1 2))))";
 		Clojure.Program compiled = compiledProgram(source, null);
 		assertThat(compiled.decisions()).isNotNull();
 		Clojure.Program again = compiledProgram(source, compiled.decisions());
@@ -4250,10 +4251,9 @@ class ClojureLoweringTest {
 		assertThat(lowered("#'clojure.string/join")).contains("(RONTOLISP::%CLOJURE-VAR \"clojure.string/join\"");
 		assertThat(lowered("(resolve 'clojure.string/nope)")).isEqualTo(FALSE_BINDING + "NIL");
 		assertThat(lowered("(map thread-bound? [])")).contains("#'RONTOLISP::%CLOJURE-IS-THREAD-BOUND-V");
-		// a local is no var (the oracle resolves past it): under a shadowing local
-		// the root is read through a top-level reader the local cannot shadow
-		assertThat(lowered("(def x 1) (let [x 2] #'x)")).contains("(DEFUN |c%x%root| NIL |c%x|)")
-			.contains("(LAMBDA NIL (|c%x%root|))");
+		// a local is no var (the oracle resolves past it): a local of the var's name
+		// takes a symbol of its own, leaving the var's in reach
+		assertThat(lowered("(def x 1) (let [x 2] #'x)")).contains("((|c%x%local| 2))").contains("(LAMBDA NIL |c%x|)");
 		assertThatThrownBy(() -> Clojure.read("(let [q 1] #'q)", null)).isInstanceOf(LispReadException.class)
 			.hasMessageContaining("Unable to resolve var: q in this context");
 		// a core name is the core var: its root the core value, its metadata :name/:ns

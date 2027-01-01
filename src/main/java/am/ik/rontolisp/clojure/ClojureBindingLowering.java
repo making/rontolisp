@@ -130,7 +130,7 @@ final class ClojureBindingLowering {
 			ctx.valuedAbove.add(key);
 		}
 		if (dynamic) {
-			ctx.dynamicVars.add(key);
+			ctx.proclaimsDynamic(key);
 		}
 		boolean redef = ctx.redefinable(key, nameDatum);
 		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || ctx.replaced(key, nameDatum),
@@ -426,7 +426,7 @@ final class ClojureBindingLowering {
 			// a dynamic var is rebindable: the value cell holds the function
 			// (proclaimed special, so binding rebinds it with dynamic extent)
 			// while the function cell keeps the definition
-			ctx.dynamicVars.add(key);
+			ctx.proclaimsDynamic(key);
 		}
 		if (redef) {
 			ctx.globalDirectFuns.remove(key);

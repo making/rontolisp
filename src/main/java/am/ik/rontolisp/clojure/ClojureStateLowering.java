@@ -2486,7 +2486,7 @@ final class ClojureStateLowering {
 		ctx.macros.remove(key); // a definition wins over the macro it shadows
 		ctx.valuedAbove.add(key);
 		if (dynamic) {
-			ctx.dynamicVars.add(key);
+			ctx.proclaimsDynamic(key);
 		}
 		boolean redef = ctx.redefinable(key, nameDatum);
 		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || ctx.replaced(key, nameDatum),
