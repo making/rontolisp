@@ -2659,7 +2659,10 @@ public final class UserMacroExpander {
 	 */
 	@Nullable private static LispVal harvestSymbolMacros(LispVal form, java.util.Map<String, LispVal> into,
 			LispEvaluator macroEval) {
-		LispVal stripped = withoutRepeatedSymbolMacros(stripSymbolMacroDefinitions(form, into, macroEval), into);
+		LispVal stripped = stripSymbolMacroDefinitions(form, into, macroEval);
+		if (stripped != null && usesDefineSymbolMacro(stripped)) {
+			stripped = withoutRepeatedSymbolMacros(stripped, into);
+		}
 		if (nestedDefineSymbolMacro(stripped)) {
 			throw new IllegalArgumentException(
 					LispNames.DEFINE_SYMBOL_MACRO + " must be a top-level form: " + form.print());
@@ -3046,11 +3049,7 @@ public final class UserMacroExpander {
 	 * A form in which every {@code define-symbol-macro} that says again what its name is
 	 * known to stand for is the name it answers.
 	 */
-	@Nullable private static LispVal withoutRepeatedSymbolMacros(@Nullable LispVal form,
-			java.util.Map<String, LispVal> known) {
-		if (form == null || !usesDefineSymbolMacro(form)) {
-			return form;
-		}
+	private static LispVal withoutRepeatedSymbolMacros(LispVal form, java.util.Map<String, LispVal> known) {
 		return CallSiteWalk.walk(form, (call, head) -> {
 			if (LispNames.MACROLET.equals(head.unqualifiedName())) {
 				return call;
