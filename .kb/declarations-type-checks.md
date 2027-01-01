@@ -441,7 +441,9 @@ metaobject normalization that turns a class object into a name.
 - **The table carries only the aliases the program SPELLS** (`narrowedDeftypeAliases`): unnarrowed
   it cost array-operations +10.7% (the alias NAMES), narrowed +1.9%.
 - Not covered: a designator built at run time out of characters names no type on the compile paths
-  (the interpreter resolves it).
+  (the interpreter resolves it). `subtypep` and `make-array` resolve one: what they read holds the
+  `deftype`s whether the program spells them or not, so the tree-shaker keeps a library's for them
+  ([library-defun-pruning.md](library-defun-pruning.md), "A library's `deftype`").
 - **Every reader of an ELEMENT type resolves it, an alias or a parameterized `(name args...)`,
   literal or computed**: `make-array`, the sequence constructors, `typep`, `subtypep`. A computed
   `coerce` asks `typep` of the vector `make-array` built, so one reader behind the others is a

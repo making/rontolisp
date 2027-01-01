@@ -327,8 +327,7 @@ macro expanded there, so:
   mentions `class-direct-subclasses`/`%class-direct-subclasses` (cl-dbi's `find-driver` reaches
   a driver class through subclass ENUMERATION plus a forged string), dead or alive, so every
   program that loads `closer-mop`, whose shim defines it; the top-level
-  `let`-over-`defmethod` idiom (not a definition form); `deftype` (`(satisfies F)` expands to a
-  literal call).
+  `let`-over-`defmethod` idiom (not a definition form); a `deftype` of the program's own.
 - **The name-template rule**: a `(concatenate 'string ...)` or `(format nil "..." ...)`
   argument of `intern`/`find-symbol` becomes a TEMPLATE (literal pieces literal, everything
   else and every format directive a hole), and every third-party member name it can produce
@@ -354,6 +353,47 @@ macro expanded there, so:
   the CLOS group in `LibraryDefunPrunerTest` (one test per rule above, e.g.
   `aMethodOnALiveGenericSpecializingADeadClassIsPruned`, `subclassEnumerationRootsEveryClass`,
   `aForgedNameTemplateKeepsEveryDefinitionItCanProduce`).
+
+### A library's `deftype`
+A system's, a shim's or a bundled library's is kept iff a kept form names the type, with every form about
+that type: the copy `emitMacroGeneratedDeftypes` and the `%deftype-instance` records
+`emitDeftypeInstances` put behind the program, where no bracket tells whose they are. What only its
+expansion calls goes with it: the predicate of `bt2:native-lock` signals a `simple-error`, which took the
+format directives into every program that handles a condition.
+
+- **A record refers to what the expansion ADDS to the specifier** (`referencesOf`), though it is a `declaim`:
+  the type of `(opt 1)` can call a predicate the bare `opt` of an `&optional` `deftype` does not. The specifier's
+  own names do not count: any list headed by the name is recorded, a call or a binding with its code for the
+  arguments. The clauses of a `typecase` are not recorded: as references, quri's
+  `(simple-byte-vector (parse-uri-byte-vector ...))` cost hello-ningle 7,270 B.
+- **A name made of data** (`ComputedTypes`): `typep`, `coerce`, `map` and `merge` signal on one no form spells,
+  the definition there or not (`.kb/declarations-type-checks.md`, `narrowedDeftypeAliases`), so nothing is kept
+  for them. **`subtypep` answers `NIL NIL` and `make-array` a general array, silently**: where a live form can
+  make a name of data (`Reach`), a live `subtypep` of a computed type, or the function or its name as a value,
+  keeps every type, and a live `make-array` of a computed `:element-type` those an array is specialized on.
+  **An operator that starts to read a computed type joins them, or signals on an unknown one.**
+- A type only a top-level `declaim` of its library spells goes, as `declaim` is no reference: a `typep` of that
+  name read from data answered before and signals now.
+
+Raw / `gzip -9 -n`, 2027-01-02, before -> after; a program without a library's `deftype` is the same bytes, and
+of the 57 rows of the size report none grows:
+
+| program | before | after |
+| --- | --- | --- |
+| an accept loop over `usocket` after `(asdf:load-system "bordeaux-threads")`, `--component` | 139,929 / 55,850 | 74,877 / 31,277 |
+| the same, `.class` | 140,308 / 54,266 | 51,824 / 22,779 |
+| a `handler-case` after that system, Preview 1 | 87,933 / 35,756 | 14,421 / 6,598 |
+| hello-clack | 136,445 / 77,210 | 136,084 / 77,036 |
+| hello-tiny-routes | 142,375 / 81,059 | 142,159 / 80,837 |
+| hello-ningle | 457,495 / 236,012 | 456,146 / 235,230 |
+| httpbin-ningle | 459,249 / 237,062 | 458,075 / 236,538 |
+| btc-ticker | 140,448 / 79,381 | 140,008 / 79,156 |
+| dog-fetcher | 146,733 / 83,530 | 146,412 / 83,378 |
+
+The loop is then the same bytes as without the system (the `.class`: 48,906 / 21,534).
+
+Pins: `LibraryDefunPrunerTest#aDeftypeIsKeptByWhatNamesItOrByARunThatCanBringItsName`, `UserMacroExpanderTest`
+(the clauses), ci-spec `typep-parameterized-deftype-compound` and `bt2-thread-api-portable-surface`.
 
 ## The dead-branch stages
 Two mechanisms inside `prune()` removing BRANCHES of kept third-party definitions so the
@@ -426,8 +466,9 @@ group (`aCaseArmNoStoredSlotValueCanReachIsFolded`,
 Pruned only when its initform is provably a pure value computation
 (`hasPrunableInitform`/`isPureValue`: a literal, a variable read, a `quote`/`function`, a
 call to a small allocation/arithmetic/reader set with pure arguments, or a `let` that makes a
-readtable and gives that one its macro characters, `makesReadtable` -- deny by default). This
-is the one place the pass could produce SILENT wrong output: a
+readtable and gives that one its macro characters, `makesReadtable` -- deny by default). Beside
+a type's name made of data ("A library's `deftype`") this is the one place the pass could
+produce SILENT wrong output: a
 `(defvar *registered* (register-all-types))` nobody reads would lose the registration. The
 guard keeps `md5::*t*`, whose `loop` the judgment cannot see through. BUNDLED libraries keep
 the unconditional rule they were audited under.

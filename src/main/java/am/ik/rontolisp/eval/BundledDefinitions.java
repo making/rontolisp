@@ -73,6 +73,8 @@ final class BundledDefinitions {
 
 	@Nullable private volatile Set<String> structs;
 
+	@Nullable private volatile Set<String> types;
+
 	private BundledDefinitions(String source, Predicate<String> mayDefine, Supplier<List<LispVal>> forms) {
 		this.source = source;
 		this.mayDefine = mayDefine;
@@ -110,6 +112,21 @@ final class BundledDefinitions {
 	static boolean definesStruct(String name) {
 		for (BundledDefinitions library : GATED) {
 			if (library.mayDefine.test(name) && library.structs().contains(name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the name is a type one of the libraries behind a gate defines with a
+	 * {@code deftype} ({@code uiop:fatal-condition}).
+	 * @param name the type's canonical name
+	 * @return whether one of them defines it
+	 */
+	static boolean definesType(String name) {
+		for (BundledDefinitions library : GATED) {
+			if (library.mayDefine.test(name) && library.types().contains(name)) {
 				return true;
 			}
 		}
@@ -212,6 +229,22 @@ final class BundledDefinitions {
 		return cached;
 	}
 
+	private Set<String> types() {
+		Set<String> cached = this.types;
+		if (cached == null) {
+			Set<String> read = new HashSet<>();
+			for (LispVal form : this.forms.get()) {
+				List<String> names = LispMacroExpander.deftypeDefinedNames(form);
+				if (names != null) {
+					read.addAll(names);
+				}
+			}
+			cached = checked(read);
+			this.types = cached;
+		}
+		return cached;
+	}
+
 	/** A name the gate refuses would never be asked for, so it could not be pruned. */
 	private Set<String> checked(Set<String> read) {
 		for (String name : read) {
@@ -296,11 +329,10 @@ final class BundledDefinitions {
 	 *
 	 * <p>
 	 * The CLOS definition kinds -- {@code defclass}/{@code defgeneric}/
-	 * {@code defmethod}/{@code define-condition}/{@code defstruct} -- are not keyed here:
-	 * the pruner reads them with name sets and gates of their own (a defmethod is
-	 * reachable through its generic and its specializers, not through one name).
-	 * {@code deftype} is a root everywhere (worth 0-13 definitions across the vendored
-	 * corpus). {@code defmacro}, {@code define-compiler-macro},
+	 * {@code defmethod}/{@code define-condition}/{@code defstruct} -- and {@code deftype}
+	 * are not keyed here: the pruner reads them with name sets and gates of their own (a
+	 * defmethod is reachable through its generic and its specializers, not through one
+	 * name). {@code defmacro}, {@code define-compiler-macro},
 	 * {@code define-modify-macro}, {@code defsetf} and {@code define-setf-expander} never
 	 * reach a pass over definitions: {@code UserMacroExpander} registers and drops them.
 	 */
