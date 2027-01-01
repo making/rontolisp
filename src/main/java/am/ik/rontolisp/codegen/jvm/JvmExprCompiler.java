@@ -747,24 +747,24 @@ final class JvmExprCompiler {
 					compileConditionVariable(qn.member(), cons, ctx, className);
 					return;
 				}
-				if (LispNames.RUN_PROGRAM_INTERNAL.equals(qn.member())) {
-					compileRunProgram(cons, ctx, className);
+				JvmLispCompiler.RuntimeMethod subprocess = JvmLispCompiler.PROCESS_METHODS.get(qn.member());
+				if (subprocess != null) {
+					compileSubprocess(qn.member(), subprocess, cons, ctx, className);
 					return;
 				}
-				JvmLispCompiler.InflateMethod inflate = JvmLispCompiler.INFLATE_METHODS.get(qn.member());
+				if (LispNames.OWN_STANDARD_P_INTERNAL.equals(qn.member())) {
+					// A compiled program's standard streams are the process's own.
+					compileForEffect(cons.toList().get(1), ctx, className);
+					compileExpr(LispTrue.INSTANCE, ctx, className);
+					return;
+				}
+				JvmLispCompiler.RuntimeMethod inflate = JvmLispCompiler.INFLATE_METHODS.get(qn.member());
 				if (inflate != null) {
 					// The streaming DEFLATE decoder: runtime/RontoInflate, which travels
 					// with the class (the wasm targets splice the Lisp decoder instead,
 					// eval/InflateLibrary).
-					List<LispVal> items = cons.toList();
-					int arity = inflate.arity();
-					if (items.size() != arity + 1) {
-						throw new UnsupportedOperationException(
-								qn.member().toLowerCase(java.util.Locale.ROOT) + " expects " + arity + " argument"
-										+ (arity == 1 ? "" : "s") + ", got " + (items.size() - 1));
-					}
-					for (int i = 1; i <= arity; i++) {
-						compileExpr(items.get(i), ctx, className);
+					for (LispVal argument : runtimeMethodArguments(qn.member(), inflate, cons)) {
+						compileExpr(argument, ctx, className);
 					}
 					ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.INFLATE_CLASS),
 							inflate.name(), inflate.descriptor()));
@@ -2917,24 +2917,45 @@ final class JvmExprCompiler {
 				java.util.Objects.requireNonNull(JvmLispCompiler.CONDITION_VARIABLE_METHODS.get(member)), desc));
 	}
 
-	/**
-	 * Compiles {@code %run-program} onto {@code runtime/RontoProcess.run}, which travels
-	 * with the class: the five string arguments rendered from a character vector first (a
-	 * {@code format nil} result is one), the mode word as it is.
-	 */
-	private static void compileRunProgram(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+	/** The argument forms of a call to a runtime class's method, as many as it takes. */
+	private static List<LispVal> runtimeMethodArguments(String member, JvmLispCompiler.RuntimeMethod method,
+			LispCons cons) {
 		List<LispVal> items = cons.toList();
-		if (items.size() != 7) {
-			throw new UnsupportedOperationException("%run-program expects 6 arguments, got " + (items.size() - 1));
+		int arity = method.arity();
+		if (items.size() != arity + 1) {
+			throw new UnsupportedOperationException(member.toLowerCase(java.util.Locale.ROOT) + " expects " + arity
+					+ " argument" + (arity == 1 ? "" : "s") + ", got " + (items.size() - 1));
 		}
-		for (int i = 1; i <= 6; i++) {
-			compileExpr(items.get(i), ctx, className);
-			if (i < 6) {
+		return items.subList(1, items.size());
+	}
+
+	/**
+	 * Compiles a subprocess primitive onto its {@code runtime/RontoProcess} method, which
+	 * travels with the class: {@code %launch-program}'s strings rendered from a character
+	 * vector first (a {@code format nil} result is one), the host stream
+	 * {@code %process-stream} answers entered into the stream table, and
+	 * {@code %process-wait}, which a SIGINT request ends, followed by the poll that takes
+	 * the request.
+	 */
+	private static void compileSubprocess(String member, JvmLispCompiler.RuntimeMethod method, LispCons cons,
+			JvmLispCompiler.Ctx ctx, String className) {
+		boolean launch = LispNames.LAUNCH_PROGRAM_INTERNAL.equals(member);
+		List<LispVal> arguments = runtimeMethodArguments(member, method, cons);
+		for (int i = 0; i < arguments.size(); i++) {
+			compileExpr(arguments.get(i), ctx, className);
+			if (launch && i < arguments.size() - 1) {
 				JvmArrayCompiler.emitStrvNormalize(ctx, className);
 			}
 		}
-		ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.PROCESS_CLASS), "run",
-				"(" + "Ljava/lang/Object;".repeat(6) + ")Ljava/lang/Object;"));
+		ctx.body.invokestatic(
+				ctx.cp.methodRef(ctx.cp.classEntry(JvmLispCompiler.PROCESS_CLASS), method.name(), method.descriptor()));
+		if (LispNames.PROCESS_WAIT_INTERNAL.equals(member)) {
+			JvmInterruptPoll.emit(ctx, className);
+		}
+		if (LispNames.PROCESS_STREAM_INTERNAL.equals(member)) {
+			ctx.body.invokestatic(ctx.cp.methodRef(ctx.cp.classEntry(className), JvmIoRuntimeBuilder.ADD_STREAM_METHOD,
+					JvmIoRuntimeBuilder.ADD_STREAM_DESC));
+		}
 	}
 
 	/**

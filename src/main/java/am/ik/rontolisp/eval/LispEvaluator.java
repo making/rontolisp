@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1786,6 +1787,15 @@ public final class LispEvaluator {
 		this.givenIn = in;
 		this.globalEnv = Environment.createGlobal(this.out, in);
 		registerEval();
+	}
+
+	/**
+	 * Whether the program's standard stream with that descriptor is the process's own
+	 * rather than a capture the evaluator was given. Standard error always is
+	 * ({@code Environment} writes {@code System.err}).
+	 */
+	private boolean ownStandard(long fd) {
+		return (fd == 0) ? this.givenIn == System.in : (fd == 1) ? this.givenOut == System.out : fd == 2;
 	}
 
 	/**
@@ -3744,12 +3754,17 @@ public final class LispEvaluator {
 					if (!(args.get(0) instanceof LispInteger fd)) {
 						return LispNil.INSTANCE;
 					}
-					long n = fd.value();
-					boolean own = (n == 0) ? this.givenIn == System.in
-							: (n == 1) ? this.givenOut == System.out : n == 2;
-					return own && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) n) ? LispTrue.INSTANCE
-							: LispNil.INSTANCE;
+					return ownStandard(fd.value()) && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) fd.value())
+							? LispTrue.INSTANCE : LispNil.INSTANCE;
 				}));
+		// %own-standard-p: whether a subprocess sharing that descriptor reads or writes
+		// where the program does (uiop:launch-program); a capture takes a copy instead.
+		String ownStandardP = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.OWN_STANDARD_P_INTERNAL);
+		this.globalEnv.defineFunction(ownStandardP,
+				new LispFunction(ownStandardP,
+						args -> ownStandard(Environment.requireIndex(LispNames.OWN_STANDARD_P_INTERNAL, args.get(0)))
+								? LispTrue.INSTANCE : LispNil.INSTANCE));
 		// %host-getcwd: the working-directory namestring the SourceLoader resolves a
 		// relative path against (user.dir for the filesystem loader), nil where it has
 		// none -- an in-memory loader, as WASI programs have preopened directories and no
@@ -22914,6 +22929,15 @@ public final class LispEvaluator {
 						builtinFailureMessage(builtIn.name(), raw));
 				wrapped.initCause(raw);
 				throw signalPoint(wrongCountOr(builtIn, args, wrapped), env, builtIn, args);
+			}
+			catch (UncheckedIOException raw) {
+				// A stream the host fails -- a full device, a pipe nobody reads -- is an
+				// error under the host's own sentence, as in a compiled class.
+				IOException failure = raw.getCause();
+				String message = failure == null ? null : failure.getMessage();
+				LispEvalException wrapped = new LispEvalException(message != null ? message : raw.toString());
+				wrapped.initCause(raw);
+				throw signalPoint(wrapped, env, builtIn, args);
 			}
 		}
 		if (function instanceof LispLambda lambda) {
