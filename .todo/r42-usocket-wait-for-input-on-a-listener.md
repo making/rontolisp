@@ -10,13 +10,14 @@ the JVM as shipped, and its acceptor thread ends at the first step of its loop:
 ;; LISTEN expects an input stream, got: 3
 ```
 
-`usocket::%usock-ready` (`usocket.lisp`) asks `cl:listen` of every socket, and a listener's handle is
+`usocket:wait-for-input` (`usocket.lisp`) asks `cl:listen` of every socket, and a listener's handle is
 no input stream (the component answers nil for it, so there the wait never ends). Upstream's answers
 once a connection can be accepted. `socket-server`-like loops elsewhere spell the same call.
 
 ## Plan
 
-A readiness question for a listener, asked by `%usock-ready` where the handle is one, with no accept:
+A readiness question for a listener, asked by the function's own poll where the handle is one (a helper
+defun's `listen` skips the check of a closed stream, `.kb/error-handling.md`), with no accept:
 
 - interpreter: a selectable or timed accept of `Environment`'s `tcp-accept` listener (a connection
   taken while asking is kept and handed to the next `tcp-accept`);
