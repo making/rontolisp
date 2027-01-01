@@ -16,9 +16,10 @@ A site with none therefore opens the identity gate exactly as a literal `'eql` d
 to the same bytes). An unknown `:test`, `nil` included, places as `equal`; the leftmost of a repeated
 `:test` wins.
 
-- **Shipped Lisp names its test** (`ShippedHashTableTestsTest`): a table with none in a spliced
-  library opens the identity gate of every program that uses the library. `:test 'equal` unless the
-  table keys aggregates by identity -- numbers, characters and symbols are the same keys under both.
+- **Shipped Lisp names its test** (`ShippedHashTableTestsTest`, a call of `plist-hash-table` or
+  `alist-hash-table` included): a table with none in a spliced library opens the identity gate of
+  every program that uses the library. `:test 'equal` unless the table keys aggregates by
+  identity -- numbers, characters and symbols are the same keys under both.
   `Uax15Tables` is exempt: it rebuilds uax-15's tables as that library spells them.
 - **Cost of the gate, measured 2026-12-04** (same program, `:test 'equal` against none): the hash
   benchmark 9,194 -> 9,428 B on P1 and 20,011 -> 20,570 B on the JVM; a program carrying the reader
@@ -75,6 +76,9 @@ always pass it computed, and so do the prelude's `plist-hash-table`/`alist-hash-
   | httpbin-ningle's | 459,146 / 237,162 | 459,144 / 237,150 |
   | `examples/java/http/Server.java`'s | 88,879 / 48,643 | 84,616 / 47,106 |
   | hello-mvcfn's, at `closed` | 114,924 / 64,005 | 110,608 / 61,393 |
+  | hello-mvcfn's under `-Pspring`, at `closed` | 410,461 / 281,809 | 408,715 / 281,390 |
+  | rest-controller's, at `closed` | 1,125,453 / 695,037 | 1,123,268 / 693,637 |
+  | spring-boot-webmvc's, at `closed` | 2,469,656 / 1,567,519 | 2,467,600 / 1,566,181 |
   | `examples/net/httpbin.lisp`, component | 100,585 / 43,782 | 90,515 / 40,989 |
   | `examples/clojure/collections.clj` | 115,315 / 60,899 | 111,008 / 58,586 |
   | `examples/clojure/demo.clj` | 65,045 / 24,681 | 53,050 / 19,641 |
@@ -89,7 +93,9 @@ Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `LispEvaluatorTest.anEqlHashTableKeysNumbersByValueButAggregatesByIdentity` and its
 `compileEqlHashTableKeysNumbersByValueButAggregatesByIdentity` twins; the `_eval` path by
 `EvalReferencesTest` and ci-spec standalone `eval-reaches-a-gated-operator-its-forms-spell` and
-`eval-reaches-every-standard-name-from-a-form-read-at-run-time`.
+`eval-reaches-every-standard-name-from-a-form-read-at-run-time`; the functions of one test by
+`LispPreludeLibraryTest.aTableWhoseTestItsCallWritesBringsNoOther`, what their tables answer by
+`HashTableKeyPrograms` ("The key read back").
 
 - `equal`: the structural hash plus real `equal` in the bucket. A structure or CLOS instance, which
   `equal` compares by identity ([instance-syntax.md](instance-syntax.md)), hashes by identity: on WASM
