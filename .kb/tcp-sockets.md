@@ -709,12 +709,12 @@ seconds)` rides it.
     `.todo/artefacts/r42-a-listener-asked-for-its-connections/`.
 - **Only a program naming `wait-for-input` carries it** (`UsocketLibrary.WAIT_MEMBERS`, apart as the name
   service is): `SocketsLibrary` reads its provider with `rontolisp-tcp-pending`, and every other program's
-  output is byte-identical. Bytes, before -> after (gzip -9):
+  output is byte-identical. Bytes, before -> after (gzip -9), 2027-01-02; Preview 1 is the same size:
 
-  | program | component | `--native` | `.class` + travelling |
-  |---|---|---|---|
-  | a client waiting for its answer | 81,879 -> 82,286 (+127) | 3,813,080 -> 3,821,712 (+2,087) | 69,279 -> 75,605 |
-  | a listener waited for, then accepted | 84,979 -> 85,179 (+126) | 3,818,008 -> 3,822,472 (+2,281) | 72,489 -> 78,838 |
+  | program | component | `--host-sockets` | `--native` | `.class` + travelling |
+  |---|---|---|---|---|
+  | a client waiting for its answer | 80,309 -> 80,660 (+84) | 32,662 -> 32,611 (-16) | 3,813,080 -> 3,821,712 (+1,615) | 69,702 -> 76,154 |
+  | a listener waited for, then accepted | 83,402 -> 83,546 (+94) | 8,528 = | 3,818,008 -> 3,822,472 (+1,978) | 72,912 -> 79,387 |
 
   Not cut for a client that never listens: whether a program listens is not read off its names
   (`uiop:symbol-call`, `intern`). cl-postgres names no `wait-for-input`; cl-redis, toot and hunchentoot do.

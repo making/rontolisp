@@ -293,8 +293,9 @@ catchable `type-error`, and so does an integer past `long` an exact local stores
 **A library function of ours declares the numbers it holds where a program's loop runs over them, and
 speed 0 where none does** (`regex.lisp`, `java.lisp`, `localtime.lisp`, `uri.lisp`, 2027-01-01;
 `url.lisp`, `http-server.lisp`, `http-reactor.lisp`, `unicode-normalization.lisp`, `usocket-names.lisp`,
-`format`'s renderer, `search`, `equalp`, `%octets-to-string`, the expansions' `%subseq-runtime`,
-`%replace-runtime*`, `%parse-integer-runtime`, `%typep-compound-runtime`, `%jdk-tests`, 2027-01-02). At
+`usocket-wait.lisp`, `format`'s renderer, `search`, `equalp`, `%octets-to-string`, the expansions'
+`%subseq-runtime`, `%replace-runtime*`, `%parse-integer-runtime`, `%typep-compound-runtime`, `%jdk-tests`,
+2027-01-02). At
 the speed levels an operation on an undeclared number is its arms in line, and a number handed on is a
 box.
 

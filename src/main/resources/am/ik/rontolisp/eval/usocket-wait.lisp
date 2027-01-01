@@ -10,6 +10,7 @@
   ;; Upstream's two return values: the ready sockets (the original argument
   ;; unless :ready-only) and the time remaining within :timeout (nil once it
   ;; elapsed, or when none was given).
+  (declare (optimize (speed 0)))
   (let ((%wfi-now (get-internal-real-time)))
     (values (if ready-only ready socket-or-sockets)
             (if (and deadline (< %wfi-now deadline))
@@ -28,6 +29,7 @@
   ;; stream operand reaches no internal function, and a closed socket, which is no
   ;; open listener either, has no input to wait for. wait-list objects are not
   ;; supported.
+  (declare (optimize (speed 0)))
   (if (null socket-or-sockets)
       (progn
         (when timeout (sleep timeout))

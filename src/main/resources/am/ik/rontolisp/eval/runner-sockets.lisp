@@ -1388,6 +1388,7 @@
 ;; as of a connection: nothing is accepted. A --no-wasi module's host has none.
 #+rontolisp-tcp-pending
 (defun rontolisp::%tcp-pending (listener)
+  (declare (optimize (speed 0)))
   #+rontolisp-host-sockets nil
   #-rontolisp-host-sockets
   (let ((e (rontolisp::%sock-entry listener)))
