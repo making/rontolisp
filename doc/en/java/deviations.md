@@ -427,15 +427,19 @@ sets another, and it is the locale of the `Formatter` a `Formattable` given to
 `String.format` without a locale writes itself into
 ([any other locale](#a-locale-of-any-language)).
 
-**A `MessageFormat` has the format types `number` and `choice` alone.** A pattern naming
-another (`{0,date}`, `{0,time}`, `{0,list}`, `{0,dtf_date}` and the `java.time` forms) or
-the styles `compact_short` and `compact_long` is refused by name when it is read, with an
-`UnsupportedOperationException`, and so are `parse` and `parseObject`. A pattern of
-`number` or `choice` is read where the program can give one: a pattern a call of the
-program gives `MessageFormat`, or `Logger.log` or `logp` with parameters, and any message
-once the program gives a `LogRecord` parameters; one no such call gives (a JUnit test's
-name) is refused the same way. A pattern `applyPattern` refuses leaves the format as it
-was; a JDK's keeps a mix of the two.
+**A `MessageFormat` has the format types `number`, `choice`, `date` and `time` alone.** A
+pattern naming another (`{0,list}`, `{0,dtf_date}` and the `java.time` forms) or the styles
+`compact_short` and `compact_long` is refused by name when it is read, with an
+`UnsupportedOperationException`, and so are `parse` and `parseObject`. A pattern of a type
+is read where the program can give one: a pattern a call of the program gives
+`MessageFormat`, or `Logger.log` or `logp` with parameters, and any message once the
+program gives a `LogRecord` parameters; one no such call gives (a JUnit test's name, one
+given by reflection) is refused the same way. So is `date` or `time` in a pattern computed
+where the program runs, unless the program passes a `Date` on as an object somewhere (an
+argument of a message, an element of an `Object[]` or a collection). A `Date` that only
+reflection passes on is written as its `toString` by an argument of no type, where a JDK
+writes its date and time. A pattern `applyPattern` refuses leaves the format as it was; a
+JDK's keeps a mix of the two.
 
 **A `Double` of 2^63 or more is written by the shortest digits that read back as it**, by
 `DecimalFormat`, `NumberFormat` and a `MessageFormat`, where a JDK sometimes writes others:
@@ -1666,20 +1670,27 @@ fields the program set as the ones set.
 
 **A calendar that is not lenient refuses as a JDK's does**, in its words, but two cases
 with an `UnsupportedOperationException`: a day of October 1582 named by a week of the month,
-and `getWeekYear` of a date before the year 1 (a JDK's week years there follow no rule
-found). `setWeekDate` and `getWeeksInWeekYear` are refused by name.
+and a week date (`setWeekDate`) before the year 1. In any calendar `getWeekYear` and
+`getWeeksInWeekYear` of a date before the year 1 are refused the same way: a JDK's week
+years there follow no rule found.
 
-**A `SimpleDateFormat` writes and reads the names of UTC and GMT alone.** The letter `z`
-writes `UTC`, `GMT`, their names in full and the offset an id states (`GMT+09:00`,
-`Etc/GMT+5`); of a zone of another id -- a region such as `America/Los_Angeles`, a
-`SimpleTimeZone` of a name of its own -- it is refused with an
-`UnsupportedOperationException`, where a JDK writes `PDT` or `GMT-07:00`. The letters `Z`
-and `X` write every zone's offset. A text is read where it is `GMT` with or without an
-offset, an offset, `UTC`, or one of the two names in full; a region's name (`PST`, `Japan
-Standard Time`, the British `Greenwich Mean Time` of London) is not read, and the reading
-fails as for any other text. A JDK looks for a name among the names of its default zone
-before the others (`UTC` is then read as `Etc/UTC` where that is the default zone); here
-the default zone is not looked at.
+**A `SimpleDateFormat` writes the name of a region (`z`) where the program's own source
+gives the pattern.** `PDT`, `Pacific Daylight Time` and the `GMT-07:00` of a
+`SimpleTimeZone` of a name of its own are written as a JDK writes them in a program whose
+own source gives a pattern naming `z`, a style naming it or a pattern computed where the
+program runs (a `MessageFormat`'s too), or that holds the names for another class (the `z`
+of a `DateTimeFormatter`, the `%tZ` of a `Calendar`): the names are 11 KB of a module. In a
+program where only a library it uses gives such a pattern, as Spring and Jackson do to read
+RFC 1123's dates, `z` writes `UTC`, `GMT`, their names in full and the offset an id states
+(`GMT+09:00`, `Etc/GMT+5`), and is refused with an `UnsupportedOperationException` for any
+other zone. The letters `Z` and `X` write every zone's offset.
+
+**A `SimpleDateFormat` reads the names of UTC and GMT alone.** A text is read where it is
+`GMT` with or without an offset, an offset, `UTC`, or one of the two names in full; a
+region's name (`PST`, `Japan Standard Time`, the British `Greenwich Mean Time` of London) is
+not read, and the reading fails as for any other text. A JDK looks for a name among the
+names of its default zone before the others (`UTC` is then read as `Etc/UTC` where that is
+the default zone); here the default zone is not looked at.
 
 **A `SimpleDateFormat`'s numbers are its own.** They are written and read as the format's
 number format does as it is made (an integer format of no grouping, digits of any script
@@ -1689,8 +1700,8 @@ changes to the format `getNumberFormat` answers are not followed. The protected
 `numberFormat` is set once the program calls `getNumberFormat` somewhere. The words are the
 symbols': a calendar of the program's own is not asked for its `getDisplayName`.
 
-**Not there in a date format**, refused by name: a week year read (the letter `Y`; it is
-written, from the year 1 on), `DateFormatSymbols.getZoneStrings` and `setZoneStrings`;
+**Not there in a date format**, refused by name: a week year (the letter `Y`) written of a
+date before the year 1, `DateFormatSymbols.getZoneStrings` and `setZoneStrings`;
 `DateFormat.Field` and `formatToCharacterIterator` are not there. `getAvailableLocales`
 answers the five locales the library writes. `DateFormatSymbols.hashCode` is a number of
 rontolisp's own.
@@ -1769,10 +1780,10 @@ thread's `threadId()`, a number of rontolisp's own ([Threads](#threads)).
 `logrb`, `setResourceBundle`; a `Logger` subclass given a bundle's name throws
 `UnsupportedOperationException`), `updateConfiguration`, `FileHandler`, `SocketHandler`,
 `MemoryHandler`, `XMLFormatter`, `LoggingPermission`. A
-message parameter with a format type is formatted by `MessageFormat`: `{0,number}` and
-`{0,choice,...}` as a JDK formats them, a type `MessageFormat` does not have yet
-(`{0,date}`) with an `UnsupportedOperationException`, which a handler reports through its
-`ErrorManager`.
+message parameter with a format type is formatted by `MessageFormat`: `{0,number}`,
+`{0,choice,...}`, `{0,date}` and `{0,time}` as a JDK formats them, a type `MessageFormat`
+does not have yet (`{0,list}`) with an `UnsupportedOperationException`, which a handler
+reports through its `ErrorManager`.
 
 **Commons Logging finds `Jdk14Logger` only where reachability metadata declares it**
 ([Logging](logging.md#commons-logging)): without it, and without SLF4J beside it,

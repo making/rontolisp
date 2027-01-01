@@ -31,6 +31,15 @@ enum Subtyping {
 		return compareTo(other) < 0 ? other : this;
 	}
 
+	/** The answer for the complement of the type a value is asked of. */
+	Subtyping complement() {
+		return switch (this) {
+			case NO -> YES;
+			case UNKNOWN -> UNKNOWN;
+			case YES -> NO;
+		};
+	}
+
 	/**
 	 * The answer where each part has to hold, the parts of an {@code (or ...)} under a
 	 * type or a type under those of an {@code (and ...)}: as exact as its parts.

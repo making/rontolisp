@@ -227,7 +227,7 @@ final class RegionZone extends NamedZone {
         return total;
     }
 
-    long instant(long local, int past, boolean zoneSet, int zone, boolean dstSet, int dst) {
+    long instant(long local, int past, int offsets, int zone, int dst) {
         // past the long, a local time is before 1900 or in its last three years
         kept(past > 0 ? Long.MAX_VALUE : past < 0 ? Long.MIN_VALUE : local);
         long offset = own;
@@ -236,10 +236,15 @@ final class RegionZone extends NamedZone {
             long[] change = new long[3];
             int placed = placed(local, change);
             offset = placed == 1 ? change[1] : change[2];
-            // the standard part where the offset is: before the change for a skipped time
-            standard = standard(placed == 1 ? change[0] - 1 : local - offset);
+            if (Calendar.offsets()) {
+                // the standard part where the offset is: before the change for a skipped time
+                standard = standard(placed == 1 ? change[0] - 1 : local - offset);
+            }
         }
-        return local - (zoneSet ? zone : standard) - (dstSet ? dst : offset - standard);
+        if (Calendar.offsets()) {
+            return local - ((offsets & 1) != 0 ? zone : standard) - ((offsets & 2) != 0 ? dst : offset - standard);
+        }
+        return local - offset;
     }
 
     boolean skips(long local, long[] change) {

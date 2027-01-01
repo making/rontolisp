@@ -68,6 +68,9 @@ list) is one value everywhere.
 
 ## `constantp`
 
+An object that is neither a symbol nor a cons is constant, whatever it is (CLHS: it evaluates to
+itself).
+
 `(constantp 'pi)` and `(constantp '+k+)` after a user `(defconstant +k+ ...)` are `T`
 (SBCL agrees), a computed designator too -- alexandria's `%reevaluate-constant` probes the
 name it redefines, so a second `define-constant` of one name (cl-colors2, under

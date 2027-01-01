@@ -23,10 +23,9 @@ the screen without any bespoke Java glue.
 > program to a `.class`, but is not the one to **interpret** it: a native image
 > reflects only on the classes and members its build registered. Some of the
 > JDK's are there, so `(java:static "java.lang.Math" "max" 3 7)` answers `7`. A
-> call of any other fails with `No such class` or `No matching method`, or ends
-> the program with `MissingReflectionRegistrationError`; `java:proxy`,
-> `java:reify`, `java:subclass` and a function passed where an interface is
-> expected fail too.
+> call of any other is an error that names the jar as what runs it, and so is a
+> class made while the program runs: a `java:proxy`, a `java:reify`, a
+> `java:subclass` and a function passed where an interface is expected.
 
 ## The functions
 

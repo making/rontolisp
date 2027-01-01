@@ -11,13 +11,15 @@
 // (CalTrace: a calendar noting each call), what a text is read as and where a failed
 // reading says it failed, the century of a year of two digits, equality, the hash code,
 // toString.
-// What is not here is refused by name: a week year read (Y), the name in words of a zone
-// other than UTC, GMT and the ids of an offset (z), a number format set. A zone's name
-// is read where it is UTC's or GMT's. The numbers are written and read as the format's
-// own number format does (an integer format of no grouping), which is made only in a
-// program that asks for it; one changed after it was got is not followed. The words are
-// the symbols', never the calendar's (a JDK asks the calendar's getDisplayName where the
-// symbols are the locale's own).
+// What is not here is refused by name: a number format set, and the name in words (z) of a
+// zone other than UTC, GMT and the ids of an offset where only a library the program uses
+// gives a pattern naming it (regions). A zone's name is read where it is UTC's or GMT's.
+// The numbers are written and read as the format's own number format does (an
+// integer format of no grouping), which is made only in a program that asks for it; one
+// changed after it was got is not followed. The words are the symbols', never the
+// calendar's (a JDK asks the calendar's getDisplayName where the symbols are the locale's
+// own). A program holds the week years, the zones, the words and the century of a year of
+// two digits where one of its date patterns can name them (weekYears and its neighbours).
 // Third-party: the eras' and the zones' names in full are Unicode CLDR data (Unicode-3.0),
 // as a running JDK writes it, Copyright (c) 1991-2026 Unicode, Inc. Notice:
 // THIRD-PARTY-NOTICES.txt, "Unicode".
@@ -42,6 +44,7 @@ public class SimpleDateFormat extends DateFormat {
 
     private String pattern;
 
+    /** The symbols given, or the locale's own where one was asked for (symbols()). */
     private DateFormatSymbols symbols;
 
     /** The locale the format was made for: its number format's and its calendar's. */
@@ -78,7 +81,7 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     public SimpleDateFormat(String pattern, Locale locale) {
-        this(pattern, locale, new DateFormatSymbols(refused(pattern, locale)), false);
+        this(pattern, refused(pattern, locale), null, false);
     }
 
     public SimpleDateFormat(String pattern, DateFormatSymbols formatSymbols) {
@@ -101,11 +104,13 @@ public class SimpleDateFormat extends DateFormat {
         }
         compile(pattern);
         this.pattern = pattern;
-        // the century a year of two digits is read in starts eighty years before now: the
-        // year set, which is the calendar's add of eighty years back for every now before
-        // the leap day of 2180 and brings no add into a program
-        this.calendar.set(Calendar.YEAR, this.calendar.get(Calendar.YEAR) - 80);
-        century(this.calendar.getTimeInMillis());
+        if (centuries()) {
+            // the century a year of two digits is read in starts eighty years before now:
+            // the year set, which is the calendar's add of eighty years back for every now
+            // before the leap day of 2180 and brings no add into a program
+            this.calendar.set(Calendar.YEAR, this.calendar.get(Calendar.YEAR) - 80);
+            century(this.calendar.getTimeInMillis());
+        }
     }
 
     /** A null pattern, locale or symbols refused before anything is made. */
@@ -121,6 +126,34 @@ public class SimpleDateFormat extends DateFormat {
      * answered by the compiler.
      */
     private static native boolean numbers();
+
+    /** Whether a date pattern of the program can name a week year: answered by the compiler. */
+    private static native boolean weekYears();
+
+    /** Whether one can name a zone or an offset (z, Z, X): answered by the compiler. */
+    private static native boolean zones();
+
+    /**
+     * Whether the names of the regions are there for the letter z: where the program's own
+     * source gives a pattern that may name it, or another class holds them (answered by the
+     * compiler).
+     */
+    private static native boolean regions();
+
+    /** The name of a calendar's zone in its time, short or in full (Calendar.zoneWritten). */
+    private static native String region0(Calendar calendar, int kind, boolean full);
+
+    /**
+     * Whether one can name a word (G, E, a, three or more of M or L) or the program makes
+     * symbols: answered by the compiler.
+     */
+    private static native boolean words();
+
+    /**
+     * Whether the program reads dates and one can name a year of one letter or two, or it
+     * asks where the century starts: answered by the compiler.
+     */
+    private static native boolean centuries();
 
     // ---- the pattern
 
@@ -207,11 +240,11 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     public String toLocalizedPattern() {
-        return translated(pattern, LETTERS, symbols.getLocalPatternChars(), false);
+        return translated(pattern, LETTERS, symbols().getLocalPatternChars(), false);
     }
 
     public void applyLocalizedPattern(String pattern) {
-        applyPattern(translated(pattern, symbols.getLocalPatternChars(), LETTERS, true));
+        applyPattern(translated(pattern, symbols().getLocalPatternChars(), LETTERS, true));
     }
 
     /**
@@ -250,7 +283,15 @@ public class SimpleDateFormat extends DateFormat {
     // ---- the symbols and the century
 
     public DateFormatSymbols getDateFormatSymbols() {
-        return (DateFormatSymbols) symbols.clone();
+        return (DateFormatSymbols) symbols().clone();
+    }
+
+    /** The symbols given, else the locale's own. */
+    private DateFormatSymbols symbols() {
+        if (symbols == null) {
+            symbols = new DateFormatSymbols(locale);
+        }
+        return symbols;
     }
 
     public void setDateFormatSymbols(DateFormatSymbols newFormatSymbols) {
@@ -307,44 +348,41 @@ public class SimpleDateFormat extends DateFormat {
 
     /** Writes a letter's part of the date the calendar holds, whose field of the letter has a value. */
     private void write(char letter, int count, int value, StringBuffer out) {
-        if (letter == 'Y') {
-            // the week's year where the calendar has one, else the year
-            if (calendar.isWeekDateSupported()) {
-                value = calendar.getWeekYear();
+        if (weekYears()) {
+            if (letter == 'Y') {
+                // the week's year where the calendar has one, else the year
+                if (calendar.isWeekDateSupported()) {
+                    value = calendar.getWeekYear();
+                }
+                letter = 'y';
             }
-            letter = 'y';
+        }
+        if (zones()) {
+            if (letter == 'z') {
+                out.append(regions() ? region0(calendar, kind, count > 3)
+                        : Zones.name(calendar.getTimeZone().getID(), kind, count > 3));
+                return;
+            }
+            if (letter == 'Z' || letter == 'X') {
+                offset(out, letter, count, calendar.get(Calendar.ZONE_OFFSET) + calendar.get(Calendar.DST_OFFSET));
+                return;
+            }
+        }
+        if (words()) {
+            if (word(letter, count, value, out)) {
+                return;
+            }
         }
         switch (letter) {
-            case 'G':
-                word(out, symbols.words(0), value, true);
-                break;
             case 'y':
                 number(out, count == 2 ? value % 100 : value, count);
                 break;
             case 'M':
-                if (count < 3) {
-                    number(out, value + 1, count);
-                }
-                else {
-                    word(out, symbols.words(count > 3 ? 1 : 2), value, false);
-                }
-                break;
             case 'L':
-                if (count < 3) {
-                    number(out, value + 1, count);
-                }
-                else {
-                    word(out, DateFormatSymbols.months(kind, count > 3), value, false);
-                }
-                break;
-            case 'E':
-                word(out, symbols.words(count > 3 ? 3 : 4), value, false);
+                number(out, value + 1, count);
                 break;
             case 'u':
                 number(out, value == Calendar.SUNDAY ? 7 : value - 1, count);
-                break;
-            case 'a':
-                word(out, symbols.words(5), value, false);
                 break;
             case 'k':
                 number(out, value == 0 ? calendar.getMaximum(Calendar.HOUR_OF_DAY) + 1 : value, count);
@@ -352,27 +390,46 @@ public class SimpleDateFormat extends DateFormat {
             case 'h':
                 number(out, value == 0 ? calendar.getLeastMaximum(Calendar.HOUR) + 1 : value, count);
                 break;
-            case 'z':
-                out.append(Zones.name(calendar.getTimeZone().getID(), kind, count > 3));
-                break;
-            case 'Z':
-            case 'X':
-                offset(out, letter, count, calendar.get(Calendar.ZONE_OFFSET) + calendar.get(Calendar.DST_OFFSET));
-                break;
             default:
                 number(out, value, count);
         }
     }
 
-    /** A word of the symbols by its number: none past the eras, and none where the word is null. */
-    private static void word(StringBuffer out, String[] words, int index, boolean era) {
-        if (era && index >= words.length) {
-            return;
+    /**
+     * Writes a letter's part where it is a word: of the symbols by its number, none past the
+     * eras and none where the word is null, a month standing alone the locale's own. Answers
+     * whether it is one.
+     */
+    private boolean word(char letter, int count, int index, StringBuffer out) {
+        String[] words;
+        switch (letter) {
+            case 'G':
+                words = symbols().words(0);
+                if (index >= words.length) {
+                    return true;
+                }
+                break;
+            case 'M':
+            case 'L':
+                if (count < 3) {
+                    return false;
+                }
+                words = letter == 'L' ? DateFormatSymbols.months(kind, count > 3) : symbols().words(count > 3 ? 1 : 2);
+                break;
+            case 'E':
+                words = symbols().words(count > 3 ? 3 : 4);
+                break;
+            case 'a':
+                words = symbols().words(5);
+                break;
+            default:
+                return false;
         }
         String word = words[index];
         if (word != null) {
             out.append(word);
         }
+        return true;
     }
 
     /** A number in at least so many digits, a minus before them. */
@@ -442,20 +499,13 @@ public class SimpleDateFormat extends DateFormat {
             }
             int count = counts[part];
             int end;
-            if (letter == 'z' || letter == 'Z' || letter == 'X') {
-                end = zone(text, at, from, letter, count, read);
-            }
-            else if (numeric(letter, count)) {
+            if (numeric(letter, count)) {
                 // a number that another follows at once is as long as its letters
                 int limit = part + 1 < parts && numeric(letters[part + 1], counts[part + 1]) ? at + count : length;
                 end = limit > length ? ~from : number(text, from, limit, letter, count, read);
             }
             else {
-                // a word is read where the field starts, the spaces before it included
-                end = word(text, at, letter, read);
-                if (end < 0) {
-                    end = ~from;
-                }
+                end = named(text, at, from, letter, count, read);
             }
             if (end < 0) {
                 pos.setErrorIndex(~end);
@@ -467,12 +517,17 @@ public class SimpleDateFormat extends DateFormat {
             calendar.clear();
             read.tell(calendar);
             Date date = calendar.getTime();
-            if (read.ambiguous && date.getTime() < centuryStart) {
-                // the first year of the century, before its first instant: a hundred years on
-                read.values[Calendar.YEAR] += 100;
-                calendar.clear();
-                read.tell(calendar);
-                date = calendar.getTime();
+            if (centuries()) {
+                if (read.ambiguous && date.getTime() < centuryStart) {
+                    // the first year of the century, before its first instant: a hundred years on
+                    read.values[Calendar.YEAR] += 100;
+                    if (weekYears()) {
+                        read.values[Calendar.FIELD_COUNT] += 100;
+                    }
+                    calendar.clear();
+                    read.tell(calendar);
+                    date = calendar.getTime();
+                }
             }
             pos.setIndex(at);
             return date;
@@ -484,12 +539,15 @@ public class SimpleDateFormat extends DateFormat {
         }
     }
 
-    /** The fields a text named, each with the place it was last read at. */
+    /**
+     * The fields a text named, each with the place it was last read at; where a pattern of
+     * the program can name one, a week year after them.
+     */
     private static final class Reading {
 
-        final int[] values = new int[Calendar.FIELD_COUNT];
+        final int[] values = new int[SimpleDateFormat.weekYears() ? Calendar.FIELD_COUNT + 1 : Calendar.FIELD_COUNT];
 
-        final int[] places = new int[Calendar.FIELD_COUNT];
+        final int[] places = new int[SimpleDateFormat.weekYears() ? Calendar.FIELD_COUNT + 1 : Calendar.FIELD_COUNT];
 
         int read;
 
@@ -501,13 +559,29 @@ public class SimpleDateFormat extends DateFormat {
             places[field] = ++read;
         }
 
-        /** Sets the fields in the order they were read in, one read again at its later place. */
+        /**
+         * Sets the fields in the order they were read in, one read again at its later place,
+         * then the week date of a week year no year was read after: of the first week and its
+         * first day where the text names none.
+         */
         void tell(Calendar calendar) {
             for (int place = 1; place <= read; place++) {
                 for (int field = 0; field < Calendar.FIELD_COUNT; field++) {
                     if (places[field] == place) {
                         calendar.set(field, values[field]);
                     }
+                }
+            }
+            if (SimpleDateFormat.weekYears()) {
+                if (places[Calendar.FIELD_COUNT] > places[Calendar.YEAR]) {
+                    int week = places[Calendar.WEEK_OF_YEAR] == 0 ? 1 : values[Calendar.WEEK_OF_YEAR];
+                    int day = places[Calendar.DAY_OF_WEEK] == 0 ? calendar.getFirstDayOfWeek() : values[Calendar.DAY_OF_WEEK];
+                    if ((day < 1 || day > 7) && calendar.isLenient()) {
+                        // a number that is no day's counts on from the week's, Monday 1
+                        week += (int) Math.floorDiv(day - 1L, 7L);
+                        day = Math.floorMod(day, 7) + 1;
+                    }
+                    calendar.setWeekDate(values[Calendar.FIELD_COUNT], week, day);
                 }
             }
         }
@@ -566,19 +640,21 @@ public class SimpleDateFormat extends DateFormat {
         int value = past ? (negative ? Integer.MIN_VALUE : Integer.MAX_VALUE) : (int) (negative ? -whole : whole);
         Calendar calendar = this.calendar;
         int field = FIELDS.charAt(LETTERS.indexOf(letter)) - 'A';
-        if (letter == 'Y' && calendar.isWeekDateSupported()) {
-            throw new UnsupportedOperationException(
-                    "reading a week year (the pattern letter Y) is not supported by the experimental Java subset yet");
+        if (weekYears()) {
+            if (letter == 'Y' && calendar.isWeekDateSupported()) {
+                field = Calendar.FIELD_COUNT;
+            }
         }
-        if (letter == 'y' || letter == 'Y') {
-            if (count <= 2 && at - from == 2 && Character.digit(text.charAt(from), 10) >= 0) {
+        if (centuries()) {
+            if ((letter == 'y' || letter == 'Y') && count <= 2 && at - from == 2
+                    && Character.digit(text.charAt(from), 10) >= 0) {
                 // two digits and nothing else: a year of the century
                 int first2 = centuryStartYear % 100;
                 read.ambiguous = value == first2;
                 value += centuryStartYear / 100 * 100 + (value < first2 ? 100 : 0);
             }
         }
-        else if (letter == 'M' || letter == 'L') {
+        if (letter == 'M' || letter == 'L') {
             value--;
         }
         else if (letter == 'u') {
@@ -602,11 +678,29 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     /**
+     * Reads a part that is no number: a zone, or a word where the field starts, the spaces
+     * before it included. Answers where it ends, or the complement of where the reading
+     * failed.
+     */
+    private int named(String text, int at, int from, char letter, int count, Reading read) {
+        if (zones()) {
+            if (letter == 'z' || letter == 'Z' || letter == 'X') {
+                return zone(text, at, from, letter, count, read);
+            }
+        }
+        int end = -1;
+        if (words()) {
+            end = word(text, at, letter, read);
+        }
+        return end < 0 ? ~from : end;
+    }
+
+    /**
      * Reads the word of a letter's part: the longest of the letter's words that the text
      * goes on with, whatever the case of its letters. Answers where it ends, or -1.
      */
     private int word(String text, int at, char letter, Reading read) {
-        DateFormatSymbols symbols = this.symbols;
+        DateFormatSymbols symbols = symbols();
         int best = 0;
         int value = 0;
         // the words in full, then the short ones; an era's in full are the locale's own
@@ -797,7 +891,7 @@ public class SimpleDateFormat extends DateFormat {
                 return id;
             }
             throw new UnsupportedOperationException("the name in words of the time zone " + id
-                    + " (the pattern letter z) is not supported by the experimental Java subset yet");
+                    + " (z in a library's pattern) is not supported by the experimental Java subset yet");
         }
 
         /**
@@ -872,7 +966,15 @@ public class SimpleDateFormat extends DateFormat {
         return mine.getFirstDayOfWeek() == other.getFirstDayOfWeek()
                 && mine.getMinimalDaysInFirstWeek() == other.getMinimalDaysInFirstWeek()
                 && mine.isLenient() == other.isLenient() && mine.getTimeZone().equals(other.getTimeZone())
-                && pattern.equals(that.pattern) && symbols.equals(that.symbols) && locale.equals(that.locale);
+                && pattern.equals(that.pattern) && locale.equals(that.locale) && sameWords(that);
+    }
+
+    /** Equal symbols: a locale's own are, in a program that makes none. */
+    private boolean sameWords(SimpleDateFormat that) {
+        if (words()) {
+            return symbols().equals(that.symbols());
+        }
+        return true;
     }
 
     public Object clone() {
@@ -881,7 +983,9 @@ public class SimpleDateFormat extends DateFormat {
         if (numbers()) {
             copy.numberFormat = (NumberFormat) numberFormat.clone();
         }
-        copy.symbols = (DateFormatSymbols) symbols.clone();
+        if (words()) {
+            copy.symbols = (DateFormatSymbols) symbols().clone();
+        }
         return copy;
     }
 

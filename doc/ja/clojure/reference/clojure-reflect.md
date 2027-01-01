@@ -3,8 +3,9 @@
 ホストのクラスの基底、フラグ、メンバーをデータとして返す名前空間です。`clojure.reflect` を
 require すると使えます。Clojure の同名の名前空間について文書化された振る舞いをもとに、ホストの
 `java.lang.reflect` の上に rontolisp 向けに書いた Clojure ソースで、インタープリターと JVM で
-リフレクションします。WebAssembly のターゲットにはホストのクラスがないため、そこでは名前空間は
-読み込めますが、リフレクションは呼び出した時点で `UnsupportedOperationException` を投げます。
+リフレクションします。WebAssembly のターゲットにはホストのクラスがなく、GraalVM ネイティブバイナリは
+ビルド時に登録したメンバーしか持たないため、そこでは名前空間は読み込めますが、リフレクションは呼び出した
+時点で `UnsupportedOperationException` を投げます。
 
 | var | 振る舞い |
 |---|---|

@@ -250,17 +250,25 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     }
 
     public long getTimeInMillis() {
-        if (!isTimeSet) {
-            complete();
+        if (pending()) {
+            if (!isTimeSet) {
+                complete();
+            }
         }
         return time;
     }
 
     public void setTimeInMillis(long millis) {
+        if (offsets()) {
+            if (isTimeSet && areFieldsSet && time == millis) {
+                // the instant it has: an offset field the program set stays
+                return;
+            }
+            kept = 0;
+        }
         time = millis;
         isTimeSet = true;
         areFieldsSet = false;
-        kept = 0;
         for (int field = 0; field < FIELD_COUNT; field++) {
             isSet[field] = false;
             order[field] = 0;
@@ -329,16 +337,20 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
             order[field] = 0;
         }
         nextOrder = 2;
-        kept = 0;
+        if (offsets()) {
+            kept = 0;
+        }
         refused = null;
         isTimeSet = false;
         areFieldsSet = false;
     }
 
     protected void complete() {
-        if (!isTimeSet) {
-            computeTime();
-            isTimeSet = true;
+        if (pending()) {
+            if (!isTimeSet) {
+                computeTime();
+                isTimeSet = true;
+            }
         }
         if (!areFieldsSet) {
             computeFields();
@@ -361,7 +373,9 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
             // computation takes its fields in the zone; a set before it joins the fields as
             // they stand
             areFieldsSet = false;
-            kept = 0;
+            if (offsets()) {
+                kept = 0;
+            }
         }
     }
 
@@ -370,6 +384,19 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
      * by whether it reaches setLenient.
      */
     static native boolean strict();
+
+    /**
+     * Whether the program can set an offset field of a calendar, ZONE_OFFSET or DST_OFFSET,
+     * or a date format reads one: answered by the compiler.
+     */
+    static native boolean offsets();
+
+    /**
+     * Whether a calendar of the program can have fields set whose instant is not computed
+     * yet: the program reaches a set or a clear, or makes a calendar of its own. Answered by
+     * the compiler.
+     */
+    static native boolean pending();
 
     public boolean isLenient() {
         if (strict()) {
@@ -573,9 +600,38 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
         return NamedZone.custom(offset < 0, Math.abs(offset)).getID();
     }
 
+    /**
+     * The name java.text writes of a calendar's zone in a kind of locale, short or in full:
+     * a region's in the time java.time names there. The root names the region of a
+     * three-letter id by its offset in full too, but those of the tz database's own three
+     * (EST, HST, MST). An id with no name is named as a format's %tZ names it.
+     */
+    static String zoneWritten(Calendar calendar, int kind, boolean full) {
+        TimeZone zone = calendar.getTimeZone();
+        String id = zone.namedBy();
+        boolean daylight = calendar.get(DST_OFFSET) != 0;
+        boolean words = full && (kind != 0 || id.equals(zone.getID()) || "EST HST MST".contains(zone.getID()));
+        if (TimeZone.regional()) {
+            if (zone instanceof RegionZone) {
+                daylight = daylight0(daylight, id, Math.floorDiv(calendar.getTimeInMillis(), 1000L));
+            }
+        }
+        String name = TimeZone.regional() ? zone0(id, kind, words, daylight ? 1 : 0) : fixed0(id, kind, words);
+        if (name != null) {
+            return name;
+        }
+        // of the fields a format reads, its zone's name asks for the last
+        long[] fields = new long[12];
+        fields[11] = calendar.get(DST_OFFSET);
+        return zoneNamed(calendar, fields, kind);
+    }
+
     /** java.time's short name of a zone, null of one with none, and of a fixed one alone. */
     private static native String zone0(String id, int kind, boolean full, int time);
 
     private static native String fixed0(String id, int kind, boolean full);
+
+    /** Whether java.time names a region by its daylight time at a second of either. */
+    private static native boolean daylight0(boolean daylight, String id, long second);
 
 }

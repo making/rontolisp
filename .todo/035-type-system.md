@@ -4,7 +4,7 @@ Difficulty: Medium
 
 What `subtypep`, `typep` and `deftype` answer, and what a program pays for it, is in
 `.kb/declarations-type-checks.md`. Of the 627 tests of the ANSI suite's `types-and-classes`, 607 pass on the
-interpreter, 595 on the JVM and 594 on wasm (2027-01-01). Every row that fails is named below. Nothing left is
+interpreter, 595 on the JVM and 594 on wasm (2027-01-02). Every row that fails is named below. Nothing left is
 a silent wrong answer but the array types'.
 
 ## `deftype` at run time, compiled
@@ -21,9 +21,8 @@ Both want the same thing, an expander the running program can call.
 
 ## The rest
 
-- A class object where a type goes: `(coerce x (find-class 'vector))` is a `type-error` (`coerce.11`), and a
-  `deftype` whose body answers one, `(deftype k () (find-class 'integer))`, names an unknown type. `typep` and
-  `subtypep` take one.
+- A `deftype` whose body answers a class object, `(deftype k () (find-class 'integer))`, names an unknown type.
+  `typep`, `subtypep`, `coerce` and the sequence functions take a class object itself.
 - `(typep (vector 1) '(vector no-such-type))` is `T`, the element type upgrading to `t`; SBCL signals.
 - `(make-array 2 :element-type 'short-float)` and `'long-float` upgrade to `t`, `'single-float` and
   `'double-float` to themselves, though each pair is one type here. CLHS 15.1.2.1 has the upgrade of a subtype be
@@ -43,7 +42,7 @@ Both want the same thing, an expander the running program can call.
   the other way round (`subtypep.float.2`).
 - `fixnum` is 63 bits on wasm too, where `most-positive-fixnum` is 2^30-1 (`subtypep.fixnum.integer`, there
   alone).
-- A package's value is a keyword (`type-of.1`, `universe-elements-in-at-most-one-disjoint-type`;
+- A package's value is a keyword (`type-of.1`, `types.7c`, `universe-elements-in-at-most-one-disjoint-type`;
   `.kb/packages.md`).
 - A computed list that is no specifier, `(list 'integer 'a)`, signals on the interpreter and is read as far as it
   goes by a compiled program (CLHS leaves it undefined; `doc/en/reference/macros/typep.md`).
