@@ -155,7 +155,8 @@ class JavaSpecE2eTest {
 	 * {@code --java-parameters} on the others, or {@code null} for neither
 	 * @param image what the lines of {@code stdout} that begin with each label and a
 	 * colon print after it on every leg but the JDK's, where the subset answers as
-	 * GraalVM's native image does ({@code doc/en/java/deviations.md}), or {@code null}
+	 * GraalVM's native image does or one way where a JDK's answer is its own
+	 * ({@code doc/en/java/deviations.md}), or {@code null}
 	 * @param classFiles whether {@code library} reaches every leg but the JDK's as the
 	 * class files the JDK leg runs, which no source declares: the directory javac wrote
 	 * them to on the source path, in the place of the sources jar

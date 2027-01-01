@@ -258,8 +258,9 @@ final class ClojureSeqLowering {
 
 	/**
 	 * A collection literal as a function value: a one-or-two-argument lambda over the
-	 * same read a call lowers to, so {@code (filter #{:h} ...)} runs. Null when the datum
-	 * is no collection literal.
+	 * same read a call lowers to, so {@code (filter #{:h} ...)} runs. An element a form
+	 * computes or a var holds is evaluated once, where the literal stands, like the
+	 * oracle's. Null when the datum is no collection literal.
 	 * @param datum the function-position datum
 	 * @return the lambda, or null
 	 */
@@ -276,8 +277,15 @@ final class ClojureSeqLowering {
 			return null;
 		}
 		List<LispVal> lowered = new ArrayList<>();
+		List<LispVal> computed = new ArrayList<>();
 		for (int i = 1; i < headItems.size(); i++) {
-			lowered.add(ctx.lower(headItems.get(i)));
+			LispVal element = ctx.lower(headItems.get(i));
+			if (!answersAlike(ctx, headItems.get(i), element)) {
+				LispSymbol once = ctx.freshTemp();
+				computed.add(ClojureLowerUtil.list(once, element));
+				element = once;
+			}
+			lowered.add(element);
 		}
 		LispSymbol arg = new LispSymbol(ClojureLowering.mangle("coll-fn-arg"));
 		LispSymbol rest = new LispSymbol(ClojureLowering.mangle("coll-fn-rest"));
@@ -300,8 +308,24 @@ final class ClojureSeqLowering {
 							ClojureCollectionLowering.lookupKey(arg, ClojureCollectionLowering.setInner(table)),
 							ClojureCollectionLowering.setInner(table), dflt));
 		}
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
+		LispVal function = ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"),
 				ClojureLowerUtil.list(List.of(arg, ClojureLowering.AMPERSAND_REST, rest)), read);
+		return computed.isEmpty() ? function
+				: ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"), ClojureLowerUtil.list(computed), function);
+	}
+
+	/**
+	 * Whether a collection literal's element answers the same value wherever it is
+	 * evaluated: a constant, a local, a name the program defines no var of (a core
+	 * function, a class), a function called by name.
+	 */
+	private static boolean answersAlike(ClojureLowering ctx, LispVal datum, LispVal lowered) {
+		if (datum instanceof LispSymbol s) {
+			return s.name().startsWith(":") || ctx.isLocal(s.name()) || ctx.lookupVar(s.name()) == null
+					|| !ctx.open && ClojureLowerUtil.isDirectFun(lowered);
+		}
+		return !(datum instanceof LispCons)
+				|| ClojureCollectionLowering.constantKey(ctx, datum, false, new int[1]) != null;
 	}
 
 	/**
