@@ -8354,7 +8354,8 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   a call, a creation, `super(..)`, an anonymous class, a reference, reflection
   (`reflectionTells`, noted as the program's; but a message's types and a region's name,
   which are refused where untold); one missed writes a wrong text silently. Each
-  question stands alone in its `if` (Traps of `Calendar.strict()` above).
+  question stands alone in its `if` (Traps of `Calendar.strict()` above). Reflection names
+  every letter in a Spring Worker: `Y` read is 387 B of rest-controller's code (2027-01-02).
 - **Sizes** (2026-12-25, raw / gzip -9 B). Byte-identical: `Hello` (Preview 1, component,
   class), `examples/java/shop` (the three), `examples/java/http/Server.java` (component,
   `--no-wasi`), spring-di at `--optimize=size` (1,185,849 / 643,945), a calendar that sets no

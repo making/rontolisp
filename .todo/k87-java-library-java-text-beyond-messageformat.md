@@ -18,11 +18,22 @@ programs name:
 
 ## First: what the date formats cost a program that names none
 
-- rest-controller 1,127,145 / 695,727 -> 1,127,936 / 696,142, spring-boot-webmvc
+- By a week year read and a message's dates and times, raw / gzip -9 (2027-01-02):
+  rest-controller 1,127,145 / 695,727 -> 1,127,936 / 696,142, spring-boot-webmvc
   2,469,656 / 1,567,509 -> 2,470,373 / 1,568,009, hello-mvcfn-spring 410,461 / 281,791 ->
-  410,509 / 281,967 (raw / gzip -9, 2027-01-02) by a week year read and a message's dates
-  and times: code (817 B of rest-controller's), not data. Which functions:
-  `-Drontolisp.wasm.debug-func-sizes=true`.
+  410,509 / 281,967. A region's name written adds nothing to them.
+- rest-controller's by function (`-Drontolisp.wasm.debug-func-sizes=true`, 811 B of bodies):
+  `Y` read 387 (`GregorianCalendar.setWeekDate` 227, `SimpleDateFormat.Reading.tell` 160),
+  reflection's tables of calls (`%jdk-methods`) 70, the quotes of a message's style
+  (`MessageFormat.styled`) 60; the other 294 are the writing and the reading of a letter laid
+  out anew and small differences of many functions, not told apart. hello-mvcfn-spring holds
+  no date format: 13 B of the same tables and 33 B of data, which rows not looked at.
+  spring-boot-webmvc not compared (it holds the same functions).
+- Not tried, for the 387: hold the reading of `Y` only where the program's own source gives a
+  pattern that may name it or a constant does, as `JavaIntrinsics.OWN_ZONE` is for `z`, and
+  refuse it by name where reflection or a library's computed pattern brings it, as before.
+  `weekYears()` answers for `Y` written too, which no sign may leave out: it would write the
+  year of the calendar without a word.
 
 ## Of the date formats
 
