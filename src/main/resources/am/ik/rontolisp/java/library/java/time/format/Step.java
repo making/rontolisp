@@ -1658,9 +1658,7 @@ abstract class Step {
                 return 2;
             }
             if (out.temporal.isSupported(ChronoField.INSTANT_SECONDS)) {
-                long second = out.temporal.getLong(ChronoField.INSTANT_SECONDS);
-                return ZoneNames.daylight(zone.getRules().isDaylightSavings(Instant.ofEpochSecond(second)), zone.getId(),
-                        second) ? 1 : 0;
+                return ZoneNames.daylight(zone, out.temporal.getLong(ChronoField.INSTANT_SECONDS)) ? 1 : 0;
             }
             if (out.temporal.isSupported(ChronoField.EPOCH_DAY) && out.temporal.isSupported(ChronoField.NANO_OF_DAY)) {
                 // a local date-time: generic in a gap or an overlap, else the time of its offset

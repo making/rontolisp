@@ -4292,16 +4292,21 @@ class JavaLoweringTest {
 		assertThat(String.join("\n", forms)).contains("(|lib.Walk.Late?| |o|)", "\"thrown\"")
 			.doesNotContain("lib.Lists.unused", "lib.Hidden", "lib.Lists.today", "lib.Walk.Unmade", "lib.Walk.Unthrown",
 					"ZipException");
-		// A date pattern of a library naming z brings no name of a region, one of the
-		// program's own all of them.
-		for (String own : new String[] { "", " new java.text.SimpleDateFormat(\"HH 'z' z\");" }) {
+		// A date pattern of a library naming z writes the name of a region only beside
+		// one
+		// of the program's own: not for a pattern reflection may give, nor because a
+		// formatter of java.time holds the names.
+		for (String own : new String[] { "",
+				" java.text.SimpleDateFormat.class.getConstructor(String.class).newInstance(a[0]);",
+				" java.time.format.DateTimeFormatter.ofPattern(\"z\").format(java.time.ZonedDateTime.now());",
+				" new java.text.SimpleDateFormat(\"HH 'z' z\");" }) {
 			assertThat(Java.read(
-					"package app; public class Main { public static void main(String[] a) { IO.println(lib.Walk.dated());"
+					"package app; public class Main { public static void main(String[] a) throws Exception { IO.println(lib.Walk.dated());"
 							+ own + " } }",
 					"app/Main.java", files)
 				.stream()
-				.anyMatch(form -> form.print().startsWith("(DEFUN |java.time.format.ZoneNames.name(")))
-				.isEqualTo(!own.isEmpty());
+				.anyMatch(form -> form.print().startsWith("(DEFUN |java.util.Calendar.zoneWritten("))).as(own)
+				.isEqualTo(own.startsWith(" new"));
 		}
 		// what the program reaches is found in one pass, which the next confirms: the
 		// body each class implements a call over its interface with, the class made by
