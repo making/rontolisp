@@ -43,12 +43,12 @@ final class WasmRuntimeBuilder {
 	 * that is no list, or ends dotted, is {@code APPEND}'s type-error over the atom the
 	 * walk met ({@code _type_err_list} under its row); outside it the body is unchanged
 	 * and traps at the {@code ref.cast}.
-	 * @param identityHash whether a cons carries an identity hash
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param operatorGlobal the operator register, or -1 outside EH mode
 	 * @param operatorId {@code APPEND}'s row, or 0 when the program cannot name it
 	 * @return the function body
 	 */
-	static byte[] buildAppendBody(boolean identityHash, int operatorGlobal, int operatorId) {
+	static byte[] buildAppendBody(IdentitySlots identityHash, int operatorGlobal, int operatorId) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 
@@ -944,7 +944,7 @@ final class WasmRuntimeBuilder {
 	 * @param gasGlobalIndex the {@code (mut i32)} work-budget global, present exactly
 	 * when {@code depthGlobalIndex} is
 	 * @param charvecPossible whether a character vector can reach it
-	 * @param identityHash whether the module's objects carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param stringKeyFirst whether a string or symbol at depth zero folds before the
 	 * counters, a speed-for-size trade
 	 * @param bitVectors whether a bit vector can exist, in which case one folds its
@@ -956,12 +956,12 @@ final class WasmRuntimeBuilder {
 	 * @return the function body
 	 */
 	static byte[] buildHashBody(int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat,
-			int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, boolean identityHash,
+			int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, IdentitySlots identityHash,
 			boolean stringKeyFirst, boolean bitVectors, boolean stringHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// Neither a table nor _ihash calls it: every argument is a %string-hash's.
-		boolean stringsOnly = stringHash && depthGlobalIndex < 0 && !identityHash;
+		boolean stringsOnly = stringHash && depthGlobalIndex < 0 && !identityHash.tables();
 		boolean hashKept = stringHash && (!stringsOnly || stringKeyFirst);
 
 		// one i64 local (index 1) used to fold a float's 64-bit pattern into i32,
@@ -1188,7 +1188,7 @@ final class WasmRuntimeBuilder {
 			emitComparesByIdentity(w, 0, instanceTypeIndex, keyedLayout, layoutFormat);
 			w.write(Instruction.IF);
 			w.write(Type.I32);
-			if (identityHash) {
+			if (identityHash.tables()) {
 				getLocal(w, 0);
 				w.write(Instruction.CALL);
 				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_IHASH);
@@ -1243,7 +1243,7 @@ final class WasmRuntimeBuilder {
 		// hash that agrees with it and survives the array being written -- except a bit
 		// vector, which equal compares by its active elements and which folds them:
 		// h = length, then h = h * 31 + hash(element) while the work budget lasts.
-		boolean cellArm = identityHash || bitVectors;
+		boolean cellArm = identityHash.tables() || bitVectors;
 		if (cellArm) {
 			refTest(w, 0, WasmLispCompiler.TYPE_CELL);
 			w.write(Instruction.IF);
@@ -1295,7 +1295,7 @@ final class WasmRuntimeBuilder {
 				getLocal(w, 2);
 				w.write(Instruction.ELSE);
 			}
-			if (identityHash) {
+			if (identityHash.tables()) {
 				getLocal(w, 0);
 				w.write(Instruction.CALL);
 				w.writeUnsignedLeb128(WasmLispCompiler.FUNC_IHASH);
@@ -2558,7 +2558,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static byte[] buildDispatchBody(int arity, List<WasmLispCompiler.DefunDecl> defuns,
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
-			boolean usesEval, int userFuncBase, boolean identityHash) {
+			boolean usesEval, int userFuncBase, IdentitySlots identityHash) {
 		DispatchFunctions built = buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, false,
 				userFuncBase, false, null, 0, null, -1, false, null, identityHash, -1);
 		if (!built.pages().isEmpty()) {
@@ -2617,7 +2617,7 @@ final class WasmRuntimeBuilder {
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
 			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, IdentitySlots identityHash,
 			int unsuppliedGlobal) {
 		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
 				dispatchable, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
@@ -2635,7 +2635,7 @@ final class WasmRuntimeBuilder {
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
 			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable) {
 		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
 				dispatchable, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
@@ -2661,7 +2661,7 @@ final class WasmRuntimeBuilder {
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
 			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
 			int maxPages) {
 		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
@@ -2684,7 +2684,7 @@ final class WasmRuntimeBuilder {
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
 			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
 			int maxPages, boolean tabled) {
 		return buildDispatch(arity, defuns, lambdaDecls, numDefuns, st, usesEval, probesNamespace, userFuncBase, spread,
@@ -2716,7 +2716,7 @@ final class WasmRuntimeBuilder {
 			List<WasmLispCompiler.LambdaInfo> lambdaDecls, int numDefuns, WasmLispCompiler.StringTable st,
 			boolean usesEval, boolean probesNamespace, int userFuncBase, boolean spread,
 			@Nullable Set<Integer> dispatchable, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, @Nullable SortedSet<Integer> routes,
 			int maxPages, boolean tabled, boolean central, WasmValueNumbers numbers) {
 		int dispatchArgs = spread ? 1 : arity;
@@ -2803,7 +2803,7 @@ final class WasmRuntimeBuilder {
 	 */
 	private static byte[] handingDispatchBody(int arity, List<DispatchTarget> targets, int missIndex, boolean usesEval,
 			boolean probesNamespace, boolean sharedConsReaders, @Nullable NotFunctionReport notFunction,
-			boolean identityHash, int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable) {
+			IdentitySlots identityHash, int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		emitDispatchPrologue(w, arity, arity, false, usesEval, probesNamespace, false, notFunction, identityHash,
@@ -2850,7 +2850,7 @@ final class WasmRuntimeBuilder {
 		emitPageLocals(w, true);
 		emitClosureFuncId(w, 2);
 		emitDispatchCases(w, List.of(), missShapes(ANY_COUNT, defuns, lambdaDecls, dispatchable, numbers), ANY_COUNT, 1,
-				false, 0, report, -1, false, false, -1, null, () -> w.write(Instruction.UNREACHABLE));
+				false, 0, report, -1, false, IdentitySlots.NONE, -1, null, () -> w.write(Instruction.UNREACHABLE));
 		w.write(Instruction.UNREACHABLE);
 		w.write(Instruction.END); // end function
 		return body.toByteArray();
@@ -2899,7 +2899,7 @@ final class WasmRuntimeBuilder {
 	 * module reads its table at the funcId, which is to be one a callable has.
 	 */
 	private static byte[] countedDispatchBody(int arity, List<DispatchTarget> targets, boolean usesEval,
-			boolean identityHash, int unsuppliedGlobal) {
+			IdentitySlots identityHash, int unsuppliedGlobal) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		int funcIdLocal = arity + 1;
@@ -3061,9 +3061,9 @@ final class WasmRuntimeBuilder {
 	private static DispatchFunctions dispatchOver(int arity, int dispatchArgs, List<DispatchTarget> targets,
 			SortedMap<Integer, Integer> missShapes, boolean failing, @Nullable SortedSet<Integer> routes,
 			boolean usesEval, boolean probesNamespace, boolean spread, int pageFuncBase, @Nullable ArityReport report,
-			int arityChkIndex, boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
-			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, boolean tabled,
-			@Nullable SpreadShapes central) {
+			int arityChkIndex, boolean sharedConsReaders, @Nullable NotFunctionReport notFunction,
+			IdentitySlots identityHash, int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable,
+			boolean tabled, @Nullable SpreadShapes central) {
 		int routedArguments = routes == null ? 0 : routes.last();
 		int maxFuncId = 0;
 		for (DispatchTarget t : targets) {
@@ -3403,7 +3403,7 @@ final class WasmRuntimeBuilder {
 		private final int formatControlSlot;
 
 		/** Whether the module's instances and conses carry the identity-hash slot. */
-		private final boolean identityHash;
+		private final IdentitySlots identityHash;
 
 		private WasmLispCompiler.StringTable.@Nullable StringEntry prefix;
 
@@ -3455,9 +3455,9 @@ final class WasmRuntimeBuilder {
 		private final boolean unread;
 
 		ArityReport(WasmLispCompiler.StringTable stringTable, int layoutAddress, int instanceTypeIndex,
-				int slotCapacity, int formatControlSlot, boolean identityHash, SortedMap<Integer, String> namedFuncIds,
-				SortedMap<Integer, DeclaredArityReport> declaredFuncIds, SortedMap<Integer, String> unbackedOperators,
-				int messageIndex, boolean unread) {
+				int slotCapacity, int formatControlSlot, IdentitySlots identityHash,
+				SortedMap<Integer, String> namedFuncIds, SortedMap<Integer, DeclaredArityReport> declaredFuncIds,
+				SortedMap<Integer, String> unbackedOperators, int messageIndex, boolean unread) {
 			this.unread = unread;
 			this.stringTable = stringTable;
 			this.layoutAddress = layoutAddress;
@@ -3597,11 +3597,10 @@ final class WasmRuntimeBuilder {
 	 * @param instanceTypeIndex the module's instance struct type
 	 * @param slotCapacity the layout's reserved slot count
 	 * @param formatControlSlot the index of the class's {@code format-control} slot
-	 * @param identityHash whether the module's instances and conses carry the
-	 * identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
 	record ConditionInstance(int layoutAddress, int instanceTypeIndex, int slotCapacity, int formatControlSlot,
-			boolean identityHash) {
+			IdentitySlots identityHash) {
 	}
 
 	/**
@@ -3630,7 +3629,7 @@ final class WasmRuntimeBuilder {
 		/** The {@code name} slot of {@link #undefinedFunction}, or -1 without one. */
 		private final int undefinedNameSlot;
 
-		private final boolean identityHash;
+		private final IdentitySlots identityHash;
 
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
@@ -3686,7 +3685,7 @@ final class WasmRuntimeBuilder {
 		}
 
 		NotFunctionReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance typeError,
-				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, boolean identityHash,
+				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, IdentitySlots identityHash,
 				boolean unread, @Nullable RawFailures rawFailures) {
 			this.stringTable = stringTable;
 			this.typeError = typeError;
@@ -3875,7 +3874,7 @@ final class WasmRuntimeBuilder {
 		 * value is dead once its text is built.
 		 */
 		private static void emitThrow(WasmWriter w, @Nullable ConditionInstance instance, int msgLocal,
-				boolean identityHash) {
+				IdentitySlots identityHash) {
 			w.write(Instruction.SET_LOCAL);
 			w.writeUnsignedLeb128(msgLocal);
 			if (instance != null) {
@@ -3915,7 +3914,7 @@ final class WasmRuntimeBuilder {
 		/** The {@code name} slot of {@link #unboundVariable}, or -1 without one. */
 		private final int nameSlot;
 
-		private final boolean identityHash;
+		private final IdentitySlots identityHash;
 
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
@@ -3925,7 +3924,7 @@ final class WasmRuntimeBuilder {
 		private WasmLispCompiler.StringTable.@Nullable StringEntry suffix;
 
 		UnboundVariableReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance unboundVariable,
-				int nameSlot, boolean identityHash, boolean unread) {
+				int nameSlot, IdentitySlots identityHash, boolean unread) {
 			this.stringTable = stringTable;
 			this.unboundVariable = unboundVariable;
 			this.nameSlot = unboundVariable != null ? nameSlot : -1;
@@ -4320,11 +4319,11 @@ final class WasmRuntimeBuilder {
 	 * is a bare {@code unreachable}.
 	 * @param message the interned quote-framed message, or null where no site signals
 	 * @param instance the class's shape, or null for the instance-less payload
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
 	static byte[] buildDivZeroBody(WasmLispCompiler.StringTable.@Nullable StringEntry message,
-			@Nullable ConditionInstance instance, boolean identityHash) {
+			@Nullable ConditionInstance instance, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		if (message == null) {
@@ -4398,9 +4397,10 @@ final class WasmRuntimeBuilder {
 	 * as a {@code simple-error} and the entry landing pad reports as the message.
 	 * @param w the writer
 	 * @param message the interned quote-framed message
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitMessageThrow(WasmWriter w, WasmLispCompiler.StringTable.StringEntry message, boolean identityHash) {
+	static void emitMessageThrow(WasmWriter w, WasmLispCompiler.StringTable.StringEntry message,
+			IdentitySlots identityHash) {
 		w.write(Instruction.REF_NULL);
 		w.writeHeapType(Type.EQ);
 		emitStrConst(w, message);
@@ -4413,10 +4413,10 @@ final class WasmRuntimeBuilder {
 	 * Builds a landing where nothing reads a report ({@code Ctx.unreadReports}): whatever
 	 * the signature, it reads no parameter and never returns.
 	 * @param instance the class's shape, or null for the instance-less payload
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
-	static byte[] buildUnreadThrowBody(@Nullable ConditionInstance instance, boolean identityHash) {
+	static byte[] buildUnreadThrowBody(@Nullable ConditionInstance instance, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(0); // no locals
@@ -4430,9 +4430,9 @@ final class WasmRuntimeBuilder {
 	 * no instance for a class the module did not bake, and no message.
 	 * @param w the writer
 	 * @param instance the class's shape, or null for the instance-less payload
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitUnreadThrow(WasmWriter w, @Nullable ConditionInstance instance, boolean identityHash) {
+	static void emitUnreadThrow(WasmWriter w, @Nullable ConditionInstance instance, IdentitySlots identityHash) {
 		if (instance == null) {
 			w.write(Instruction.REF_NULL);
 			w.writeHeapType(Type.EQ);
@@ -4948,7 +4948,7 @@ final class WasmRuntimeBuilder {
 	 */
 	private static void emitDispatchPrologue(WasmWriter w, int arity, int dispatchArgs, boolean spread,
 			boolean usesEval, boolean probesNamespace, boolean reporting, @Nullable NotFunctionReport notFunction,
-			boolean identityHash, @Nullable WasmFuncallableInstances funcallable, int routedArguments) {
+			IdentitySlots identityHash, @Nullable WasmFuncallableInstances funcallable, int routedArguments) {
 		// Locals: param 0 = funcval, params 1..arity = args
 		// Extra locals: funcId (i32) and the arg list for the _apply fallback (ref); a
 		// reporting dispatcher adds ONE more ref for the message it assembles, so a
@@ -5395,7 +5395,7 @@ final class WasmRuntimeBuilder {
 	 * {@code #'name} would have produced, since every case body casts the funcval to the
 	 * closure struct for its env (the uniform calling convention).
 	 */
-	private static void emitSymbolClosure(WasmWriter w, int funcIdLocal, boolean identityHash) {
+	private static void emitSymbolClosure(WasmWriter w, int funcIdLocal, IdentitySlots identityHash) {
 		w.write(Instruction.GET_LOCAL);
 		w.writeUnsignedLeb128(funcIdLocal);
 		w.write(Instruction.REF_NULL);
@@ -5427,7 +5427,7 @@ final class WasmRuntimeBuilder {
 	 */
 	private static void emitDispatchCases(WasmWriter w, List<DispatchTarget> targets,
 			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
-			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
+			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable SpreadShapes central, Runnable other) {
 		int funcIdLocal = dispatchArgs + 1;
 		int argListLocal = dispatchArgs + 2;
@@ -5704,7 +5704,7 @@ final class WasmRuntimeBuilder {
 	 */
 	private static byte[] buildDispatchLeafPage(List<DispatchTarget> targets, SortedMap<Integer, Integer> missShapes,
 			@Nullable NotFunctionReport failing, int page, int arity, int dispatchArgs, boolean spread,
-			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
+			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, IdentitySlots identityHash,
 			int unsuppliedGlobal, @Nullable SpreadShapes central) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -6882,7 +6882,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static byte[] buildPrintValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
-			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, IdentitySlots identityHash,
 			boolean atoms, boolean barredKeys, int ask) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -7122,7 +7122,7 @@ final class WasmRuntimeBuilder {
 	 */
 	static byte[] buildPrincValBody(WasmLispCompiler.StringTable st, boolean simd, int futureTypeIndex,
 			int p1StreamTypeIndex, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
-			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, boolean identityHash,
+			int renderPathGlobalIndex, int renderDepthGlobalIndex, boolean charvecPossible, IdentitySlots identityHash,
 			boolean markerColonNames, boolean atoms, int keywordsBelow) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -7883,7 +7883,7 @@ final class WasmRuntimeBuilder {
 	private static void emitPrintArray(WasmWriter w, WasmLispCompiler.StringTable st, int elementFunc, int dimsSlot,
 			int dataSlot, int idxSlot, int lenSlot, int rankSlot, int jSlot, int strideSlot, int mSlot, int baseSlot,
 			int packedSlot, int singleSlot, boolean simd, int renderPathGlobalIndex, int renderDepthGlobalIndex,
-			boolean identityHash, int ask, int askedSlot) {
+			IdentitySlots identityHash, int ask, int askedSlot) {
 		// `simd` selects the --simd lowering: the packed data is a TYPE_VBLOCK of v128
 		// lane groups, read one element at a time through the _v_get helper, not a
 		// TYPE_F64ARR/TYPE_F32ARR GC array.

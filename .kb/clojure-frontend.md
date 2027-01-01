@@ -3251,6 +3251,9 @@ function replacement.
 - Kept on the dispatcher: `test` (the `:test` metadata value) and a `defn` parameter used as a
   function anywhere; `update` keeps the structural keys `get` needs. A program passing only
   real functions sheds the dispatcher.
+- A collection literal as a function is a lambda reading it, its constant elements inside; an
+  element a form computes or a var holds is bound outside, evaluated once where the literal
+  stands (`ClojureSeqLowering.collectionValue`).
 - A named `fn` reads its own name as the function in value position too (the `labels` cell),
   so a macro's gensym-named self-passing fn (core.unify's) recurses; any other bare `#:...`
   symbol lowers to itself. Pin: clojure-spec `a-gensym-fn-name-reads-its-function-as-a-value`.
@@ -3263,7 +3266,8 @@ function replacement.
 - `defmulti`: a method table, a default, a prefers table and an `Object` slot plus a rest-args
   dispatcher; `defmethod`'s tail is `fn`'s, like the oracle's. `dispatchKeyForm` keys a method: a
   class spelling by the keyword `class` answers, `nil` by the `(:C%NIL)` marker the dispatcher maps
-  a true nil to (no table keys on nil; a literal `:nil` keeps its row). A class no keyword stands
+  a true nil to (no table keys on nil; a literal `:nil` keeps its row), while a nil inside a
+  dispatch vector is nil itself. A class no keyword stands
   for (`clojure.lang.ISeq`) keys its row by its class value, which a kind's keyword reaches only
   through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
@@ -3281,6 +3285,11 @@ function replacement.
   `#lowerTimeOnlyVerbsRefuseAtRunTimeAsValues` (both registries).
 - `:import`/`import` take a `[pkg A B]` vector like the list: the reader's `VECTOR` marker leading
   the items is skipped (`importSpecs`, as `referNames` does).
+- What the dispatch expression answers is held in a fifth global (`c%mm%dispatchfn`), evaluated
+  where the `defmulti` stands, like the oracle's; a form that does nothing and answers the same
+  function each time stays in the dispatcher (`ClojureDispatchLowering.evaluatesInPlace`: a
+  keyword, an `fn`, a closed program's function by name), so such a program is byte-identical to
+  one holding nothing. Pin: clojure-spec `multimethods-dispatch-over-a-table`.
 - A `defmulti` of a var holding a multimethod lowers to `nil`, like the oracle's (methods and
   default stay): `ClojureLowering.multimethods`, by var key, survives buffers and is cleared by
   every other definition, never by the pre-scan. Static, so a `defmulti` run repeatedly inside a
@@ -5018,9 +5027,9 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
     both `defn`ed and `def`ed reads whichever cell is bound (`rootInEitherCell`).
   - What the oracle reads once, where a form runs, may not be read per call through a re-pointed
     cell. Of some 80 captures (combinators, seqs, validators, watches, threads, host objects) only
-    a `defmulti`'s dispatch datum was: there it is evaluated at the definition and held
-    (`c%mm%dispatchfn`), and a class-calling function it calls is inlined only while the var holds
-    the root that definition left (`ClojureDispatchLowering.recordRoot`).
+    a `defmulti`'s dispatch datum was ("Dispatch": there a function's name is held too); a
+    class-calling function it calls is inlined only while the var holds the root that definition
+    left (`ClojureDispatchLowering.recordRoot`).
   - A call of a `def`'d function goes through the IFn dispatcher, since a store may leave a map
     there: 0.1-0.2 us more than the `funcall` a closed program keeps.
   - Pins: clojure-spec `an-interpreted-program-that-lowers-as-it-runs-calls-through-its-vars`;

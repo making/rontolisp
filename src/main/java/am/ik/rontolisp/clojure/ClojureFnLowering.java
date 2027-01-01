@@ -725,7 +725,7 @@ final class ClojureFnLowering {
 	 */
 	static java.util.List<LispVal> sharedValueRuntime() {
 		LispSymbol table = new LispSymbol("RONTOLISP::%CLOJURE-SHARED-VALUES");
-		LispSymbol worker = new LispSymbol("RONTOLISP::%CLOJURE-SHARED-VALUE");
+		LispSymbol worker = new LispSymbol(ClojureLowering.SHARED_VALUE);
 		LispSymbol name = new LispSymbol("C%SHARED-NAME");
 		LispSymbol make = new LispSymbol("C%SHARED-MAKE");
 		LispVal get = ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), name, table);

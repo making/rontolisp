@@ -1042,15 +1042,13 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
-	 * A literal vector's element lowered: the table-key shape except that a nil element
-	 * stays the {@code :nil} keyword, exactly as before -- a class-mapped dispatch vector
-	 * spells its nil element the same way, so a {@code [nil]} row keeps answering it,
-	 * while a runtime vector holding a true nil still misses it, like before. Nested
-	 * vectors recurse here, never onto the marker.
+	 * A literal vector's element lowered: the table-key shape, except that a nil element
+	 * is nil itself, what a run-time vector holds -- the marker stands for a whole
+	 * dispatch value only. Nested vectors recurse here.
 	 */
 	static LispVal dispatchElementForm(ClojureLowering ctx, LispVal datum) {
 		if (isNilDatum(datum)) {
-			return ClojureCollectionLowering.keywordForm("nil");
+			return ClojureLowering.NIL_CONST;
 		}
 		if (datum instanceof LispSymbol s) {
 			String name = s.name();
@@ -1269,31 +1267,30 @@ final class ClojureDispatchLowering {
 	/**
 	 * {@code (defmulti name doc? dispatch-fn & opts)}: a method table, a default dispatch
 	 * value and an {@code Object}-method slot in four globals no identifier can spell
-	 * (the suffix follows the mangled name, like the multi-arity helpers) -- and the
-	 * dispatch function in a fifth where a store of a root re-points what the dispatch
-	 * datum reads ({@link ClojureLowering#repointsRoots}) -- plus a dispatcher
-	 * {@code defun} applying each call's dispatch value to the table. The dispatcher maps
-	 * a true nil onto the {@code (:C%NIL)} marker first (no table ever keys on nil, on
-	 * any backend), so a {@code nil} method answers both the {@code class} nil and the
-	 * {@code identity} nil while a dispatch value that literally is the {@code :nil}
-	 * keyword keeps its keyword row, like the oracle. A {@code class} call inside the
-	 * dispatch function answers nil itself for a nil argument (see
-	 * {@link #classForm(LispVal)}), so the null test maps it onto the marker too -- bare,
-	 * wrapped in another function, or through a named {@code defn} or {@code def}'d
-	 * function (re-lowered from the recorded definition, like the oracle). A call to one
-	 * of these names nested inside an inline dispatch datum inlines the recorded datum at
-	 * the call site instead (see {@link #inlineDispatchCall(String, List)}), so it
-	 * answers nil itself too. The default dispatch value is {@code :default} without a
-	 * {@code :default} option (an arbitrary keyword with one -- the corpus's
-	 * {@code :everything-else} -- stored per-multimethod like {@code :default} today); a
-	 * miss with no method for the default signals, like the oracle. With a
-	 * {@code :hierarchy} option the dispatcher consults that hierarchy value on a miss
-	 * (the global one without the option): every method whose key the dispatch value
-	 * descends from ({@code isa?}) is a candidate, the strictly most specific wins,
-	 * {@code prefer-method} breaks the remaining ties, and an unbroken tie signals --
-	 * like the oracle. Past the search but ahead of the default, a defined {@code Object}
-	 * method catches the rest, like the oracle's (which it always beats); without one the
-	 * slot is nil and the search decides alone.
+	 * (the suffix follows the mangled name, like the multi-arity helpers) -- and what the
+	 * dispatch datum answers in a fifth, unless the datum answers it again at every call
+	 * ({@link #evaluatesInPlace}) -- plus a dispatcher {@code defun} applying each call's
+	 * dispatch value to the table. The dispatcher maps a true nil onto the
+	 * {@code (:C%NIL)} marker first (no table ever keys on nil, on any backend), so a
+	 * {@code nil} method answers both the {@code class} nil and the {@code identity} nil
+	 * while a dispatch value that literally is the {@code :nil} keyword keeps its keyword
+	 * row, like the oracle. A {@code class} call inside the dispatch function answers nil
+	 * itself for a nil argument (see {@link #classForm(LispVal)}), so the null test maps
+	 * it onto the marker too -- bare, wrapped in another function, or through a named
+	 * {@code defn} or {@code def}'d function (re-lowered from the recorded definition,
+	 * like the oracle). A call to one of these names nested inside an inline dispatch
+	 * datum inlines the recorded datum at the call site instead (see
+	 * {@link #inlineDispatchCall(String, List)}), so it answers nil itself too. The
+	 * default dispatch value is {@code :default} without a {@code :default} option (an
+	 * arbitrary keyword with one -- the corpus's {@code :everything-else} -- stored
+	 * per-multimethod like {@code :default} today); a miss with no method for the default
+	 * signals, like the oracle. With a {@code :hierarchy} option the dispatcher consults
+	 * that hierarchy value on a miss (the global one without the option): every method
+	 * whose key the dispatch value descends from ({@code isa?}) is a candidate, the
+	 * strictly most specific wins, {@code prefer-method} breaks the remaining ties, and
+	 * an unbroken tie signals -- like the oracle. Past the search but ahead of the
+	 * default, a defined {@code Object} method catches the rest, like the oracle's (which
+	 * it always beats); without one the slot is nil and the search decides alone.
 	 */
 	static List<LispVal> defmultiForms(ClojureLowering ctx, @Nullable LispVal form, List<LispVal> items) {
 		ClojureLowerUtil.isTrue(items.size() >= 3, "defmulti takes a name, a dispatch function and options");
@@ -1342,14 +1339,14 @@ final class ClojureDispatchLowering {
 		LispSymbol fallback = tableGlobal(key, "%default");
 		LispSymbol prefers = tableGlobal(key, "%prefers");
 		LispSymbol object = tableGlobal(key, "%object");
-		LispVal dispatchFn = ClojureLowering.realFun(dispatchFnValue(ctx, dispatchDatum));
+		LispVal dispatched = dispatchFnValue(ctx, dispatchDatum);
+		LispVal dispatchFn = ClojureLowering.realFun(dispatched);
 		List<LispVal> forms = new ArrayList<>(metaStore);
-		LispSymbol held = ctx.repointsRoots() ? tableGlobal(key, "%dispatchfn") : null;
+		LispSymbol held = evaluatesInPlace(ctx, dispatchDatum, dispatched) ? null : tableGlobal(key, "%dispatchfn");
 		if (held != null) {
-			// the function the expression answers here, as the oracle's multimethod
-			// holds it: a store re-points the cells the expression reads
-			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), held, dispatchFn));
-			dispatchFn = held;
+			// what the expression answers here, as the oracle's multimethod holds it
+			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), held, dispatched));
+			dispatchFn = ClojureLowerUtil.yieldsFun(dispatched) ? held : ClojureLowering.realFun(held);
 		}
 		LispVal defaultForm = defaultDatum == null ? ClojureCollectionLowering.keywordForm("default")
 				: ctx.lower(defaultDatum);
@@ -1397,10 +1394,10 @@ final class ClojureDispatchLowering {
 		// what it answered before the registry existed
 		LispVal clearer = ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), object, ClojureLowering.NIL_CONST));
-		// .dispatchFn reads the dispatch function as written (a keyword stays one,
-		// like the oracle's) through a getter, so it is evaluated when read, as a
-		// dispatcher holding none evaluates it per call, and lowered again so no lambda
-		// node sits in two forms; .getMethod and get-method read the finder: a run-time
+		// .dispatchFn reads the dispatch function as written (a keyword stays one, like
+		// the oracle's) through a getter: what the multimethod holds, else the datum
+		// evaluated again as the dispatcher evaluates it, lowered again so no lambda node
+		// sits in two forms; .getMethod and get-method read the finder: a run-time
 		// dispatch value's row, else the dispatcher's own search past a miss
 		LispVal dispatchValue = dispatchDatum instanceof LispSymbol s && s.name().startsWith(":")
 				? ClojureCollectionLowering.keywordForm(ClojureCollectionLowering.resolveKeywordSpelling(ctx, s.name()))
@@ -1417,6 +1414,33 @@ final class ClojureDispatchLowering {
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(), dispatchValue), finder));
 		ctx.usedHierarchy = true;
 		return forms;
+	}
+
+	/**
+	 * Whether the dispatcher evaluates a dispatch datum in its place, at every call: a
+	 * form that does nothing and answers the same function each time -- the lambda of a
+	 * keyword, an {@code fn} or a library name, the shared value of a core name, a quoted
+	 * symbol, a function called by name, a local. Any other is evaluated where the
+	 * {@code defmulti} stands and its answer held, as the oracle's multimethod holds it:
+	 * a call may do something or answer another function each time, and a store may
+	 * replace the root a {@code def}'s name reads, a dynamic or redefinable function's
+	 * or, in an open program, any function's it defines.
+	 * @param ctx the hub
+	 * @param datum the dispatch datum
+	 * @param lowered its {@link #dispatchFnValue}
+	 * @return whether nothing is held
+	 */
+	private static boolean evaluatesInPlace(ClojureLowering ctx, LispVal datum, LispVal lowered) {
+		if (lowered instanceof LispSymbol) {
+			return datum instanceof LispSymbol name && ctx.isLocal(name.name());
+		}
+		List<LispVal> parts = ClojureLowerUtil.items(lowered, List.of());
+		return !parts.isEmpty() && parts.get(0) instanceof LispSymbol head && switch (head.name()) {
+			case "LAMBDA", "QUOTE", ClojureLowering.SHARED_VALUE -> true;
+			case "FUNCTION" -> !ctx.open || datum instanceof LispSymbol name && ctx.lookupVar(name.name()) == null;
+			case "LABELS" -> parts.size() == 3 && ClojureLowerUtil.isDirectFun(parts.get(2));
+			default -> false;
+		};
 	}
 
 	/**

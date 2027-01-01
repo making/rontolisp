@@ -76,7 +76,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 	 * an instance's fold, present exactly when {@code instanceTypeIndex} is
 	 * @return the function body
 	 */
-	static byte[] build(int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, boolean identityHash,
+	static byte[] build(int depthGlobalIndex, int gasGlobalIndex, boolean charvecPossible, IdentitySlots identityHash,
 			int instanceTypeIndex, int[] keyedLayout, WasmInstanceLayouts.Format layoutFormat, int markerGlobalIndex) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -223,7 +223,7 @@ final class WasmEqualpKeyRuntimeBuilder {
 	// itself), the tag is the layout record's address as an i31, and the slots fold
 	// from the last one back, into local 4 with local 3 counting down.
 	private static void emitInstanceFold(WasmWriter w, int instanceTypeIndex, WasmInstanceLayouts.Format layoutFormat,
-			int markerGlobalIndex, boolean identityHash) {
+			int markerGlobalIndex, IdentitySlots identityHash) {
 		w.write(Instruction.GET_GLOBAL);
 		w.writeUnsignedLeb128(markerGlobalIndex);
 		w.write(Instruction.REF_IS_NULL);
