@@ -1,26 +1,60 @@
-# Introspection: `trace`, `time`, `disassemble` and the other names without a definition
+# Introspection: docstrings, and what `trace`, `proclaim`, `apropos-list` and random-states leave
 
 Difficulty: Medium
 
-Measured 2027-01-01 after the first round (ANSIC `ca06bd9`, interpreter):
+Passed rows, measured 2027-01-02 (ANSIC `ca06bd9`; in parentheses the checked-in report of 2027-01-01,
+before the first round):
 
-| item | state |
-|---|---|
-| `trace` / `untrace` (15 rows) | done: macros over the prelude `%trace-*` table, namespace redirection; `trace.1`-`.13` and `.15` pass; **left**: `trace.14` (a traced generic redefined by a later `defmethod` loses the wrapper on the interpreter -- rewrap in `LispEvaluator.defineDispatcher`, and in the compiled `_eval` generic install) |
-| `time` (8 rows) | done: report on `*trace-output*`; `*trace-output*` declared when `time` is named; ANSI time.1-.8 pass |
-| `file-author` (11 rows) | done: nil, wild pathspec `file-error`; `files` 87/87 |
-| `yes-or-no-p` (0 rows) | done: line reader beside `y-or-n-p` |
-| `disassemble` (14 rows) | done: designator check, placeholder line, nil; disassemble.1-.11 and `.error.1`-.3 pass |
-| `room` (5 rows) | done: one line on `*standard-output*`, nil |
-| `proclaim` (9 error rows) | done: proper-list check (`proclaim.error.3`-`.11`); **left**: `proclaim.1` (a computed `(special #:G)` must reach the eval'd form on the interpreter and in `_eval`) |
-| `apropos-list` `.4`-`.7` (4 rows) | **left**: one-argument `apropos-list` must include keyword symbols; `KEYWORD` holds no member table (`.kb/packages.md`) |
-| `user-homedir-pathname` on wasm (3 rows) | **left** |
-| `inspect`, `dribble`, `ed`, `step` | out of scope (interactive); `step` is also the last name `macro-function.1`-`.3` list |
-| `documentation` (docstrings) | **left**: a reader of `documentation` in the program should keep the docstrings of its definitions (also when read via `eval`, `funcall`, a computed name); ANSI environment 199/210, two rows blocked by `break`/`function-keywords` |
-| random-state (`.todo` item (3)) | **left**: `(make-random-state s)` copies nothing and `random` drops its state argument; needs a generator state per random-state on all four backends, including the wasm layout (`.kb/random.md`) |
+| chapter | interpreter | JVM | wasm |
+|---|---|---|---|
+| `environment` (210) | 200 (157) | 182 (139) | 182 (134) |
+| `eval-and-compile` (318) | 307 (298) | 307 (298) | 306 (297) |
+| `files` (87) | 87 (63) | 87 (63) | 87 (63) |
+| `numbers` (1,444) | 1,351 (1,345) | 1,351 (1,345) | 1,346 (1,340) |
 
-Done in the first round (push `ae8aaa1772` + merge): `environment` 158 -> 199/210,
-`eval-and-compile` 298 -> 307/318, `files` 63 -> 87/87 on the interpreter.
+Done: `trace` / `untrace`, `time`, `file-author`, `yes-or-no-p` and `y-or-n-p` on `*query-io*`,
+`disassemble`, `room`, `proclaim`'s error rows, a generator in each random-state,
+`user-homedir-pathname` without a `HOME` (`.kb/time-environment-builtins.md`, `.kb/random.md`).
 
-Decided, not here: `compile-file` and `compile-file-pathname` (24 rows, "no file compiler: a program is
-compiled whole"), `break` and `*break-on-signals*` (out of scope).
+The other 18 `environment` rows the compile paths fail are `defgeneric`, `defclass`, `defstruct`,
+`deftype` and `define-method-combination` in a computed `eval`, not `documentation`.
+
+## Left: `documentation` answers a definition's docstring
+
+`(defun f (x) "Doc of f." x) (documentation 'f 'function)` is nil on all four backends; SBCL answers the
+docstring. Storing it where the interpreter defines, and a compile-time table of the top-level
+docstrings read by name, was tried on 2027-01-01 and taken out. Each fault is a test to start from, 1
+to 3, 6 and 7 on the compile paths:
+
+1. `(defpackage :lib (:use :cl) (:export #:f)) (defun lib:f (x) "Doc of f." (* x 2)) (print
+   (documentation 'lib:f 'function))` did not compile (`No such package: LIB`); cl-csv neither.
+2. After `(in-package :lib) (defun f (x) "Doc of f." x)`, `'lib:f` answered nil and cl-user's `'f`
+   the docstring.
+3. A definition a macro writes, a nested one and one in an `eval` had none; a docstring was there
+   before its definition ran.
+4. A redefinition without a docstring kept the old one (SBCL: nil), and so did `fmakunbound`.
+5. A docstring behind a `declare` was not seen.
+6. `#'(setf documentation)` stored nothing.
+7. Programs that only store a docstring, or have a variable named `documentation`, grew: btc-ticker
+   +19,580 bytes (+15,873 gzip), httpbin-clack in one source +19,687 (+16,085).
+
+Plan: decide after macro expansion, from the READS of `documentation` alone (a call, `#'documentation`,
+or the name where `eval` / `funcall` can reach it); a program with none keeps its bytes. With one, each
+definition form, nested ones too, is followed by a store of its docstring, or of nil where it has none,
+under the name the reader gave it; a consumed `defmacro` leaves such a store in its place. The
+interpreter stores at each definition.
+
+## Left: smaller
+
+- `apropos-list.4`-`.7`: the one-argument form must list keywords too; `KEYWORD` has no member table
+  (`.kb/packages.md`).
+- `proclaim.1`: a computed `(special #:g)` must reach a form evaluated later, on all four backends
+  (`(proclaim (list 'special 'x))` too: SBCL binds `x` dynamically in the forms behind it).
+- A random-state prints as `#<RANDOM-STATE>`; CLHS 22.1.3.10 wants it readable.
+- On the compile paths `(funcall #'random 10 nil)` draws (SBCL and the interpreter: a type-error), and a
+  nested `defun` form's value is the function, not the name.
+- `(apply #'format *query-io* ...)` on the compile paths writes to standard output where `*query-io*`
+  holds `t` and `*terminal-io*` is bound (`.kb/time-environment-builtins.md`).
+
+Out of scope: `inspect`, `dribble`, `ed`, `step`, `break` and `*break-on-signals*` (interactive);
+`compile-file` and `compile-file-pathname` (a program is compiled whole).
