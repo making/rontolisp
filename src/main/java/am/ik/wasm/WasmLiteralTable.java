@@ -79,7 +79,12 @@ public final class WasmLiteralTable {
 			return module;
 		}
 		byte[] tabled = tabled(module, found);
-		byte @Nullable [] held = smallest ? WasmLiteralArray.rewrite(found, tabled.length) : null;
+		if (!smallest) {
+			return tabled;
+		}
+		int calls = tabled == module ? 0 : found.runs().stream().mapToInt(run -> run.literals().size()).sum();
+		byte @Nullable [] held = WasmLiteralArray.rewrite(found,
+				tabled.length - WasmLiteralArray.shortened(found.importedFuncs() + found.funcTypes().length, calls));
 		return held == null ? tabled : held;
 	}
 

@@ -172,6 +172,16 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
     shape for every literal, and `WasmLiteralArray.settle`, behind `WasmFrameParams`, gives a global
     back to each literal the finished module still names in so many places that its reads pay for the
     declaration and the store: which ones is known only once the runs that hold a read are functions.
+  - **The array is weighed against the table as the passes behind leave it** (2027-01-01). Its reader has a
+    one-byte index (`WasmLiteralArray.shortened`): `WasmIndexOrder` gives one to the function most places
+    name, and as the pass adds it, it is the last, two bytes from 128 functions on. And where one instruction
+    stands behind the reads of more than five places, each further one is 2 B less (`shared`): `WasmOutliner`
+    puts the reader's call into the function they share. Of 1,059 reads the array had counted 3 B more than
+    the table and finished 1,494 B smaller. Against the finished sizes of 29 modules near the break-even the
+    estimate is off by 132 B (root mean square), 444 with the index alone, 316 with each literal counted once;
+    it never took the array wrongly, and kept the table in five that lose 33 B at most. Ordering both modules'
+    indices to weigh them decides as the one-byte index does in all 232 decisions of the corpus. Turned: 6 of
+    the examples' 181 (-1,617 B), 19 of the corpus's 232 (-12,491 B, gzip -3,551), each smaller.
   - A literal whose global something else writes keeps the global, stored from the array; one that
     overlaps the literal in front of it is built as before.
   - **A literal tells its own length** (2026-12-31, `WasmLiteralArray.Shape`): a text is framed in double quotes, so of
