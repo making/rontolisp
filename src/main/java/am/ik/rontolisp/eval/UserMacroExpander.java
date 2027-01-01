@@ -652,6 +652,10 @@ public final class UserMacroExpander {
 				macroEval.popReadtableBinding();
 				macroEval.popLoadContext();
 			}
+			else if (FeaturePushes.isOfAsd(rawForm)) {
+				// A .asd the program loads here leaves its features to the macros too.
+				macroEval.pushFeatures(FeaturePushes.announced(rawForm));
+			}
 			// Resolve #. markers first (before package resolution, like the interpreter
 			// resolves them just before its top-level form evaluates): each datum runs in
 			// the macro-time evaluator, so it sees the defuns/defvars registered by the
