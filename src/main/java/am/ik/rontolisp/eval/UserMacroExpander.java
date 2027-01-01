@@ -4027,6 +4027,7 @@ public final class UserMacroExpander {
 					}
 					// Otherwise walk the subforms first: a place that only BECOMES a user
 					// setf-expander place through a compiler macro is caught below.
+					markPlaces(sym.name(), parts, macroEval);
 					LispVal walked = rebuild(cons, parts, 1, macroEval);
 					if (walked instanceof LispCons wc && hasUserPlace(wc, macroEval)) {
 						return expandAll(macroEval.expandSetf(wc, userPlaces(macroEval)), macroEval);
@@ -4045,7 +4046,11 @@ public final class UserMacroExpander {
 					// expansion, which reads it by the access form (the compilers have no
 					// expander to ask); an ordinary place is left for the compiler's own.
 					LispVal userPlace = userPlaces(macroEval).expansion(cons);
-					return userPlace != null ? expandAll(userPlace, macroEval) : rebuild(cons, parts, 1, macroEval);
+					if (userPlace != null) {
+						return expandAll(userPlace, macroEval);
+					}
+					markPlaces(sym.name(), parts, macroEval);
+					return rebuild(cons, parts, 1, macroEval);
 				}
 				case LispNames.MODIFY_INTERNAL: {
 					LispVal userPlace = userPlaces(macroEval).expansion(cons);
@@ -4071,6 +4076,32 @@ public final class UserMacroExpander {
 		requireProperCallForm(cons);
 		LispVal malformed = malformedForm(cons);
 		return malformed != null ? malformed : expandParts(cons, macroEval);
+	}
+
+	/**
+	 * Keeps the compiler macros out of the places a form writes
+	 * ({@link LispEvaluator#markPlace}), a call in a place's own operands aside. One that
+	 * makes a user setf-expander place of its call is that place's (cffi's
+	 * {@code mem-aref}).
+	 */
+	private static void markPlaces(String operator, List<LispVal> parts, LispEvaluator macroEval) {
+		if (macroEval.hasCompilerMacros()) {
+			// A setf of several pairs names its places as a psetf does.
+			UserPlaces.writtenPlaces(LispNames.SETF.equals(operator) ? LispNames.PSETF : operator, parts)
+				.forEach(place -> markPlace(place, macroEval));
+		}
+	}
+
+	private static void markPlace(LispVal place, LispEvaluator macroEval) {
+		if (!(place instanceof LispCons call) || !(call.car() instanceof LispSymbol op) || !call.isProperList()) {
+			return;
+		}
+		if (!macroEval.hasCompilerMacro(op.name())) {
+			LispMacroExpander.subplaces(call).forEach(subplace -> markPlace(subplace, macroEval));
+		}
+		else if (!userPlaces(macroEval).isUserPlace(macroEval.expandCompilerMacro(call))) {
+			macroEval.markPlace(call);
+		}
 	}
 
 	/** The place a symbol macro in scope names; any other place itself. */

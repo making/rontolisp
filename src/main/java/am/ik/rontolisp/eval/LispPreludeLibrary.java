@@ -625,12 +625,16 @@ public final class LispPreludeLibrary {
 				(defun compiler-macro-function (name &optional environment)
 				  nil)
 				""");
-		// The write of a (setf compiler-macro-function): an alist compiler-macro-function
-		// reads first (UserMacroExpander.emitCompilerMacroFunctionTable). Same refusals,
-		// and the same names left unregistered, as
-		// LispEvaluator.writeCompilerMacroFunction.
-		SOURCES.put(LispNames.SET_COMPILER_MACRO_FUNCTION, """
+		// What a (setf compiler-macro-function) wrote, an alist. An entry of its own: the
+		// program's compiler-macro-function reads it first
+		// (UserMacroExpander.emitCompilerMacroFunctionTable), and the code that would
+		// have written may be pruned.
+		SOURCES.put(LispNames.COMPILER_MACRO_FUNCTION_WRITES, """
 				(defvar %compiler-macro-function-writes% nil)
+				""");
+		// The write of a (setf compiler-macro-function). Same refusals, and the same
+		// names left unregistered, as LispEvaluator.writeCompilerMacroFunction.
+		SOURCES.put(LispNames.SET_COMPILER_MACRO_FUNCTION, """
 				(defun %set-compiler-macro-function (name function)
 				  (if (or (symbolp name)
 				          (and (consp name) (eq (car name) 'setf) (consp (cdr name))

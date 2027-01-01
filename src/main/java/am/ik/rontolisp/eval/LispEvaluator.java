@@ -15695,6 +15695,19 @@ public final class LispEvaluator {
 		}
 	}
 
+	/**
+	 * Keeps a place that is a call of a function with a compiler macro as it is written:
+	 * the macro rewrites the calls of the function, and a place is none of them (CLHS
+	 * 5.1.2).
+	 * @param place the place
+	 */
+	void markPlace(LispCons place) {
+		if (place.car() instanceof LispSymbol head) {
+			this.compilerMacroExpansions.put(place, place);
+			this.notinlineCalls.put(place, Set.of(head.name()));
+		}
+	}
+
 	/** Marks what a marked call expanded to like the call ({@link #markCalls}). */
 	LispVal markedLike(LispCons call, LispVal expansion) {
 		Set<String> names = this.compilerMacros.isEmpty() ? null : this.notinlineCalls.get(call);

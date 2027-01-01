@@ -18114,6 +18114,19 @@ cases:
       (defun ci-scoped-hint (x) (list :function x))
       (let ((k 5)) (flet ((h (x) `(list ,k ,x))) (define-compiler-macro ci-scoped-hint (x) (h x))))
       (print (let ((v 1)) (ci-scoped-hint v)))
+      ;; a place is no call of its reader: the setf function gets it (random-state).
+      (defvar *ci-cmp-table* (make-hash-table))
+      (defun ci-cmp-ref (k) (gethash k *ci-cmp-table*))
+      (defun (setf ci-cmp-ref) (v k) (setf (gethash k *ci-cmp-table*) v))
+      (define-compiler-macro ci-cmp-ref (k) `(list :expanded ,k))
+      (setf (ci-cmp-ref :a) 1)
+      (push 4 (ci-cmp-ref :d))
+      (print (list (gethash :a *ci-cmp-table*) (car (gethash :d *ci-cmp-table*)) (ci-cmp-ref :a)))
+      (defun ci-cmp-set (k)
+        (setf (ci-cmp-ref k) k
+              (ci-cmp-ref :e) (ci-cmp-ref k))
+        (gethash :e *ci-cmp-table*))
+      (print (list (ci-cmp-set :b) (gethash :b *ci-cmp-table*)))
       ;; print-unreadable-object's object form is a variable even when it is named
       ;; like a function with a compiler macro, under with-accessors too (petalisp's
       ;; ranges).
@@ -18147,6 +18160,8 @@ cases:
       4
       11
       (5 1)
+      (1 4 (:EXPANDED :A))
+      ((:EXPANDED :B) :B)
       #<CI-RNG 5>
       1
       1

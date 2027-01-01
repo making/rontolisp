@@ -191,7 +191,7 @@ final class UserPlaces {
 	}
 
 	/** The places a form writes, none for a form of another operator or shape. */
-	private static List<LispVal> writtenPlaces(String operator, List<LispVal> parts) {
+	static List<LispVal> writtenPlaces(String operator, List<LispVal> parts) {
 		int size = parts.size();
 		return switch (operator) {
 			case LispNames.SETF -> size == 3 ? List.of(parts.get(1)) : List.of();
