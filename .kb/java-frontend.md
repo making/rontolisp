@@ -7402,8 +7402,7 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   - Asked only while the program holds no walk (`JavaClasses.walks`), and of the program's own source, not of a
     session, of a program Common Lisp loads or of a run of tests with mocks.
   - The walk's still: a control a class in the body captures or a lambda takes, one read of an array, a
-    collection or a map, one joined to a number and to a text given, one passed as a `CharSequence`, more than 16
-    texts, a recursion that joins one more each time (it stops at 16).
+    collection or a map, one passed as a `CharSequence`, more than 16 texts that hold a `%`.
   - Raw / gzip -9 at `size`, before and after:
 
     | A program with | before | after |
@@ -7413,6 +7412,33 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
     | the same of an enum constant's field, a `double` | 19,230 / 11,351 | 10,101 / 5,601 |
     | both by their accessors | 33,006 / 19,034 | 10,947 / 5,985 |
     | `printf(name + ": %d items%n", n)`, `name` a parameter | 13,467 / 8,343 | 4,330 / 2,481 |
+- **A control can be joined of values whose texts hold no `%`** (`JavaLowering.unmarkedParts`,
+  `JavaClasses.Unmarked`): a number, a `boolean`, their boxes, `null`, and a `String` the program gives no text with
+  one, by the same namings -- joined of such, `repeat`ed, a recursion's `indent + "  "`, however many. Each is taken
+  for one until a text refutes it. `JavaFormatNumbers` reads it as a number of the control's own text (`isText`); as a
+  width or a precision it is the walk's.
+  - Asked where a format reads the control, not at each concatenation, and only while the program holds no walk; its
+    parts count for `sparesWalk`. Ahead of `givenTexts`: a text joined is smaller than one of a few chosen.
+  - Not followed: a `char`, a `StringBuilder`, an object, an element, `s += ..`, a local such a control is assigned to,
+    what a member of the library but `repeat` answers.
+  - Raw / gzip -9 at `size`, before and after (2027-01-01):
+
+    | A program with | before | after |
+    |---|---|---|
+    | `printf(name + ": %d items%n", n)`, `name` a text the program computes | 13,478 / 8,337 | 4,211 / 2,395 |
+    | `printf("  ".repeat(depth) + "%s (%d)%n", name, depth)` | 20,617 / 12,602 | 9,929 / 5,345 |
+    | a tree of records printed by a recursion, `printf(indent + "%s (%d)%n", ..)` | 26,899 / 15,107 | 11,991 / 6,462 |
+- **Who holds the walk (2027-01-01)**: of the listed programs, Java's and Lisp's, and the Spring ones only the Boot
+  Worker: 343 formats, 21 of a control or an array no call tells, some of them a control the run makes
+  (`SimpleFormatter`'s property, `LogMessage`, `DatabindContext._format`, a `PrintWriter`'s). It stays, 5 KB with all it
+  brings; the outliner leaves 36 places that reach it, so a call of it has nothing more to give.
+  `|%format-more|` is one function of the program: a lambda at each format was 1,517 / 1,044 B there. Where one format
+  alone asks for it the function's own global is 12 B more (java-spec's `a-class-is-a-value` 286,403 / 171,064 ->
+  286,430 / 171,116, the one of its 34 standalone programs of a format or a `CharSequence` that grew; 24 are the same).
+- **Every sum of the walk is under `%mask-signed-field`**: those left out were 0.4 to 4.1 KB of a program that adds no
+  integers of any size elsewhere (`name + ".."` above 13,478 -> 12,667, `"%" + w + "d"` of a `long` 17,185 -> 16,792,
+  `%tF` of an `Object` 55,438 -> 51,358).
+  `%java-ascii-digit` so written cost `booking` 30 B: a number's text reads by it too.
 - **A method or a constructor that hands a format its control and its arguments is called in copies told them**
   (`JavaClasses.handing`, `JavaLowering.callee`, `Method.Told`): one for each set of texts and erased types of
   the elements, which it takes one by one, so its formats are pieces and the program holds no walk. A copy told
@@ -7489,6 +7515,34 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
 - A type under which no class declares `toString()` keeps `(%java-to-string x)`: a function of the type
   over `%java-identity-string` was 58 B more. A box and a `StringBuilder` are the text of their value
   by the same rule (`boxString`).
+- **`CharSequence` and `Appendable` are told too** (`texted`): what is a Lisp value under them is a `String` or a
+  builder, which `stringp` tells from every instance. `String.join` asks by what its elements are (`stringFunction`):
+  each a `String`, each a `CharSequence`, else `%string`; of an `Iterable`, a `CharSequence`. Raw / gzip -9 at `size`,
+  before and after (2027-01-01):
+
+  | A program with | before | after |
+  |---|---|---|
+  | the text of a `CharSequence` | 17,439 / 8,793 | 9,806 / 5,262 |
+  | `append(CharSequence)` of one | 19,129 / 9,633 | 11,347 / 6,080 |
+  | `String.join("-", "a", "b")` | 17,652 / 8,892 | 9,995 / 5,366 |
+  | `String.join("-", List.of("a", "b"))` | 20,556 / 10,323 | 12,340 / 6,612 |
+  | `Collectors.joining(",")` | 22,293 / 11,175 | 14,492 / 7,605 |
+  | a `StringWriter` | 17,891 / 8,988 | 10,057 / 5,393 |
+  | `new Formatter()` and its `toString()` | 19,830 / 9,965 | 11,596 / 6,260 |
+  | `new Formatter(builder).format("%d items%n", n)` | 21,914 / 11,160 | 11,565 / 6,242 |
+- **`Serializable` and `Cloneable` tell nothing: an array is a value of both** (`JavaTypes.isAboveArrays`), held as no
+  class is (`held`), where a box is. Told, a `Cloneable` array's text was a `NullPointerException`.
+- **What `%string` holds beyond a text, a whole number and a `boolean`** -- a double's digits, a `char`, an array, a
+  lambda, a builder, an object's own text -- is 264 to 1,267 B of each listed program that holds it (`shop`, `mustache`,
+  `booking`, `hello-servlet`, `hello-mvcfn`, by the `toString()` of their collections), a double's digits alone 48 to
+  146. Of a small program it is a third, nearly all of it `%java-identity-string`: `println(List.of("a", ..))` is
+  20,822 / 10,453, 20,800 with no double's digits and 13,341 / 7,118 with no identity text.
+  - Most of that text is the `eq` table of `%java-identity-number`. With the number read from the slot an object
+    carries on wasm ([hash-tables.md](hash-tables.md), "The identity-hash slot") that program is 16,074 / 8,377, `shop`,
+    which holds no other table, 49,014 / 26,475 -> 44,923 / 24,921, the other four 10 to 35 B less: not done, the
+    numbers would differ between the backends and a start-up image freezes the table.
+  - The product of the numbers under `%mask-signed-field` is 434 B less there, 2 to 9 less in four of the listed
+    programs and 9 more in `shop`: not taken.
 - **Null** (JLS 5.1.11, 15.18.1): a null object, and a `toString()` that answers null, is `"null"` in a
   concatenation, `append`, `insert`, a record's text, a plain `%s`, `println`; `toString()`,
   `String.valueOf(Object)` and `Objects.toString` answer that null, and `print` (`PrintStream`,
@@ -11488,6 +11542,11 @@ data. A program that makes no locale but the five pays for none of the others.**
   (`Locales.known()`: the 258 a JDK 25 writes otherwise than the root or lists as available,
   `probes/Known.java`); else the root's or an English one. An unknown language writes as the
   root; a week is the region's, never the language's (`probes/Regions.java`).
+- **What a format writes in a locale otherwise than in `ROOT`** (each of a JDK 25.0.5's 1,158, 2027-01-01): `%d` with no
+  `,`, whatever its width and other flags, in the 99 whose digits are not ASCII, its minus `-` in all; `%.0f` in the
+  same 99; `%.2f`, `%e`, `%g` in 611; `%,d` in 649; `%s %S %x %X %o %c %b %B %h %a %n %%` in none (of texts with no
+  `i`). Digits that are not ASCII: every locale of as, bgc, bho, bn, ckb, dz, fa, lrc, mni, mr, my, mzn, ne, nqo, ps,
+  raj, sa and sat, some of ar, ks, pa, sd, th, ur and uz.
 - **Refused** (`deviations.md`) as `<what> in the locale <tag> is not supported by the
   experimental Java subset yet`: a kind -1 locale's `%d %e %E %f %g %G %t %T` (any other's `%t`:
   "java.util.Formatter and the conversions a format lacked"); Turkish, Azerbaijani,

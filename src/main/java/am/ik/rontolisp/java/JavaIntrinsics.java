@@ -2555,7 +2555,7 @@ final class JavaIntrinsics {
 			.varargs()
 			.statik("join", string,
 					(lowering, call) -> runtimeCall("join", presentText(lowering, call, 0, true), call.argument(1),
-							lowering.stringFunction()),
+							lowering.stringFunction(call.arguments().get(1))),
 					object, new ArrayType(object))
 			.varargs()
 			.statik("copyValueOf", string,

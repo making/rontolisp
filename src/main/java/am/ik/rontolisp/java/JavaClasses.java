@@ -804,6 +804,43 @@ final class JavaClasses {
 	 */
 	final Map<Object, Given> given = new HashMap<>();
 
+	/** Whether each of the same holds no {@code %}, where a format's control asks. */
+	final Map<Object, Unmarked> unmarked = new HashMap<>();
+
+	/**
+	 * Whether no text the program gives a value holds a {@code %}, as far as its passes
+	 * found them: such a text is no part of a specifier where a format's control is
+	 * joined of it.
+	 */
+	final class Unmarked implements JavaEmitter.Naming {
+
+		private boolean marked;
+
+		/** The bodies of a library lowered for a value that holds none. */
+		final Set<Object> readers = new java.util.LinkedHashSet<>();
+
+		boolean isMarked() {
+			return this.marked;
+		}
+
+		/** Notes that it can hold one. */
+		void mark() {
+			if (!this.marked) {
+				this.marked = true;
+				changed();
+				outdated.addAll(this.readers);
+			}
+		}
+
+		@Override
+		public void name(JavaEmitter.Context lowering, @Nullable String text) {
+			if (text == null || text.indexOf('%') >= 0) {
+				mark();
+			}
+		}
+
+	}
+
 	/** The {@link Given#readers} of what was found to be given another text since. */
 	final Set<Object> outdated = new java.util.LinkedHashSet<>();
 
