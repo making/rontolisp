@@ -824,6 +824,105 @@ class PostgresDriverTest {
 		}
 	}
 
+	// Under a fetch size a transaction's rows come in pieces, as pgjdbc reads them; the
+	// server's own list of its portals says how many it holds.
+	@Test
+	void aFetchSizeReadsTheRowsInPieces() throws Exception {
+		List<String> walks = new ArrayList<>();
+		for (Driver driver : List.of(new PostgresDriver(), new org.postgresql.Driver())) {
+			try (Connection connection = connect(driver, "scramuser", "scrampw")) {
+				connection.setAutoCommit(false);
+				StringBuilder walk = new StringBuilder();
+				for (int count = 0; count < 12; count++) {
+					walk.append(walk(connection, count % 2 == 0, count / 2));
+				}
+				connection.setAutoCommit(true);
+				walk.append(walk(connection, true, 5));
+				walks.add(walk.toString());
+			}
+		}
+		assertThat(walks.get(0)).isEqualTo(walks.get(1));
+		try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+			connection.setAutoCommit(false);
+			statement.setFetchSize(2);
+			String five = "select g from generate_series(1, 5) g; -- one command";
+			// What another statement does to the rows to come: nothing, unless it ends
+			// the transaction.
+			try (ResultSet rows = statement.executeQuery(five)) {
+				assertThat(rows.getHoldability()).isEqualTo(ResultSet.CLOSE_CURSORS_AT_COMMIT);
+				rows.next();
+				assertThat(portals(connection)).isEqualTo("1");
+				rows.setFetchSize(0);
+				rows.next();
+				rows.next();
+				assertThat(rows.getRow()).isEqualTo(3);
+				assertThat(portals(connection)).isEqualTo("0");
+			}
+			// Closed early, by the next run or the program's close, a portal is gone.
+			statement.executeQuery(five).next();
+			statement.setMaxRows(3);
+			ResultSet again = statement.executeQuery(five);
+			assertThat(portals(connection)).isEqualTo("1");
+			int count = 0;
+			while (!again.isLast() && again.next()) {
+				count++;
+			}
+			assertThat(count).isEqualTo(3);
+			again.close();
+			assertThat(portals(connection)).isEqualTo("0");
+			statement.setMaxRows(0);
+			ResultSet ended = statement.executeQuery(five);
+			ended.next();
+			connection.commit();
+			assertThat(one(connection, "select 1")).isEqualTo("1");
+			assertThat(ended.next()).isTrue();
+			assertThatThrownBy(ended::next).hasFieldOrPropertyWithValue("SQLState", "34000");
+			assertThat(one(connection, "select 1")).isEqualTo("1");
+			// A row the server cannot make ends the walk where it is, and a transaction
+			// that failed closes its result sets.
+			ResultSet failing = statement.executeQuery("select 6 / (4 - g) from generate_series(1, 5) g");
+			assertThat(failing.next() && failing.next()).isTrue();
+			assertThatThrownBy(failing::next).isInstanceOf(SQLDataException.class);
+			assertThatThrownBy(failing::next).hasFieldOrPropertyWithValue("SQLState", "25P02");
+			failing.close();
+			connection.rollback();
+			// A statement of several commands, and one that answers no rows.
+			assertThat(statement.execute("select g from generate_series(1, 5) g; select 7")).isTrue();
+			assertThat(portals(connection)).isEqualTo("0");
+			assertThat(statement.executeUpdate("create temp table written (a int)")).isZero();
+			assertThat(statement.executeUpdate("insert into written values (1), (2), (3)")).isEqualTo(3);
+			assertThat(one(connection, "select count(*) from written")).isEqualTo("3");
+		}
+	}
+
+	// What a result set says of itself at each of its rows, and the portals there are.
+	private static String walk(Connection connection, boolean prepared, int count) throws SQLException {
+		String sql = "select g from generate_series(1, " + count + ") g";
+		try (PreparedStatement statement = connection.prepareStatement(sql);
+				Statement text = connection.createStatement()) {
+			(prepared ? statement : text).setFetchSize(2);
+			ResultSet rows = prepared ? statement.executeQuery() : text.executeQuery(sql);
+			StringBuilder walk = new StringBuilder(sql + " at most " + rows.getFetchSize() + ":");
+			String at = cursor(connection, rows);
+			while (rows.next()) {
+				walk.append(at).append(" | ").append(rows.getInt(1));
+				at = cursor(connection, rows);
+			}
+			return walk.append(at).append(cursor(connection, rows)).append('\n').toString();
+		}
+	}
+
+	private static String cursor(Connection connection, ResultSet rows) throws SQLException {
+		return " row " + rows.getRow() + (rows.isBeforeFirst() ? " before" : "") + (rows.isFirst() ? " first" : "")
+				+ (rows.isLast() ? " last" : "") + (rows.isAfterLast() ? " after" : "") + " portals "
+				+ portals(connection);
+	}
+
+	// The portals the server holds for the rows of a test's statement.
+	private static String portals(Connection connection) throws SQLException {
+		return one(connection, "select count(*) from pg_cursors where statement like 'select g from%'");
+	}
+
 	// Transactions.
 
 	@Test
@@ -903,7 +1002,17 @@ class PostgresDriverTest {
 				.isInstanceOf(SQLTransactionRollbackException.class);
 			assertThatThrownBy(() -> statement.execute("copy (select 1) to stdout"))
 				.isInstanceOf(SQLFeatureNotSupportedException.class);
-			assertThatThrownBy(() -> statement.execute("copy pg_class from stdin")).isInstanceOf(SQLException.class);
+			statement.execute("create temp table copied (a int)");
+			for (Statement copying : List.of(statement, connection.prepareStatement("copy copied from stdin"))) {
+				assertThatThrownBy(() -> {
+					if (copying instanceof PreparedStatement prepared) {
+						prepared.execute();
+					}
+					else {
+						copying.execute("copy copied from stdin");
+					}
+				}).hasFieldOrPropertyWithValue("SQLState", "57014");
+			}
 			// The connection is as good as before after each.
 			assertThat(one(connection, "select 1")).isEqualTo("1");
 			// A notice is a warning of the statement that raised it.

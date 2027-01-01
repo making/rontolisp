@@ -37,6 +37,9 @@ final class PostgresConnection extends UnsupportedConnection {
 
 	private int savepoints;
 
+	// The transactions the program ended so far.
+	int ended;
+
 	private @Nullable SQLWarning warnings;
 
 	// The types the driver does not tell apart, as the catalog gave them: each by its
@@ -319,6 +322,7 @@ final class PostgresConnection extends UnsupportedConnection {
 	}
 
 	private List<Result> end(String command) throws SQLException {
+		this.ended++;
 		this.savepoints = 0;
 		return run(command);
 	}
@@ -574,7 +578,8 @@ final class PostgresConnection extends UnsupportedConnection {
 			synchronized (this.session) {
 				this.session.parse("SELECT pg_catalog.set_config('application_name', $1, false)",
 						new int[] { TypeId.TEXT });
-				this.session.bind(new String[] { value != null ? value : "" }, false, 0);
+				this.session.bind("", new String[] { value != null ? value : "" });
+				this.session.execute("", false, 0);
 				this.session.sync();
 				this.session.run(null, 0, false);
 			}

@@ -44,8 +44,10 @@ nothing needs where the classes run.
   `PreparedStatement` sends its parameters apart from the text, typed by their setters;
   batches, the rows written (`RETURN_GENERATED_KEYS`, column names), `setMaxRows`,
   `setQueryTimeout` (the server's `statement_timeout`), `cancel()`.
-- **Results**: every row is read with its result; a result set walks forward or both ways
-  and updates nothing. Values are read as the `java.lang`, `java.math`, `java.sql`,
+- **Results**: every row is read with its result, or, under `setFetchSize(n)` inside a
+  transaction (`setAutoCommit(false)`) and for a result set that moves forward only, `n`
+  rows at a time, which is all the program then holds; those rows end with the transaction.
+  A result set walks forward or both ways and updates nothing. Values are read as the `java.lang`, `java.math`, `java.sql`,
   `java.time` and `java.util.UUID` classes; a type of the server's own (json, an interval)
   is its text.
 - **Arrays** of every type and of any number of dimensions: `getArray` and `getObject`
@@ -69,7 +71,7 @@ nothing needs where the classes run.
 
 Not there yet: a client certificate (`sslcert`, `sslkey`), `sslfactory`,
 `sslhostnameverifier`, `CallableStatement`, COPY, LISTEN / NOTIFY, large
-objects, updatable result sets, a cursor that fetches in pieces, the catalog's
+objects, updatable result sets, the catalog's
 `getTypeInfo`, `getProcedures`, `getFunctions`, their columns, the privileges, the UDTs
 and the row identifiers, JDBC escapes. Each is refused where it is asked for
 (`SQLFeatureNotSupportedException`) rather than ignored.

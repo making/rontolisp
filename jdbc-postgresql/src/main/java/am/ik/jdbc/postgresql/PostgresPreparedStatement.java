@@ -72,11 +72,22 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	public boolean execute() throws SQLException {
 		Session session = begin();
 		complete();
+		if (this.pieces != null && !this.answering && this.pieces.takes(this.sql)) {
+			return this.pieces.run(this.sql.text, this.types, this.values);
+		}
 		synchronized (session) {
 			ahead(session);
-			session.parse(this.sql.text, this.types);
-			session.bind(this.values, true, maxRows());
-			session.sync();
+			if (this.sql.command.equals("COPY")) {
+				// The server passes over the Sync that an extended query sends ahead of
+				// the refusal of the rows, and would wait for another.
+				session.simple(this.sql.text);
+			}
+			else {
+				session.parse(this.sql.text, this.types);
+				session.bind("", this.values);
+				session.execute("", true, maxRows());
+				session.sync();
+			}
 			try {
 				session.run(this.results, 0, timeoutSeconds() > 0);
 			}
@@ -157,7 +168,8 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 					parsed = this.batchTypes.get(i);
 					session.parse(this.sql.text, parsed);
 				}
-				session.bind(this.batchValues.get(i), this.answering, 0);
+				session.bind("", this.batchValues.get(i));
+				session.execute("", this.answering, 0);
 			}
 			session.sync();
 			this.batchValues.clear();

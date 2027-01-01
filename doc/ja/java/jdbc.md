@@ -63,6 +63,11 @@ SQLSTATE に対応する `SQLException` のクラスで返します。`DatabaseM
 COPY、更新可能な結果セット）は
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md) にあります。
 
+クエリの行は、クエリと一緒にすべて読みます。結果が大きいときは、トランザクションの中
+（`setAutoCommit(false)`）で `setFetchSize(n)` を指定してください。前にだけ進む結果セットが行を `n` 行ずつ
+読むようになり、プログラムが持つのは `n` 行だけで、最初の行も早く届きます。120 バイトの行を 300,000 行読む
+コンポーネントが、行を読まないときと同じ大きさのヒープで動きます。
+
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
 には、もう少し長いプログラムがあります。サーバーのアドレスを `DATABASE_URL` から受け取り、行を
 レコードに読み込み、更新と削除をし、トランザクションを 1 つコミットし 1 つロールバックします。

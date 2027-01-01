@@ -18,7 +18,7 @@ Why it exists (user, 2026-11-22): pgjdbc was tried first and measured
 long-term `.todo/l22`.
 
 ```bash
-./mvnw -f jdbc-postgresql/pom.xml spring-javaformat:apply test   # its own build, 18 tests, ~15 s, needs Docker
+./mvnw -f jdbc-postgresql/pom.xml spring-javaformat:apply test   # its own build, 19 tests, ~15 s, needs Docker
 ```
 
 `.github/workflows/jdbc-postgresql.yaml` runs that on a change under the directory and, on a
@@ -73,8 +73,27 @@ Java library: `.kb/java-frontend-provenance.md`).
   after n runs is `.todo/l23`.
 - **A `Statement` goes through the simple query as it is**, so its text may hold several
   commands, each a result of `getMoreResults`. No JDBC escape (`{fn ..}`) is read.
-- **All rows are read with their result** (`setFetchSize` is a hint): a result set walks
-  both ways (`TYPE_SCROLL_INSENSITIVE`), holds over a commit, and updates nothing.
+- **All rows are read with their result**: a result set walks both ways
+  (`TYPE_SCROLL_INSENSITIVE`), holds over a commit, and updates nothing. **Under a fetch
+  size they come in pieces** (`Pieces`, `PortalResultSet`) where pgjdbc's documentation has
+  them so: inside a transaction, moving forward only, one command (a `Statement`'s text with
+  more is a simple query as before). A piece is a run of a named portal with a row limit
+  ("Extended Query": PortalSuspended), each in a group of its own, so other statements go in
+  between; the portal is closed ahead of the next exchange (no round trip) once its rows
+  end, or the result set is closed. Such a result set is `CLOSE_CURSORS_AT_COMMIT`: after
+  the transaction the rows held are walked and the next piece is 34000, told by the driver,
+  so a transaction begun since is not aborted by the server's refusal (pgjdbc's is).
+  `PostgresDriverTest#aFetchSizeReadsTheRowsInPieces` walks both drivers and counts the
+  server's portals (`pg_cursors`).
+  - What a result holds, 2027-01-01 (an int and 100 characters a row, load 40): 300,000 rows
+    whole need 48 MB of a JDK's heap and more than a 96 MiB GC heap of a component; in pieces
+    of 1,000, 8 MB and 36 MiB, which is what the component takes with no rows (`-O
+    gc-heap-reservation`, [wasm-gc-object-size.md](wasm-gc-object-size.md); RSS shows
+    nothing). 100,000 rows, ms to the first / to walk them, whole -> in pieces: component
+    744 / 10,122 -> 39 / 5,627, JVM 506 / 1,931 -> 66 / 2,168, JDK 152 / 200 -> 28 / 266.
+  - **The cursor is made by `setFetchSize` alone**, its conditions in `Pieces`: a program
+    without one keeps a null test (`Hello` +40 B raw, -5 `gzip -9`, `Ladder` +80 / -15); one
+    with one pays 7.5 KB, 5.9 of them `Sql.parse` where it has no prepared statement.
 - **A parameter is sent as text with the type its setter names** (`setInt` int4,
   `setString` varchar, ..), so `where id = ?` with `setString` is the server's refusal, as
   JDBC's mapping says. `setObject(x, Types.OTHER)` and `setNull` of a type the driver does
@@ -234,13 +253,14 @@ prepared statement is never server-side.
 
 ## Not there (each refused where it is asked for)
 
-A client certificate, `sslfactory`, GSS and SSPI logins, more than one host, `CallableStatement`, COPY
-(`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused after its rows are
-dropped), LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, a cursor
-that fetches in pieces, binary transfer, the catalog's `getTypeInfo`, `getProcedures`,
-`getFunctions` and their columns, the privileges, `getBestRowIdentifier`,
-`getVersionColumns`, the UDTs, super types and tables, attributes and pseudo columns, JDBC
-escapes: `.todo/l23`.
+A client certificate, `sslfactory`, GSS and SSPI logins, more than one host,
+`CallableStatement`, COPY (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused
+after its rows are dropped; a prepared one goes as a simple query, since the server passes
+over the Sync an extended query sent before its CopyFail and the driver waited for ever),
+LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer, the
+catalog's `getTypeInfo`, `getProcedures`, `getFunctions` and their columns, the privileges,
+`getBestRowIdentifier`, `getVersionColumns`, the UDTs, super types and tables, attributes and
+pseudo columns, JDBC escapes: `.todo/l23`.
 
 ## Compiled by rontolisp (measured 2026-11-22, Xeon E5-2697A v4, wasmtime 49, PostgreSQL 17)
 
@@ -580,9 +600,9 @@ it. jspecify is `provided`: the driver still needs nothing but the JDK where it 
 `jdbc-postgresql/src/test/java/am/ik/jdbc/postgresql/`: `PostgresDriverTest` (a PostgreSQL
 17 in Docker with `ssl=on`, so every test but the TLS cases goes over TLS (`prefer`), a
 self-signed certificate made by the JDK's `keytool`; a role a login method, `tlsuser` by
-`hostssl` alone; ten families -- the logins and each `sslmode` beside pgjdbc, passwords outside ASCII,
+`hostssl` alone; eleven families -- the logins and each `sslmode` beside pgjdbc, passwords outside ASCII,
 every type written and read, the table beside pgjdbc, what a statement answers, a result
-set walked both ways, transactions, refusals, a statement out of time and one cancelled,
+set walked both ways, one read in pieces, transactions, refusals, a statement out of time and one cancelled,
 the metadata and the catalog beside pgjdbc), `ScramTest` (RFC 7677's exchange, RFC 4013's examples), `SqlTest` (the
 lexical cases of `?`), `TargetTest` (the URL forms). A cancel is sent once the server shows
 the statement running (`pg_stat_activity`), no sleep.

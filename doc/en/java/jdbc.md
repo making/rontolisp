@@ -64,6 +64,11 @@ pool given a class name. What it has and what it refuses (`CallableStatement`, C
 updatable result sets) is in its
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md).
 
+A query's rows are read with it. For a large result, `setFetchSize(n)` inside a transaction
+(`setAutoCommit(false)`) has a result set that moves forward only read `n` rows at a time,
+so the program holds `n` of them and the first comes early: 300,000 rows of 120 bytes pass
+through a component in the heap the program has without them.
+
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
 is a longer program -- the server's address from `DATABASE_URL`, rows read into a record, an
 update, a delete, a transaction committed and one rolled back -- with its output on the four

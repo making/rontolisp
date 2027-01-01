@@ -15,8 +15,8 @@ final class Sql {
 	/** How many parameters it has. */
 	final int parameters;
 
-	// The statement's first word, in upper case.
-	private final String command;
+	/** The statement's first word, in upper case. */
+	final String command;
 
 	// Whether the word RETURNING is in it, outside every quote.
 	private final boolean returning;
@@ -41,26 +41,8 @@ final class Sql {
 		int i = 0;
 		while (i < length) {
 			char c = sql.charAt(i);
-			int end = i + 1;
-			if (c == '\'') {
-				boolean escapes = i > 0 && (sql.charAt(i - 1) == 'E' || sql.charAt(i - 1) == 'e')
-						&& (i < 2 || !word(sql.charAt(i - 2)));
-				end = quoted(sql, i, '\'', escapes);
-			}
-			else if (c == '"') {
-				end = quoted(sql, i, '"', false);
-			}
-			else if (c == '-' && end < length && sql.charAt(end) == '-') {
-				int line = sql.indexOf('\n', i);
-				end = line < 0 ? length : line;
-			}
-			else if (c == '/' && end < length && sql.charAt(end) == '*') {
-				end = comment(sql, i);
-			}
-			else if (c == '$' && (i == 0 || !word(sql.charAt(i - 1)))) {
-				end = dollarQuoted(sql, i);
-			}
-			else if (c == '?' && placeholders) {
+			int end = end(sql, i);
+			if (c == '?' && placeholders) {
 				if (end < length && sql.charAt(end) == '?') {
 					text.append('?');
 				}
@@ -70,10 +52,7 @@ final class Sql {
 				i = end < length && sql.charAt(end) == '?' ? end + 1 : end;
 				continue;
 			}
-			else if (Character.isLetter(c) || c == '_') {
-				while (end < length && word(sql.charAt(end))) {
-					end++;
-				}
+			if (Character.isLetter(c) || c == '_') {
 				String word = sql.substring(i, end);
 				if (command.isEmpty()) {
 					command = word.toUpperCase();
@@ -84,6 +63,58 @@ final class Sql {
 			i = end;
 		}
 		return new Sql(text.toString(), parameters, command, returning);
+	}
+
+	/**
+	 * Whether a text is one command: nothing but semicolons, comments and white space is
+	 * behind its first semicolon.
+	 */
+	boolean single() {
+		String sql = this.text;
+		boolean ended = false;
+		int i = 0;
+		while (i < sql.length()) {
+			char c = sql.charAt(i);
+			if (c == ';') {
+				ended = true;
+			}
+			else if (ended && !Character.isWhitespace(c) && !sql.startsWith("--", i) && !sql.startsWith("/*", i)) {
+				return false;
+			}
+			i = end(sql, i);
+		}
+		return true;
+	}
+
+	// The end of what starts at a place: a string, a quoted identifier, a comment or a
+	// word, else one character.
+	private static int end(String sql, int i) {
+		char c = sql.charAt(i);
+		int end = i + 1;
+		if (c == '\'') {
+			boolean escapes = i > 0 && (sql.charAt(i - 1) == 'E' || sql.charAt(i - 1) == 'e')
+					&& (i < 2 || !word(sql.charAt(i - 2)));
+			return quoted(sql, i, '\'', escapes);
+		}
+		if (c == '"') {
+			return quoted(sql, i, '"', false);
+		}
+		if (sql.startsWith("--", i)) {
+			int line = sql.indexOf('\n', i);
+			return line < 0 ? sql.length() : line;
+		}
+		if (sql.startsWith("/*", i)) {
+			return comment(sql, i);
+		}
+		if (c == '$' && (i == 0 || !word(sql.charAt(i - 1)))) {
+			return dollarQuoted(sql, i);
+		}
+		if (Character.isLetter(c) || c == '_') {
+			while (end < sql.length() && word(sql.charAt(end))) {
+				end++;
+			}
+		}
+		return end;
 	}
 
 	/**

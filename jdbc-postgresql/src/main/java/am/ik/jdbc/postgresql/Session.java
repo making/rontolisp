@@ -55,6 +55,9 @@ final class Session {
 	// 'I' idle, 'T' in a transaction, 'E' in a failed one.
 	private int status = 'I';
 
+	// The portals this session named so far.
+	private int portals;
+
 	private boolean closed;
 
 	private @Nullable SQLWarning warnings;
@@ -418,14 +421,20 @@ final class Session {
 	}
 
 	/**
-	 * Writes the binding of the unnamed statement's parameters, as text, and the run of
-	 * what it makes.
-	 * @param values the parameters, {@code null} for NULL
-	 * @param described whether the columns are asked for
-	 * @param maxRows the rows to answer at most, 0 for all
+	 * A name for a portal that no other of the session has, and no cursor of the
+	 * program's: they are named alike.
 	 */
-	void bind(@Nullable String[] values, boolean described, int maxRows) {
-		this.wire.begin('B').octet(0).octet(0).int16(0).int16(values.length);
+	String portal() {
+		return "jdbc-" + ++this.portals;
+	}
+
+	/**
+	 * Writes the binding of the unnamed statement's parameters, as text.
+	 * @param portal the name of what it makes, empty for the unnamed portal
+	 * @param values the parameters, {@code null} for NULL
+	 */
+	void bind(String portal, @Nullable String[] values) {
+		this.wire.begin('B').text(portal).octet(0).int16(0).int16(values.length);
 		for (String value : values) {
 			if (value == null) {
 				this.wire.int32(-1);
@@ -436,10 +445,25 @@ final class Session {
 			}
 		}
 		this.wire.int16(0).end();
+	}
+
+	/**
+	 * Writes the run of a portal, or of the rows it has left.
+	 * @param described whether the columns are asked for
+	 * @param maxRows the rows to answer at most, 0 for all
+	 */
+	void execute(String portal, boolean described, int maxRows) {
 		if (described) {
-			this.wire.begin('D').octet('P').octet(0).end();
+			this.wire.begin('D').octet('P').text(portal).end();
 		}
-		this.wire.begin('E').octet(0).int32(maxRows).end();
+		this.wire.begin('E').text(portal).int32(maxRows).end();
+	}
+
+	/** Writes ahead of the next exchange the end of a portal. */
+	void close(String portal) {
+		this.wire.begin('C').octet('P').text(portal).end();
+		sync();
+		this.ahead++;
 	}
 
 	/** Writes the question what the unnamed statement takes and answers. */

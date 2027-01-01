@@ -29,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * The rows a statement answered, all of them read before the first is asked for: a result
  * set that can be walked in both directions and changes nothing.
  */
-final class PostgresResultSet extends UnsupportedResultSet {
+class PostgresResultSet extends UnsupportedResultSet {
 
 	private final @Nullable PostgresStatement statement;
 
@@ -37,13 +37,13 @@ final class PostgresResultSet extends UnsupportedResultSet {
 
 	private final Column[] columns;
 
-	private final List<byte[]> rows;
+	final List<byte[]> rows;
 
 	private final int type;
 
 	// The row under the cursor, counted from 0: -1 before the first, the count after the
 	// last.
-	private int at = -1;
+	int at = -1;
 
 	// Where each value of the row under the cursor starts and how long it is, -1 for
 	// NULL.
@@ -172,7 +172,7 @@ final class PostgresResultSet extends UnsupportedResultSet {
 		return this.closed;
 	}
 
-	private void open() throws SQLException {
+	final void open() throws SQLException {
 		if (this.closed) {
 			throw Failures.closed("result set");
 		}
@@ -231,7 +231,7 @@ final class PostgresResultSet extends UnsupportedResultSet {
 	@Override
 	public int getFetchSize() throws SQLException {
 		open();
-		return 0;
+		return this.statement == null ? 0 : this.statement.getFetchSize();
 	}
 
 	@Override
