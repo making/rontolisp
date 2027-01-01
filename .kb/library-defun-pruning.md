@@ -41,9 +41,9 @@ enough), or `noPrune(true)`.
   a Java program is suspended in on wasm. Kept as roots they named `sleep` in every Java
   program that starts a thread, and the component refused one that never sleeps for want
   of the `wait.lisp` binding. The async-defuns of every other library stay roots.
-- **usocket (`usocket.lisp`, `usocket-names.lisp`, `usocket-server.lisp`) is prunable; the calls its
-  `with-*` built-in macros and `usocket::%usock-guard` expand into after this pass are edges of the
-  macro's name** (`LispMacroExpander.usocketExpansionCalls`, beside the expansions; the `torch:no-grad`
+- **usocket (`usocket.lisp`, `usocket-names.lisp`, `usocket-wait.lisp`, `usocket-server.lisp`) is
+  prunable; the calls its `with-*` built-in macros and `usocket::%usock-guard` expand into after this pass
+  are edges of the macro's name** (`LispMacroExpander.usocketExpansionCalls`, beside the expansions; the `torch:no-grad`
   pattern).
   Unpruned, a dead body still fed the whole-program gates read before the shakers:
   `get-host-by-name`'s `make-array` turned on `%print-object-str`'s vector walk

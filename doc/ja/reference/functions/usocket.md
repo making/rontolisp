@@ -20,6 +20,7 @@ UDP(`socket-send` / `socket-receive`)は非対応です。変数
 | `usocket:socket-connect` | `(usocket:socket-connect "localhost" 5432 :element-type '(unsigned-byte 8))` | ブロッキングTCP接続を開く。`:protocol :datagram` はエラー、他のオプションは受理して無視 |
 | `usocket:socket-listen` | `(usocket:socket-listen usocket:*wildcard-host* usocket:*auto-port*)` | リスニングTCPソケットをバインド(usocket流にホストが先) |
 | `usocket:socket-accept` | `(usocket:socket-accept listener)` | クライアント接続を待つ(ブロッキング) |
+| `usocket:wait-for-input` | `(usocket:wait-for-input (list listener sock) :timeout 5 :ready-only t)` | ソケットに読めるデータが届くか、リスナーが接続を受け付けられるまで待つ。準備のできたソケットのリスト(`:ready-only` がなければ引数そのもの)と、`:timeout` の残り秒数か `nil` を返す |
 | `usocket:socket-server` | `(usocket:socket-server "127.0.0.1" 7777 #'usocket:echo-tcp-handler nil :in-new-thread t)` | TCP 接続をハンドラで処理する。呼び出したスレッドでも、専用のスレッドでも動く |
 | `usocket:socket-stream` | `(read-line (usocket:socket-stream sock))` | ソケットのストリーム(このシムでは恒等関数) |
 | `usocket:socket-close` | `(usocket:socket-close sock)` | ソケットまたはリスナーを閉じる |

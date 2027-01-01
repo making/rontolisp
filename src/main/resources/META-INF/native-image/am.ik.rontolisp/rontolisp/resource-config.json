@@ -485,6 +485,12 @@
         "condition": {
           "typeReachable": "am.ik.rontolisp.eval.UsocketLibrary"
         },
+        "pattern": "am/ik/rontolisp/eval/usocket-wait\\.lisp"
+      },
+      {
+        "condition": {
+          "typeReachable": "am.ik.rontolisp.eval.UsocketLibrary"
+        },
         "pattern": "am/ik/rontolisp/eval/usocket-server\\.lisp"
       },
       {
