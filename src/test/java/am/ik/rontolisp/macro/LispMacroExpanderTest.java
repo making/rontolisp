@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
@@ -25,6 +26,8 @@ import am.ik.rontolisp.eval.ShimLibraries;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -1317,6 +1320,35 @@ class LispMacroExpanderTest {
 		List<LispVal> plain = LispMacroExpander.expandTopLevelDefinitions(
 				LispReader.readAllFromString("(defun f (x) x) (print (f 1))"), new HashMap<>(), new ClosRegistry());
 		assertThat(plain.stream().filter(LispMacroExpanderTest::isNoApplicableMethodDefun)).isEmpty();
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiter = '|', textBlock = """
+			(defmethod g ((x a)) x) (defmethod g ((x s)) x) (defmethod g ((x integer)) x)        | true
+			(defmethod g ((x symbol)) x) (defmethod g ((x null)) x) (defmethod g (x) x)          | true
+			(defmethod g ((x a)) x) (defmethod g ((x (eql :k))) x)                               | false
+			(defmethod g ((x fixnum)) x)                                                         | false
+			(defmethod g ((x vector)) x)                                                         | false
+			(defmethod g ((x package)) x)                                                        | false
+			(defmethod g ((x a)) x) (defun f () (defmethod g :before ((x a)) x))                 | false
+			(defmethod g ((x a)) x) (defclass a () (slot))                                       | false
+			""")
+	void theRunTimeDispatchIsRememberedWhereTheArgumentsClassesDecideIt(String methods, boolean remembered) {
+		// %gf-remembered keys by %class-designator, which names a vector t, a fixnum an
+		// integer and a package a keyword; a method below the top level is another
+		// function each time it is defined, and a class defined twice has one metaobject
+		// for two precedence lists.
+		String dispatcher = LispMacroExpander
+			.expandTopLevelDefinitions(
+					LispReader.readAllFromString(
+							"(defclass a () ()) (defstruct s) (defgeneric g (x)) " + methods + " (add-method #'g m)"),
+					new HashMap<>(), new ClosRegistry())
+			.stream()
+			.map(LispVal::print)
+			.filter(form -> form.startsWith("(DEFUN G "))
+			.collect(Collectors.joining());
+		assertThat(dispatcher.contains("(%GF-REMEMBERED 'G ")).as(dispatcher).isEqualTo(remembered);
+		assertThat(dispatcher.contains("(%GF-EFFECTIVE-METHOD NIL 'G ")).as(dispatcher).isEqualTo(!remembered);
 	}
 
 	private static boolean isNoApplicableMethodDefun(LispVal form) {
