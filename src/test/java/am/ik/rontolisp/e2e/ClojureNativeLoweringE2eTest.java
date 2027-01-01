@@ -183,6 +183,67 @@ class ClojureNativeLoweringE2eTest {
 			.isEqualTo(interpretOnThisJvm(program));
 	}
 
+	/**
+	 * What the image cannot do is a refusal the program catches, naming what runs it: a
+	 * member, a field or a class its build registered nothing for, a class made while the
+	 * program runs -- a proxy's, the one of a fn taken as an interface -- and a library
+	 * that needs one as it lowers, {@code clojure.core.async} over a stand-in for what
+	 * its {@code go} expands through. The image itself throws an Error there, which ended
+	 * the process past every handler.
+	 */
+	@Test
+	void whatTheImageCannotDoIsARefusalTheProgramCatches() throws Exception {
+		String binary = System.getProperty("rontolisp.binary");
+		assumeTrue(binary != null, "rontolisp.binary not set; skipping native-binary E2E");
+		Path bin = Path.of(binary).toAbsolutePath();
+		assumeTrue(Files.isExecutable(bin), () -> "not an executable binary: " + bin);
+		Path project = Files.createDirectories(workDir.resolve("host-refusals"));
+		Files.writeString(project.resolve("deps.edn"), "{}\n");
+		Path libraries = Files.createDirectories(project.resolve("src/clojure/tools/analyzer"));
+		Files.writeString(libraries.resolve("jvm.clj"), "(ns clojure.tools.analyzer.jvm)\n");
+		libraries = Files.createDirectories(project.resolve("src/clojure/core"));
+		Files.writeString(libraries.resolve("async.clj"),
+				"(ns clojure.core.async (:require [clojure.tools.analyzer.jvm :as ana]))\n");
+		Path file = project.resolve("main.clj");
+		Files.writeString(file, """
+				(require '[clojure.reflect :as reflect])
+				(defmacro refusal [form]
+				  `(println (try ~form (catch Exception e# (str (.getName (class e#)) ": " (ex-message e#))))))
+				(refusal (reflect/reflect String))
+				(refusal (.isArray String))
+				(refusal (.get (proxy [java.util.function.Supplier] [] (get [] 1))))
+				(refusal (.lastModified (proxy [java.io.File] ["x"] (lastModified [] 1))))
+				(refusal (.get (proxy [ThreadLocal] [] (initialValue [] 1))))
+				(refusal (.forEach (java.util.ArrayList. [1]) (fn [x] (println x))))
+				(refusal (java.util.concurrent.locks.ReentrantLock.))
+				(refusal (ThreadLocal.))
+				(refusal Void/TYPE)
+				(refusal (require 'clojure.core.async))
+				(refusal (.get (java.util.ArrayList. [1]) 0))
+				""");
+		String jar = ": java -jar rontolisp-exec.jar runs this";
+		String unsupported = "java.lang.UnsupportedOperationException: ";
+		String held = " (the native binary holds only the Java classes and members it was built with; "
+				+ "java -jar rontolisp-exec.jar has them all)";
+		String made = " is a class defined while the program runs, which the native binary cannot do" + jar;
+		assertThat(runWithBinary(bin, file).lines()).containsExactly(
+				unsupported + "calling java.lang.Class.isArray takes reflection the native binary was not built with"
+						+ jar,
+				unsupported + "calling java.lang.Class.isArray takes reflection the native binary was not built with"
+						+ jar,
+				unsupported + "a proxy of java.util.function.Supplier" + made,
+				unsupported + "a subclass of java.io.File" + made,
+				unsupported + "a subclass of java.lang.ThreadLocal" + made,
+				unsupported + "a proxy of java.util.function.Consumer" + made,
+				"java.lang.RuntimeException: No such class: java.util.concurrent.locks.ReentrantLock" + held,
+				"java.lang.IllegalArgumentException: No matching ctor found for class java.lang.ThreadLocal" + held,
+				"java.lang.NoSuchFieldException: TYPE" + held,
+				unsupported + "clojure.core.async needs java -jar rontolisp-exec.jar, not the native binary: it "
+						+ "requires clojure.tools.analyzer.jvm, which loads and defines Java classes while the "
+						+ "program lowers",
+				"1");
+	}
+
 	private static String interpretOnThisJvm(String program) throws Exception {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		CliStack.call("clojure-native", () -> {

@@ -5550,10 +5550,12 @@ public final class ClojureLowering {
 
 	/**
 	 * The datum's position, or the error untouched when neither the datum nor the reader
-	 * knows one.
+	 * knows one, or when it is the failure of the {@code require} that loads the file the
+	 * datum stands in.
 	 */
 	LispReadException positioned(LispReadException ex, LispVal datum) {
-		if (ex.location() != null || this.reader == null) {
+		if (ex.location() != null || this.reader == null
+				|| ex instanceof ClojureNamespaceLowering.NeedsJvm && !this.loadingNamespaces.isEmpty()) {
 			return ex;
 		}
 		SourceLocation at = this.reader.locate(datum);
