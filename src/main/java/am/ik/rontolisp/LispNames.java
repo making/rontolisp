@@ -757,8 +757,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code user-homedir-pathname} prelude function: the {@code HOME} the process
-	 * was started with, as a DIRECTORY pathname; nil when the variable is unset, which
-	 * CLHS allows and is the honest answer on a component given no environment.
+	 * was started with, as a DIRECTORY pathname; the root when the variable is unset.
 	 */
 	public static final String USER_HOMEDIR_PATHNAME = "USER-HOMEDIR-PATHNAME";
 

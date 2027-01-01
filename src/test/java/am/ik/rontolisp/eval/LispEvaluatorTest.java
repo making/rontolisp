@@ -22514,9 +22514,8 @@ class LispEvaluatorTest {
 	void userHomedirPathnameIsADirectoryPathname() {
 		assertThat(evalMulti("""
 				(let ((h (user-homedir-pathname)))
-				  (or (null h)
-				      (and (pathnamep h)
-				           (char= (char (namestring h) (1- (length (namestring h)))) #\\/))))
+				  (and (pathnamep h)
+				       (char= (char (namestring h) (1- (length (namestring h)))) #\\/)))
 				""")).isEqualTo(LispTrue.INSTANCE);
 	}
 

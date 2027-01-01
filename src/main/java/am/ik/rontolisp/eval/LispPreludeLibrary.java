@@ -4252,16 +4252,13 @@ public final class LispPreludeLibrary {
 				""");
 		// user-homedir-pathname: the HOME the process was started with, as a DIRECTORY
 		// pathname (a trailing separator, per CLHS: the name and type components are
-		// nil). The host argument is accepted and ignored -- there is one host. Nil when
-		// the variable is unset, which CLHS allows and is the honest answer on a WASI
-		// component that was given no environment.
+		// nil). The host argument is accepted and ignored -- there is one host. The root
+		// when the variable is unset, as in a WASI module given no environment: CLHS has
+		// a call without a host never answer nil.
 		SOURCES.put(LispNames.USER_HOMEDIR_PATHNAME, """
 				(defun user-homedir-pathname (&optional %uh-host)
 				  (declare (ignore %uh-host))
-				  (let ((%uh-home (%host-getenv "HOME")))
-				    (if (and %uh-home (> (length %uh-home) 0))
-				        (pathname (concatenate 'string (string-right-trim "/" %uh-home) "/"))
-				        nil)))
+				  (pathname (concatenate 'string (string-right-trim "/" (or (%host-getenv "HOME") "")) "/")))
 				""");
 		// copy-symbol: a fresh uninterned symbol of the same name. It inherits
 		// make-symbol's identity deviation exactly -- two uninterned symbols of one name

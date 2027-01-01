@@ -15242,7 +15242,7 @@ class JvmLispCompilerTest {
 				(print (let ((s (make-string-input-stream "z")))
 				         (list (typep s 'file-stream) (typep s 'string-stream) (typep s 'stream))))
 				(print (symbol-name (copy-symbol 'jcs-name)))
-				(print (let ((h (user-homedir-pathname))) (or (null h) (pathnamep h))))
+				(print (pathnamep (user-homedir-pathname)))
 				(print (list (handler-case (compile-file "x") (error (e) :cf))
 				             (handler-case (compile-file-pathname "x") (error (e) :cfp))
 				             (handler-case (invoke-debugger (make-condition 'simple-error :format-control "b"))
