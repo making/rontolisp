@@ -11,6 +11,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaFormatControls.Refusal;
 import am.ik.rontolisp.java.JavaFormatControls.Specifier;
+import am.ik.rontolisp.java.JavaType.Primitive;
 import org.jspecify.annotations.Nullable;
 
 import static am.ik.rontolisp.java.JavaForms.call;
@@ -20,10 +21,12 @@ import static am.ik.rontolisp.java.JavaForms.string;
 /**
  * A format's control joined of texts known where it is compiled and of whole numbers only
  * the run knows, each a width, a precision or digits of the text: {@code "%-" + width +
- * "s"}. {@link JavaFormatControls} reads the control with a number of no program's own
- * standing for each ({@link #control}), and what a JDK refuses of a number -- as a width
- * zero, and a negative one behind a flag that takes none, as a precision a negative one
- * -- is asked of it ahead of the first text ({@link #refusals}).
+ * "s"}. So is a value of another type whose text holds no {@code %}, a part of the
+ * control's text alone: {@code indent + "%s"}. {@link JavaFormatControls} reads the
+ * control with a number of no program's own standing for each ({@link #control}), and
+ * what a JDK refuses of a number -- as a width zero, and a negative one behind a flag
+ * that takes none, as a precision a negative one -- is asked of it ahead of the first
+ * text ({@link #refusals}).
  */
 final class JavaFormatNumbers {
 
@@ -86,6 +89,21 @@ final class JavaFormatNumbers {
 		this.numbers.add(number);
 	}
 
+	/**
+	 * Whether the value at a place among them is no {@code int}: its text, which holds no
+	 * {@code %} and is held for it, is of the control's own and neither a width nor a
+	 * precision.
+	 */
+	boolean isText(int number) {
+		JavaType type = given().get(number).type();
+		return type != Primitive.INT && (!type.isBelowInt() || type == Primitive.CHAR);
+	}
+
+	/** Whether one of them is a text ({@link #isText}). */
+	boolean holdsTexts() {
+		return IntStream.range(0, this.places.size()).anyMatch(this::isText);
+	}
+
 	/** The control, with the number of its own standing for each of the run's. */
 	String control() {
 		return control(i -> String.valueOf(FIRST + i));
@@ -127,7 +145,8 @@ final class JavaFormatNumbers {
 			Specifier specifier = (Specifier) part;
 			int width = number(specifier.width());
 			int precision = number(specifier.precision());
-			if ((width >= 0 || precision >= 0) && "%n".indexOf(specifier.conversion()) >= 0) {
+			if (((width >= 0 || precision >= 0) && "%n".indexOf(specifier.conversion()) >= 0)
+					|| (width >= 0 && isText(width)) || (precision >= 0 && isText(precision))) {
 				return false;
 			}
 			seen += (width >= 0 ? 1 : 0) + (precision >= 0 ? 1 : 0);
@@ -298,7 +317,8 @@ final class JavaFormatNumbers {
 				}
 			}
 			else {
-				forms.add(call("%decimal-piece", this.numbers.get((int) part)));
+				LispVal held = this.numbers.get((int) part);
+				forms.add(isText((int) part) ? held : call("%decimal-piece", held));
 			}
 		}
 		return forms;

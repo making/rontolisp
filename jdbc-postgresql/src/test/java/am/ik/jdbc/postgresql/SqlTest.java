@@ -1,5 +1,7 @@
 package am.ik.jdbc.postgresql;
 
+import java.util.Locale;
+
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +40,15 @@ class SqlTest {
 		Sql select = Sql.parse("select 'insert returning'", true);
 		assertThat(select.answering(new String[0])).isSameAs(select);
 		assertThat(Sql.parse("delete from t where a = 'returning'", true).answering(null).text).endsWith("RETURNING *");
+		// The first word is the same one in every default locale.
+		Locale locale = Locale.getDefault();
+		Locale.setDefault(Locale.forLanguageTag("tr"));
+		try {
+			assertThat(Sql.parse("insert into t values (1)", true).answering(null).text).endsWith("RETURNING *");
+		}
+		finally {
+			Locale.setDefault(locale);
+		}
 	}
 
 }

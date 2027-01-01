@@ -156,12 +156,25 @@ final class MethodGenerations {
 	 * @param out the compile walk's output, mutated
 	 * @param generational what {@link #assign} answered
 	 * @param others further forms to put in it, by its indexes as the walk left them
+	 * @param remembers whether the run-time dispatch remembers what it answers for a
+	 * generic's calls, which the end of each of its generations makes it forget
 	 */
-	static void placeFlags(List<LispVal> out, List<ClosRegistry.GenericInfo> generational, List<Placed> others) {
+	static void placeFlags(List<LispVal> out, List<ClosRegistry.GenericInfo> generational, List<Placed> others,
+			Predicate<ClosRegistry.GenericInfo> remembers) {
 		List<ClosRegistry.MethodGeneration> generations = new ArrayList<>();
-		generational.forEach(generic -> generations.addAll(generic.generations()));
+		Set<Integer> forgets = new TreeSet<>();
+		for (ClosRegistry.GenericInfo generic : generational) {
+			generations.addAll(generic.generations());
+			if (remembers.test(generic)) {
+				generic.generations().forEach(generation -> forgets.add(generation.position()));
+			}
+		}
 		generations.sort((a, b) -> Integer.compare(b.position(), a.position()));
+		// Of the forms of one position the first here ends up last.
 		List<Placed> forms = new ArrayList<>();
+		for (int position : forgets) {
+			forms.add(new Placed(position, new LispCons(new LispSymbol("%GF-FORGET"), LispNil.INSTANCE)));
+		}
 		List<LispVal> defvars = new ArrayList<>();
 		for (ClosRegistry.MethodGeneration generation : generations) {
 			LispSymbol flag = new LispSymbol(generation.flag());

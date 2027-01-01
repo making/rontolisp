@@ -20121,6 +20121,32 @@ class LispEvaluatorTest {
 				""").print()).isEqualTo("(:NEW :UNO)");
 	}
 
+	// A compiled class has its last definition's precedence list from the start, so the
+	// order before the definition is the interpreter's. SBCL 2.2.9 agrees.
+	@Test
+	void aClassDefinedAgainOrdersTheMethodsOfARunTimeDispatchAnew() {
+		assertThat(evalMulti("""
+				(asdf:load-system "closer-mop")
+				(defclass p () ())
+				(defclass q () ())
+				(defclass r (p) ())
+				(defclass s (r) ())
+				(defvar *s* (make-instance 's))
+				(defgeneric g (x))
+				(defmethod g (x) (list :t))
+				(defmethod g ((x p)) (cons :p (call-next-method)))
+				(defmethod g ((x q)) (cons :q (call-next-method)))
+				(add-method #'g (make-instance 'standard-method :lambda-list '(x) :qualifiers nil
+				                               :specializers (list (find-class 'r))
+				                               :function (lambda (args next)
+				                                           (cons :r (funcall (closer-mop:method-function (car next))
+				                                                             args (cdr next))))))
+				(defvar *before* (g *s*))
+				(defclass r (q p) ())
+				(list *before* (g *s*) (g (make-instance 's)))
+				""").print()).isEqualTo("((:R :P :T) (:R :Q :P :T) (:R :Q :P :T))");
+	}
+
 	@Test
 	void defgenericReturnsTheFunctionAndAcceptsDocumentation() {
 		assertThat(eval("(eq (defgeneric g (x) (:documentation \"doc\")) #'g)").print()).isEqualTo("T");

@@ -216,7 +216,7 @@ final class JavaFormatPieces {
 			texts = numbers == null ? null : List.of(numbers.control());
 		}
 		boolean absent = lowering.holdsNull(control);
-		boolean told = texts != null;
+		boolean told = texts != null && (numbers == null || !numbers.holdsTexts());
 		if (texts == null) {
 			Texts given = lowering.givenTexts(control);
 			if (given != null) {
@@ -373,8 +373,10 @@ final class JavaFormatPieces {
 		for (int i = 0; i < given.size(); i++) {
 			List<Typed> later = new ArrayList<>(given.subList(i + 1, given.size()));
 			later.addAll(arguments);
-			LispVal number = given.get(i).form();
-			numbers.holds(stays(number, later) ? number : bound(number, Primitive.INT));
+			Typed value = given.get(i);
+			boolean text = numbers.isText(i);
+			LispVal form = text ? this.lowering.stringOf(value, this.pos) : value.form();
+			numbers.holds(stays(value.form(), later) ? form : bound(form, text ? JavaType.Null.NULL : Primitive.INT));
 		}
 		this.asked.addAll(numbers.refusals((exception, message) -> {
 			this.lowering.raisesRefusal(exception);
@@ -658,7 +660,7 @@ final class JavaFormatPieces {
 				case Taken taken -> convert(pieces, taken, arguments);
 				case Refusal refusal -> pieces.refused = refuse(refusal.exception(), refusal.message());
 				default -> (this.numbers == null ? List.of(string((String) step)) : this.numbers.forms((String) step))
-					.forEach(text -> pieces.add(text, this.numbers != null));
+					.forEach(text -> pieces.add(text, this.numbers != null && !this.numbers.holdsTexts()));
 			}
 		}
 		return pieces;

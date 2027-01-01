@@ -53279,8 +53279,13 @@ standalone:
   - name: the-text-of-an-object-whose-type-tells-its-class
     file: OwnTexts.java
     source: |
+      import java.io.StringWriter;
+      import java.nio.CharBuffer;
       import java.time.Duration;
       import java.time.LocalDate;
+      import java.util.List;
+      import java.util.stream.Collectors;
+      import java.util.stream.Stream;
 
       public class OwnTexts {
           static StringBuilder log = new StringBuilder();
@@ -53367,6 +53372,55 @@ standalone:
                   public String toString() {
                       return "green!";
                   }
+              }
+          }
+
+          // a CharSequence and an Appendable are a String or a StringBuilder too
+          record Sequence(String text) implements CharSequence {
+              public int length() {
+                  return text.length();
+              }
+
+              public char charAt(int index) {
+                  return text.charAt(index);
+              }
+
+              public CharSequence subSequence(int start, int end) {
+                  return new Sequence(text.substring(start, end));
+              }
+
+              @Override
+              public String toString() {
+                  return text;
+              }
+          }
+
+          static class Sink implements Appendable {
+              String text;
+
+              public Appendable append(CharSequence s) {
+                  text = text == null ? "" + s : text + s;
+                  return this;
+              }
+
+              public Appendable append(CharSequence s, int start, int end) {
+                  return append(s.subSequence(start, end));
+              }
+
+              public Appendable append(char c) {
+                  return append("" + c);
+              }
+
+              @Override
+              public String toString() {
+                  return text;
+              }
+          }
+
+          static class Drain extends Sink {
+              @Override
+              public String toString() {
+                  return "drain " + super.toString();
               }
           }
 
@@ -53490,6 +53544,25 @@ standalone:
               Character letter = 'c';
               Boolean yes = true, no = false, unknown = null;
               System.out.println(number + " " + noNumber + " " + wide + " " + real + " " + letter + " " + yes + no + unknown + " " + (Float) 1.5f + (Byte) (byte) 3);
+              CharSequence[] sequences = {"s", new StringBuilder("b").append(yes), new StringBuffer("f"), new Sequence("q"), CharBuffer.wrap("cb"), null};
+              for (CharSequence s : sequences) {
+                  System.out.print(s + "," + String.valueOf(s) + "," + new StringBuilder("+").append(s).insert(0, s) + ",");
+                  try {
+                      System.out.println(s.toString().length());
+                  } catch (NullPointerException e) {
+                      System.out.println("refused");
+                  }
+              }
+              Sink sink = new Sink();
+              sink.append(new Sequence("x"));
+              sink.append("yz", 1, 2);
+              sink.append(null);
+              for (Appendable a : new Appendable[] {new StringBuilder("sb"), new Sink(), sink, new Drain(), new StringWriter().append(new Sequence("w")).append(null), null}) {
+                  System.out.println(a + " " + String.valueOf(a) + " " + (a == null ? "none" : a.toString()));
+              }
+              String[] parts = {"a", null};
+              System.out.println(String.join("-", sequences) + " " + String.join("/", parts) + " " + String.join(new Sequence("+"), "c", new StringBuilder("d"), null) + " "
+                      + String.join("", List.of(new Sequence("e"), new Sequence("f"))) + " " + Stream.of(new Sequence("g"), new Sequence("h")).collect(Collectors.joining("|", "[", "]")));
           }
       }
     stdout: |
@@ -53512,6 +53585,19 @@ standalone:
       refused 2
       somealsolostnulllosts0nullnull2l3refused
       0 null 1099511627776 2.5 c truefalsenull 1.53
+      s,s,s+s,1
+      btrue,btrue,btrue+btrue,5
+      f,f,f+f,1
+      q,q,q+q,1
+      cb,cb,cb+cb,2
+      null,null,null+null,refused
+      sb sb sb
+      null null null
+      xznull xznull xznull
+      drain null drain null drain null
+      wnull wnull wnull
+      null null none
+      s-btrue-f-q-cb-null a/null c+d+null ef [g|h]
   # A program that asks for hash codes of objects whose static types tell their classes
   # holds neither %hash nor the run time's hash code of every value: a record's own (a
   # record holding records), a value through an interface of two records or one no class
@@ -53726,8 +53812,9 @@ standalone:
       true true true true true true true 0 0
   # A format whose control is known where it is called is the text of each of its pieces,
   # in a program that holds no walk of a control: a %t is read from the fields the type of
-  # its argument tells, a stream or a writer held in a variable is handed the text, and a
-  # number joined to a control is its width, its precision or its text.
+  # its argument tells, a stream or a writer held in a variable is handed the text, a
+  # number joined to a control is its width, its precision or its text, and a text joined
+  # to it that holds no % a text of its own.
   - name: a-format-of-a-known-control-is-written-in-pieces
     file: Pieces.java
     source: |
@@ -53877,13 +53964,57 @@ standalone:
               late.run();
           }
 
+          static String mark = "m";
+
+          static String dots(int n) {
+              return n > 2 ? "...." : ".".repeat(n);
+          }
+
+          static void tree(int depth, String indent, String name) {
+              System.out.printf(indent + "%s (%d)%n", name, depth);
+              if (depth < 2) {
+                  tree(depth + 1, indent + "  ", name + depth);
+              }
+          }
+
+          // a text joined to the control that holds no % is a text of the format, whatever
+          // it is: a parameter's, a field's and a local's by what the program gives them, a
+          // number's, a null's
+          static void texts(int n, long ms, Integer none, String text) {
+              tree(0, "", "root");
+              mark = "k" + n;
+              String local = "l" + n;
+              local = local + "m";
+              System.out.println(String.format(mark + "[%5s]" + dots(n) + "%-4d|" + dots(1) + local, "v", n) + " " + String.format(ms + "ms %s " + n * 1.5 + none + (n > 1), "t")
+                      + " " + String.format(text + "%s", next(1)) + " " + (mark + "%x").formatted(255) + " " + tried(() -> String.format("x" + mark + "%d %s", 1)));
+              try {
+                  System.out.printf(mark + "%s %d%n", 1, "x");
+              }
+              catch (IllegalFormatException e) {
+                  System.out.println(e.getMessage());
+              }
+              try {
+                  System.out.println(String.format("-".repeat(n - 4) + "%d", next(2)));
+              }
+              catch (IllegalArgumentException e) {
+                  System.out.println("none");
+              }
+          }
+
           public static void main(String[] args) {
+              texts(3, 12, null, null);
               dates(null, null, "text");
               streams(System.out, null, new PrintWriter(System.out), new StringWriter());
               widths(3, 1234.5678, null, (byte) 12);
           }
       }
     stdout: |
+      root (0)
+        root0 (1)
+          root01 (2)
+      <1>k3[    v]....3   |.l3m 12ms t 4.5nulltrue null1 k3ff Format specifier '%s'
+      k31 d != java.lang.String
+      none
       2026 20 26 01 04 4 004 January JAN Jan Sunday SUN 01/04/26 2026-01-04|2026-01-04  |     JANUARY| 004|
       0045 00 45 12 31 31 366 December DEC Dec Monday MON 12/31/45 -0044-12-31|-0044-12-31 |    DECEMBER| 366|
       12345 123 45 09 06 6 249 September SEP Sep Thursday THU 09/06/45 +12345-09-06|+12345-09-06|   SEPTEMBER| 249|
