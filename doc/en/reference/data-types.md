@@ -243,9 +243,9 @@ Notes:
   looking up the packages it names. Such a guard must stand as a top-level form
   or a list element: behind `'`, `#'`, `` ` ``, `,`, `#n=` or a dotted `.`, in a
   vector or array literal, or in a nested backquote it is a read error.
-- The runtime reader of compiled programs (`read`, `read-from-string`, runtime
-  `load`) does not know block comments or feature conditionals, like backquote
-  — see [Compiled read/load Limitations](../guides/read-load-limitations.md).
+- A compiled program's `read-from-string` resolves a feature conditional only
+  where the program shows that it reads one — see
+  [Compiled read/load Limitations](../guides/read-load-limitations.md).
 
 ## Source position literals (`rontolisp:current-file`, `rontolisp:current-line`)
 

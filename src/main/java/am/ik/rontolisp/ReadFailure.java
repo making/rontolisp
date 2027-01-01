@@ -32,11 +32,11 @@ public final class ReadFailure {
 
 	/**
 	 * A {@code #+}/{@code #-} guard or a {@code #n=}/{@code #n#} label (and a {@code #.}
-	 * where the program defines {@link LispNames#RD_EVALUATE_INTERNAL}), in a program
-	 * whose one-argument {@code read-from-string} hands such a text to the prelude
-	 * scanner ({@link LispNames#READ_GUARDED_INTERNAL}); every other program's reader
-	 * signals at it. A bit of its own, beside the end-of-input bit the enclosing readers
-	 * add.
+	 * where the program defines {@link LispNames#RD_EVALUATE_INTERNAL}, a backquote where
+	 * it defines {@link LispNames#RD_TEMPLATE}), in a program whose one-argument
+	 * {@code read-from-string} hands such a text to the prelude scanner
+	 * ({@link LispNames#READ_GUARDED_INTERNAL}); every other program's reader signals at
+	 * it. A bit of its own, beside the end-of-input bit the enclosing readers add.
 	 */
 	public static final int FEATURE_GUARD = 8;
 
@@ -46,12 +46,12 @@ public final class ReadFailure {
 	 */
 	public static final int ARGUMENT_BITS = 24;
 
-	/** The report of a {@link #FEATURE_GUARD} where nothing reads it ({@code load}). */
+	/** The report of a guard in a program that defines no such scanner. */
 	public static final String FEATURE_GUARD_MESSAGE = "#+/#- feature conditionals are not supported by the compiled runtime reader";
 
 	/**
-	 * The report of a backquote where a datum starts: the compiled runtime readers expand
-	 * no template, and a symbol named by the backquote would be a misread.
+	 * The report of a backquote where a datum starts, in a program whose reader expands
+	 * no template: a symbol named by the backquote would be a misread.
 	 */
 	public static final String BACKQUOTE_MESSAGE = "backquote templates are not supported by the compiled runtime reader";
 

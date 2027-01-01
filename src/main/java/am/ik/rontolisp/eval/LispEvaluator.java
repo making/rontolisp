@@ -6283,6 +6283,9 @@ public final class LispEvaluator {
 			.forms(text, currentReadFeatures(), markers, null, this::resolveReadTimeEval, start, false)
 			.homingSymbols(this.packageResolver::readSpelling)
 			.withinTemplates(this.readerMacroTemplateDepth);
+		if (this.readerMacroCalls == 0) {
+			forms.atRunTime();
+		}
 		if (standardAs && !sharpDatum) {
 			forms.readingFirstAs(((LispChar) args.get(1)).codePoint());
 		}

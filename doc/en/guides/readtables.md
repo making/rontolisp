@@ -62,8 +62,6 @@ So libraries that read their own source through a readtable load on all four bac
 
 ## Limits
 
-- At run time, what only the standard syntax builds -- a structure (`#S`), a complex (`#C`), an array (`#nA`), a pathname (`#P`), `#.` and a backquote template -- is read by the standard syntax alone. Under a readtable that changes a character of its text outside a string, or whose case converts its letters another way than `:upcase` does, a compiled program signals a `reader-error` rather than misread it. The interpreter reads it with the readtable from a string stream.
-- A compiled program reads no backquote template at run time under any readtable: ``(read-from-string "`(a ,b)")`` signals a `reader-error` there and answers the expansion on the interpreter.
-- In a compiled program, `load` of a file named at run time reads with the standard syntax.
+- At run time, what only the standard syntax builds -- a structure (`#S`), a complex (`#C`), an array (`#nA`), a pathname (`#P`) and `#.` -- is read by the standard syntax alone. Under a readtable that changes a character of its text outside a string, or whose case converts its letters another way than `:upcase` does, a compiled program signals a `reader-error` rather than misread it. The interpreter reads it with the readtable from a string stream.
 - In source, the syntax of an escape character under another character (`(set-syntax-from-char #\$ #\\)`) is not honored: the character stays a constituent. A run-time read honors it.
 - In a compiled program that changes no readtable, a standard dispatch function such as `(get-dispatch-macro-character #\# #\()` cannot be called; it can be compared and installed.

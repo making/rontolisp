@@ -12351,6 +12351,7 @@ public final class Environment implements Scope {
 		boolean markers = resolver != null && input.contains("#.");
 		LispReader.Forms forms = LispReader.forms(input, env.currentReadFeatures(), markers, null, resolver, 0, false)
 			.homingSymbols(env.globals.readSymbolHome)
+			.atRunTime()
 			.withinTemplates(env.globals.templateDepthQuery == null ? 0 : env.globals.templateDepthQuery.getAsInt());
 		LispVal datum = forms.next(syntax);
 		if (datum == null) {

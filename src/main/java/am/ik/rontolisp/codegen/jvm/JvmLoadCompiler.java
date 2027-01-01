@@ -13,8 +13,9 @@ import am.ik.rontolisp.macro.LispMacroExpander;
  * Compiles the {@code load} built-in. The path argument is compiled to a runtime string
  * value, then the {@code _load} runtime helper reads the file, parses every top-level
  * datum, and evaluates each in the global environment via the {@code _eval} runtime; it
- * answers nil when the file cannot be opened, which the shared lowering around it turns
- * into a {@code file-error} ({@code LispMacroExpander.expandLoadFileErrorSignal}).
+ * answers the text from the first datum it cannot parse on, which {@code %load-source}
+ * reads, and nil when the file cannot be opened, which the shared lowering around it
+ * turns into a {@code file-error} ({@code LispMacroExpander.expandLoadFileErrorSignal}).
  */
 final class JvmLoadCompiler {
 

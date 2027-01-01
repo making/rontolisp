@@ -97,6 +97,15 @@ public final class LispReader {
 	 */
 	private int templateDepth;
 
+	/**
+	 * Whether this is a RUNTIME read: its templates expand as a compiled program's do
+	 * ({@link #template}).
+	 */
+	private boolean atRunTime;
+
+	/** Whether the datum being read raw is template, not the code behind a comma. */
+	private boolean inTemplate;
+
 	private int pos;
 
 	private LispReader(List<LocatedToken> tokens, Features features, String input, @Nullable String file,
@@ -383,7 +392,7 @@ public final class LispReader {
 			@Nullable String file, Predicate<String> clTOrNil) {
 		return readPrefix(input, features,
 				readEvalMarkers ? LispLexer.ReadEvalMode.MARKER : LispLexer.ReadEvalMode.ERROR, file, null, null,
-				clTOrNil);
+				clTOrNil, false);
 	}
 
 	/**
@@ -407,18 +416,18 @@ public final class LispReader {
 			@Nullable UnaryOperator<LispVal> readTimeEval, @Nullable UnaryOperator<String> symbolHome) {
 		return readAll(input, features,
 				readTimeEval == null ? LispLexer.ReadEvalMode.ERROR : LispLexer.ReadEvalMode.MARKER, null, readTimeEval,
-				symbolHome);
+				symbolHome, true);
 	}
 
 	private static List<LispVal> readAll(String input, Features features, LispLexer.ReadEvalMode readEvalMode,
 			@Nullable String file, @Nullable UnaryOperator<LispVal> readTimeEval) {
-		return readAll(input, features, readEvalMode, file, readTimeEval, null);
+		return readAll(input, features, readEvalMode, file, readTimeEval, null, false);
 	}
 
 	private static List<LispVal> readAll(String input, Features features, LispLexer.ReadEvalMode readEvalMode,
 			@Nullable String file, @Nullable UnaryOperator<LispVal> readTimeEval,
-			@Nullable UnaryOperator<String> symbolHome) {
-		ReadPrefix read = readPrefix(input, features, readEvalMode, file, readTimeEval, symbolHome, null);
+			@Nullable UnaryOperator<String> symbolHome, boolean atRunTime) {
+		ReadPrefix read = readPrefix(input, features, readEvalMode, file, readTimeEval, symbolHome, null, atRunTime);
 		LispReadException error = read.error();
 		if (error != null) {
 			throw error;
@@ -428,12 +437,12 @@ public final class LispReader {
 
 	private static ReadPrefix readPrefix(String input, Features features, LispLexer.ReadEvalMode readEvalMode,
 			@Nullable String file, @Nullable UnaryOperator<LispVal> readTimeEval) {
-		return readPrefix(input, features, readEvalMode, file, readTimeEval, null, null);
+		return readPrefix(input, features, readEvalMode, file, readTimeEval, null, null, false);
 	}
 
 	private static ReadPrefix readPrefix(String input, Features features, LispLexer.ReadEvalMode readEvalMode,
 			@Nullable String file, @Nullable UnaryOperator<LispVal> readTimeEval,
-			@Nullable UnaryOperator<String> symbolHome, @Nullable Predicate<String> clTOrNil) {
+			@Nullable UnaryOperator<String> symbolHome, @Nullable Predicate<String> clTOrNil, boolean atRunTime) {
 		// A source may announce features about ITSELF -- the header
 		// (eval-when (...) (pushnew :F *features*)) idiom -- and the #+F below it must
 		// see them. Real CL gets that free by loading form at a time; here the reader
@@ -444,6 +453,7 @@ public final class LispReader {
 		LispReader reader = new LispReader(lexed.tokens(), effective, input, file, true);
 		reader.symbolHome = symbolHome;
 		reader.clTOrNil = clTOrNil;
+		reader.atRunTime = atRunTime;
 		List<LispVal> result = new ArrayList<>();
 		while (reader.pos < reader.tokens.size()) {
 			try {
@@ -626,6 +636,15 @@ public final class LispReader {
 		 */
 		public Forms homingSymbols(@Nullable UnaryOperator<String> symbolHome) {
 			this.reader.symbolHome = symbolHome;
+			return this;
+		}
+
+		/**
+		 * Expands a backquote template as a compiled program's run-time read does.
+		 * @return this read
+		 */
+		public Forms atRunTime() {
+			this.reader.atRunTime = true;
 			return this;
 		}
 
@@ -931,6 +950,9 @@ public final class LispReader {
 
 	/** The datums recorded by {@code #n=} reader labels, shared across the read. */
 	private final java.util.Map<String, LispVal> labels = new java.util.HashMap<>();
+
+	/** The labels a template defines, whose datums are template too. */
+	private final java.util.Set<String> templateLabels = new java.util.HashSet<>();
 
 	/**
 	 * Replaces every reference to a {@code #n=} placeholder inside the finished datum
@@ -1613,6 +1635,16 @@ public final class LispReader {
 	private boolean rawNeedsFullProcessing;
 
 	private LispVal readBackquote() {
+		if (this.atRunTime) {
+			boolean around = this.inTemplate;
+			this.inTemplate = true;
+			try {
+				return template(readRawTemplate());
+			}
+			finally {
+				this.inTemplate = around;
+			}
+		}
 		// First read the template as a raw marker tree to detect whether it nests an
 		// inner backquote. Non-nested templates keep the optimized single-level
 		// expansion (and its exact output shape); nested ones go through CLtL2. The
@@ -1639,6 +1671,57 @@ public final class LispReader {
 		finally {
 			this.rawNeedsFullProcessing = enclosing;
 		}
+	}
+
+	/**
+	 * The code of a template read at run time: of the same template {@code %rd-template}
+	 * makes the same form in a compiled program. A template inside it is expanded first,
+	 * and its code is the template of the outer one.
+	 * @param raw the template with its markers
+	 * @return the form
+	 */
+	private LispVal template(LispVal raw) {
+		if (!(raw instanceof LispCons cons)) {
+			return quoteIfSymbol(raw);
+		}
+		LispVal head = cons.car();
+		if (head == BQ_COMMA) {
+			return bqExpandEscaped(cadr(raw));
+		}
+		if (head == BQ_BACKQUOTE) {
+			return template(template(cadr(raw)));
+		}
+		if (head == BQ_COMMA_AT) {
+			throw err(",@ is not inside a list in a backquote template");
+		}
+		if (head == BQ_CONSTANT) {
+			return list2(ReaderSymbols.QUOTE, cadr(raw));
+		}
+		if (names(head, LispNames.READ_EVAL)) {
+			return cons(new LispSymbol(LispNames.READ_EVAL_TEMPLATE), cons.cdr());
+		}
+		if (names(head, LispNames.READ_EVAL_TEMPLATE)) {
+			return properList(ReaderSymbols.LIST, List.of(list2(ReaderSymbols.QUOTE, ReaderSymbols.QUOTE), raw));
+		}
+		List<TemplateElement> elements = new ArrayList<>();
+		LispVal rest = raw;
+		while (rest instanceof LispCons cell && !isTemplateMark(cell.car())) {
+			LispVal item = cell.car();
+			boolean splicing = item instanceof LispCons && car(item) == BQ_COMMA_AT;
+			elements.add(new TemplateElement(splicing ? bqExpandEscaped(cadr(item)) : template(item), splicing));
+			rest = cell.cdr();
+		}
+		return buildTemplateList(elements, rest instanceof LispNil ? null : new TemplateElement(template(rest), false));
+	}
+
+	// What starts a marker: a dotted tail that is one reads as the rest of the list.
+	private static boolean isTemplateMark(LispVal head) {
+		return head == BQ_COMMA || head == BQ_COMMA_AT || head == BQ_BACKQUOTE || head == BQ_CONSTANT
+				|| names(head, LispNames.READ_EVAL) || names(head, LispNames.READ_EVAL_TEMPLATE);
+	}
+
+	private static boolean names(LispVal value, String name) {
+		return value instanceof LispSymbol symbol && name.equals(symbol.name());
 	}
 
 	private TemplateElement readTemplateElement() {
@@ -1866,6 +1949,9 @@ public final class LispReader {
 
 	private static final LispSymbol BQ_BACKQUOTE = new LispSymbol("%bq-backquote");
 
+	/** A datum a run-time template holds as it is: another datum's label names it. */
+	private static final LispSymbol BQ_CONSTANT = new LispSymbol("%bq-constant");
+
 	private static final LispSymbol BQ_LIST = new LispSymbol("%bq-list");
 
 	private static final LispSymbol BQ_APPEND = new LispSymbol("%bq-append");
@@ -1892,15 +1978,15 @@ public final class LispReader {
 			case Token.Backquote ignored -> {
 				this.pos++;
 				this.rawNeedsFullProcessing = true;
-				return list2(BQ_BACKQUOTE, readRawTemplate());
+				return list2(BQ_BACKQUOTE, readRawOperand(true));
 			}
 			case Token.Unquote ignored -> {
 				this.pos++;
-				return list2(BQ_COMMA, readRawTemplate());
+				return list2(BQ_COMMA, readRawOperand(false));
 			}
 			case Token.UnquoteSplicing ignored -> {
 				this.pos++;
-				return list2(BQ_COMMA_AT, readRawTemplate());
+				return list2(BQ_COMMA_AT, readRawOperand(false));
 			}
 			case Token.LeftParen ignored -> {
 				this.pos++;
@@ -1933,9 +2019,11 @@ public final class LispReader {
 				this.rawNeedsFullProcessing = true;
 				return readRawLabel(def);
 			}
-			case Token.LabelRef ignored -> {
+			case Token.LabelRef ref -> {
 				this.rawNeedsFullProcessing = true;
-				return readExpr();
+				LispVal datum = readExpr();
+				return this.atRunTime && this.inTemplate && !this.templateLabels.contains(ref.label())
+						? list2(BQ_CONSTANT, datum) : datum;
 			}
 			// `#(a ,b) is `,(apply #'vector `(a ,b)) (CLHS 2.4.6.1), which needs the full
 			// processing; a vector holding no comma is constant data like an atom.
@@ -1954,6 +2042,17 @@ public final class LispReader {
 		}
 	}
 
+	private LispVal readRawOperand(boolean template) {
+		boolean around = this.inTemplate;
+		this.inTemplate = template;
+		try {
+			return readRawTemplate();
+		}
+		finally {
+			this.inTemplate = around;
+		}
+	}
+
 	// One read defines a label once (CLHS 2.4.8.15).
 	private void refuseRelabel(Token.LabelDef def) {
 		if (this.labels.containsKey(def.label())) {
@@ -1967,6 +2066,9 @@ public final class LispReader {
 		refuseRelabel(def);
 		LispCons placeholder = new LispCons(LispNil.INSTANCE, LispNil.INSTANCE);
 		this.labels.put(def.label(), placeholder);
+		if (this.inTemplate) {
+			this.templateLabels.add(def.label());
+		}
 		LispVal datum = readRawTemplate();
 		if (datum == placeholder || holdsDatum(datum, placeholder,
 				java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()))) {
@@ -1998,6 +2100,9 @@ public final class LispReader {
 					return true;
 				}
 				case Token.UnquoteSplicing ignored -> {
+					return true;
+				}
+				case Token.Backquote ignored when this.atRunTime -> {
 					return true;
 				}
 				case Token.LeftParen ignored -> depth++;
@@ -2165,7 +2270,10 @@ public final class LispReader {
 			if (!(node instanceof LispCons cons)) {
 				return node;
 			}
-			return cons.car() == BQ_BACKQUOTE ? bqCompletelyProcess(cadr(node)) : null;
+			if (cons.car() != BQ_BACKQUOTE) {
+				return null;
+			}
+			return this.atRunTime ? template(cadr(node)) : bqCompletelyProcess(cadr(node));
 		}, this::bqExpandEscaped, (cell, car, cdr) -> new LispCons(car, cdr));
 	}
 

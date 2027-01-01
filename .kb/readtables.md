@@ -93,12 +93,22 @@ honored or signalled, never misread.**
   reader makes of `"10"`. `#\`, `#:`, `#b`/`#o`/`#x`/`#nR` and `#*` are tokens too. **The
   standard read must consume the whole text**, or it is refused.
 - **A datum only the standard syntax builds** -- `#S`, `#C`, `#nA`, `#P`, `#.`, `#f(`/`#d(`
-  (`%rtr-sharp-datum`), a backquote template and a comma (`%rtr-template`) -- is delimited by
+  (`%rtr-sharp-datum`) -- is delimited by
   the scanner and read by the standard syntax when `%rtr-check-standard` passes: no character
   outside a string has a non-standard entry, no letter converts another way than `:upcase`
   does; inside a string only an escape counts. Otherwise a `reader-error`. Native `#nA` and
   `#P` were measured and dropped: `make-array` over computed dimensions and `pathname` made
   every such program array- and pathname-capable (+40 KB wasm in functions that grew arms).
+  A backquote template and a comma (`%rtr-template`) are such a datum only in a program whose
+  reader expands none.
+- **A template is read with the readtable** where the program may read one
+  ([read-load-streams.md](read-load-streams.md), "A template takes the same route"):
+  `%rtr-backquote` reads the object behind a backquote or a comma with `%rtr-inner`, so a macro
+  function inside the template and its recursive reads are the readtable's, and builds the
+  marker lists `%rd-template` expands. `%rtr-level` is twice the number of templates around the
+  object, and one more where it is template and not the code behind a comma: there a comma stays
+  a mark for the template around it, a label of an object outside is the constant it is, and a
+  `#.` value is one too.
 - **The interpreter** (`LispEvaluator.readsThroughThePrelude`): a run-time read under a
   readtable that is not plain is the prelude's unless a reader macro function of the SOURCE
   reader is running (`readerMacroCalls`): that function reads the reader's own text, inside its
@@ -125,11 +135,10 @@ honored or signalled, never misread.**
   function only while a symbol can arrive at a call"); the JVM has no such flow and keeps every
   built-in of two and three arguments callable by name. Speed, 2,000 reads of a 50-character
   list under a readtable: JVM 0.11 ms each, wasm 0.05 ms, the interpreter 1 ms (2026-12-04).
-- **A backquote where a datum starts is refused by the emitted readers** under every readtable
-  (`ReadFailure.BACKQUOTE_MESSAGE`; JVM `_readAtom`, wasm `_read_expr`): the token scan answered
-  the symbol `` |`| `` and left the rest. The interpreter expands it.
-- Not honored: a computed `load` in a compiled program (`_load` reads by the emitted reader);
-  a label defined outside and referenced inside a datum the standard syntax builds; the limits
+- **A computed `load` in a gated program reads by this reader** from the first form on, whatever
+  the readtable: a form of the file may change it ([read-load-streams.md](read-load-streams.md),
+  "Runtime `load`"). Loading gates like reading does (`LispPreludeLibrary.reads`).
+- Not honored: a label defined outside and referenced inside a datum the standard syntax builds; the limits
   of the token text in [read-load-streams.md](read-load-streams.md) (`1,000`).
 
 ## The interpreter's reader (`reader/ReadSyntax`, `eval/ReadtableSyntax`)
@@ -327,7 +336,7 @@ honored or signalled, never misread.**
 ci-spec `runtime-reads-honor-the-current-readtable` (the run-time reader on all four,
 SBCL-checked); ci-spec `runtime-read-sharp-syntax-and-invalid-constituents` (the plain readers'
 refusals and the printers' escapes, SBCL-checked); `LispPreludeLibraryTest#theReadtableReaderIsSplicedOnlyWhereAProgramCanChangeAReadtableAndRead`
-(the gate); `Jvm/WasmLispCompilerTest#compileReadFromStringReaderErrors*` (the backquote refusal);
+(the gates); ci-spec `runtime-read-backquote-templates` (SBCL-checked);
 ci-spec `readtable-objects-and-the-reader-macro-api` (the API, all four backends) and
 `source-reads-with-the-readtable-an-eval-when-installs` (source reading on all four: macro and
 dispatch characters, a no-value comment, a remapped `)`, `read-delimited-list`, the case, the

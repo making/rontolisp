@@ -192,8 +192,8 @@ rontolisp app.lisp -o app.jar --feature sbcl,clisp
   が評価される時点、つまりトップレベルフォームが実行される直前に決まるので、それより前のフォームが見えます。不成立のガードは
   `form` が名指すパッケージを引かずに `form` を捨てます。このガードはトップレベルフォームかリストの要素として置く必要があり、`'`、`#'`、`` ` ``、`,`、`#n=`、ドット対の
   `.` の後ろ、ベクタや配列のリテラルの中、入れ子の backquote の中では読み取りエラーです。
-- コンパイル済みプログラムのランタイムリーダ(`read`、`read-from-string`、実行時の
-  `load`)は、backquote と同様に、ブロックコメントとフィーチャー条件を知りません —
+- コンパイル済みプログラムの `read-from-string` は、フィーチャー条件を読むと
+  プログラムからわかる場合だけそれを解決します —
   [コンパイル済み read/load の制限](../guides/read-load-limitations.md)を参照してください。
 
 ## ソース位置リテラル(`rontolisp:current-file`、`rontolisp:current-line`)

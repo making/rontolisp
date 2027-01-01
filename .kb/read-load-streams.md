@@ -88,7 +88,7 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   literal), the emitted readers record `ReadFailure.FEATURE_GUARD` (8) instead of refusing, and the
   call site (`expandReadFromStringFailure`, `expandReadFromStringEnd`) hands the text to
   `%read-guarded` = `%read-from-string-full`, whose scanner resolves every guard and whose
-  emitted-reader read of the rest can no longer meet one. Every other program, and a computed `load`,
+  emitted-reader read of the rest can no longer meet one. Every other program
   signals as before. ci-spec `read-skips-a-failed-feature-guard`'s last row. Cost (2026-12-03), a
   one-call program that names `*features*`: 36,635 -> 102,626 B wasm, 79,589 -> 169,072 B JVM (the
   scanner and string streams). The reader changes of the same batch: a one-call program without it
@@ -115,6 +115,35 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   so the dispatch character decides and `#123456789123456789=` is a label. The interpreter refuses a
   relabel within one top-level datum (`LispReader.refuseRelabel`; labels are cleared per top-level
   datum, `readTopLevel`). ci-spec `runtime-read-labels-and-read-time-evaluation` (SBCL-checked).
+- **A template takes the same route** (2027-01-02). `LispPreludeLibrary.readsTemplates`: the
+  program reads and a string literal spells a backquote before one of `` ( # , ' ` `` (prose
+  quotes `` `a word' ``) or at its end, or it evaluates what it reads (`EVAL` with `read` or a
+  `read-from-string` of no literal; `%rd-evaluate` is selected there too). Such a program's
+  scanner and walk are other forms of the same entries (`TEMPLATE_SOURCES`): the scanner writes
+  `(cl-user::%rd-bq k #\c datum)`, `,@` and `,.` under `#\@`, and the walk, which counts its
+  level as `%rtr-level` does ([readtables.md](readtables.md)), hands each finished template to
+  `%rd-template`. The emitted readers record bit 8 at a backquote where `%rd-template` is
+  spliced; elsewhere they refuse (`ReadFailure.BACKQUOTE_MESSAGE`). A program that can `load` a
+  file when it runs evaluates what it reads, and one that only calls `read` is asked the same
+  questions as one that calls `read-from-string`, but for the guards, which `read` resolves itself.
+  - **One small algorithm for every run-time read**, the interpreter's included
+    (`LispReader.template`, set by `atRunTime`), so the four backends print one shape; a source
+    keeps the reader's two paths, and its code. A nested template is the template of the inner
+    one's code; a vector holding a mark is `(apply #'vector TEMPLATE)`; a label defined in the
+    template stands for its template, and a circle there is a reader-error, as on the reader's
+    other path; a label of a datum outside is a constant, as is a `#.` value.
+  - **A comma between two digits is no mark** (`1,000`), so `%rd-list` holds the character before.
+  - Cost, wasm P1 raw / gzip -9 and JVM class: templates over the label walk 67,759 / 29,145 ->
+    71,948 / 30,629, 176,177 -> 184,572; `(eval (read))` 666,102 / 232,045 -> 670,122 / 233,275,
+    1,249,203 -> 1,256,527; a `load` 668,429 / 232,965 -> 673,038 / 234,156, 1,256,962 ->
+    1,264,762; a gated program ([readtables.md](readtables.md)) 96,837 / 42,505 -> 110,372 /
+    46,715, 460,029 -> 488,512. Every other program that reads loses `_load`'s four messages (-68
+    B wasm), and one that does not is byte-identical. ci-spec `runtime-read-backquote-templates`
+    (SBCL-checked), `computed-stream-options` (a file).
+- **`_read_expr` grows the memory for the text left before it assembles a string literal**
+  (`emitReadString`, +19 B in a program that reads; [wasm-gc-strings.md](wasm-gc-strings.md), "Every
+  write above"): without it a loop over `read` trapped at 200 KB of text, each new name keeping the
+  text it came in.
 - **Traps met building it** (2026-12-03, JVM): in a program that reads, a `funcall` of a computed
   function, or an `assoc`/`member` with `:test #'equal` (its runtime funcalls the test), keeps
   every built-in callable by name (`.kb/error-handling.md`): +400 KB class. So does any symbol whose
@@ -346,8 +375,13 @@ appears before '.' in list` and `More than one object follows '.' in list`, on a
   plain `%error` with the same text otherwise (the `lowerParseError` split).
   `READ_FROM_STRING_FAILURE_SITES` stands in for both tags in `conditionNarrowing` / `usedLayoutTags`.
   Typed, the conditions carry a string-input stream over the text (above, "Errors").
-- Runtime `load` (`_load`, both backends) reads the same record after each form and refuses the bad
-  one before evaluating it, after the forms before it ran (SBCL's order). The reader has one cursor,
+- Runtime `load` (`_load`, both backends) reads the same record after each form and answers the text
+  from the bad one on as a string, which `%load-source` goes on with by `read`, after the forms
+  before it ran (SBCL's order): so a guard, a label, a template or `#.` (bit 8) is read and a
+  malformed form signals `read`'s condition, `end-of-file` or `reader-error`, as the interpreter's
+  `load` does. In a program that can change a readtable `_load` parses nothing and answers the whole
+  text. Kept for speed: a 231 KB file of plain forms loads in 0.10 s, the same file behind one
+  `defmacro` with a template in 0.17 s (wasm P1 CPU, 2027-01-02). The reader has one cursor,
   and a form may read or load itself: `_load` keeps where its text goes on in a local and sets
   source, cursor and record again in front of each form. Without that a form calling
   `read-from-string` ended the load, silently. Pins: `WasmLispCompilerIntegrationTest.loadMultipleForms`,
