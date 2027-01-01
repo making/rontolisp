@@ -405,10 +405,10 @@ final class WasmHandlerCaseCompiler {
 
 	/**
 	 * Compiles a {@code :no-error} clause body -- {@code (:no-error ([var...]) body...)}
-	 * -- binding each variable to the protected form's VALUES, the same shape
-	 * {@code multiple-value-bind} uses (.kb/multiple-values.md, "handler-case's :no-error
-	 * clause is a multiple-value consumer"). The variable list here is the required-only
-	 * shape: {@code &optional}/{@code &rest}/{@code &key} are not accepted.
+	 * -- as a function of the protected form's VALUES, each variable taking one
+	 * (.kb/multiple-values.md, "handler-case's :no-error clause is a multiple-value
+	 * consumer"). The variable list here is the required-only shape:
+	 * {@code &optional}/{@code &rest}/{@code &key} are not accepted.
 	 *
 	 * <p>
 	 * The primary value is already in {@code valueSlot} (the protected form's result),
@@ -416,10 +416,8 @@ final class WasmHandlerCaseCompiler {
 	 * secondary values were published). The spill global exists only when the program
 	 * uses a multiple-value operator (or a {@code handler-case} with a {@code :no-error}
 	 * clause, .kb/multiple-values.md); when it does not, no spill was ever published, so
-	 * we initialize the local to nil and every extra variable binds to nil. Either way
-	 * the consumer reads {@code (nth i spill)}, which is well-defined on nil (returns
-	 * nil) -- so a missing value is nil and a surplus value (beyond the variable count)
-	 * is simply not read, never observed.
+	 * we initialize the local to nil, which is one value. Any count but the variables'
+	 * signals ({@link #valueCountCheck}).
 	 *
 	 * <p>
 	 * The spill global is cleared after the snapshot so the clause body runs on a clean
@@ -452,6 +450,8 @@ final class WasmHandlerCaseCompiler {
 		ctx.bindLocal(spillVarName, spillSlot);
 		WasmShadowedNames outer = null;
 		try {
+			WasmExprCompiler.compileExpr(valueCountCheck(new LispSymbol(spillVarName), varVals.size()), ctx);
+			ctx.writer.write(Instruction.DROP);
 			for (int i = 0; i < varVals.size(); i++) {
 				LispVal varVal = varVals.get(i);
 				if (!(varVal instanceof LispSymbol sym)) {
@@ -507,6 +507,15 @@ final class WasmHandlerCaseCompiler {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The check that the {@code :no-error} clause is given a value for each of its
+	 * variables and no more. The one value of most forms makes no list.
+	 */
+	private static LispVal valueCountCheck(LispSymbol snapshot, int variables) {
+		LispVal check = WasmArityBundler.countCheck(LispMacroExpander.allValues(LispNil.INSTANCE, snapshot), variables);
+		return variables == 1 ? list(new LispSymbol(LispNames.IF), snapshot, check, LispNil.INSTANCE) : check;
 	}
 
 	/**

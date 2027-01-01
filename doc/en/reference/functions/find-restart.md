@@ -10,3 +10,10 @@ Returns the innermost active restart named `identifier` (symbol or keyword) as a
       (list (null r) (restart-name r)))
   (retry () nil)) ; => (NIL RETRY)
 ```
+
+[`princ`](princ.md) writes a restart's `:report`, or its name where it has none, and [`prin1`](prin1.md) writes `#<RESTART NAME>`. Its `type-of` is `cons`, though it is of type `restart`.
+
+```lisp
+(restart-case (format nil "~a, ~s" (find-restart 'retry) (find-restart 'retry))
+  (retry () :report "Try again" nil)) ; => "Try again, #<RESTART RETRY>"
+```

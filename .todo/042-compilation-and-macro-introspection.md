@@ -2,14 +2,13 @@
 
 Difficulty: Medium
 
-Of the 978 names of `cl`, 21 have no definition (2026-12-25, `fboundp`/`macro-function`/`boundp` of
-every external symbol against SBCL 2.2.9's): `break`, `*break-on-signals*`,
-`invoke-restart-interactively`, `with-condition-restarts` (`.todo/039`), `call-method`,
-`function-keywords`, `no-applicable-method`, `no-next-method`,
-`update-instance-for-different-class` (`.kb/clos.md`), the macro function of `loop-finish`, the variable
-`-`, and this item's: `trace`, `untrace`, `step`, `disassemble`, `inspect`, `dribble`, `ed`, `room`,
-`file-author`, `yes-or-no-p`. `compile`, `macroexpand`, `macro-function`, `compiler-macro-function`,
-`load-time-value`, `lisp-implementation-*` and the rest are there.
+Of the 864 names of `cl` that are an operator or a variable of SBCL 2.2.9, 17 have no definition
+(2027-01-01, `fboundp`/`macro-function`/`boundp`): `break`, `*break-on-signals*` (out of scope,
+`.kb/error-handling.md`), `call-method`, `function-keywords`, `no-applicable-method`,
+`no-next-method` (`.kb/clos.md`), the macro function of `loop-finish`, and this item's: `trace`,
+`untrace`, `step`, `disassemble`, `inspect`, `dribble`, `ed`, `room`, `file-author`, `yes-or-no-p`.
+`compile`, `macroexpand`, `macro-function`, `compiler-macro-function`, `load-time-value`,
+`lisp-implementation-*` and the rest are there.
 
 In the order of use; the counts are the failing rows of the ANSI suite (`ca06bd9`), the same on all
 backends:
