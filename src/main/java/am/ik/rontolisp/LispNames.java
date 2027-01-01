@@ -6804,6 +6804,16 @@ public final class LispNames {
 	public static final String FILE_PATH_NAMESTRING_INTERNAL = "%FILE-PATH-NAMESTRING";
 
 	/**
+	 * The internal {@code (%defaulted-path designator)} helper: the designator merged
+	 * with {@link #DEFAULT_PATHNAME_DEFAULTS_VAR}, which is the path a file operator acts
+	 * on (CLHS 19.2.3). The designator itself where the variable holds the empty
+	 * pathname, and a file stream itself, its path having been merged when it was opened.
+	 * A compiled program holds the helper only where the variable can have another value
+	 * ({@code compiler.PathnameDefaults}).
+	 */
+	public static final String DEFAULTED_PATH_INTERNAL = "%DEFAULTED-PATH";
+
+	/**
 	 * The {@code pathname-match-p} built-in: component-wise wildcard matching over the
 	 * flat namestring, the same per-component rule {@link #TRANSLATE_PATHNAME} matches by
 	 * (a missing wildcard component matches anything, {@code *} a missing component).

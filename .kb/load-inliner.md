@@ -37,6 +37,11 @@ from `SourceLoader.canonicalPath` (absolute, links resolved -- `truename`'s answ
 identity for a no-filesystem loader); `*load-pathname*` stays the spelling, so merging onto it is
 not portable here (nor on a CL whose `*default-pathname-defaults*` is `#P""`).
 
+**An included file's path is not merged with `*default-pathname-defaults*`**, which the interpreter's
+and a run-time `load` merge (`.kb/pathnames.md`): the value is the program's to compute. Leaving such
+a `load` to the run time would take `(setf *default-pathname-defaults* (truename "."))` plus
+`(load "foo.lisp")` out of the compiled program.
+
 **The entry file is a file being loaded** (since 2026-10-24): a Common Lisp entry gets the same
 bracket (`LoadInliner.inline`'s `entryFile`, passed by `CompileFrontend.run` for
 `SourceLanguage.COMMON_LISP` only) and the interpreter binds it (`RontoLispCli.interpret` ->

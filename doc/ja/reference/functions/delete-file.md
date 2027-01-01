@@ -2,7 +2,8 @@
 
 `(delete-file pathname)`
 
-指定したファイルを削除して `t` を返します。ファイルが残ってしまう場合はすべてエラーで、
+`pathname` を [`*default-pathname-defaults*`](merge-pathnames.md) とマージしたパスの
+ファイルを削除して `t` を返します。ファイルが残ってしまう場合はすべてエラーで、
 「そもそも存在しなかった」場合も含みます (Common Lisp もこれを `file-error` とします)。
 ファイルがなくても許容したい場合は [`probe-file`](probe-file.md) で先に確認するか、
 呼び出しを `ignore-errors` で包んでください。

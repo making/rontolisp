@@ -1361,7 +1361,8 @@ final class JvmExprCompiler {
 				// wrapped again: the existence guard around it answers nil or an
 				// already-wrapped closed stream, and a second wrap would turn the
 				// nil into a stream.
-				LispVal recording = recordsStreamPaths(ctx) ? LispMacroExpander.recordingStreamPath(cons) : null;
+				LispVal recording = recordsStreamPaths(ctx)
+						? LispMacroExpander.recordingStreamPath(cons, ctx.openAdmission) : null;
 				if (recording != null) {
 					// The namestring on the stream value, so it is a pathname
 					// designator; the inner open comes back here unrecorded.
@@ -3219,7 +3220,9 @@ final class JvmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, JvmLispCompiler.Ctx ctx) {
-		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons merged = ctx.openAdmission.mergesPath()
+				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
+		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

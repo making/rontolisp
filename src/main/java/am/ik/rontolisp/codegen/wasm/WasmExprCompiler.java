@@ -1699,7 +1699,8 @@ final class WasmExprCompiler {
 				// onto literal open LEAVES first, and each leaf comes back through
 				// this case, so that shape is already a stream value and must NOT be
 				// wrapped again (the JVM twin says the same).
-				LispVal recording = recordsStreamPaths(ctx) ? LispMacroExpander.recordingStreamPath(cons) : null;
+				LispVal recording = recordsStreamPaths(ctx)
+						? LispMacroExpander.recordingStreamPath(cons, ctx.openAdmission) : null;
 				if (recording != null) {
 					// The namestring on the stream value (the JVM twin's rule).
 					WasmExprCompiler.compileExpr(recording, ctx);
@@ -3592,7 +3593,9 @@ final class WasmExprCompiler {
 	}
 
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, WasmLispCompiler.Ctx ctx) {
-		LispCons coerced = ctx.instanceTypeIndex >= 0 ? LispMacroExpander.coercePathArg(cons, argIndex) : cons;
+		LispCons merged = ctx.openAdmission.mergesPath()
+				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
+		LispCons coerced = ctx.instanceTypeIndex >= 0 ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

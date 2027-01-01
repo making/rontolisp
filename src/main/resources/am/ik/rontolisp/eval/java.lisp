@@ -2752,31 +2752,32 @@ Caused by: " (%substring line 27 (length line)))
 ;; append or made, 3 read and write over what is there, 4 write over what is there),
 ;; nil where the host refused.
 (defun rontolisp::%java-file-open (path mode)
-  (handler-case (cond ((= mode 0)
-                       (open path
-                             :direction :input
-                             :element-type '(unsigned-byte 8)))
-                      ((= mode 1)
-                       (open path
-                             :direction :output
-                             :element-type '(unsigned-byte 8)
-                             :if-exists :supersede
-                             :if-does-not-exist :create))
-                      ((= mode 2)
-                       (open path
-                             :direction :output
-                             :element-type '(unsigned-byte 8)
-                             :if-exists :append
-                             :if-does-not-exist :create))
-                      ((= mode 3)
-                       (open path
-                             :direction :io
-                             :element-type '(unsigned-byte 8)
-                             :if-exists :overwrite))
-                      (t (open path
+  (handler-case (let ((*default-pathname-defaults* #P""))
+                  (cond ((= mode 0)
+                         (open path
+                               :direction :input
+                               :element-type '(unsigned-byte 8)))
+                        ((= mode 1)
+                         (open path
                                :direction :output
                                :element-type '(unsigned-byte 8)
-                               :if-exists :overwrite)))
+                               :if-exists :supersede
+                               :if-does-not-exist :create))
+                        ((= mode 2)
+                         (open path
+                               :direction :output
+                               :element-type '(unsigned-byte 8)
+                               :if-exists :append
+                               :if-does-not-exist :create))
+                        ((= mode 3)
+                         (open path
+                               :direction :io
+                               :element-type '(unsigned-byte 8)
+                               :if-exists :overwrite))
+                        (t (open path
+                                 :direction :output
+                                 :element-type '(unsigned-byte 8)
+                                 :if-exists :overwrite))))
     (error (c) nil)))
 
 ;; An octet of FILE, -1 at its end.

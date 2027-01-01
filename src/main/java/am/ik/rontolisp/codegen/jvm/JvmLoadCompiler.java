@@ -22,7 +22,8 @@ final class JvmLoadCompiler {
 	}
 
 	static void compile(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
-		LispVal options = LispMacroExpander.lowerLoadOptions(cons);
+		boolean defaulted = ctx.openAdmission.mergesPath();
+		LispVal options = LispMacroExpander.lowerLoadOptions(cons, defaulted);
 		if (options != null) {
 			// CL's keyword options: bound in order, then dropped except
 			// :if-does-not-exist, which becomes the probe-file guard.
@@ -36,7 +37,7 @@ final class JvmLoadCompiler {
 		// A file the load cannot open signals a file-error naming the designator; the
 		// expansion unwraps a pathname itself and comes back here for the raw call.
 		LispVal checked = LispMacroExpander.expandLoadFileErrorSignal(cons, ctx.mayUseInstances,
-				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL));
+				ctx.functions.containsKey(LispNames.LOAD_SOURCE_INTERNAL), defaulted);
 		if (checked != null) {
 			JvmExprCompiler.compileExpr(checked, ctx, className);
 			return;
