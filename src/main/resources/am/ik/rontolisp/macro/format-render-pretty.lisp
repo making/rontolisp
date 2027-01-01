@@ -11,7 +11,7 @@
 
 ;;; The rendered text, its logical blocks laid out from column 0.
 (defun %fmt-render (ctrl args)
-  (let ((%pp-pretty nil)) (%fmt-finish (%fmt-render-raw ctrl args) nil)))
+  (let ((%pp-pretty nil)) (%fmt-finish (%fmt-render-raw ctrl args "") nil)))
 
 ;;; The text to write to DESTINATION, a format destination: laid out from the
 ;;; destination's column, or left to the layout of the logical block in progress
@@ -19,9 +19,9 @@
 (defun %fmt-render-to (ctrl args destination)
   (let ((stream (if (eq destination t) *standard-output* destination)))
     (if (%pp-stream-p stream)
-        (let ((%pp-pretty t)) (%fmt-render-raw ctrl args))
+        (let ((%pp-pretty t)) (%fmt-render-raw ctrl args ""))
         (let ((%pp-pretty nil))
-          (%fmt-finish (%fmt-render-raw ctrl args) stream)))))
+          (%fmt-finish (%fmt-render-raw ctrl args "") stream)))))
 
 ;;; TEXT laid out from STREAM's column (0 for nil) when it holds a marker. The
 ;;; column is asked only then: a string stream's costs a copy of its text.
@@ -37,7 +37,7 @@
          (pretty (%pp-stream-p target))
          (r
           (let ((%pp-pretty pretty))
-            (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0))))
+            (%fmt-run ctrl 0 (length ctrl) (%fmt-args args) 0 ""))))
     (write-string (if pretty (nth 0 r) (%fmt-finish (nth 0 r) target)) stream)
     (nthcdr (nth 1 r) args)))
 
@@ -109,15 +109,18 @@
                   (if fill
                       (let ((filled
                              (%fmt-fill-body ctrl (nth 0 body) (nth 1 body))))
-                        (%fmt-run filled 0 (length filled) items start))
-                      (%fmt-run ctrl (nth 0 body) (nth 1 body) items start))))
+                        (%fmt-run filled 0 (length filled) items start ""))
+                      (%fmt-run ctrl (nth 0 body) (nth 1 body) items start
+                                ""))))
                (prefix
                 (if pre
-                    (nth 0 (%fmt-run ctrl (nth 0 pre) (nth 1 pre) items start))
+                    (nth 0
+                         (%fmt-run ctrl (nth 0 pre) (nth 1 pre) items start ""))
                     (if colon "(" "")))
                (suffix
                 (if suf
-                    (nth 0 (%fmt-run ctrl (nth 0 suf) (nth 1 suf) items start))
+                    (nth 0
+                         (%fmt-run ctrl (nth 0 suf) (nth 1 suf) items start ""))
                     (if colon ")" ""))))
           (list (concatenate 'string out (string (%pp-mark (if per-line 1 0)))
                              prefix (string (%pp-mark 15)) (nth 0 r)

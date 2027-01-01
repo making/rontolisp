@@ -41614,7 +41614,7 @@ public final class LispMacroExpander {
 		catch (IllegalArgumentException malformed) {
 			parsed = List.of(new FmtString(controlSignal(malformed)));
 		}
-		List<LispVal> forms = toString ? opsToPieces(parsed) : formatOutputForms(parsed);
+		List<LispVal> forms = toString ? opsToPieces(parsed, LispTrue.INSTANCE) : formatOutputForms(parsed);
 		if (toString) {
 			// Fold the pieces into nested %string-concat calls (left-associative).
 			LispVal result = forms.isEmpty() ? new LispString("") : forms.get(0);
@@ -41628,7 +41628,7 @@ public final class LispMacroExpander {
 				LispSymbol streamVar = new LispSymbol(FORMAT_STREAM_VAR);
 				bindings.add(0, listToCons(List.of(streamVar, streamDest)));
 				forms = new java.util.ArrayList<>(
-						List.of(formatDestinationDispatch(result, streamVar, formatStartsFresh(control))));
+						List.of(formatDestinationDispatch(result, streamVar, opensFresh(parsed))));
 			}
 			else {
 				forms = new java.util.ArrayList<>(List.of(result));
@@ -41710,6 +41710,42 @@ public final class LispMacroExpander {
 
 	private static final java.util.regex.Pattern OPENING_FRESH_LINE = java.util.regex.Pattern
 		.compile("~(?:0*[1-9][0-9]*)?&");
+
+	/**
+	 * What a {@code format} call whose text is rendered apart from its destination asks
+	 * that destination first ({@link #formatStartsFresh}), where a {@code ~&} inside a
+	 * composite may open the text: {@code "~@[~&~a~]"} does for a true argument alone.
+	 *
+	 * @param test whether one opens it, a form; null where none can
+	 * @param bindings the {@code let} bindings {@code test} and {@code args} read, for a
+	 * test that reads an argument
+	 * @param args the arguments to render with
+	 */
+	public record FormatOpening(@Nullable LispVal test, List<LispVal> bindings, List<LispVal> args) {
+	}
+
+	/**
+	 * The {@link FormatOpening} of a call.
+	 * @param control the control's form, a distributed {@code if} excluded
+	 * @param args the argument forms
+	 * @return what it asks
+	 */
+	public static FormatOpening formatOpening(LispVal control, List<LispVal> args) {
+		LispVal test = formatStartsFresh(control);
+		if (test != null || !(control instanceof LispString literal) || literal.value().indexOf('&') < 0) {
+			return new FormatOpening(test, List.of(), args);
+		}
+		List<LispVal> bindings = new java.util.ArrayList<>();
+		List<LispVal> held = formatArgExprs(args, bindings);
+		try {
+			test = opensFresh(truncateAtCut(new FmtParser(literal.value()).parseTop(FmtArgs.forTemps(held))));
+		}
+		catch (RuntimeException declined) {
+			test = null;
+		}
+		return test == null || test instanceof LispTrue ? new FormatOpening(test, List.of(), args)
+				: new FormatOpening(test, bindings, held);
+	}
 
 	/**
 	 * Whether the program may ask a stream that keeps no text for its line start: a
@@ -41978,7 +42014,72 @@ public final class LispMacroExpander {
 	private record FmtLiteral(String text) implements FmtOp {
 	}
 
-	private record FmtString(LispVal expr) implements FmtOp {
+	/**
+	 * A string-valued expression. A composite's tells more of its text: {@code lineStart}
+	 * whether the text after it starts a line, {@code opensFresh} whether a {@code ~&}
+	 * opens it; each a form, often {@code t} or nil.
+	 */
+	private record FmtString(LispVal expr, LispVal lineStart, LispVal opensFresh) implements FmtOp {
+
+		FmtString(LispVal expr) {
+			this(expr, LispNil.INSTANCE, LispNil.INSTANCE);
+		}
+
+		/** The text a parsed run of ops makes where {@code lineStart} holds. */
+		static FmtString of(List<FmtOp> ops, LispVal lineStart) {
+			LispVal opens = LispMacroExpander.opensFresh(ops);
+			return new FmtString(opsToExpr(ops, lineStart), lineStartAfter(ops, lineStart),
+					opens == null ? LispNil.INSTANCE : opens);
+		}
+
+		/** One text or the other, by a test without effects. */
+		static FmtString choice(LispVal test, FmtString then, FmtString otherwise) {
+			return new FmtString(makeIf(test, then.expr, otherwise.expr),
+					testChoice(test, then.lineStart, otherwise.lineStart),
+					testChoice(test, then.opensFresh, otherwise.opensFresh));
+		}
+
+	}
+
+	/**
+	 * The body of a {@code ~{} as its passes run it.
+	 *
+	 * @param items the elements a pass reads
+	 *
+	 * @param body its ops
+	 * @param passStart whether a pass begins where a line does, a form
+	 * @param start whether the first one does, a form
+	 */
+	private record FmtPass(FmtArgs items, List<FmtOp> body, LispVal passStart, LispVal start) {
+
+		/**
+		 * Whether the text of the last pass ends a line, a {@code ~^} ending that pass
+		 * where the body has one: asked after the loop, so nil where it is no constant.
+		 */
+		LispVal lastEnd() {
+			LispVal end = lineStartAfter(truncateAtCut(this.body), this.passStart);
+			return isConstantTest(end) ? end : LispNil.INSTANCE;
+		}
+
+		/** The binding of the variable {@link #passStart} is, where the body asks it. */
+		void bindStart(LispVal bodyExpr, List<LispVal> bindings) {
+			if (asksStart(bodyExpr)) {
+				bindings.add(listToCons(List.of(this.passStart, this.start)));
+			}
+		}
+
+		/** The form appending a pass's text, and telling the next one where it begins. */
+		LispVal appending(LispVal bodyExpr, LispVal append) {
+			return asksStart(bodyExpr)
+					? makeProgn(List.of(append,
+							fmtCall(LispNames.SETQ, this.passStart, lineStartAfter(this.body, this.passStart))))
+					: append;
+		}
+
+		private boolean asksStart(LispVal bodyExpr) {
+			return this.passStart instanceof LispSymbol variable && mentionsSymbol(bodyExpr, variable.name());
+		}
+
 	}
 
 	private record FmtNewline(int count) implements FmtOp {
@@ -42212,12 +42313,24 @@ public final class LispMacroExpander {
 		/** How many times a remainder has been re-parsed, to bound the fan-out. */
 		private int remainderExpansions;
 
+		/** Whether the text of the ops being parsed begins where a line does, a form. */
+		private LispVal lineStart = LispTrue.INSTANCE;
+
 		FmtParser(String src) {
 			this.src = src;
 		}
 
 		List<FmtOp> parseTop(FmtArgs args) {
 			return parseOps(args, "");
+		}
+
+		/** {@link #parseOps} of ops whose text begins where {@code lineStart} holds. */
+		private List<FmtOp> parseOps(FmtArgs args, String stoppers, LispVal lineStart) {
+			LispVal enclosing = this.lineStart;
+			this.lineStart = lineStart;
+			List<FmtOp> ops = parseOps(args, stoppers);
+			this.lineStart = enclosing;
+			return ops;
 		}
 
 		/**
@@ -42531,7 +42644,9 @@ public final class LispMacroExpander {
 				}
 				case '(' -> {
 					flushFmtLiteral(lit, ops);
-					LispVal body = opsToExpr(parseOps(args, ")"));
+					LispVal start = lineStartAfter(ops, this.lineStart);
+					FmtString text = FmtString.of(parseOps(args, ")", start), start);
+					LispVal body = text.expr();
 					LispVal converted;
 					if (colon && at) {
 						converted = fmtCall(LispNames.STRING_UPCASE, body);
@@ -42545,7 +42660,7 @@ public final class LispMacroExpander {
 					else {
 						converted = fmtCall(LispNames.STRING_DOWNCASE, body);
 					}
-					ops.add(new FmtString(converted));
+					ops.add(new FmtString(converted, text.lineStart(), text.opensFresh()));
 				}
 				case '[' -> {
 					flushFmtLiteral(lit, ops);
@@ -42602,12 +42717,12 @@ public final class LispMacroExpander {
 		/**
 		 * Parses the clauses of a {@code ~[...~]}, each against a branch of the cursor.
 		 */
-		private List<FmtClause> parseClauses(FmtArgs args) {
+		private List<FmtClause> parseClauses(FmtArgs args, LispVal lineStart) {
 			List<FmtClause> clauses = new java.util.ArrayList<>();
 			boolean nextIsDefault = false;
 			while (true) {
 				FmtArgs branch = args.branch();
-				List<FmtOp> body = parseOps(branch, ";]");
+				List<FmtOp> body = parseOps(branch, ";]", lineStart);
 				clauses.add(new FmtClause(body, branch.position(), nextIsDefault, branch.covered()));
 				if (this.stopChar == ']') {
 					return clauses;
@@ -42632,12 +42747,11 @@ public final class LispMacroExpander {
 		 * {@code ~:[NOT DEFERRABLE~;DEFERRABLE INITIALLY ~:[IMMEDIATE~;DEFERRED~]~]},
 		 * whose two clauses consume one argument apart.
 		 * <p>
-		 * Two consequences of folding the tail into a branch: a {@code ~&} in it is
-		 * approximated from the branch's own literal text (as in any composite body), and
-		 * the fan-out is multiplicative in the number of divergent conditionals, so it is
-		 * bounded by {@link #MAX_REMAINDER_EXPANSIONS}.
+		 * Folding the tail into a branch makes the fan-out multiplicative in the number
+		 * of divergent conditionals, so it is bounded by
+		 * {@link #MAX_REMAINDER_EXPANSIONS}.
 		 */
-		private List<LispVal> clauseExprs(List<FmtClause> clauses, FmtArgs args, String stoppers) {
+		private List<FmtString> clauseTexts(List<FmtClause> clauses, FmtArgs args, String stoppers, LispVal lineStart) {
 			int end = clauses.get(0).end();
 			boolean diverges = false;
 			for (FmtClause clause : clauses) {
@@ -42645,14 +42759,14 @@ public final class LispMacroExpander {
 			}
 			if (!diverges) {
 				args.adoptIndex(end);
-				return clauses.stream().map(clause -> opsToExpr(clause.ops())).toList();
+				return clauses.stream().map(clause -> FmtString.of(clause.ops(), lineStart)).toList();
 			}
 			if (++this.remainderExpansions > MAX_REMAINDER_EXPANSIONS) {
 				throw new UnsupportedOperationException(
 						"format: too many argument-divergent ~[ conditionals to expand statically");
 			}
 			int remainderStart = this.pos;
-			List<LispVal> exprs = new java.util.ArrayList<>();
+			List<FmtString> texts = new java.util.ArrayList<>();
 			int tailEnd = -1;
 			int tailPos = -1;
 			char tailStop = 0;
@@ -42664,17 +42778,17 @@ public final class LispMacroExpander {
 				FmtArgs branch = args.branchAt(clause.end());
 				List<FmtOp> whole = new java.util.ArrayList<>(clause.ops());
 				try {
-					whole.addAll(parseOps(branch, stoppers));
+					whole.addAll(parseOps(branch, stoppers, lineStartAfter(clause.ops(), lineStart)));
 				}
 				catch (FmtShortOfArguments shortOfArguments) {
 					// This branch consumes more arguments than were supplied. CL only
 					// notices when the branch actually RUNS, so the clause folds to a
 					// call that signals then, and the others still expand statically.
 					lastFailure = shortOfArguments;
-					exprs.add(controlSignal(shortOfArguments));
+					texts.add(new FmtString(controlSignal(shortOfArguments)));
 					continue;
 				}
-				exprs.add(opsToExpr(whole));
+				texts.add(FmtString.of(whole, lineStart));
 				tailDiverges |= tailEnd >= 0 && branch.position() != tailEnd;
 				tailEnd = Math.max(tailEnd, branch.position());
 				tailPos = this.pos;
@@ -42696,34 +42810,35 @@ public final class LispMacroExpander {
 			this.stopColon = tailStopColon;
 			args.adoptIndex(tailEnd);
 			this.remainderTaken = true;
-			return exprs;
+			return texts;
 		}
 
 		private void parseConditional(List<LispVal> params, boolean colon, boolean at, FmtArgs args, List<FmtOp> ops,
 				String stoppers) {
+			LispVal start = lineStartAfter(ops, this.lineStart);
 			if (at) {
 				// ~@[str~]: the tested argument is re-used by the clause when non-nil
 				// and consumed outright when nil, so the clause must consume exactly it.
 				LispVal sel = args.next('[');
 				FmtArgs branch = args.branchAt(args.position() - 1);
-				List<FmtOp> body = parseOps(branch, "]");
+				List<FmtOp> body = parseOps(branch, "]", start);
 				if (branch.position() != args.position()) {
 					throw new UnsupportedOperationException(
 							"format: the ~@[ clause must consume exactly the tested argument");
 				}
-				ops.add(new FmtString(makeIf(sel, opsToExpr(body), new LispString(""))));
+				ops.add(FmtString.choice(sel, FmtString.of(body, start), FmtString.of(List.of(), start)));
 				return;
 			}
 			if (colon) {
 				LispVal sel = args.next('[');
-				List<FmtClause> clauses = parseClauses(args);
+				List<FmtClause> clauses = parseClauses(args, start);
 				if (clauses.size() != 2) {
 					throw new IllegalArgumentException("format: ~:[ requires exactly two clauses");
 				}
-				List<LispVal> exprs = clauseExprs(clauses, args, stoppers);
+				List<FmtString> texts = clauseTexts(clauses, args, stoppers, start);
 				// One of the two runs, and each checked what it read.
 				args.guaranteeAtLeast(Math.min(clauses.get(0).covered(), clauses.get(1).covered()));
-				ops.add(new FmtString(makeIf(sel, exprs.get(1), exprs.get(0))));
+				ops.add(FmtString.choice(sel, texts.get(1), texts.get(0)));
 				return;
 			}
 			LispVal selParam = params.isEmpty() ? LispNil.INSTANCE : params.get(0);
@@ -42746,7 +42861,7 @@ public final class LispMacroExpander {
 					}
 					if (choose) {
 						FmtArgs branch = args.branch();
-						chosenOps = parseOps(branch, ";]");
+						chosenOps = parseOps(branch, ";]", start);
 						chosenEnd = branch.position();
 						args.guaranteeAtLeast(branch.covered());
 					}
@@ -42765,7 +42880,7 @@ public final class LispMacroExpander {
 				return;
 			}
 			LispVal sel = (selParam instanceof LispNil) ? args.next('[') : selParam;
-			List<FmtClause> clauses = parseClauses(args);
+			List<FmtClause> clauses = parseClauses(args, start);
 			int defaultIdx = -1;
 			for (int i = 0; i < clauses.size(); i++) {
 				if (clauses.get(i).isDefault()) {
@@ -42780,20 +42895,20 @@ public final class LispMacroExpander {
 				clauses.add(new FmtClause(List.of(), args.position(), true, 0));
 				defaultIdx = clauses.size() - 1;
 			}
-			List<LispVal> exprs = clauseExprs(clauses, args, stoppers);
+			List<FmtString> texts = clauseTexts(clauses, args, stoppers, start);
 			// Some clause always runs and checked what it read.
 			args.guaranteeAtLeast(clauses.stream().mapToInt(FmtClause::covered).min().orElse(0));
-			LispVal chain = exprs.get(defaultIdx);
-			List<LispVal> numbered = new java.util.ArrayList<>();
+			FmtString chain = texts.get(defaultIdx);
+			List<FmtString> numbered = new java.util.ArrayList<>();
 			for (int i = 0; i < clauses.size(); i++) {
 				if (!clauses.get(i).isDefault()) {
-					numbered.add(exprs.get(i));
+					numbered.add(texts.get(i));
 				}
 			}
 			for (int i = numbered.size() - 1; i >= 0; i--) {
-				chain = makeIf(fmtCall(LispNames.EQL, sel, new LispInteger(i)), numbered.get(i), chain);
+				chain = FmtString.choice(fmtCall(LispNames.EQL, sel, new LispInteger(i)), numbered.get(i), chain);
 			}
-			ops.add(new FmtString(chain));
+			ops.add(chain);
 		}
 
 		private void parseIteration(List<LispVal> params, boolean colon, boolean at, FmtArgs args, List<FmtOp> ops) {
@@ -42823,7 +42938,8 @@ public final class LispMacroExpander {
 						// ~:@{: each remaining argument is one iteration's sublist.
 						LispVal sub = args.next('{');
 						this.pos = bodyStart;
-						ops.add(sublistPass(sub, "__fmtsub" + id + "_" + passes + "_"));
+						ops.add(sublistPass(sub, "__fmtsub" + id + "_" + passes + "_",
+								lineStartAfter(ops, this.lineStart)));
 						bodyEnd = this.pos;
 						passes++;
 					}
@@ -42832,7 +42948,7 @@ public final class LispMacroExpander {
 						this.pos = bodyStart;
 						// A ~^ in the pass fires only when it exhausted the arguments,
 						// so truncating the pass also ends the unroll (remaining is 0).
-						ops.addAll(truncateAtCut(parseOps(args, "}")));
+						ops.addAll(truncateAtCut(parseOps(args, "}", lineStartAfter(ops, this.lineStart))));
 						bodyEnd = this.pos;
 						passes++;
 						if (args.position() == before) {
@@ -42849,10 +42965,11 @@ public final class LispMacroExpander {
 						// arguments, whose first read fails as any static one does.
 						this.pos = bodyStart;
 						if (colon) {
-							ops.add(sublistPass(LispNil.INSTANCE, "__fmtsub" + id + "_0_"));
+							ops.add(sublistPass(LispNil.INSTANCE, "__fmtsub" + id + "_0_",
+									lineStartAfter(ops, this.lineStart)));
 						}
 						else {
-							ops.addAll(truncateAtCut(parseOps(args, "}")));
+							ops.addAll(truncateAtCut(parseOps(args, "}", lineStartAfter(ops, this.lineStart))));
 						}
 					}
 				}
@@ -42868,29 +42985,40 @@ public final class LispMacroExpander {
 			// unless ~:} forces a pass over an empty list, known only at the body's end.
 			FmtArgs items = colon ? FmtArgs.forRuntimeItems("__fmtit" + id + "_", sublistLoopSublist(id), 0)
 					: FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), 1);
-			List<FmtOp> body = parseOps(items, "}");
+			LispVal start = lineStartAfter(ops, this.lineStart);
+			LispSymbol passStart = new LispSymbol("__fmtls" + id);
+			List<FmtOp> body = parseOps(items, "}", passStart);
 			boolean forced = this.stopColon;
-			if (forced && !colon) {
-				items = FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), 0);
+			// A pass begins where the one before it ended, the first where the loop does:
+			// a constant where they agree, else a variable of the loop.
+			boolean constant = isConstantTest(start) && lineStartAfter(body, passStart).equals(start);
+			if (forced && !colon || constant && body.stream()
+				.anyMatch(op -> op instanceof FmtString text && mentionsSymbol(text.expr(), passStart.name()))) {
+				items = colon ? FmtArgs.forRuntimeItems("__fmtit" + id + "_", sublistLoopSublist(id), 0)
+						: FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), forced ? 0 : 1);
 				this.pos = bodyStart;
-				body = parseOps(items, "}");
+				body = parseOps(items, "}", constant ? start : passStart);
 			}
 			if (!colon && items.position() == 0) {
 				throw new UnsupportedOperationException("format: the ~{ body must consume at least one argument");
 			}
-			LispVal loop = colon ? sublistLoopExpr(listSym, items, body, maxExpr, forced, id)
-					: flatLoopExpr(listSym, items, body, maxExpr, forced, id);
-			ops.add(new FmtString(loop));
+			FmtPass pass = new FmtPass(items, body, constant ? start : passStart, start);
+			LispVal loop = colon ? sublistLoopExpr(listSym, pass, maxExpr, forced, id)
+					: flatLoopExpr(listSym, pass, maxExpr, forced, id);
+			LispVal ran = forced ? LispTrue.INSTANCE : fmtCall(LispNames.CONSP, listSym);
+			ops.add(new FmtString(loop, testChoice(ran, pass.lastEnd(), start), testChoice(ran,
+					opensFresh(body) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE, LispNil.INSTANCE)));
 		}
 
 		/**
 		 * Parses one {@code ~:@&#123;} pass over the sublist {@code sub} from the body
 		 * start into its string piece.
 		 */
-		private FmtOp sublistPass(LispVal sub, String prefix) {
+		private FmtOp sublistPass(LispVal sub, String prefix, LispVal start) {
 			FmtArgs items = FmtArgs.forRuntimeItems(prefix, sub, 0);
-			List<FmtOp> body = parseOps(items, "}");
-			return new FmtString(letItems(items.items(), sub, cutBodyExpr(body, sub, null)));
+			FmtPass pass = new FmtPass(items, parseOps(items, "}", start), start, start);
+			return new FmtString(letItems(items.items(), sub, cutBodyExpr(pass, sub, null)), pass.lastEnd(),
+					opensFresh(pass.body()) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE);
 		}
 
 	}
@@ -43413,6 +43541,10 @@ public final class LispMacroExpander {
 
 	private static List<LispVal> formatOutputForms(List<FmtOp> ops) {
 		List<LispVal> forms = new java.util.ArrayList<>();
+		LispVal opens = opensFresh(ops);
+		if (opens != null && !(ops.get(0) instanceof FmtFreshLine)) {
+			forms.add(whenStartsFresh(opens, listToCons(List.of(new LispSymbol(LispNames.FRESH_LINE)))));
+		}
 		for (FmtOp op : ops) {
 			switch (op) {
 				case FmtLiteral l -> forms.add(fmtCall(LispNames.PRINC, new LispString(l.text())));
@@ -43440,37 +43572,83 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Renders the parsed ops into string-valued pieces for the {@code nil} destination
-	 * (and for the bodies of composite directives). Newlines become literal {@code \n}
-	 * runs; {@code ~&} is statically approximated from the surrounding literal text (a
-	 * value piece is assumed not to end a line).
+	 * Whether the text of {@code ops} ends where a line starts, a form: where it is
+	 * empty, whether it began there. A value's text is assumed not to end a line.
 	 */
-	private static List<LispVal> opsToPieces(List<FmtOp> ops) {
+	private static LispVal lineStartAfter(List<FmtOp> ops, LispVal lineStart) {
+		LispVal at = lineStart;
+		for (FmtOp op : ops) {
+			at = switch (op) {
+				case FmtLiteral l -> l.text().endsWith("\n") ? LispTrue.INSTANCE : LispNil.INSTANCE;
+				case FmtString f -> f.lineStart();
+				case FmtNewline nl -> nl.count() > 0 ? LispTrue.INSTANCE : at;
+				case FmtFreshLine fl -> fl.count() > 0 ? LispTrue.INSTANCE : at;
+				case FmtCut ignored -> at;
+				case FmtNeed ignored -> at;
+			};
+		}
+		return at;
+	}
+
+	/**
+	 * Whether a {@code ~&} opens the text of {@code ops}, a form; null where none can.
+	 */
+	private static @Nullable LispVal opensFresh(List<FmtOp> ops) {
+		for (FmtOp op : ops) {
+			if (op instanceof FmtFreshLine fl && fl.count() > 0) {
+				return LispTrue.INSTANCE;
+			}
+			if (op instanceof FmtString f) {
+				return f.opensFresh() instanceof LispNil ? null : f.opensFresh();
+			}
+			if (op instanceof FmtLiteral || op instanceof FmtNewline) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isConstantTest(LispVal test) {
+		return test instanceof LispTrue || test instanceof LispNil;
+	}
+
+	/** {@code (if test then otherwise)} of two tests, for its truth alone. */
+	private static LispVal testChoice(LispVal test, LispVal then, LispVal otherwise) {
+		if (then.equals(otherwise) || test instanceof LispTrue) {
+			return then;
+		}
+		return then instanceof LispTrue && otherwise instanceof LispNil ? test : makeIf(test, then, otherwise);
+	}
+
+	/**
+	 * Renders the parsed ops into string-valued pieces for the {@code nil} destination
+	 * (and for the bodies of composite directives), a text beginning where
+	 * {@code lineStart} holds. Newlines become literal {@code \n} runs; a {@code ~&} is
+	 * decided by the text in front of it ({@link #lineStartAfter}), where that is a
+	 * run-time fact by a test.
+	 */
+	private static List<LispVal> opsToPieces(List<FmtOp> ops, LispVal lineStart) {
 		List<LispVal> pieces = new java.util.ArrayList<>();
 		List<FmtNeed> needs = new java.util.ArrayList<>();
-		boolean atLineStart = true;
+		LispVal at = lineStart;
 		for (FmtOp op : ops) {
 			switch (op) {
-				case FmtLiteral l -> {
-					addGuardedPiece(pieces, needs, new LispString(l.text()));
-					atLineStart = l.text().endsWith("\n");
-				}
-				case FmtString f -> {
-					addGuardedPiece(pieces, needs, f.expr());
-					atLineStart = false;
-				}
+				case FmtLiteral l -> addGuardedPiece(pieces, needs, new LispString(l.text()));
+				case FmtString f -> addGuardedPiece(pieces, needs, f.expr());
 				case FmtNewline nl -> {
 					if (nl.count() > 0) {
 						addGuardedPiece(pieces, needs, new LispString("\n".repeat(nl.count())));
-						atLineStart = true;
 					}
 				}
 				case FmtFreshLine fl -> {
-					int emit = atLineStart ? fl.count() - 1 : fl.count();
-					if (emit > 0) {
-						addGuardedPiece(pieces, needs, new LispString("\n".repeat(emit)));
+					LispString full = new LispString("\n".repeat(fl.count()));
+					LispString less = new LispString("\n".repeat(Math.max(0, fl.count() - 1)));
+					if (!isConstantTest(at) && fl.count() > 0) {
+						addGuardedPiece(pieces, needs, makeIf(at, less, full));
 					}
-					atLineStart = true;
+					else if (!(at instanceof LispTrue ? less : full).value().isEmpty()) {
+						addGuardedPiece(pieces, needs, at instanceof LispTrue ? less : full);
+					}
 				}
 				// ~{ bodies and ~@{ passes handle their cuts before rendering; a cut
 				// leaking into any other composite body cannot be lowered statically.
@@ -43478,6 +43656,7 @@ public final class LispMacroExpander {
 						"format: ~^ is only supported at the top level and inside ~{ ... ~}");
 				case FmtNeed need -> needs.add(need);
 			}
+			at = lineStartAfter(List.of(op), at);
 		}
 		if (!needs.isEmpty()) {
 			addGuardedPiece(pieces, needs, new LispString(""));
@@ -43511,11 +43690,11 @@ public final class LispMacroExpander {
 	 * items consumed before it and, when none does, skips the rest of the body; a
 	 * non-null {@code doneSym} is additionally set so the enclosing flat loop stops.
 	 */
-	private static LispVal cutBodyExpr(List<FmtOp> body, LispVal base, @Nullable LispSymbol doneSym) {
+	private static LispVal cutBodyExpr(FmtPass pass, LispVal base, @Nullable LispSymbol doneSym) {
 		List<List<FmtOp>> segments = new java.util.ArrayList<>();
 		List<Integer> cuts = new java.util.ArrayList<>();
 		List<FmtOp> current = new java.util.ArrayList<>();
-		for (FmtOp op : body) {
+		for (FmtOp op : pass.body()) {
 			if (op instanceof FmtCut cut) {
 				segments.add(current);
 				cuts.add(cut.consumed());
@@ -43526,25 +43705,32 @@ public final class LispMacroExpander {
 			}
 		}
 		if (segments.isEmpty()) {
-			return opsToExpr(current);
+			return opsToExpr(current, pass.passStart());
 		}
 		segments.add(current);
-		LispVal expr = opsToExpr(segments.get(segments.size() - 1));
+		List<LispVal> texts = new java.util.ArrayList<>();
+		LispVal at = pass.passStart();
+		for (List<FmtOp> segment : segments) {
+			texts.add(opsToExpr(segment, at));
+			at = lineStartAfter(segment, at);
+		}
+		LispVal expr = texts.get(texts.size() - 1);
 		for (int i = segments.size() - 2; i >= 0; i--) {
 			LispVal exhausted = fmtCall(LispNames.NULL, fmtCall(LispNames.NTHCDR, new LispInteger(cuts.get(i)), base));
 			LispVal fired = (doneSym == null) ? new LispString("")
 					: makeProgn(List.of(fmtCall(LispNames.SETQ, doneSym, LispTrue.INSTANCE), new LispString("")));
-			expr = fmtCall(LispNames.STRING_CONCAT, opsToExpr(segments.get(i)), makeIf(exhausted, fired, expr));
+			expr = fmtCall(LispNames.STRING_CONCAT, texts.get(i), makeIf(exhausted, fired, expr));
 		}
 		return expr;
 	}
 
 	/**
 	 * Folds the string pieces of a composite-directive body into one string-valued
-	 * expression (the empty string when the body is empty).
+	 * expression (the empty string when the body is empty), its text beginning where
+	 * {@code lineStart} holds.
 	 */
-	private static LispVal opsToExpr(List<FmtOp> ops) {
-		List<LispVal> pieces = opsToPieces(ops);
+	private static LispVal opsToExpr(List<FmtOp> ops, LispVal lineStart) {
+		List<LispVal> pieces = opsToPieces(ops, lineStart);
 		if (pieces.isEmpty()) {
 			return new LispString("");
 		}
@@ -43661,14 +43847,14 @@ public final class LispMacroExpander {
 		return fmtCall(LispNames.OR, first, test);
 	}
 
-	private static LispVal flatLoopExpr(LispVal listSym, FmtArgs items, List<FmtOp> body, @Nullable LispVal maxExpr,
-			boolean forced, int id) {
-		int m = items.position();
+	private static LispVal flatLoopExpr(LispVal listSym, FmtPass pass, @Nullable LispVal maxExpr, boolean forced,
+			int id) {
+		int m = pass.items().position();
 		LispSymbol l = flatLoopTail(id);
 		LispSymbol o = new LispSymbol("__fmto" + id);
 		LispSymbol c = new LispSymbol("__fmtc" + id);
 		LispSymbol first = new LispSymbol("__fmtf" + id);
-		boolean hasCut = body.stream().anyMatch(op -> op instanceof FmtCut);
+		boolean hasCut = pass.body().stream().anyMatch(op -> op instanceof FmtCut);
 		LispSymbol done = new LispSymbol("__fmtdone" + id);
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
@@ -43687,9 +43873,10 @@ public final class LispMacroExpander {
 			bindings.add(listToCons(List.of(c, new LispInteger(0))));
 			test = fmtCall(LispNames.AND, test, fmtCall(LispNames.LT, c, maxExpr));
 		}
-		LispVal bodyExpr = hasCut ? cutBodyExpr(body, l, done) : opsToExpr(body);
-		LispVal append = letItems(items.items(), l,
-				fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr)));
+		LispVal bodyExpr = cutBodyExpr(pass, l, done);
+		pass.bindStart(bodyExpr, bindings);
+		LispVal append = letItems(pass.items().items(), l,
+				pass.appending(bodyExpr, fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr))));
 		LispVal advance = fmtCall(LispNames.SETQ, l,
 				(m == 1) ? fmtCall(LispNames.CDR, l) : fmtCall(LispNames.NTHCDR, new LispInteger(m), l));
 		List<LispVal> loopParts = new java.util.ArrayList<>(
@@ -43706,8 +43893,8 @@ public final class LispMacroExpander {
 	 * the body's item temporaries to the elements of the next sublist and advances by
 	 * one.
 	 */
-	private static LispVal sublistLoopExpr(LispVal listSym, FmtArgs items, List<FmtOp> body, @Nullable LispVal maxExpr,
-			boolean forced, int id) {
+	private static LispVal sublistLoopExpr(LispVal listSym, FmtPass pass, @Nullable LispVal maxExpr, boolean forced,
+			int id) {
 		LispSymbol l = flatLoopTail(id);
 		LispSymbol o = new LispSymbol("__fmto" + id);
 		LispSymbol c = new LispSymbol("__fmtc" + id);
@@ -43727,14 +43914,15 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> innerBindings = new java.util.ArrayList<>();
 		innerBindings.add(listToCons(List.of(sub, fmtCall(LispNames.CAR, l))));
-		List<LispVal> syms = items.items();
+		List<LispVal> syms = pass.items().items();
 		for (int k = 0; k < syms.size(); k++) {
 			innerBindings.add(listToCons(List.of(syms.get(k), carChain(sub, k))));
 		}
 		// A ~^ here ends the current sublist's body only, so no loop-exit flag.
-		LispVal bodyExpr = cutBodyExpr(body, sub, null);
+		LispVal bodyExpr = cutBodyExpr(pass, sub, null);
+		pass.bindStart(bodyExpr, bindings);
 		LispVal append = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(innerBindings),
-				fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr))));
+				pass.appending(bodyExpr, fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr)))));
 		LispVal advance = fmtCall(LispNames.SETQ, l, fmtCall(LispNames.CDR, l));
 		List<LispVal> loopParts = new java.util.ArrayList<>(
 				List.of(new LispSymbol(LispNames.WHILE), test, append, advance));
@@ -45119,7 +45307,7 @@ public final class LispMacroExpander {
 		catch (IllegalArgumentException malformed) {
 			return controlSignal(malformed);
 		}
-		List<LispVal> pieces = opsToPieces(parsed);
+		List<LispVal> pieces = opsToPieces(parsed, LispTrue.INSTANCE);
 		LispVal message = pieces.isEmpty() ? new LispString("") : pieces.get(0);
 		for (int i = 1; i < pieces.size(); i++) {
 			message = listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), message, pieces.get(i)));

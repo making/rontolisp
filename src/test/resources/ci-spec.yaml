@@ -34798,6 +34798,16 @@ cases:
       (print (ffl-cap (lambda (s) (funcall #'format s "~&gh"))))
       (print (ffl-cap (lambda (s) (funcall #'format s "ij~&gh"))))
       (print (ffl-cap (lambda (s) (format s (if s "~&ij" "kl")))))
+      ;; Inside a composite it asks for the line the text before it is on, the
+      ;; destination's where the composite opens the control.
+      (print (ffl-cap (lambda (s) (format s "~@[~&~a~]x" 1))))
+      (print (ffl-cap (lambda (s) (format s "~@[~&~a~]x" nil))))
+      (print (ffl-cap (lambda (s) (format s "~{~&~a~}" '(1 2)))))
+      (print (ffl-cap (lambda (s) (format s "~[z~;~&one~:;~&more~]" (length "a")))))
+      (print (ffl-cap (lambda (s) (let ((c "-~{~&~a~}")) (format s c '(1 2))))))
+      (print (list (format nil "x~{~&~a~}y" '(1 2)) (format nil "~{~a~%~}~&z" '(1 2))
+                   (format nil "~:{~&~a=~a~}" '((1 2) (3 4)))))
+      (print (format nil "a~(~&B~)~@[~&~a~]" 3))
       ;; It asks after the arguments, and a stream at the start of a line adds nothing.
       (print (ffl-cap (lambda (s) (format s "~&~a" (progn (write-string "z" s) 1)))))
       (print (with-output-to-string (s) (format s "~&cd")))
@@ -34858,6 +34868,26 @@ cases:
       gh"
       "ab
       ij"
+      "ab
+      1x"
+      "abx"
+      "ab
+      1
+      2"
+      "ab
+      one"
+      "ab-
+      1
+      2"
+      ("x
+      1
+      2y" "1
+      2
+      z" "1=2
+      3=4")
+      "a
+      b
+      3"
       "abz
       1"
       "cd"
