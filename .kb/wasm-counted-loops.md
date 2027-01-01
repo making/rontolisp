@@ -158,6 +158,12 @@ counted) the `while` sees.** Not at `--optimize=size` or under `-Drontolisp.debu
   `do` stepping `(+ i 1)` against a variable, `linalg.lisp`'s loops among them):
   `versionedLimit` finds an ordinary local the inits and body leave alone and
   `WasmFixnumVersioning.compileTwice` tests it once, the `let` compiled twice.
+- **A declared limit is a raw local, its loop compiled once, where the test counts as a read of it**:
+  `DeclaredIntegerTypes.countUses` (and its float twin) goes into a `do`'s bindings, end test and
+  results, lists with no operator at their head. A function of one such loop 186 -> 41 B,
+  `%replace-runtime-array` 1,778 -> 986 (2027-01-02). `WasmLispCompilerTest`
+  `.theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag` pins the `do` to the `while` it
+  stands for.
 - Cap: the `let`'s forms but the test and the step hold at most `MAX_VERSIONED_CONSES`.
 - **Measured** (2026-12-03, wasmtime 51, alternating runs, medians of 7 at load 150-250):
   mandelbrot with `escapes-p`'s `dotimes` as `(loop for i from 0 below limit do ..)` 95 -> 37

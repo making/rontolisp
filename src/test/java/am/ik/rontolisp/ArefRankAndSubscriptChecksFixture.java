@@ -14,14 +14,16 @@ package am.ik.rontolisp;
  * own, which wasm reads and stores inline, and everything that arm hands on -- a fill
  * pointer, a view, a packed vector, a string, a subscript out of range, wide or no
  * integer, another rank, no array -- and a store whose value form leaves the block around
- * it, which wasm answered nil for, or never returned from inside a loop. Then the same
- * read, store, push and length of a vector whose storage, dimension or header was
- * replaced under it -- a push that grows, an {@code adjust-array} in place, to a view and
- * back, a full view that grows -- since the cell of a wasm vector names its storage and
- * an access trusts it. Last, the same reads and stores of an array a declaration pins --
- * with nil allowed in its place, as the Java front end declares an array variable, and a
- * general array's elements integers -- which report what the undeclared ones do, nil
- * included, after the subscript and the value are evaluated; and those of an adjustable,
+ * it, which wasm answered nil for, or never returned from inside a loop. The stores go on
+ * into the packed arrays: each width keeps a value's low bits and answers what it stored,
+ * and the rank, the value and the bound are refused in that order. Then the same read,
+ * store, push and length of a vector whose storage, dimension or header was replaced
+ * under it -- a push that grows, an {@code adjust-array} in place, to a view and back, a
+ * full view that grows -- since the cell of a wasm vector names its storage and an access
+ * trusts it. Last, the same reads and stores of an array a declaration pins -- with nil
+ * allowed in its place, as the Java front end declares an array variable, and a general
+ * array's elements integers -- which report what the undeclared ones do, nil included,
+ * after the subscript and the value are evaluated; and those of an adjustable,
  * fill-pointered or displaced array a non-simple declaration of a packed element type
  * names, which wasm read as the packed vector the element type is packed in, and trapped.
  * Shared by the backend suites, so every backend at every optimize level is held to one
@@ -157,6 +159,20 @@ public final class ArefRankAndSubscriptChecksFixture {
 			(ao-check (ao-put (vector 1 2 3) 1.5 :x))
 			(ao-check (ao-put *ao-m* 0 :x))
 			(ao-check (list (ao-exit (vector 1 2 3)) (ao-loop-exit (vector 1 2 3))))
+			(defun ao-set (v i x) (list (setf (aref v i) x) v))
+			(defun ao-of (type size) (make-array size :element-type type :initial-element (if (consp type) 0 (coerce 0 type))))
+			(ao-check (list (ao-set (ao-of '(unsigned-byte 8) 2) 0 300) (ao-set (ao-of '(unsigned-byte 16) 2) 1 70000)
+			                (ao-set (ao-of '(unsigned-byte 32) 2) 0 4000000000) (ao-set (ao-of '(unsigned-byte 32) 2) 1 5000000000)
+			                (ao-set (ao-of '(unsigned-byte 32) 2) 0 (+ *ao-big* 5))))
+			(ao-check (list (ao-set (ao-of 'double-float 2) 0 1/2) (ao-set (ao-of 'double-float 2) 1 2d0)
+			                (ao-set (ao-of 'single-float 2) 1 0.1d0)))
+			(ao-check (ao-set (ao-of 'double-float '(2 2)) 7 "x"))
+			(ao-check (ao-set (ao-of 'double-float 2) 2 "x"))
+			(ao-check (ao-set (ao-of 'double-float 2) 2 1))
+			(ao-check (ao-set (ao-of 'single-float 2) *ao-big* 1f0))
+			(ao-check (ao-set (ao-of '(unsigned-byte 8) 2) 2 7))
+			(ao-check (ao-set (ao-of '(unsigned-byte 32) 2) *ao-big* 7))
+			(ao-check (ao-set nil 0 7))
 			(defvar *ao-g* (make-array 2 :adjustable t :fill-pointer 0))
 			(defvar *ao-a* (make-array 3 :adjustable t :initial-contents '(1 2 3)))
 			(defvar *ao-t* (vector 10 20 30 40))
@@ -297,6 +313,15 @@ public final class ArefRankAndSubscriptChecksFixture {
 			(SETF AREF): The value 1.5 is not of type INTEGER | INTEGER
 			(SETF AREF): The value #2A((1 1) (1 1)) is not of type VECTOR | VECTOR
 			(:EXITED #(:SET 2 3))
+			((44 #(44 0)) (4464 #(0 4464)) (4000000000 #(4000000000 0)) (705032704 #(0 705032704)) (5 #(5 0)))
+			((0.5 #d(0.5 0.0)) (2.0 #d(0.0 2.0)) (0.10000000149011612 #f(0.0 0.1)))
+			(SETF AREF): The value #d((0.0 0.0) (0.0 0.0)) is not of type VECTOR | VECTOR
+			(SETF AREF): The value "x" is not of type REAL | REAL
+			(SETF AREF): The value 2 is not of type (INTEGER 0 (2)) | (INTEGER 0 (2))
+			(SETF AREF): The value 1180591620717411303424 is not of type (INTEGER 0 (2)) | (INTEGER 0 (2))
+			(SETF AREF): The value 2 is not of type (INTEGER 0 (2)) | (INTEGER 0 (2))
+			(SETF AREF): The value 1180591620717411303424 is not of type (INTEGER 0 (2)) | (INTEGER 0 (2))
+			(SETF AREF): The value NIL is not of type ARRAY | ARRAY
 			(0 1 :B 2 3 4 (:Y 5) (:Z 5) :Y NIL 5 #(:Y :B :C :D :Z))
 			AREF: The value 8 is not of type (INTEGER 0 (8)) | (INTEGER 0 (8))
 			(3 T (:W 5) T 2 #(1 2))

@@ -291,7 +291,10 @@ catchable `type-error`, and so does an integer past `long` an exact local stores
 
 ### The run time's own Lisp
 **A library function of ours declares the numbers it holds where a program's loop runs over them, and
-speed 0 where none does** (`regex.lisp`, `java.lisp`, `localtime.lisp`, `uri.lisp`; 2027-01-01). At
+speed 0 where none does** (`regex.lisp`, `java.lisp`, `localtime.lisp`, `uri.lisp`, 2027-01-01;
+`url.lisp`, `http-server.lisp`, `http-reactor.lisp`, `unicode-normalization.lisp`, `usocket-names.lisp`,
+`format`'s renderer, `search`, `equalp`, `%octets-to-string`, the expansions' `%subseq-runtime`,
+`%replace-runtime*`, `%parse-integer-runtime`, `%typep-compound-runtime`, `%jdk-tests`, 2027-01-02). At
 the speed levels an operation on an undeclared number is its arms in line, and a number handed on is a
 box.
 
@@ -302,12 +305,26 @@ box.
 - **What is not declared**: a number a caller makes up -- Clojure hands a split's limit whatever its
   program wrote, where a JDK's answer is an exception and a false declaration traps -- until a check in
   front of it has told its range; a least length the study of a pattern multiplies (a bignum); the
-  seconds of an instant and the sizes a damaged zone file tells.
+  seconds of an instant and the sizes a damaged zone file tells; a `format` radix (`~37r` is no error
+  here). A parameter's declaration holds from the entry: what a check settles is bound again behind it.
+- **A loop is a `do`**: a `dotimes` keeps the declaration of its variable in the body, not where it is
+  bound, and its count is compiled for twice.
 - **Typed or speed 0.** Typed code stays in line and is no slower than the undeclared; speed 0 calls the
   generic operations. An input's every position is typed, what runs once a pattern, a class, a zone or a
   conversion is speed 0. Both: speed 0 for the maker of a closure, the closure typed (a lambda keeps its
   own speed). A function of two or three reads can be larger at speed 0 (`%regex-matcher-group` 378 ->
-  743 B): `-Drontolisp.wasm.debug-func-sizes=true` tells.
+  743 B): `-Drontolisp.wasm.debug-func-sizes=true` tells. Where the generic operation is the loop,
+  speed 0 is slower and was not kept: `equalp` 1.21 to 1.33, `search` 1.31 to 1.36, `%java-digits` 1.26,
+  `%java-rotate` 1.19, `%java-replace-text` 1.13, `format`'s `~r` 1.46 and `~x` 1.28.
+- **At the size levels speed 0 changes nothing and a type can cost**: a declared number is computed with in
+  line where an undeclared one is a call (`%http-percent-decode` and what it takes in 363 -> 481 B, the
+  decoder of a body 1,393 -> 1,561), so what no loop needs typed is at speed 0 and not typed. The last store
+  into a variable nothing declares takes in the store into a string (`%schar-set-runtime`) when the other
+  stores are typed: an octet vector a function makes is declared too (`%http-utf8-encode` 386 -> 302 B). A
+  decoder reads the bytes behind a lead byte only there: 0.95 of its time at speed 0, where it was 1.13.
+- **The declaration is read at a function's head whatever its parameters** (`DeclaredOptimize`): through
+  the `%fn-block` and the `let*` that binds `&optional` and `&key` ones. `FormatRenderer.read` puts it on
+  every function of the renderer; one that loops over numbers declares `(speed 1)` and their types.
 - **Measured**, raw / gzip -9 at the default level: spring-di 1,795,963 / 729,021 -> 1,739,243 / 718,549
   (the engine's functions 70,432 B -> 54,002 and its closures 29,047 -> 25,216, `%java-*` 62,138 ->
   43,506, the zones and the URIs 26,664 -> 10,282), Booking 408,369 / 156,441 -> 378,397 / 151,440, the
@@ -316,10 +333,19 @@ box.
   spring-di 847,181 / 501,607 -> 847,050 / 501,591, the other programs the same bytes or up to 120 B
   less. A jar with the engine is 0.5 % larger. CPU of what was touched (`RegexBench`,
   `RegexCompileBench`, `UniProbe`, `JavaCold` among the artefacts of spring-di): 0.84 to 1.00.
-- **Not declared though true: the state of a search as a `simple-vector`.** In spring-di, whose untyped
-  stores have an arm a representation (some 300 B), it is 7.4 KB less where the engine stores; in a program
-  of the engine alone 0.9 KB more, and 0.2 KB more at size, where the access is in line and the undeclared
-  one a call. And at size two declared numbers' midpoint is computed in line, 7 B longer than its calls:
+- **Measured, the files of 2027-01-02**, as above: hello-clack 237,398 / 96,780 -> 212,032 / 91,578,
+  httpbin 105,500 / 41,797 -> 96,481 / 40,408, hello-servlet 199,696 / 81,634 -> 189,390 / 79,719, Booking
+  363,976 / 148,524 -> 354,381 / 146,451, zlib 76,819 / 30,299 -> 75,744 / 30,097, spring-di 1,721,668 /
+  715,730 -> 1,718,228 / 715,522; none of 31 programs larger. At size none of 33 but zlib (45,415 ->
+  45,418): hello-clack 136,445 -> 136,316, Booking 189,438 -> 189,190. CPU (`library.lisp`,
+  `formats.lisp`, `JavaMoves` among the artefacts of spring-di): `parse-integer` 0.61 to 0.66, `subseq`
+  0.88, the movers and searches of `java.lisp` 0.84 to 0.98, the rest 0.9 to 1.0; a compound type `typep`
+  computes 1.09 (1,920 B for 2,196).
+- **Not declared though true: the state of a search as a `simple-vector`.** In spring-di it was 7.4 KB less
+  where the engine stores while an untyped store had an arm a representation (some 300 B; one call since,
+  [adjustable-arrays.md](adjustable-arrays.md)); in a program of the engine alone 0.9 KB more, and 0.2 KB
+  more at size, where the access is in line and the undeclared one a call. And at size two declared
+  numbers' midpoint is computed in line, 7 B longer than its calls:
   one of the two in `%regex-uni-run-value` has no declaration.
 
 ## makeTypeTest (shared type-specifier tests)

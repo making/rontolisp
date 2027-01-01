@@ -44,6 +44,7 @@
   ;; The value of one hex digit given its char code, or -1 when it is not one.
   ;; Lenient by design: a request target is attacker input, so a malformed
   ;; escape is copied verbatim rather than signalled.
+  (declare (type (signed-byte 31) c))
   (cond ((and (>= c 48) (<= c 57)) (- c 48))
         ((and (>= c 97) (<= c 102)) (- c 87))
         ((and (>= c 65) (<= c 70)) (- c 55))
@@ -54,6 +55,7 @@
   ;; sequence (a stray continuation byte, #xF8..#xFF) answers 1, which is what
   ;; makes the decoder below hand it back as its own character instead of
   ;; signalling.
+  (declare (type (signed-byte 31) b))
   (cond ((< b #x80) 1)
         ((< b #xC0) 1)
         ((< b #xE0) 2)
@@ -67,9 +69,12 @@
   ;; less than END when the tail bytes lead a sequence the range does not
   ;; finish, which is exactly the state a CHUNKED body source has to carry over
   ;; to its next chunk.
+  (declare (type (signed-byte 31) start end))
   (let ((i start) (split nil))
+    (declare (type (signed-byte 31) i))
     (while (and (< i end) (not split))
       (let ((len (rontolisp::%http-utf8-length (aref v i))))
+        (declare (type (signed-byte 31) len))
         (if (<= (+ i len) end) (setq i (+ i len)) (setq split t))))
     i))
 
@@ -77,28 +82,28 @@
   ;; The range [START, END) of an octet VECTOR -> the string it encodes. A byte
   ;; that starts no valid sequence, and a sequence the range truncates, become
   ;; their own characters, so malformed input never signals.
+  (declare (optimize (speed 0)) (type (signed-byte 31) start end))
   (with-output-to-string (s)
     (let ((i start))
+      (declare (type (signed-byte 31) i))
       (while (< i end)
-        (let ((b (aref v i))
-              (b1 (if (< (+ i 1) end) (aref v (+ i 1)) nil))
-              (b2 (if (< (+ i 2) end) (aref v (+ i 2)) nil))
-              (b3 (if (< (+ i 3) end) (aref v (+ i 3)) nil)))
-          (cond ((< b #x80)
-                 (write-char (code-char b) s)
-                 (setq i (+ i 1)))
-                ((and (>= b #xC0) (< b #xE0) b1)
+        (let* ((b (aref v i))
+               (high (>= b #xC0))
+               (b1 (if (and high (< (+ i 1) end)) (aref v (+ i 1)) nil))
+               (b2 (if (and b1 (< (+ i 2) end)) (aref v (+ i 2)) nil))
+               (b3 (if (and b2 (< (+ i 3) end)) (aref v (+ i 3)) nil)))
+          (cond ((and b1 (< b #xE0))
                  (write-char
                   (code-char (logior (ash (logand b #x1F) 6) (logand b1 #x3F)))
                   s)
                  (setq i (+ i 2)))
-                ((and (>= b #xE0) (< b #xF0) b1 b2)
+                ((and b2 (>= b #xE0) (< b #xF0))
                  (write-char (code-char
                               (logior (ash (logand b #x0F) 12)
                                       (ash (logand b1 #x3F) 6)
                                       (logand b2 #x3F))) s)
                  (setq i (+ i 3)))
-                ((and (>= b #xF0) (< b #xF8) b1 b2 b3)
+                ((and b3 (>= b #xF0) (< b #xF8))
                  (write-char (code-char
                               (logior (ash (logand b #x07) 18)
                                       (ash (logand b1 #x3F) 12)
@@ -122,6 +127,7 @@
   ;; The whole run is collected before decoding so a multi-byte UTF-8 code
   ;; point split across several escapes reassembles into one character. An
   ;; empty byte list means i does not start a well-formed escape.
+  (declare (optimize (speed 0)))
   (let ((bytes nil) (k i) (more t))
     (while more
       (if (and (< (+ k 2) n) (= (char-code (char s k)) 37))
@@ -138,6 +144,7 @@
 (defun rontolisp::%http-percent-decode (s)
   ;; Percent-decode a request path. "+" is NOT decoded to a space: that rule
   ;; belongs to a query string, and :path-info is a path.
+  (declare (optimize (speed 0)))
   (if (null (position #\% s))
       s
       (with-output-to-string (out)
@@ -174,6 +181,7 @@
 
 (defun rontolisp::%http-last-colon (s)
   (let ((idx -1) (i 0) (n (length s)))
+    (declare (type (signed-byte 31) idx i n))
     (while (< i n)
       (when (= (char-code (char s i)) 58) (setq idx i))
       (setq i (+ i 1)))
@@ -181,8 +189,10 @@
 
 (defun rontolisp::%http-digits-p (s)
   (let ((ok (> (length s) 0)) (i 0) (n (length s)))
+    (declare (type (signed-byte 31) i n))
     (while (< i n)
       (let ((c (char-code (char s i))))
+        (declare (type (signed-byte 31) c))
         (when (or (< c 48) (> c 57)) (setq ok nil)))
       (setq i (+ i 1)))
     ok))
@@ -206,8 +216,10 @@
   ;; here rather than borrowed from flexi-streams: that is an ASDF shim loaded
   ;; on demand, and this library must stand alone.
   (let ((bytes nil) (i 0) (n (length string)))
+    (declare (type (signed-byte 31) i n))
     (while (< i n)
       (let ((c (char-code (char string i))))
+        (declare (type (signed-byte 31) c))
         (cond ((< c #x80) (setq bytes (cons c bytes)))
               ((< c #x800)
                (setq bytes (cons (logior #xC0 (ash c -6)) bytes))
@@ -225,6 +237,8 @@
     (let* ((ordered (nreverse bytes))
            (out (make-array (length ordered) :element-type '(unsigned-byte 8)))
            (k 0))
+      (declare (type (simple-array (unsigned-byte 8) (*)) out)
+               (type (signed-byte 31) k))
       (dolist (b ordered)
         (setf (aref out k) b)
         (setq k (+ k 1)))
@@ -274,8 +288,11 @@
   (let ((v (rontolisp::%http-body-octets stream))
         (i (rontolisp::%http-body-index stream))
         (e (rontolisp::%http-body-end stream)))
+    (declare (type (signed-byte 31) e))
     (if (>= i e)
-        :eof (let ((b (aref v i)))
+        :eof (let* ((b (aref v i)) (i i))
+               ;; what aref took is an index, whatever a caller left as the position
+               (declare (type (signed-byte 31) i))
                (cond ((< b #x80)
                       (setf (rontolisp::%http-body-index stream) (+ i 1))
                       (code-char b))
@@ -327,12 +344,14 @@
         (i (rontolisp::%http-body-index stream))
         (e (rontolisp::%http-body-end stream))
         (ended nil))
+    (declare (type (signed-byte 31) e))
     (if (>= i e)
         :eof (let ((line
                     (with-output-to-string (out)
                       (let ((done nil))
                         (while (and (not done) (< i e))
                           (let ((b (aref v i)))
+                            (declare (type (signed-byte 31) b))
                             (cond ((= b 10)
                                    (setq i (+ i 1))
                                    (setq ended t)

@@ -121,7 +121,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = forms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render.lisp")));
+					cached = read("format-render.lisp");
 					forms = cached;
 				}
 			}
@@ -141,7 +141,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = slashForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-slash.lisp")));
+					cached = read("format-render-slash.lisp");
 					slashForms = cached;
 				}
 			}
@@ -162,7 +162,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = floatForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-float.lisp")));
+					cached = read("format-float.lisp");
 					floatForms = cached;
 				}
 			}
@@ -183,7 +183,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = radixForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-radix.lisp")));
+					cached = read("format-radix.lisp");
 					radixForms = cached;
 				}
 			}
@@ -221,7 +221,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = prettyForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-pretty.lisp")));
+					cached = read("format-render-pretty.lisp");
 					prettyForms = cached;
 				}
 			}
@@ -240,7 +240,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = prettyStubForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-pretty-stub.lisp")));
+					cached = read("format-render-pretty-stub.lisp");
 					prettyStubForms = cached;
 				}
 			}
@@ -279,7 +279,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = justifyForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-justify.lisp")));
+					cached = read("format-render-justify.lisp");
 					justifyForms = cached;
 				}
 			}
@@ -297,7 +297,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = justifyStubForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-justify-stub.lisp")));
+					cached = read("format-render-justify-stub.lisp");
 					justifyStubForms = cached;
 				}
 			}
@@ -544,7 +544,7 @@ public final class FormatRenderer {
 			synchronized (FormatRenderer.class) {
 				cached = slashStubForms;
 				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readSource("format-render-slash-stub.lisp")));
+					cached = read("format-render-slash-stub.lisp");
 					slashStubForms = cached;
 				}
 			}
@@ -702,6 +702,21 @@ public final class FormatRenderer {
 			}
 		}
 		return names;
+	}
+
+	// A resource's definitions, each at speed 0 but where a declaration of its own says
+	// otherwise: the renderer makes a list and a text of every character it takes, and an
+	// operation in line saves nothing beside them (.kb/declarations-type-checks.md, "The
+	// run time's own Lisp").
+	private static List<LispVal> read(String resource) {
+		LispVal speedZero = LispReader.readAllFromString("(declare (optimize (speed 0)))").get(0);
+		return LispReader.readAllFromString(readSource(resource)).stream().map(form -> {
+			LispCons defun = (LispCons) form;
+			LispCons name = (LispCons) defun.cdr();
+			LispCons parameters = (LispCons) name.cdr();
+			LispVal body = new LispCons(speedZero, parameters.cdr());
+			return (LispVal) new LispCons(defun.car(), new LispCons(name.car(), new LispCons(parameters.car(), body)));
+		}).toList();
 	}
 
 	private static String readSource(String resource) {

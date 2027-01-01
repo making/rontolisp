@@ -9900,6 +9900,7 @@ public final class LispMacroExpander {
 		LispSymbol radix = new LispSymbol("__pi_radix");
 		LispSymbol junk = new LispSymbol("__pi_junk");
 		LispSymbol i = new LispSymbol("__pi_i");
+		LispSymbol limit = new LispSymbol("__pi_limit");
 		LispSymbol sign = new LispSymbol("__pi_sign");
 		LispSymbol acc = new LispSymbol("__pi_acc");
 		LispSymbol saw = new LispSymbol("__pi_saw");
@@ -9909,10 +9910,10 @@ public final class LispMacroExpander {
 		LispVal atWhitespace = mvCall(LispNames.MEMBER, charAt,
 				listToCons(List.of(ReaderSymbols.QUOTE, listToCons(List.of(new LispChar(' '), new LispChar('\t'),
 						new LispChar('\n'), new LispChar('\r'), new LispChar((char) 12))))));
-		LispVal pastEnd = mvCall(LispNames.GE, i, end);
+		LispVal pastEnd = mvCall(LispNames.GE, i, limit);
 		LispVal skipWhitespace = piDo(mvCall(LispNames.OR, pastEnd, makeNot(atWhitespace)), advance);
-		// (if (< i end) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
-		LispVal signStep = makeIf(mvCall(LispNames.LT, i, end),
+		// (if (< i limit) (if (eql c #\+) advance (if (eql c #\-) (sign -1; advance))))
+		LispVal signStep = makeIf(mvCall(LispNames.LT, i, limit),
 				makeIf(mvCall(LispNames.EQL, charAt, new LispChar('+')), advance,
 						makeIf(mvCall(LispNames.EQL, charAt, new LispChar('-')),
 								makeProgn(List.of(piSetq(sign, new LispInteger(-1)), advance)), LispNil.INSTANCE)),
@@ -9930,7 +9931,7 @@ public final class LispMacroExpander {
 		LispVal emptyError = callOf(LispNames.PARSE_ERROR_INTERNAL,
 				formatMessagePieces("parse-integer: no integer in string ~s", List.of(str)));
 		LispVal strictTail = makeProgn(
-				List.of(skipWhitespace, makeIf(mvCall(LispNames.LT, i, end), junkError, LispNil.INSTANCE),
+				List.of(skipWhitespace, makeIf(mvCall(LispNames.LT, i, limit), junkError, LispNil.INSTANCE),
 						makeIf(saw, LispNil.INSTANCE, emptyError), result));
 		LispVal junkTail = makeIf(saw, result, mvCall(LispNames.VALUES, LispNil.INSTANCE, i));
 		LispVal body = makeProgn(List.of(skipWhitespace, signStep, makeLet(digit.name(), LispNil.INSTANCE, digitLoop),
@@ -9938,7 +9939,10 @@ public final class LispMacroExpander {
 		LispVal expanded = makeLet(saw.name(), LispNil.INSTANCE, body);
 		expanded = makeLet(acc.name(), new LispInteger(0), expanded);
 		expanded = makeLet(sign.name(), new LispInteger(1), expanded);
-		expanded = makeLet(i.name(), start, expanded);
+		// both in the string, by the check or as the defaults
+		expanded = listToCons(List.of(new LispSymbol(LispNames.LET),
+				listToCons(List.of(listToCons(List.of(i, start)), listToCons(List.of(limit, end)))),
+				positionsDeclared(i, limit), expanded));
 		if (bounded != null) {
 			expanded = makeProgn(
 					List.of(makeIf(bounded, checkBoundsOf(str, start, endRaw), LispNil.INSTANCE), expanded));
@@ -17546,6 +17550,8 @@ public final class LispMacroExpander {
 				listToCons(List.of(r2, checkedSequenceOf(seq2, LispNames.REPLACE))), listToCons(List.of(vs1, s1)),
 				listToCons(List.of(ve1, e1)), listToCons(List.of(vs2, s2)), listToCons(List.of(ve2, e2)),
 				listToCons(List.of(n, nInit))));
+		// What a site spells of them it has checked (expandReplace).
+		LispVal declared = positionsDeclared(vs1, ve1, vs2, ve2, n);
 		LispVal head = fmtCall(LispNames.SUBSEQ, r1, new LispInteger(0), vs1);
 		LispVal mid = fmtCall(LispNames.SUBSEQ, r2, vs2, fmtCall(LispNames.ADD, vs2, n));
 		LispVal tail = fmtCall(LispNames.SUBSEQ, r1, fmtCall(LispNames.ADD, vs1, n), fmtCall(LispNames.LENGTH, r1));
@@ -17577,7 +17583,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(cellStep, kStep)),
 						listToCons(List
 							.of(fmtCall(LispNames.OR, fmtCall(LispNames.GE, k, n), callOf(LispNames.NULL, cell)), r1)),
-						fmtCall(LispNames.RPLACA, cell,
+						positionsDeclared(k), fmtCall(LispNames.RPLACA, cell,
 								readElementAdvancing(dstSrcCell, src, fmtCall(LispNames.ADD, o, k)))))));
 		LispVal nonArray = makeIf(callOf(LispNames.LISTP, r1), listLoop, functional);
 		if (!arraysExist && arms != SeqOpArms.ARRAY_ONLY) {
@@ -17585,7 +17591,7 @@ public final class LispMacroExpander {
 			// element loop is unreachable; emitting it would just drag the array
 			// runtime into every class through the injected #'replace wrapper. (The
 			// array helper is not built at all on a backend that answers false here.)
-			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, nonArray));
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared, nonArray));
 		}
 		// One loop over either source: aref reads an array (a string included: aref
 		// reads a string's character on every backend), a cursor walks a list's cons
@@ -17600,7 +17606,7 @@ public final class LispMacroExpander {
 				fmtCall(LispNames.ROW_MAJOR_ASET, r1, fmtCall(LispNames.ADD, vs1, k), element));
 		LispVal copyLoop = makeLet(srcCell.name(),
 				makeIf(callOf(LispNames.LISTP, src), fmtCall(LispNames.NTHCDR, o, src), LispNil.INSTANCE),
-				listToCons(List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(k, n)), store)));
+				countedLoop(k, n, LispNil.INSTANCE, store));
 		if (arms == SeqOpArms.ARRAY_ONLY) {
 			// The shared array helper's element loop is fronted by the backend's bulk
 			// copy (%replace-bulk): true = the elements were copied in one engine-level
@@ -17608,7 +17614,7 @@ public final class LispMacroExpander {
 			// (SeqOpArms.ALL) are rare and keep the plain loop, and the wide helper
 			// delegates its array arm to this body.
 			copyLoop = makeIf(fmtCall(LispNames.REPLACE_BULK, r1, src, vs1, o, n), LispNil.INSTANCE, copyLoop);
-			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings,
+			return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared,
 					sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1)))));
 		}
 		// Where the array arm is a call, a string literal's copy goes through it too. The
@@ -17619,7 +17625,7 @@ public final class LispMacroExpander {
 						fmtCall(LispNames.REPLACE_ARRAY_RUNTIME, writableArray(r1), r2, vs1, ve1, vs2, ve2))
 				: makeIf(callOf(LispNames.ARRAYP_INTERNAL, r1),
 						sourceDetached(r1, r2, vs1, vs2, n, src, o, makeProgn(List.of(copyLoop, r1))), nonArray);
-		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, body));
+		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR), bindings, declared, body));
 	}
 
 	// (let* ((src (if (and (eq r1 r2) (< vs2 vs1)) (subseq r2 vs2 (+ vs2 n)) r2))
@@ -17639,7 +17645,8 @@ public final class LispMacroExpander {
 		LispVal srcInit = makeIf(overlaps, fmtCall(LispNames.SUBSEQ, r2, vs2, fmtCall(LispNames.ADD, vs2, n)), r2);
 		LispVal oInit = makeIf(fmtCall(LispNames.EQ_GENERAL, src, r2), vs2, new LispInteger(0));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(listToCons(List.of(src, srcInit)), listToCons(List.of(o, oInit)))), body));
+				listToCons(List.of(listToCons(List.of(src, srcInit)), listToCons(List.of(o, oInit)))),
+				positionsDeclared(o), body));
 	}
 
 	/**
@@ -24304,20 +24311,20 @@ public final class LispMacroExpander {
 		LispSymbol nVar = new LispSymbol("__ss_n");
 		LispSymbol outVar = new LispSymbol("__ss_out");
 		LispSymbol iVar = new LispSymbol("__ss_i");
+		LispSymbol fromVar = new LispSymbol("__ss_from");
 		// The resolved end, checked: 0 <= start <= end <= (length seq) before anything
 		// is allocated, or the interpreter's "SUBSEQ: invalid bounds" report
 		// (.kb/subseq-runtime.md, "Bounds check").
 		LispVal effectiveEnd = listToCons(
 				List.of(new LispSymbol(LispNames.SUBSEQ_END), startVar, endVar, callOf(LispNames.LENGTH, seqVar)));
-		LispVal length = listToCons(List.of(new LispSymbol(LispNames.SUB), lenVar, startVar));
+		LispVal length = listToCons(List.of(new LispSymbol(LispNames.SUB), lenVar, fromVar));
 		// %array-alike, not make-array: the output keeps the input's representation, so
 		// a subsequence of a packed integer vector stays packed at the same width.
 		LispVal makeOut = listToCons(List.of(new LispSymbol(LispNames.ARRAY_ALIKE), seqVar, nVar));
 		LispVal readSrc = listToCons(List.of(new LispSymbol(LispNames.AREF), seqVar,
-				listToCons(List.of(new LispSymbol(LispNames.ADD), startVar, iVar))));
+				listToCons(List.of(new LispSymbol(LispNames.ADD), fromVar, iVar))));
 		LispVal writeDst = listToCons(List.of(new LispSymbol(LispNames.ASET), outVar, iVar, readSrc));
-		LispVal fillLoop = listToCons(
-				List.of(new LispSymbol(LispNames.DOTIMES), listToCons(List.of(iVar, nVar, outVar)), writeDst));
+		LispVal fillLoop = countedLoop(iVar, nVar, outVar, writeDst);
 		// The element loop is fronted by the backend's bulk copy, as replace's is: the
 		// fresh %array-alike output has the source's representation, so a packed integer
 		// vector moves with one engine-level copy (wasm's array.copy) instead of an aref
@@ -24326,11 +24333,11 @@ public final class LispMacroExpander {
 		// vector, a backend with no bulk path) copied nothing, and the loop keeps owning
 		// the answer; the bounds were checked before either runs.
 		LispVal bulk = listToCons(
-				List.of(new LispSymbol(LispNames.REPLACE_BULK), outVar, seqVar, new LispInteger(0), startVar, nVar));
-		LispVal vectorBody = listToCons(List.of(
-				new LispSymbol(LispNames.LET_STAR), listToCons(List.of(listToCons(List.of(lenVar, effectiveEnd)),
+				List.of(new LispSymbol(LispNames.REPLACE_BULK), outVar, seqVar, new LispInteger(0), fromVar, nVar));
+		LispVal vectorBody = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+				listToCons(List.of(listToCons(List.of(lenVar, effectiveEnd)), listToCons(List.of(fromVar, startVar)),
 						listToCons(List.of(nVar, length)), listToCons(List.of(outVar, makeOut)))),
-				makeIf(bulk, outVar, fillLoop)));
+				positionsDeclared(fromVar, nVar), makeIf(bulk, outVar, fillLoop)));
 		List<LispVal> coreParts = new java.util.ArrayList<>();
 		coreParts.add(new LispSymbol(LispNames.SUBSEQ_CORE));
 		coreParts.add(seqVar);
@@ -24351,6 +24358,23 @@ public final class LispMacroExpander {
 		LispVal rank1Array = arrayTypeP(seqVar, ArrayElementTypes.KIND_VECTOR | ArrayElementTypes.KIND_NO_STRING);
 		LispVal arrayDispatch = makeIf(rank1Array, vectorBody, listDispatch);
 		return makeIf(callOf(LispNames.STRINGP, seqVar), coreCall, arrayDispatch);
+	}
+
+	// (declare (type (signed-byte 31) vars...)): places in a sequence, or lengths of one,
+	// that a check has passed (.kb/declarations-type-checks.md, "The run time's own
+	// Lisp").
+	private static LispVal positionsDeclared(LispSymbol... vars) {
+		List<LispVal> spec = new ArrayList<>(List.of(new LispSymbol("TYPE"),
+				listToCons(List.of(new LispSymbol("SIGNED-BYTE"), new LispInteger(31)))));
+		spec.addAll(List.of(vars));
+		return listToCons(List.of(new LispSymbol(LispNames.DECLARE), listToCons(spec)));
+	}
+
+	// (do ((var 0 (+ var 1))) ((>= var count) result) body) of a declared position.
+	private static LispVal countedLoop(LispSymbol var, LispVal count, LispVal result, LispVal body) {
+		LispVal step = listToCons(List.of(var, new LispInteger(0), callOf(LispNames.ADD, var, new LispInteger(1))));
+		return listToCons(List.of(new LispSymbol(LispNames.DO), listToCons(List.of(step)),
+				listToCons(List.of(callOf(LispNames.GE, var, count), result)), positionsDeclared(var), body));
 	}
 
 	/**
@@ -62264,6 +62288,7 @@ public final class LispMacroExpander {
 	 */
 	private static final String RUNTIME_COMPOUND_TYPEP_SOURCE = """
 			(defun %typep-compound-runtime (%tpc-v %tpc-s)
+			  (declare (optimize (speed 0)))
 			  (let* ((%tpc-h (car %tpc-s))
 			         (%tpc-a (cdr %tpc-s))
 			         (%tpc-x (car %tpc-a))
