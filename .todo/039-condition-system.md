@@ -11,12 +11,6 @@ and probes against SBCL 2.2.9. In the order of what a program meets:
   (2026-12-30, on every backend): `macroexpand-1` answers the expansion outside restart mode
   (`LispMacroExpander.expandForWalker`), so inside iterate's `iter` the handler finds no restart. A form
   `foldNativeExpansion` turns back, with the place as code, would keep it as `%handler-bind` keeps a handler.
-- **A compiled `eval` drops what `store-value` stores in a place that is no variable, and signals for ever** (JVM
-  and wasm; not the interpreter): `(eval '(check-type (car x) string))` and `ctypecase` under a handler that calls
-  `store-value`, in a program whose data spells no `(setf (car ...) ...)`. With one it works, and so does an evaluated
-  `(incf (car x))` without: the `setf` a `%eval-correctable-NAME` row builds is probably not among the stores
-  `EvalReferences` counts (not traced). ci-spec `eval-establishes-restarts`, compiled alone, hangs on it; in the
-  corpus another case spells the `setf`.
 - **`print-object` of a condition with `*print-escape*` nil writes the instance**, where `princ` writes the
   report: `condition-16`- to `condition-18-report.1`. The system method (`%pos-default`, or
   `LispMacroExpander.expandPrintObjectDefault` where there is no walk) has to ask `%condition-report-str` first.

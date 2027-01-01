@@ -45997,6 +45997,13 @@ standalone:
       (print (eval '(with-slots (x) em-wa (setf x 2) x)))
       (print (eval '(with-accessors ((a em-wa-x)) em-wa (setf a 3) a)))
       (print (eval '(macrolet ((m () 1)) (m))))
+      ;; The place of a store a symbol macro, a macro or the tail of a list holds.
+      (print (eval '(let ((v (make-array 3 :fill-pointer 2 :initial-element 0)))
+                      (symbol-macrolet ((f (fill-pointer v))) (setq f 1)) v)))
+      (print (eval '(let ((s (copy-seq "abcd")))
+                      (macrolet ((middle (s) `(subseq ,s 1 3))) (setf (middle s) "zz")) s)))
+      (print (eval '(let ((l (list 1 2 3))) (with-accessors ((a third)) l (incf a)) l)))
+      (print (eval `(let ((l (list 1 2 3))) ,(cdr '(:add setf (cddr l) 5)) l)))
       ;; The package an in-package makes current is the printer's: no other form here
       ;; spells the variable.
       (defpackage :em-lib (:use :cl) (:export #:out))
@@ -46019,8 +46026,43 @@ standalone:
       2
       3
       1
+      #(0)
+      "azzd"
+      (1 2 4)
+      (1 2 . 5)
       (EM-APP::OWN EM-LIB:OUT CAR MINE)
       (OWN OUT CAR COMMON-LISP-USER::MINE)
+  - name: eval-stores-in-the-place-a-restart-names
+    source: |
+      ;; Standalone: no other store in the data has to bring what these places need.
+      (defstruct es-pt a)
+      ;; A store that is lost signals again and again: the handler gives up.
+      (defun es-storing (value form)
+        (let ((failures 0))
+          (handler-case
+              (handler-bind ((error (lambda (c)
+                                      (declare (ignore c))
+                                      (when (> (incf failures) 3) (throw 'endless :endless))
+                                      (store-value value))))
+                (catch 'endless (eval form)))
+            (error (c) (princ-to-string c)))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (list (check-type (car x) string) x))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (list (ctypecase (nth 1 x) (symbol 1) (string 2)) x))))
+      (print (es-storing 'b '(let ((x (make-es-pt :a 1))) (list (ccase (es-pt-a x) (a 1) ((b c) 2)) (es-pt-a x)))))
+      (print (es-storing "s" '(let ((x (make-array nil :initial-element 0))) (list (check-type (aref x) string) (aref x)))))
+      (print (es-storing "s" '(let ((x (list 1))) (list (check-type (the t (cdr x)) string) x))))
+      (print (es-storing "s" '(let ((x (list 1 2))) (symbol-macrolet ((h (cadr x))) (list (check-type h string) x)))))
+      (print (es-storing 3 (list 'let '((x 0)) (list 'list (list 'check-type '(ldb (byte 4 4) x) '(eql 3)) 'x))))
+      (print (es-storing 5 '(let ((x (vector 1 2))) (list (assert (eql (aref x 1) 5) ((aref x 1))) x))))
+    stdout: |
+      (NIL ("s" 2))
+      (2 (1 "s"))
+      (2 B)
+      (NIL "s")
+      (NIL (1 . "s"))
+      (NIL (1 "s"))
+      (NIL 48)
+      (NIL #(1 5))
   - name: eval-reaches-every-standard-name-from-a-form-read-at-run-time
     source: |
       ;; Standalone: no gate can see what these forms name.
