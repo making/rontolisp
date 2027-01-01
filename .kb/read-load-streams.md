@@ -384,7 +384,9 @@ appears before '.' in list` and `More than one object follows '.' in list`, on a
   `defmacro` with a template in 0.17 s (wasm P1 CPU, 2027-01-02). The reader has one cursor,
   and a form may read or load itself: `_load` keeps where its text goes on in a local and sets
   source, cursor and record again in front of each form. Without that a form calling
-  `read-from-string` ended the load, silently. Pins: `WasmLispCompilerIntegrationTest.loadMultipleForms`,
+  `read-from-string` ended the load, silently. Its answer is told apart by `stringp`: `streamp` is true
+  of the `t` a whole file answers, and the load then waited on standard input. Pins:
+  `WasmLispCompilerIntegrationTest.loadMultipleForms`,
   `JvmLispCompilerTest.compileAndRunLoadMultipleForms`.
 - The interpreter's `load` reads a Common Lisp file FORM AT A TIME (`SourceLanguage.readForms`,
   [readtables.md](readtables.md)); `loadReadError` signals `end-of-file` / `reader-error` reporting
