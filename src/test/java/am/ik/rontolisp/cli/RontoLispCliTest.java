@@ -1727,17 +1727,73 @@ class RontoLispCliTest {
 	}
 
 	@Test
-	void aCommonLispProgramLoadsASchemeFile() throws Exception {
+	void aCommonLispProgramLoadsFilesOfTheOtherLanguages() throws Exception {
 		// The language is picked per FILE: the loaded .scm is Scheme, and its top-level
 		// procedure is an ordinary function the Common Lisp side calls by its
-		// case-sensitive name.
+		// case-sensitive name. The other languages have no *default-pathname-defaults*:
+		// their file functions find a relative path from the working directory, and
+		// Scheme's load from the loading file, whatever the Common Lisp side set.
+		Path files = Files.createDirectories(Path.of("target", "loaded-languages"));
+		Files.createDirectories(this.tempDir.resolve("sub"));
+		Files.writeString(this.tempDir.resolve("sub/o.txt"), "merged\n");
 		Files.writeString(this.tempDir.resolve("lib.scm"), "(define (twice x) (* 2 x))\n");
-		Path program = this.tempDir.resolve("main.lisp");
-		Files.writeString(program, "(load \"lib.scm\")\n(print (|twice| 21))\n");
-		assertThat(runCli("", program.toString()).trim()).isEqualTo("42");
-		Path compiled = this.tempDir.resolve("MixedLanguages.class");
-		runCli("", program.toString(), "-o", compiled.toString());
-		assertThat(Files.size(compiled)).isPositive();
+		Files.writeString(this.tempDir.resolve("loaded.scm"), """
+				(load "lib.scm")
+				(define path "%s/scm.txt")
+				(call-with-output-file path (lambda (port) (write (twice 2) port)))
+				(write (call-with-input-file path read))
+				(delete-file path)
+				(newline)
+				""".formatted(files));
+		Files.writeString(this.tempDir.resolve("loaded.clj"),
+				"""
+						(ns loaded (:require [clojure.java.io :as io]))
+						(def path "%s/clj.txt")
+						(spit path "a\\n")
+						(spit path "b\\n" :append true)
+						(prn (slurp path) (line-seq path))
+						(with-open [out (io/output-stream path)] (.write out 65))
+						(with-open [out (io/writer path :append true)] (.write out "c"))
+						(prn (with-open [in (io/input-stream path)] (.read in)) (with-open [in (io/reader path)] (.readLine in)))
+						(let [f (io/file path)]
+						  (prn (.length f) (pos? (.lastModified f)) (.delete f) (.createNewFile f) (.delete f)))
+						"""
+					.formatted(files));
+		Files.writeString(this.tempDir.resolve("Loaded.java"), """
+				import java.nio.file.Files;
+				import java.nio.file.Path;
+
+				public class Loaded {
+
+					public static void main(String[] args) throws Exception {
+						Path path = Path.of("%s/java.txt");
+						Files.writeString(path, "java");
+						System.out.println(Files.readString(path));
+						Files.delete(path);
+					}
+
+				}
+				""".formatted(files));
+		String program = """
+				(load "%1$s/lib.scm")
+				(print (|twice| 21))
+				(setq *default-pathname-defaults* #P"%1$s/sub/")
+				(load "%1$s/loaded.scm")
+				(load "%1$s/loaded.clj")
+				(load "%1$s/Loaded.java")
+				(print (with-open-file (s "o.txt") (read-line s)))
+				""".formatted(this.tempDir);
+		String out = """
+				42
+				4
+				"a\\nb\\n" ("a" "b")
+				65 "Ac"
+				2 true true true true
+				java
+				"merged"
+				""";
+		assertThat(runCli("", "-e", program)).isEqualTo(out);
+		assertThat(runOnTheJvm(program)).isEqualTo(out);
 	}
 
 	@Test

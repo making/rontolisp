@@ -426,9 +426,7 @@ Evidence: the JLS sections named and the JDK's answers to the batches; no other.
 
 **What a program that starts threads answers on wasm** was told apart by accident: a line of
 `Gatherers.mapConcurrent` in one case made java-spec's shared program one, and two other cases of it
-answered differently on both wasm backends (todo r40; the same before this round). The generators
-start no thread but `fuzz/futures.py`: a batch wrapped in `new Thread(..)` with a sleep in it, run
-on `w`, is the next thing to try.
+answered differently on both wasm backends (answered since: the eighth round).
 
 The same round's snippets of everyday generic code (`snippets/`, 24 files, 340 tests: references, curried
 functions, wildcard parameters, sealed types of a type argument) found as much as the generators did; the
@@ -448,3 +446,22 @@ rest of the README's sixth round, `show(id(o.map(x -> boom(x)).get()))`, is answ
   array; `ImmutableCollections$Map1` and `MapN` in a message.
 - Generators' own: a test that logs around `mapConcurrent` depends on time, one that groups by the hash code of an
   enum on identity.
+
+## The eighth round (2027-01-02, JDK 25.0.5.1): what a suspended thread reads and runs again
+
+`fuzz/suspending.py SEED TESTS OUT [nulls]` writes one `Main.java` that starts a thread, so that on wasm each
+function that may wait is one a thread is suspended in and resumed: random statements over locals, an
+instance's fields or static ones, volatile or not, whose expressions call methods that sleep and set every
+static they can reach; loops, `try`, resources whose `close` throws or sleeps, `synchronized`, `yield`,
+guards, initializers, an iterator and a stream's functions that sleep. `javac`, run, and compare what each leg
+prints with the JDK's. A seed in some ten ends javac itself with an exception (a `try` inside a `yield` inside
+an expression) and is left out.
+
+| Seeds | Tests | Legs | Answered otherwise, before -> after |
+|---|---|---|---|
+| 201 .. 203, 205 (202 with `nulls`) | 160 | the interpreter and Preview 1 (201 .. 203); the component, `size` and the JVM (205) | Preview 1: 4 of 40 of 201, 4 of 40 of 202 -> none of any |
+| 12 of its first versions, in which no `close`, initializer, iterator, guard or `yield` sleeps | 540 | Preview 1 (11 seeds), the interpreter (10), the component and `size` (3 each), `closed` and the JVM (2 each) | every backend: one test of a `volatile` field's store -> none; wasm: none after, not counted before |
+
+**What was wrong**, by cause: on wasm a variable read ahead of a call that waits was read after it, and an exit
+through a `close` that throws closed the resources again; on every backend the store into a `volatile` field
+read the variable holding its object after the value.

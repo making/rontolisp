@@ -190,7 +190,7 @@ final class ClojureReadEval {
 					applied(ctx, fn, args), ClojureDataReaders.UNBOUND);
 		}
 		else if (key != null && (kind == ClojureLowering.Kind.VARIABLE || kind == ClojureLowering.Kind.DECLARED)) {
-			LispSymbol cell = ClojureLowering.varSym(key);
+			LispSymbol cell = ctx.cellSym(key);
 			call = ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 					ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"),
 							ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), cell)),

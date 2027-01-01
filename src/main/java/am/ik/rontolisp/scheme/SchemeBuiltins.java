@@ -707,7 +707,7 @@ final class SchemeBuiltins {
 			;; is the unspecified object. The compile path inlines a literal load and
 			;; reads the file as Scheme (LoadInliner, the per-file language); the
 			;; interpreter's runtime load picks the language per file the same way.
-			("load" load effect ((f) (load f)))
+			("load" load effect ((f) (let ((*default-pathname-defaults* #P"")) (load f))))
 
 			;; --- (features): the feature identifiers cond-expand tests (SchemeFeatures),
 			;; a fresh list per call.

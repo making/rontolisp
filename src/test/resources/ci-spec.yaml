@@ -16592,6 +16592,54 @@ cases:
       (#P"e95-links/d/" #P"e95-links/de/" #P"e95-links/dl/" #P"e95-links/up/")
       ((3 5) (1 2) 2 1 3 1 1)
       (0 981173106123456000 1)
+  - name: file-operators-merge-default-pathname-defaults
+    # A file operator acts on its path merged with *default-pathname-defaults* (CLHS
+    # 19.2.3), once and however it is called: open and with-open-file with literal and
+    # computed options, load, rename-file (both names), file-write-date, delete-file,
+    # ensure-directories-exist (which answers the name it was given) and what uiop
+    # builds over them. A file stream's path was merged when it was opened, and an error
+    # of open carries the merged one. The same names stand in the working directory,
+    # where nothing may be touched.
+    source: |
+      (defvar *dpd-root* (truename ""))
+      (defvar *dpd-sub* (merge-pathnames "ci-dpd/" *dpd-root*))
+      (defun dpd-rel (p) (and p (enough-namestring p *dpd-root*)))
+      (defun dpd-write (path text)
+        (with-open-file (s path :direction :output :if-exists :supersede) (write-line text s) (dpd-rel s)))
+      (ensure-directories-exist *dpd-sub*)
+      (print (list (dpd-write "dpd.txt" "cwd") (dpd-write "dpd-cwd.txt" "cwd") (dpd-write "dpd.lisp" "(print :cwd)")))
+      (let ((*default-pathname-defaults* *dpd-sub*) (direction :input))
+        (print (list (dpd-write "dpd.txt" "sub") (dpd-write "dpd.lisp" "(print :sub)")))
+        (print (list (with-open-file (s "dpd.txt") (read-line s))
+                     (with-open-file (s "dpd.txt" :direction direction) (list (read-line s) (dpd-rel s)))
+                     (let ((s (funcall #'open "dpd.txt")))
+                       (close s)
+                       (list (dpd-rel s) (with-open-file (again s) (read-line again))))
+                     (dpd-rel (open "dpd.txt" :direction :probe))))
+        (print (list (open "dpd-cwd.txt" :if-does-not-exist nil)
+                     (with-open-file (s "dpd.txt" :direction :output :if-exists nil) s)
+                     (handler-case (open "dpd-cwd.txt") (file-error (e) (dpd-rel (file-error-pathname e))))))
+        (load "dpd.lisp")
+        (print (mapcar #'dpd-rel (multiple-value-list (rename-file "dpd.lisp" "dpd-new.lisp"))))
+        (print (list (integerp (file-write-date "dpd-new.lisp")) (delete-file "dpd-new.lisp") (probe-file "dpd-new.lisp")))
+        (print (multiple-value-list (ensure-directories-exist "made/x.txt"))))
+      (print (uiop:with-pathname-defaults (*dpd-sub*)
+               (list (uiop:read-file-line "dpd.txt") (and (uiop:delete-file-if-exists "dpd.txt") t)
+                     (uiop:delete-file-if-exists "dpd-cwd.txt"))))
+      (print (mapcar #'dpd-rel (append (directory "ci-dpd/*") (mapcar #'probe-file '("dpd.txt" "dpd-cwd.txt" "dpd.lisp" "made/")))))
+      (uiop:delete-directory-tree *dpd-sub* :validate t)
+      (mapc #'delete-file '("dpd.txt" "dpd-cwd.txt" "dpd.lisp"))
+    expected: |
+      ("dpd.txt" "dpd-cwd.txt" "dpd.lisp")
+      ("ci-dpd/dpd.txt" "ci-dpd/dpd.lisp")
+      ("sub" ("sub" "ci-dpd/dpd.txt") ("ci-dpd/dpd.txt" "sub") "ci-dpd/dpd.txt")
+      (NIL NIL "ci-dpd/dpd-cwd.txt")
+      :SUB
+      ("ci-dpd/dpd-new.lisp" "ci-dpd/dpd.lisp" "ci-dpd/dpd-new.lisp")
+      (T T NIL)
+      ("made/x.txt" T)
+      ("sub" T NIL)
+      ("ci-dpd/made/" "dpd.txt" "dpd-cwd.txt" "dpd.lisp" NIL)
   - name: runtime-absolute-path-open-probe-and-load
     source: |
       ;; An ABSOLUTE path BUILT AT RUN TIME opens, probes and loads the same on all
