@@ -1,8 +1,10 @@
 package am.ik.rontolisp.eval;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -68,11 +70,11 @@ final class ReadtableSyntax {
 	/**
 	 * Whether a readtable reads as the standard one, as the prelude's {@code %rt-plain-p}
 	 * judges it: the {@code :upcase} case, and every entry the standard syntax of its
-	 * character. Narrower than {@link #of} answering no view: an escape under another
-	 * character, and {@code #} without one of its sub-characters, are no view of the
-	 * source reader's and still not plain -- the prelude's readtable reader reads them
-	 * ({@code .kb/readtables.md}, "The run-time reader"). A disagreement with the prelude
-	 * costs nothing but the route: its own test decides once more.
+	 * character. Narrower than {@link #of} answering no view: {@code #} without one of
+	 * its sub-characters is no view of the source reader's and still not plain -- the
+	 * prelude's readtable reader reads it ({@code .kb/readtables.md}, "The run-time
+	 * reader"). A disagreement with the prelude costs nothing but the route: its own test
+	 * decides once more.
 	 * @param readtable the {@code *readtable*} value, or {@code null} when it has none
 	 * @param standardSubs how many sub-characters the standard {@code #} holds, asked
 	 * only for a readtable holding an entry for {@code #}
@@ -118,7 +120,7 @@ final class ReadtableSyntax {
 		if (!(rt.slot(1) instanceof LispHashTable chars)) {
 			return true;
 		}
-		java.util.Set<Integer> changed = new java.util.HashSet<>();
+		Set<Integer> changed = new HashSet<>();
 		for (LispHashTable.Entry entry : chars.entries()) {
 			if (!(entry.key() instanceof LispChar c)) {
 				return false;
@@ -192,15 +194,11 @@ final class ReadtableSyntax {
 			case ":WHITESPACE":
 				return isStandardWhitespace(c) ? null : new ReadSyntax.Whitespace();
 			case ":CONSTITUENT":
-			case ":SINGLE-ESCAPE":
-			case ":MULTIPLE-ESCAPE":
-				// An escape character's syntax under another character is not read
-				// (.kb/readtables.md); the character is a constituent there.
-				if (kind.name().equals(":SINGLE-ESCAPE") && c == '\\'
-						|| kind.name().equals(":MULTIPLE-ESCAPE") && c == '|') {
-					return null;
-				}
 				return isStandardConstituent(c) ? null : new ReadSyntax.Constituent();
+			case ":SINGLE-ESCAPE":
+				return c == '\\' ? null : new ReadSyntax.Escape(false);
+			case ":MULTIPLE-ESCAPE":
+				return c == '|' ? null : new ReadSyntax.Escape(true);
 			case ":MACRO":
 				return macroEntry(c, parts);
 			default:
@@ -214,8 +212,15 @@ final class ReadtableSyntax {
 		if (parts.get(3) instanceof LispHashTable subs) {
 			if (c != '#') {
 				// Any other dispatch character: its dispatching function reads the
-				// sub-character and calls what the table holds.
-				return new ReadSyntax.Call(function, nonTerminating);
+				// sub-character and calls what the table holds, but for #'s own ones.
+				Set<Integer> sharpSubs = new HashSet<>();
+				for (LispHashTable.Entry sub : subs.entries()) {
+					if (sub.key() instanceof LispChar subChar && sub.value() instanceof LispCons pair
+							&& pair.cdr() instanceof LispChar std && std.codePoint() == subChar.codePoint()) {
+						sharpSubs.add(subChar.codePoint());
+					}
+				}
+				return new ReadSyntax.Call(function, nonTerminating, sharpSubs);
 			}
 			Map<Integer, ReadSyntax.Sub> view = new HashMap<>();
 			boolean allStandard = true;
@@ -242,7 +247,7 @@ final class ReadtableSyntax {
 			return standard.codePoint() == c && isStandardMacro(c) ? null
 					: new ReadSyntax.Standard(standard.codePoint());
 		}
-		return new ReadSyntax.Call(function, nonTerminating);
+		return new ReadSyntax.Call(function, nonTerminating, Set.of());
 	}
 
 	private static boolean isNativeSub(int sub) {

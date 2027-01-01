@@ -8634,7 +8634,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						symbolAccess.reExports(), packageResolver.clUserIsPristine(),
 						otherSpellings && !functions.containsKey(LispNames.READ_HOME_INTERNAL),
 						functions.containsKey(LispNames.READ_GUARDED_INTERNAL),
-						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL), this.complexCapable);
+						functions.containsKey(LispNames.RD_EVALUATE_INTERNAL),
+						functions.containsKey(LispNames.RD_TEMPLATE), functions.containsKey(LispNames.RTR_READ),
+						this.complexCapable);
 				readExprBody = WasmReadRuntimeBuilder.buildReadExprBody(readCtx);
 				readListBody = WasmReadRuntimeBuilder.buildReadListBody(readCtx);
 				readStrBody = WasmReadRuntimeBuilder.buildReadStrBody();

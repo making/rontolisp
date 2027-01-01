@@ -11068,8 +11068,8 @@ public final class LispMacroExpander {
 	 * Rewrites a one-argument {@code load} on a compiled backend so a file it cannot open
 	 * signals a {@code file-error} carrying the designator as given (CLHS {@code load}),
 	 * the {@link #expandOpenFileErrorSignal} shape: the backend's {@code _load} answers
-	 * nil when the open fails and {@code t} otherwise, and the expansion tests that nil.
-	 * Returns null for the call {@code %load-source} makes over its own namestring
+	 * nil when the open fails and something true otherwise, and the expansion tests that
+	 * nil. Returns null for the call {@code %load-source} makes over its own namestring
 	 * parameter, which the backend compiles as the raw {@code _load} call; a program
 	 * without the prelude makes that call in place of {@code %load-source}.
 	 *

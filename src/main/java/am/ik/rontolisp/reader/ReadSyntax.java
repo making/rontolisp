@@ -3,6 +3,7 @@ package am.ik.rontolisp.reader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -38,7 +39,7 @@ public final class ReadSyntax {
 	}
 
 	/** What a character is, where the readtable differs from the standard syntax. */
-	public sealed interface Entry permits Whitespace, Constituent, Standard, Call, Sharp {
+	public sealed interface Entry permits Whitespace, Constituent, Escape, Standard, Call, Sharp {
 
 		/**
 		 * Whether the character continues a token it appears in: a constituent and a
@@ -71,6 +72,21 @@ public final class ReadSyntax {
 	}
 
 	/**
+	 * An escape character other than the standard one.
+	 *
+	 * @param multiple whether it is a multiple escape ({@code |}'s syntax), a single one
+	 * ({@code \\}'s) otherwise
+	 */
+	public record Escape(boolean multiple) implements Entry {
+
+		@Override
+		public boolean continuesToken() {
+			return true;
+		}
+
+	}
+
+	/**
 	 * A standard macro character's own function installed under this character
 	 * ({@code (set-syntax-from-char #\} #\))}): it reads as {@code as} does.
 	 *
@@ -91,8 +107,10 @@ public final class ReadSyntax {
 	 *
 	 * @param function the function (or function designator)
 	 * @param nonTerminating whether the character is non-terminating
+	 * @param sharpSubs the sub-characters, upper-cased, behind which a dispatch character
+	 * reads as {@code #} does: its table holds their own standard functions
 	 */
-	public record Call(LispVal function, boolean nonTerminating) implements Entry {
+	public record Call(LispVal function, boolean nonTerminating, Set<Integer> sharpSubs) implements Entry {
 
 		@Override
 		public boolean continuesToken() {
@@ -249,6 +267,16 @@ public final class ReadSyntax {
 			return this.ascii[c];
 		}
 		return this.others.isEmpty() ? null : this.others.get(c);
+	}
+
+	/**
+	 * Whether a character is whitespace.
+	 * @param c the code point
+	 * @return the readtable's answer where it gives the character another syntax
+	 */
+	public boolean isWhitespace(int c) {
+		Entry entry = entry(c);
+		return entry == null ? Character.isWhitespace(c) : entry instanceof Whitespace;
 	}
 
 	/**

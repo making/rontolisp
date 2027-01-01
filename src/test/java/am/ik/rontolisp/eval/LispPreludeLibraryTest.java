@@ -238,6 +238,20 @@ class LispPreludeLibraryTest {
 					.contains("%RT-PLAIN-P", "%RTR-READ", "%RTR-OBJECT", "%RTR-TOKEN");
 			}
 		}
+		// a template is expanded for a program that spells the start of one in a string,
+		// or that evaluates what it reads
+		for (String none : List.of("(print (read))", "(print (read-from-string \"a `quoted' word\"))",
+				"(print (list \"`(a)\" (eval '(+ 1 2))))", "(print (eval (read-from-string \"(+ 1 2)\")))",
+				mutator + "(print (read))")) {
+			assertThat(splicedNames(none)).as(none).doesNotContain("%RD-TEMPLATE", "%RTR-BACKQUOTE");
+		}
+		for (String template : List.of("(print (read-from-string \"`(a ,b)\"))", "(print (list \"`\" (read)))",
+				"(print (eval (read)))", "(print (eval (read-from-string (read-line))))",
+				"(print (load (read-line)))")) {
+			assertThat(splicedNames(template)).as(template).contains("%RD-TEMPLATE").doesNotContain("%RTR-BACKQUOTE");
+			assertThat(splicedNames(mutator + template)).as(mutator + template)
+				.contains("%RD-TEMPLATE", "%RTR-BACKQUOTE");
+		}
 		// the read a plain program has is the standard scan alone
 		assertThat(printed(LispPreludeLibrary.process(LispReader.readAllFromString("(print (read))"))))
 			.doesNotContain("%RT-PLAIN-P");
@@ -947,6 +961,7 @@ class LispPreludeLibraryTest {
 				(defun h (n) (fdefinition n))
 				(defun i (n) (fmakunbound (list 'setf n)))
 				(defun j (x) (read-from-string x t))
+				(defun p (x) (cons x (read-from-string "`(a ,b)")))
 				(defun k (p) (loop for s being the symbols of p collect s))
 				(defun l (x) (let ((*print-readably* t)) (print x)))
 				(defun m (x) (format x :fill-pointer t "~a" 1))

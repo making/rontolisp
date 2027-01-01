@@ -29,6 +29,10 @@ class PlaygroundReplTest {
 		assertThat(repl.eval("(princ \"a\") (+ 1 2) (floor 10 3)")).isEqualTo("a3\n1");
 		assertThat(repl.eval("(defun sq (x) (* x x))")).isEqualTo("SQ");
 		assertThat(repl.eval("(sq 7)")).isEqualTo("49");
+		// A form is read once the one before it ran.
+		String quoting = "(set-macro-character #\\! (lambda (s c) (declare (ignore c)) (list 'quote (read s t nil t))))";
+		assertThat(repl.eval(quoting + " !a")).isEqualTo("A");
+		assertThat(repl.run(quoting + " (print !b)")).isEqualTo("B\n");
 	}
 
 	@Test
