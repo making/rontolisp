@@ -1931,12 +1931,25 @@ public final class ClojureLowering {
 	final Set<String> dynamicVars = new HashSet<>();
 
 	/**
+	 * The {@link #dynamicVars} an earlier pass found, less the ones a {@code declare} of
+	 * this one proclaimed special since.
+	 */
+	final Set<String> seededDynamicVars = new HashSet<>();
+
+	/**
 	 * The vars a {@code with-redefs} replaces, by var key, as the pass before this one
 	 * learned them ({@link #redefMisses}): a {@code defn} of one keeps its function in
 	 * the value cell and every call goes through it, so a replaced root reaches the call
 	 * sites, like the oracle's var.
 	 */
 	final Set<String> redefinable = new HashSet<>();
+
+	/**
+	 * The functions a {@code defn} or a {@code defprotocol} defines, pre-scanned or
+	 * lowered, that are called directly, by var key: the ones whose root a store replaces
+	 * where the lowering {@link #repointsRoots} ({@link ClojureRoots#settable}).
+	 */
+	final Set<String> settableFunctions = new HashSet<>();
 
 	/**
 	 * The simple names every {@code with-redefs} of a lowered file names, at any depth
@@ -1956,13 +1969,25 @@ public final class ClojureLowering {
 
 	/**
 	 * Whether a var's calls go through its value cell so {@code with-redefs} can replace
-	 * it: a name a {@code with-redefs} names, or one the program marks {@code ^:redef}
-	 * (the oracle's own opt-out of direct linking).
+	 * it: the definition of one {@link #replaced} -- but where the lowering
+	 * {@link #repointsRoots}, whose stores reach the function cell itself.
 	 * @param key the var key
 	 * @param nameDatum the definition's name datum, metadata included
 	 * @return whether the var is redefinable
 	 */
 	boolean redefinable(String key, LispVal nameDatum) {
+		return !repointsRoots() && replaced(key, nameDatum);
+	}
+
+	/**
+	 * Whether the lowering knows at the definition that something may replace the var's
+	 * root: a name a {@code with-redefs} names, or one the program marks {@code ^:redef}
+	 * (the oracle's own opt-out of direct linking).
+	 * @param key the var key
+	 * @param nameDatum the definition's name datum, metadata included
+	 * @return whether it does
+	 */
+	boolean replaced(String key, LispVal nameDatum) {
 		return this.redefinable.contains(key) || this.redefNames.contains(key.substring(key.indexOf('/') + 1))
 				|| ClojureLowerUtil.nameHasFlag(nameDatum, ":redef");
 	}
@@ -2374,15 +2399,16 @@ public final class ClojureLowering {
 			ClojureLowering lowering = new ClojureLowering();
 			lowering.open = open;
 			lowering.carriesRuntimes = open && compiledTarget;
-			lowering.rootSetters = rootSetters;
+			lowering.late = runTimeTarget && open && !compiledTarget ? new ClojureLateBodies(lowering, inPlace) : null;
+			lowering.rootSetters = rootSetters && !lowering.repointsRoots();
 			// what runs later may bind any dynamic var through its var object
 			lowering.threadBinders = threadBinders || open;
 			lowering.redefinable.addAll(redefinable);
 			lowering.walkingProtocols.addAll(walking);
 			lowering.dynamicVars.addAll(dynamicSeed);
+			lowering.seededDynamicVars.addAll(dynamicSeed);
 			guards.forEach((protocol, tests) -> lowering.interfaceGuards.put(protocol, new LinkedHashSet<>(tests)));
 			lowering.reach = runTimeTarget && !open ? new ClojureRunTime.Reach(lowering.mappedCoreVars) : null;
-			lowering.late = runTimeTarget && open && !compiledTarget ? new ClojureLateBodies(lowering, inPlace) : null;
 			List<LispVal> forms = null;
 			try {
 				forms = lowering.lowerProgram(datums, reader, macroEvaluator, files, hostTarget, boundary, sourcePath);
@@ -2829,6 +2855,12 @@ public final class ClojureLowering {
 	ClojureRunTime.@Nullable Host decodingFor;
 
 	/**
+	 * How many times {@link #lowerAfterRun} took datums that may define a name
+	 * ({@link ClojureRunTime#lowered}), written under the lowering's lock.
+	 */
+	volatile int loweredAfterRun;
+
+	/**
 	 * Lowers datums after the code before them already ran -- a session's buffer, a call
 	 * lowered as the program runs: each declares its top-level names first, keeping what
 	 * the lowering already said of a name (a later datum may call what an earlier one
@@ -2843,6 +2875,9 @@ public final class ClojureLowering {
 	 */
 	private List<ClojureTopLevel> lowerAfterRun(List<LispVal> datums, @Nullable ClojureReader source, boolean history,
 			boolean everyDatumEchoes) {
+		if (!ClojureRoots.asks(datums)) {
+			this.loweredAfterRun++;
+		}
 		resolveProject(datums);
 		// A buffer's pre-scan must not clobber what earlier buffers already
 		// defined: its inits evaluate against the OLD binding (e.g. (def p
@@ -3303,10 +3338,12 @@ public final class ClojureLowering {
 	/**
 	 * Turns {@link #rootSetters} on for an {@code alter-var-root} of a computed var; a
 	 * value-cell var site this pass already lowered without its setter makes the program
-	 * lower again ({@link #rootSetterMiss}).
+	 * lower again ({@link #rootSetterMiss}). Not where the lowering
+	 * {@link #repointsRoots}: the run asks for the setter of the var it computed
+	 * ({@link ClojureRoots#settableForm}).
 	 */
 	void needRootSetters() {
-		if (!this.rootSetters) {
+		if (!this.rootSetters && !repointsRoots()) {
 			this.rootSetters = true;
 			this.rootSetterMiss |= this.unsetVarSites;
 		}
@@ -3420,6 +3457,9 @@ public final class ClojureLowering {
 					ClojureLowerUtil.isSymbolNamed(items.get(0), "defn-"));
 			if (key != null && (ClojureLowerUtil.nameIsDynamic(items.get(1)) || redefinable(key, items.get(1)))) {
 				this.globals.put(key, Kind.VARIABLE);
+			}
+			else if (key != null) {
+				this.settableFunctions.add(key);
 			}
 		}
 		else if (ClojureLowerUtil.isSymbolNamed(items.get(0), "defonce")) {
@@ -3660,15 +3700,29 @@ public final class ClojureLowering {
 	/**
 	 * Whether a redefinition re-points the function cells the calls lowered before it
 	 * name, so it reaches every caller, as the oracle's calls through the var do: an
-	 * incremental lowering (a session's buffer, a datum lowered as the program runs). On
-	 * the interpreter a call resolves the cell's function when it runs, so a call costs
-	 * what it did; a JVM class that lowers as it runs ({@link #carriesRuntimes}) calls
-	 * each function a redefinition may re-point through the cell its class keeps for it
-	 * ({@link #define}'s {@code notinline} declaration).
+	 * incremental lowering (a session's buffer, a datum lowered as the program runs) and
+	 * an open program the interpreter runs. On the interpreter a call resolves the cell's
+	 * function when it runs, so a call costs what it did; a JVM class that lowers as it
+	 * runs ({@link #carriesRuntimes}) calls each function a redefinition may re-point
+	 * through the cell its class keeps for it ({@link #define}'s {@code notinline}
+	 * declaration).
 	 * @return {@code true} where a redefinition re-points its callers
 	 */
 	boolean repointsRedefinitions() {
-		return this.incremental;
+		return this.incremental || this.late != null;
+	}
+
+	/**
+	 * Whether any other replacement of a var's root reaches the function cell its callers
+	 * name too ({@link ClojureRoots}), rather than a value cell a definition has to
+	 * choose ({@link #redefinable}): a lowering for the interpreter alone that
+	 * {@link #repointsRedefinitions} -- an open program it runs, what that lowers as it
+	 * runs, a session. A closed program is every target's, and a compiled class calls its
+	 * functions as linked.
+	 * @return {@code true} where a store of a root re-points its callers
+	 */
+	boolean repointsRoots() {
+		return this.late != null || this.incremental && !this.carriesRuntimes;
 	}
 
 	/**
@@ -3753,6 +3807,7 @@ public final class ClojureLowering {
 		String key = internName(name, isPrivate);
 		this.multimethods.remove(key);
 		this.freshVarMakers.remove(key);
+		this.settableFunctions.remove(key);
 		return key;
 	}
 
@@ -4364,7 +4419,8 @@ public final class ClojureLowering {
 				return this.directScopes.get(i).contains(name);
 			}
 		}
-		String key = resolveVar(name);
+		// a store of the root may leave a map there where none has to be known ahead
+		String key = repointsRoots() ? null : resolveVar(name);
 		return key != null && this.globalDirectFuns.contains(key);
 	}
 
@@ -5491,6 +5547,10 @@ public final class ClojureLowering {
 			// a run-time value standing in a form as itself: already its core form
 			return items.get(1);
 		}
+		if (items.get(0) == ClojureRoots.SETTABLE && items.size() == 2 && items.get(1) instanceof LispString key) {
+			// a var the running program is about to store the root of
+			return ClojureRoots.settableForm(this, key.value());
+		}
 		if (items.get(0) instanceof LispCons metaHead && ClojureInteropLowering.paramTags(metaHead) == null
 				&& ClojureLowerUtil.stripMeta(metaHead) instanceof LispSymbol bare) {
 			// reader metadata on a head symbol never changes what it names, like the
@@ -6364,12 +6424,13 @@ public final class ClojureLowering {
 		for (int i = 1; i < items.size(); i++) {
 			args.add(lower(items.get(i)));
 		}
-		if (this.open && isDeclaredOnly(name)) {
+		String either = eitherCell(name);
+		if (either != null) {
 			// a name an open lowering only declared so far may be defined by code
 			// not seen yet (a later buffer, a form lowered as the program runs):
 			// the call takes its function once one is defined, else its root,
 			// whose unbound root signals like the oracle's
-			return callableApply(ClojureVarLowering.sessionDeclaredRoot(symOf(name)),
+			return callableApply(ClojureVarLowering.rootInEither(this, either),
 					ClojureLowerUtil.cons(ClojureLowerUtil.sym("list"), args));
 		}
 		if (!isFunction(name)) {
@@ -7539,7 +7600,7 @@ public final class ClojureLowering {
 			// no local but a var (a def of it, a macro body's intern) reads the
 			// var below
 			if (isFunction(name)) {
-				return ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), symOf(name));
+				return functionValue(name);
 			}
 			if (isLocal(name) || resolveVar(name) == null) {
 				return s;
@@ -7625,14 +7686,22 @@ public final class ClojureLowering {
 		if (isMacro(name)) {
 			throw new LispReadException(name + " is a macro, not a function");
 		}
-		if (isFunction(name)) {
-			return ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), symOf(name));
+		String either = eitherCell(name);
+		if (either != null) {
+			return ClojureVarLowering.rootInEither(this, either);
 		}
-		if (this.open && isDeclaredOnly(name)) {
-			return ClojureVarLowering.sessionDeclaredRoot(symOf(name));
+		if (isFunction(name)) {
+			return functionValue(name);
 		}
 		noteDeclaredRootRead(name);
 		return symOf(name);
+	}
+
+	/** A function in a value position: a local one itself, a var's root. */
+	private LispVal functionValue(String name) {
+		LispSymbol cell = symOf(name);
+		return isLocal(name) ? ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), cell)
+				: ClojureRoots.rootOf(this, cell);
 	}
 
 	/**
@@ -8031,6 +8100,29 @@ public final class ClojureLowering {
 			}
 		}
 		return globalKind(name) == Kind.FUNCTION;
+	}
+
+	/**
+	 * The var a name resolves to where its root may stand in either of its cells as the
+	 * form runs ({@link #rootInEitherCell}), or null for any other name, a local's
+	 * included.
+	 */
+	@Nullable String eitherCell(String name) {
+		String key = !this.open || isLocal(name) ? null : resolveVar(name);
+		return key != null && rootInEitherCell(key) ? key : null;
+	}
+
+	/**
+	 * Whether an open lowering cannot tell a var's function cell from its value cell: a
+	 * var only {@code declare}d so far, which code not seen yet may define as either,
+	 * and, of what lowers after the program started, one its text defines as both -- the
+	 * program may not have reached the last definition.
+	 * @param key the var key
+	 */
+	boolean rootInEitherCell(String key) {
+		return this.globals.get(key) == Kind.DECLARED
+				|| this.incremental && repointsRoots() && this.defnCounts.containsKey(key)
+						&& this.valuedAbove.contains(key) && !this.dynamicVars.contains(key);
 	}
 
 	/**

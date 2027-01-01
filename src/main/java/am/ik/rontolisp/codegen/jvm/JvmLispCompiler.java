@@ -2947,9 +2947,10 @@ public final class JvmLispCompiler implements LispCompiler {
 		// program's _fenv stays empty.
 		boolean writesFunctionNamespace = programUsesEval(program) || usesLoad || this.dynamic || usesJavaBridge
 				|| usesObjc || usesFfi || programUsesSymbol(program, LispNames.FMAKUNBOUND)
-				|| LispMacroExpander.usesSymbolFunctionWrite(program) || !namespaceNestedDefuns.isEmpty()
-				|| !redefinedDefuns.isEmpty() || computedFunctionWrites || !celledDefuns.isEmpty()
-				|| forcedGroups.contains(GROUP_EVAL);
+				|| LispMacroExpander.usesSymbolFunctionWrite(program)
+				|| programUsesSymbol(program, LispNames.SET_SYMBOL_FUNCTION_INTERNAL)
+				|| !namespaceNestedDefuns.isEmpty() || !redefinedDefuns.isEmpty() || computedFunctionWrites
+				|| !celledDefuns.isEmpty() || forcedGroups.contains(GROUP_EVAL);
 		boolean usesEval = writesFunctionNamespace || boundpReadsMirror || takesSymbolReaderAsFunction(program);
 		// Of those writers, the ones that can bind a name no definition in the program
 		// has: a call of such a name reads _fenv instead of compiling to the

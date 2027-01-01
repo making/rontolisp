@@ -54,6 +54,8 @@ class UserMacroExpanderTest {
 		List<LispVal> program = LispReader.readAllFromString("""
 				(defpackage :p (:use :cl))
 				(defmacro m () 'in-a-macro-body)
+				(defmacro interning (name) (intern "ONLY-THE-EXPANDER" :p) (list 'quote (intern name :p)))
+				(print (interning "IN-AN-EXPANSION"))
 				(print 'p::in-p)
 				(%begin-system "s")
 				(print '(in-a-substitute p::of-a-substitute))
@@ -74,6 +76,8 @@ class UserMacroExpanderTest {
 			.contains("\"IN-P\"")
 			.contains("\"IN-A-COMPONENT\"")
 			.contains("\"OF-A-SUBSTITUTE\"")
+			.contains("\"IN-AN-EXPANSION\"")
+			.doesNotContain("ONLY-THE-EXPANDER")
 			.doesNotContain("IN-A-SUBSTITUTE")
 			.doesNotContain("BEHIND-THE-COMPONENT")
 			.doesNotContain("IMPLEMENTATION-NAME")

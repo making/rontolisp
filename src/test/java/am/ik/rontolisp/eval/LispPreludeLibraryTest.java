@@ -374,9 +374,10 @@ class LispPreludeLibraryTest {
 				(defstruct place room trace)
 				(defun f (trace room) (let ((untrace room)) (funcall trace untrace)))
 				(proclaim '(optimize (speed 3)))
-				""")).doesNotContain("%TRACE-LIST", "ROOM", "%PROCLAIM-CHECK");
-		assertThat(splicedNames("(defun f ()) (print (trace f))")).contains("%TRACE-LIST");
-		assertThat(splicedNames("(untrace)")).contains("%TRACE-LIST");
+				""")).doesNotContain("%TRACE-ON", "%TRACE-OFF-ALL", "ROOM", "%PROCLAIM-CHECK");
+		assertThat(splicedNames("(defun f ()) (print (trace f))")).contains("%TRACE-ON", "%TRACE-DEFINED")
+			.doesNotContain("%TRACE-OFF", "%TRACE-LIST", "%TRACE-REFUSE");
+		assertThat(splicedNames("(untrace)")).contains("%TRACE-OFF-ALL").doesNotContain("%TRACE-ON", "%TRACE-OFF");
 		assertThat(splicedNames("(print (room))")).contains("ROOM");
 		assertThat(splicedNames("(print (mapcar 'room '(nil)))")).contains("ROOM");
 		for (String checked : List.of("(proclaim '(optimize . 3))", "(defun f (x) (proclaim x))",

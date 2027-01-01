@@ -162,15 +162,18 @@ class ClojureControlLoweringTest {
 	}
 
 	@Test
-	void aSessionRefusesWithRedefsOfADefnAnEarlierInputCallsDirectly() {
+	void aSessionsWithRedefsStoresWhereAnEarlierInputsCallsRead() {
+		// the function cell a direct call names, so no definition has to be ^:redef;
+		// a multimethod's calls do not go through its var
 		ClojureSession session = new ClojureSession();
 		session.read("(defn f [] 1)");
-		assertThatThrownBy(() -> session.read("(with-redefs [f (fn [] 2)] (f))")).isInstanceOf(LispReadException.class)
-			.hasMessageContaining("an earlier input defined it as a function called directly; define it ^:redef");
-		// one marked ^:redef is redefinable from its first input
-		ClojureSession marked = new ClojureSession();
-		marked.read("(defn ^:redef f [] 1)");
-		assertThat(print(marked.read("(with-redefs [f (fn [] 2)] (f))").get(0).forms())).contains("(UNWIND-PROTECT");
+		assertThat(print(session.read("(with-redefs [f (fn [] 2)] (f))").get(0).forms())).contains("(UNWIND-PROTECT")
+			.contains("(RONTOLISP::%CLOJURE-STORE-ROOT '|c%f| ")
+			.contains("(|c%f|)");
+		session.read("(defmulti area :shape)");
+		assertThatThrownBy(() -> session.read("(with-redefs [area (fn [_] 0)] 1)"))
+			.isInstanceOf(LispReadException.class)
+			.hasMessageContaining("only a def or defn var can be redefined");
 	}
 
 }

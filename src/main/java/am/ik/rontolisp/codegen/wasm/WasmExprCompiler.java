@@ -2571,7 +2571,7 @@ final class WasmExprCompiler {
 				// (compiler/NestedDefunNamespace) installs the lambda there.
 				UncaughtReport.NestedDefun nested = UncaughtReport.nestedDefun(lowered);
 				WasmExprCompiler.compileExpr(nested != null && ctx.fenvForwarders.contains(nested.name())
-						? NestedDefunNamespace.install(nested) : lowered, ctx);
+						? NestedDefunNamespace.install(nested, ctx.functions) : lowered, ctx);
 			}
 			case LispNames.DEFSTRUCT ->
 				// Top-level defstructs are spliced into defuns before Pass 1; one
@@ -3057,11 +3057,18 @@ final class WasmExprCompiler {
 					WasmExprCompiler.compileExpr(LispMacroExpander.expandReduction(cons), ctx);
 				}
 			}
+			case LispNames.RANDOM_NATIVE_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compile(cons, ctx);
+			}
+			case LispNames.RANDOM_FROM_INTERNAL -> {
+				ctx.operator = LispNames.RANDOM;
+				WasmRandomCompiler.compileFrom(cons, ctx);
+			}
 			case LispNames.RANDOM -> {
-				if (cons.toList().size() == 3) {
-					// The optional random-state argument: normalized away (state
-					// evaluated for effect, backend entropy draws).
-					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons), ctx);
+				boolean states = ctx.functions.containsKey(LispNames.RANDOM_IN_INTERNAL);
+				if (cons.toList().size() == 3 || states && ctx.specialVars.contains(LispNames.RANDOM_STATE_VAR)) {
+					WasmExprCompiler.compileExpr(LispMacroExpander.expandRandomWithState(cons, states), ctx);
 				}
 				else {
 					WasmRandomCompiler.compile(cons, ctx);

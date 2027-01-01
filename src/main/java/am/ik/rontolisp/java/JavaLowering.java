@@ -337,10 +337,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * array holds ({@link #elementRead}), or {@code null}
 	 */
 	private record Place(JavaType type, LispVal read, Function<LispVal, LispVal> write, List<LispVal> bindings,
-			JavaType stored, @Nullable Object constant, @Nullable JavaType element) {
+			JavaType stored, @Nullable Object constant, @Nullable JavaType element, @Nullable JavaType declared) {
 
 		Place(JavaType type, LispVal read, Function<LispVal, LispVal> write, List<LispVal> bindings) {
-			this(type, read, write, bindings, type, null, null);
+			this(type, read, write, bindings, type, null, null, null);
 		}
 
 		/**
@@ -892,6 +892,11 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean monitors;
 
 		/**
+		 * Whether a buffer may have put a value of another class behind a type argument.
+		 */
+		boolean pollutes;
+
+		/**
 		 * The regions of the tz database an earlier buffer held, and whether one held
 		 * them all: a zone it made lives on in a variable, and what a later buffer does
 		 * with it has to be lowered for a region.
@@ -1160,6 +1165,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					}
 				}
 				classes.monitors |= session.monitors;
+				classes.pollutes |= session.pollutes;
 				classes.regions.addAll(session.regions);
 				classes.everyRegion |= session.everyRegion;
 			}
@@ -1250,6 +1256,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						classes.lambdaTargets.forEach(target -> session.lambdas.add(target.name));
 						classes.arrayRecords.forEach(array -> session.arrays.add(JavaSession.spell(array)));
 						session.monitors = classes.monitors;
+						session.pollutes = classes.pollutes;
 						session.regions.addAll(classes.regions);
 						session.everyRegion = classes.everyRegion;
 					}
@@ -1303,6 +1310,34 @@ final class JavaLowering implements JavaEmitter.Context {
 	private boolean directlyReached() {
 		return this.unit.source().program()
 				|| this.reaching != null && this.classes.directlyReached.contains(this.reaching);
+	}
+
+	/**
+	 * Notes that the program's own source converts a value no check of a program that
+	 * runs covers ({@link JavaClasses#pollutes}): the program is lowered again. What a
+	 * program in Lisp hands the file it loads is trusted whatever the file does.
+	 * @param converted the expression of the value
+	 */
+	private void pollutes(@Nullable Expression converted) {
+		if (this.classes.pollutes || this.loaded || !this.unit.source().program()
+				|| (converted instanceof NewArray made && made.initializer() == null)
+				|| (converted instanceof New made && made.arguments().isEmpty() && made.body() == null)) {
+			// an object nothing was put in holds no value of another class
+			return;
+		}
+		this.classes.pollutes = true;
+		this.classes.changed();
+	}
+
+	/**
+	 * Notes an array of a generic type the program's own source hands on as an array of
+	 * another: what is stored through that one is any value, and no compiler warns of the
+	 * store ({@link #pollutes(Expression)}).
+	 */
+	private void pollutes(JavaType from, JavaType to) {
+		if (from instanceof ArrayType && to instanceof ArrayType && !to.equals(from) && !reifiable(from)) {
+			pollutes(null);
+		}
 	}
 
 	/** An unchecked warning, said where the caret goes. */
@@ -5365,6 +5400,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.generated.contains(CAST_REFUSED)) {
 			forms.add(Objects.requireNonNull(this.castRefusal));
 		}
+		forms.addAll(this.valueTests.values());
 		if (this.generated.contains(LISP_ERROR)) {
 			// the exception the table names, made as the program's object; nil for one
 			// no catch takes
@@ -6542,6 +6578,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (checked && !method.isPrivate) {
 					throwsWithin(method, candidate, owner, pos);
 				}
+				if (uncheckedConversion(method.returnType, this.types.memberType(candidate.returnType,
+						this.types.asSuper(owner.self(), candidate.owner), candidate.owner))) {
+					pollutes(null);
+				}
 			}
 		}
 	}
@@ -6966,9 +7006,8 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (found != null) {
 					return conversion(new Typed(value.form(), found), to, boxing, narrowing);
 				}
-				return boxing
-						? unbox(new Typed(value.form(), JavaIntrinsics.boxed((Primitive) to, this.classes))).form()
-						: null;
+				ClassType box = JavaIntrinsics.boxed((Primitive) to, this.classes);
+				return boxing ? unbox(new Typed(testedAs(value.form(), box), box)).form() : null;
 			}
 			Typed unboxed = unbox(value);
 			if (!boxing || unboxed == value) {
@@ -6976,7 +7015,126 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			return conversion(unboxed, to, false, false);
 		}
-		return isSubtype(from, to) ? widened(value.form(), from, to) : null;
+		return isSubtype(from, to) ? widened(testedAs(value.form(), to), from, to) : null;
+	}
+
+	// ---- what a type argument says of a value
+
+	/**
+	 * A value whose type is what a type argument says, before anything tests it: its
+	 * form, and the type its member is declared of, erased.
+	 */
+	private record Untested(LispVal form, JavaType erasure) {
+	}
+
+	/**
+	 * The values the program's own source reads through a type argument, where one may be
+	 * of another class ({@link JavaClasses#pollutes}), by the form that tests each as the
+	 * type it has there: what a call on it, an operator and an unboxing take. Where the
+	 * context has a type of its own the value is tested as that one alone
+	 * ({@link #testedAs}), and where it asks nothing of the value, not at all
+	 * ({@link #untested(Typed)}): the places a JDK throws at (measured; JLS 5.2).
+	 */
+	private final Map<LispVal, Untested> untested = new IdentityHashMap<>();
+
+	/** The functions testing a value as a type, by their names. */
+	private final Map<String, LispVal> valueTests = new LinkedHashMap<>();
+
+	/**
+	 * A value read from a member, tested where a type argument says more of it than the
+	 * member's declaration does.
+	 * @param declared the type the member is declared of
+	 */
+	private Typed tested(Typed value, @Nullable JavaType declared) {
+		if (!this.classes.pollutes || declared == null || !value.type().isReference()
+				|| !this.unit.source().program()) {
+			return value;
+		}
+		JavaType erasure = this.types.erased(declared);
+		if (!isOpen(value.type()) && erasure.equals(this.types.erased(value.type()))) {
+			return value;
+		}
+		LispVal form = tested(value.form(), erasure, value.type());
+		this.untested.put(form, new Untested(value.form(), erasure));
+		return new Typed(form, value.type(), value.constant());
+	}
+
+	/**
+	 * A value known to be of one type tested as another: a call of a function of the
+	 * program, one for each class tested for. An array is tested by its vector alone, so
+	 * one array is not told from another of references; a type an inference has not found
+	 * is not tested.
+	 */
+	private LispVal tested(LispVal form, JavaType erasure, JavaType wanted) {
+		if (!wanted.isReference() || isOpen(wanted)) {
+			return form;
+		}
+		JavaType to = this.types.erased(this.types.upward(wanted));
+		if (isSubtype(erasure, to) || erasure instanceof ArrayType || to instanceof ClassType type && !tells(type)) {
+			return form;
+		}
+		LispSymbol function = JavaNames
+			.valueTest(to instanceof ClassType type ? type.declaration().lispName() : descriptor(to));
+		if (!this.valueTests.containsKey(function.name())) {
+			LispSymbol value = new LispSymbol("%v");
+			LispVal test;
+			if (to instanceof ArrayType array) {
+				LispVal element = elementSpecifier(array.element());
+				test = call("typep", value,
+						quote(list(cl("simple-array"), element == null ? T : element, list(cl("*")))));
+			}
+			else {
+				test = instanceTest(value, this.objectType, to, 0, "a cast");
+			}
+			this.valueTests.put(function.name(), list(cl("defun"), function, list(value),
+					call("if", call("or", call("null", value), test), value, castRefused(value, to))));
+		}
+		return list(function, form);
+	}
+
+	/** Whether the program that runs can tell the instances of a class. */
+	private boolean tells(ClassType type) {
+		JavaClass declaration = type.declaration();
+		return declaration.absent == null && !this.classes.isStandIn(declaration)
+				&& (!declaration.intrinsic || JavaIntrinsics.predicate(declaration) != null);
+	}
+
+	/** A value as a context of another type tests it. */
+	private LispVal testedAs(LispVal form, JavaType wanted) {
+		Untested value = this.untested.get(form);
+		return value == null || isOpen(wanted) ? form : tested(value.form(), value.erasure(), wanted);
+	}
+
+	/** A value where nothing is asked of its class. */
+	private Typed untested(Typed value) {
+		Untested read = this.untested.get(value.form());
+		return read == null ? value : new Typed(read.form(), value.type(), value.constant());
+	}
+
+	/**
+	 * The operand of an {@code instanceof}: of no more than its member declares where its
+	 * own type would answer.
+	 */
+	private Typed asked(Typed operand, JavaType to) {
+		Untested read = this.untested.get(operand.form());
+		return read == null ? operand
+				: new Typed(read.form(), isSubtype(operand.type(), to) ? read.erasure() : operand.type());
+	}
+
+	/**
+	 * An argument as the method sees it: of the type its parameter's test leaves it, and
+	 * where the parameter takes any object, of its member's erasure alone.
+	 */
+	private Typed taken(Typed argument, JavaType parameter) {
+		Untested read = this.untested.get(argument.form());
+		if (read == null || !parameter.isReference() || isOpen(parameter)) {
+			return argument;
+		}
+		LispVal form = tested(read.form(), read.erasure(), parameter);
+		return new Typed(form,
+				form == read.form() ? read.erasure()
+						: isSubtype(argument.type(), parameter) && !argument.type().equals(parameter) ? parameter
+								: argument.type());
 	}
 
 	/**
@@ -7012,13 +7170,26 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
+	 * {@link #assign(Typed, JavaType, int)} where the unchecked conversion of a raw type
+	 * is a compiler's warning and none here.
+	 */
+	private LispVal converted(Typed value, JavaType to, int pos) {
+		if (uncheckedConversion(value.type(), to)) {
+			pollutes(null);
+		}
+		return assign(value, to, pos);
+	}
+
+	/**
 	 * {@link #assign(Typed, JavaType, int)} of an expression a compiler warns of where
 	 * its value converts only by the unchecked conversion of a raw type.
 	 * @param since how many warnings there were before the expression was lowered
 	 */
 	private LispVal assign(Typed value, JavaType to, int pos, Expression written, int since) {
 		LispVal form = assign(value, to, pos);
+		pollutes(value.type(), to);
 		if (uncheckedConversion(value.type(), to)) {
+			pollutes(written);
 			unchecked(caret(written), since, "unchecked conversion",
 					List.of("required: " + to, "found:    " + value.type()), List.of(to, value.type()));
 		}
@@ -7106,6 +7277,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				|| method.parameters.stream().allMatch(parameter -> this.types.erased(parameter).equals(parameter))) {
 			return;
 		}
+		pollutes(null);
 		unchecked(caret, "unchecked call to " + JavaWarnings.signature(method) + " as a member of the raw type " + seen,
 				List.of(), JavaWarnings.mentioned(method));
 	}
@@ -7310,9 +7482,14 @@ final class JavaLowering implements JavaEmitter.Context {
 						// answer (JLS 14.30.2)
 						Local answer = new Local(temporary(), type, component);
 						this.patternVariables.add(answer);
-						tests.add(progn(
-								List.of(call("setq", answer.symbol(), list(JavaNames.function(accessor), value)), T)));
+						LispVal answered = tested(new Typed(list(JavaNames.function(accessor), value), type),
+								component.type)
+							.form();
+						tests.add(progn(List.of(call("setq", answer.symbol(), answered), T)));
 						read = answer.symbol();
+					}
+					else {
+						read = tested(new Typed(read, type), component.type).form();
 					}
 					pattern(written.components().get(i), read, type, false, tests, stores, bindings);
 				}
@@ -7339,6 +7516,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!operand.type().isReference()) {
 			throw error(test.pos(), "unexpected type; required: reference, found: " + operand.type());
 		}
+		operand = test.pattern() instanceof JavaSyntax.TypePattern typed ? asked(operand, type(typed.type()))
+				: untested(operand);
 		LispSymbol held = isSimple(operand.form()) ? null : temporary();
 		List<LispVal> tests = new ArrayList<>();
 		List<LispVal> stores = new ArrayList<>();
@@ -10950,7 +11129,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				Object constant = field.isStatic ? null : constantVariable(field);
 				yield constant != null ? typedConstant(constant)
-						: fieldRead(field, found.object(), pos, found.through().self());
+						: tested(fieldRead(field, found.object(), pos, found.through().self()), field.type);
 			}
 		};
 	}
@@ -11047,8 +11226,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				case Select select:
 					return select(select);
-				case Call call:
-					return walking(call, invocation(call, expected, discard));
+				case Call call: {
+					Typed answer = walking(call, invocation(call, expected, discard));
+					return discard ? untested(answer) : answer;
+				}
 				case ConstructorCall call:
 					throw error(call.pos(),
 							"explicit constructor invocation may only appear within a constructor body");
@@ -12563,7 +12744,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			return fieldRead(field, null, select.pos(), null);
 		}
 		Place place = place(select, false, false);
-		return new Typed(bound(place.bindings(), place.read()), place.type(), place.constant());
+		return tested(new Typed(bound(place.bindings(), place.read()), place.type(), place.constant()),
+				place.declared());
 	}
 
 	/**
@@ -12673,6 +12855,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				ClassType seen = field.isStatic ? null : this.types.asSuper(type, field.owner);
 				if (assigning && seen != null && JavaTypes.isRaw(seen)
 						&& !this.types.erased(field.type).equals(field.type)) {
+					pollutes(null);
 					unchecked(caret(select),
 							"unchecked assignment to variable " + field.name + " as member of raw type " + seen,
 							List.of(), List.of());
@@ -12687,7 +12870,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					// constant expression (JLS 15.29)
 					bindings.add(list(temporary(), object.form()));
 					return new Place(place.type(), place.read(), place.write(), bindings, place.stored(), null,
-							place.element());
+							place.element(), null);
 				}
 				Object constant = stable || assigning ? null : constantVariable(field);
 				if (constant != null) {
@@ -12717,7 +12900,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				return new Place(type.element(), elementRead(type.element(), element), value -> {
 					this.comparisons.stores();
 					return call("setf", element, elementStored(type.element(), value));
-				}, bindings, type.element(), null, type.element());
+				}, bindings, type.element(), null, type.element(), null);
 			}
 			default:
 				throw error(expression.pos(), "unexpected type; required: variable, found: value");
@@ -12778,7 +12961,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		};
 		JavaType stored = field.isStatic || field.form != null ? read.type()
 				: this.types.memberType(field.type, site, field.owner);
-		return new Place(read.type(), read.form(), write, bindings, stored, read.constant(), null);
+		return new Place(read.type(), read.form(), write, bindings, stored, read.constant(), null, field.type);
 	}
 
 	private static LispVal bound(List<LispVal> bindings, LispVal body) {
@@ -12799,9 +12982,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		finally {
 			this.compoundValues -= simple ? 0 : 1;
 		}
-		Typed read = new Typed(place.read(), place.type());
+		Typed read = tested(new Typed(place.read(), place.type()), place.declared());
+		if (isString(read) && this.untested.containsKey(read.form())) {
+			// what is joined is the text of the value the field holds (measured)
+			read = new Typed(stringOf(new Typed(place.read(), this.objectType), assignment.pos()), this.stringType);
+		}
 		LispVal stored;
 		if (assignment.operator().equals("=")) {
+			if (place.declared() != null) {
+				// of the class the field is declared of, whatever a type argument says
+				value = new Typed(testedAs(value.form(), this.types.erased(place.declared())), value.type(),
+						value.constant());
+			}
 			stored = assign(value, place.stored(), assignment.pos(), assignment.value(), since);
 		}
 		else {
@@ -12831,7 +13023,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (!unbox(new Typed(place.read(), place.type())).type().isNumeric()) {
 				throw error(unary.pos(), "bad operand type " + place.type() + " for unary operator '" + operator + "'");
 			}
-			Typed read = new Typed(place.read(), place.type());
+			Typed read = tested(new Typed(place.read(), place.type()), place.declared());
 			// narrowed to the variable's type, then boxed (JLS 15.14.2): a Character's
 			// too
 			JavaType held = JavaIntrinsics.unboxed(place.type());
@@ -13173,6 +13365,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean rightBox = JavaIntrinsics.unboxed(right.type()) != null;
 		LispVal test;
 		if (left.type().isReference() && right.type().isReference()) {
+			left = untested(left);
+			right = untested(right);
 			if (isString(left) && isString(right) && !this.classes.identicalStrings) {
 				// two constants of one text are one object: every constant of such a
 				// program is a global, and the program is lowered again
@@ -13260,8 +13454,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType held = conditionalType(a, b, target, conditional.pos());
 		boolean open = held.isPrimitive() && (this.openAnswers.contains(a) || this.openAnswers.contains(b));
 		JavaType type = open && target != null && target.isReference() ? boxesAbove(List.of(a, b)) : held;
-		LispVal whenTrue = assign(a, type, conditional.whenTrue().pos());
-		LispVal whenFalse = assign(b, type, conditional.whenFalse().pos());
+		LispVal whenTrue = converted(chosen(a, b, target), type, conditional.whenTrue().pos());
+		LispVal whenFalse = converted(chosen(b, a, target), type, conditional.whenFalse().pos());
 		if (test.constant() instanceof Boolean truth && a.constant() != null && b.constant() != null) {
 			Typed chosen = truth ? a : b;
 			Object constant = Objects.requireNonNull(chosen.constant());
@@ -13293,6 +13487,17 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		return value;
+	}
+
+	/**
+	 * An operand of a conditional, tested as the type wanted of the conditional: each is
+	 * converted to it on its own, but where both are numbers or truth values (JLS 15.25).
+	 */
+	private Typed chosen(Typed operand, Typed other, @Nullable JavaType target) {
+		return target == null || !target.isReference()
+				|| (JavaIntrinsics.unboxed(operand.type()) != null
+						&& (other.type().isPrimitive() || JavaIntrinsics.unboxed(other.type()) != null)) ? operand
+								: new Typed(testedAs(operand.form(), target), operand.type(), operand.constant());
 	}
 
 	/**
@@ -13468,7 +13673,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (type.equals(own) || (open && expected != null && expected.isReference())) {
 			return taken;
 		}
-		LispVal form = assign(taken, type, written.pos());
+		LispVal form = converted(taken, type, written.pos());
 		if (open) {
 			this.choices.put(form, List.of(taken, other));
 		}
@@ -13608,7 +13813,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			return new Typed(value.form(), to);
 		}
 		LispVal failure = castRefused(checked, to);
-		return new Typed(JavaForms.let(checked, value.form(),
+		return new Typed(JavaForms.let(checked, untested(value).form(),
 				List.of(call("if", call("or", call("null", checked), test), checked, failure))), to);
 	}
 
@@ -14066,13 +14271,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		Typed value = expression(operand, needsTarget(operand) ? to : null);
 		this.castOperand = operandCall;
 		this.castType = operandType;
+		pollutes(value.type(), to);
 		if (cast.also().isEmpty() && uncheckedCast(value.type(), to)) {
+			pollutes(operand);
 			unchecked(caret(operand), "unchecked cast", List.of("required: " + to, "found:    " + value.type()),
 					List.of(to, value.type()));
 		}
 		// a value of the type written, whatever answered it
 		this.openAnswers.remove(value);
-		return castTo(to, value, cast.pos());
+		Typed converted = castTo(to, value, cast.pos());
+		this.untested.remove(converted.form());
+		return converted;
 	}
 
 	/** The first lambda or method reference of an expression that waits for its type. */
@@ -14202,6 +14411,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			throw error(test.pos(), "unexpected type; required: reference, found: " + operand.type());
 		}
 		JavaType to = type(Objects.requireNonNull(test.type()));
+		operand = asked(operand, to);
 		if (operand.type() != JavaType.Null.NULL && isSubtype(operand.type(), to)) {
 			return new Typed(call("not", call("null", operand.form())), Primitive.BOOLEAN);
 		}
@@ -14464,12 +14674,33 @@ final class JavaLowering implements JavaEmitter.Context {
 				inference.lowerBound(wanted, shared);
 			}
 		}
+		List<LispVal> forms = taken(function, parameters);
+		forms.add(body);
 		return new Typed(
 				lambdaValue(target,
 						madeFor(target,
-								form(cl("lambda"),
-										prepend(list(parameters), declaring(boundParameters, List.of(body)))))),
+								form(cl("lambda"), prepend(list(parameters), declaring(boundParameters, forms))))),
 				Objects.requireNonNull(expected));
+	}
+
+	/**
+	 * The tests of what a function is called with, where a type argument says more of a
+	 * parameter than the interface's method does: a JDK makes them at the function's
+	 * entry, whatever its body does with the parameter (measured).
+	 */
+	private List<LispVal> taken(Descriptor function, List<LispVal> parameters) {
+		List<LispVal> tests = new ArrayList<>();
+		for (int i = 0; i < parameters.size(); i++) {
+			LispVal parameter = parameters.get(i);
+			LispVal test = tested(new Typed(parameter, this.types.ground(function.parameters().get(i))),
+					function.method().parameters.get(i))
+				.form();
+			if (test != parameter) {
+				tests.add(test);
+			}
+			this.untested.remove(test);
+		}
+		return tests;
 	}
 
 	/**
@@ -14534,6 +14765,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	private LispVal returned(Typed value, JavaType wanted, int pos) {
 		if (!this.lambdaBody) {
 			return assign(value, wanted, pos);
+		}
+		if (uncheckedConversion(value.type(), wanted)) {
+			pollutes(null);
 		}
 		LispVal form = conversion(value, wanted, true, true);
 		if (form == null) {
@@ -14696,25 +14930,32 @@ final class JavaLowering implements JavaEmitter.Context {
 		boolean discard = wanted == Primitive.VOID;
 		LispVal body;
 		if (discard) {
-			body = value.form();
+			body = untested(value).form();
 		}
 		else if (value.type() == Primitive.VOID) {
 			throw error(pos, "incompatible types: bad return type in method reference");
 		}
 		else if (inference != null && inferring) {
-			Typed boxed = boxedValue(value);
+			Typed boxed = boxedValue(untested(value));
 			inference.lowerBound(wanted, boxed.type());
 			body = boxed.form();
 		}
 		else {
-			body = conversion(value, wanted, true, false);
+			if (uncheckedConversion(value.type(), wanted)) {
+				pollutes(null);
+			}
+			// what the method answers is tested as no type argument says (measured)
+			body = conversion(wanted.isReference() ? untested(value) : value, wanted, true, false);
 			if (body == null) {
 				throw error(pos, "incompatible types: bad return type in method reference: " + value.type()
 						+ " cannot be converted to " + wanted);
 			}
 		}
+		List<LispVal> forms = taken(function, parameters);
+		forms.add(body);
 		return new Typed(
-				bound(bindings, lambdaValue(target, madeFor(target, list(cl("lambda"), list(parameters), body)))),
+				bound(bindings,
+						lambdaValue(target, madeFor(target, form(cl("lambda"), prepend(list(parameters), forms))))),
 				Objects.requireNonNull(expected));
 	}
 
@@ -16099,7 +16340,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			if (typed.get(i) == null && !late.contains(i)) {
 				// lowered as the parameter takes it
-				converted.add(new Typed(argument.form(), parameter));
+				converted.add(new Typed(testedAs(argument.form(), parameter), parameter));
 				unboxed.add(converted.get(i));
 			}
 			else {
@@ -16108,16 +16349,22 @@ final class JavaLowering implements JavaEmitter.Context {
 				int last = chosen.parameters.size() - 1;
 				JavaType declared = spread && i >= last ? ((ArrayType) chosen.parameters.get(last)).element()
 						: chosen.parameters.get(i);
+				if (chosen.declaration != null && !isPartial(chosen.owner)) {
+					pollutes(argument.type(), parameter);
+				}
 				if (!chosen.raw && uncheckedConversion(argument.type(),
 						JavaTypes.substitute(parameterAt(chosen, i, site, spread), bounded))) {
 					// a compiler names the parameter as the method declares it
+					pollutes(arguments.get(i));
 					unchecked(caret(arguments.get(i)), "unchecked conversion",
 							List.of("required: " + declared, "found:    " + argument.type()),
 							List.of(declared, argument.type()));
 				}
-				Typed own = new Typed(argument.form(), this.types.ground(argument.type()), argument.constant());
-				converted.add(new Typed(chosen.raw ? argument.form()
-						: widened(assign(argument, parameter, arguments.get(i).pos()), argument.type(), declared),
+				Typed own = taken(new Typed(argument.form(), this.types.ground(argument.type()), argument.constant()),
+						parameter);
+				converted.add(new Typed(
+						chosen.raw ? testedAs(argument.form(), parameter) : widened(
+								assign(argument, parameter, arguments.get(i).pos()), argument.type(), declared),
 						own.type(), own.constant()));
 				unboxed.add(own);
 			}
@@ -29569,10 +29816,10 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * ({@link #openAnswers}).
 	 */
 	private Typed answered(Resolved resolved, LispVal form) {
-		Typed answer = new Typed(form, resolved.returnType());
+		Typed answer = tested(new Typed(form, resolved.returnType()), resolved.method().returnType);
 		if (resolved.method().name.equals("requireNonNull")
 				&& resolved.method().owner.name.equals("java.util.Objects")) {
-			this.standsFor.put(form, resolved.arguments().get(0).form());
+			this.standsFor.put(answer.form(), resolved.arguments().get(0).form());
 		}
 		if (resolved.method().returnType instanceof Variable variable
 				&& resolved.method().typeParameters.contains(variable.parameter())
@@ -30042,7 +30289,8 @@ final class JavaLowering implements JavaEmitter.Context {
 			return called ? null : JavaNames.function(Objects.requireNonNull(inherited));
 		}
 		if (bodies.size() == 1 && intrinsics.isEmpty() && tagged.isEmpty()
-				&& (!lambdas || (!called && inherited == bodies.get(0).method()))) {
+				&& (!lambdas || (!called && inherited == bodies.get(0).method()))
+				&& (!this.classes.pollutes || narrowed(method, bodies.get(0).method()).isEmpty())) {
 			return JavaNames.function(bodies.get(0).method());
 		}
 		LispSymbol name = JavaNames.dispatcher(receiver, method);
@@ -31425,7 +31673,9 @@ final class JavaLowering implements JavaEmitter.Context {
 								value = widened(value, this.returnType, overridden);
 							}
 						}
+						pollutes(given.type(), this.returnType);
 						if (!this.lambdaBody && uncheckedConversion(given.type(), this.returnType)) {
+							pollutes(exit.value());
 							unchecked(caret(exit.value()), since, "unchecked conversion",
 									List.of("required: " + this.returnType, "found:    " + given.type()),
 									List.of(this.returnType, given.type()));
@@ -31618,7 +31868,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispVal next = through == null ? elementRead(element, call("aref", items, index))
 				: virtual(this.classes.library("java.util.Iterator"),
 						plainMethod(this.classes.library("java.util.Iterator"), "next"), items, List.of());
-		LispVal value = assign(new Typed(next, element), type, loop.pos());
+		Typed taken = new Typed(next, element);
+		LispVal value = converted(through == null ? taken : tested(taken, this.objectType), type, loop.pos());
 		this.targets.push(target);
 		List<LispVal> body = scoped(loop.body(), false);
 		this.targets.pop();
@@ -32426,7 +32677,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.armTexts != null) {
 			this.armTexts.add(value);
 		}
-		return assign(value, Objects.requireNonNull(this.yieldType), pos);
+		// each is a value of its own type, whatever the expression's (measured)
+		this.untested.remove(value.form());
+		return converted(value, Objects.requireNonNull(this.yieldType), pos);
 	}
 
 	/** Whether the switch expression being lowered is an argument ({@link #operand}). */

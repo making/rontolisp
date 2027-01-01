@@ -50,8 +50,8 @@
 | `string-left-trim` | `(string-left-trim "x" "xxhi")` | `"hi"` |
 | `string-right-trim` | `(string-right-trim "x" "hixx")` | `"hi"` |
 | `read-line` | `(read-line)`, `(read-line stream)` | 標準入力(または入力ストリーム)から1行読み込み、文字列として返します。EOFでは `nil` |
-| `y-or-n-p` | `(y-or-n-p "Delete ~A?" f)` | 省略可能な `format` 制御文字列と `" (y or n) "` を出力し、標準入力から 1 **行**読んで、`y`/`Y` なら `t`、`n`/`N` なら `nil` を返し、それ以外は聞き直します。lite 版: CL はエコーなしで 1 文字を読み、入力の終端ではここでは `nil` を返します |
-| [`yes-or-no-p`](yes-or-no-p.md) | `(yes-or-no-p "Delete ~A?" f)` | `y-or-n-p` と同様、プロンプトは `" (yes or no) "` |
+| `y-or-n-p` | `(y-or-n-p "Delete ~A?" f)` | 省略可能な `format` 制御文字列と `"(y or n) "` を `*query-io*` に出力し、そこから 1 **行**読んで、`y`/`Y` なら `t`、`n`/`N` なら `nil` を返し、それ以外は聞き直します。lite 版: CL はエコーなしで 1 文字を読み、入力の終端ではここでは `nil` を返します |
+| [`yes-or-no-p`](yes-or-no-p.md) | `(yes-or-no-p "Delete ~A?" f)` | `y-or-n-p` と同様、プロンプトは `"(yes or no) "` で、`yes` か `no` の全体を答えとします |
 | `peek-char` | `(peek-char nil s)`, `(peek-char t s)`, `(peek-char #\; s)` | ストリームの次の文字を消費せずに返します。`peek-type` が `nil` なら何も読み飛ばさず、`t` なら空白を、文字ならその文字までを読み飛ばします。返した文字はストリームに残ります。EOF では `end-of-file` を通知し、`eof-error-p` が `nil` の場合は `eof-value` を返します |
 | `read-char-no-hang` | `(read-char-no-hang s)` | 待たずに取得できる文字があればそれを返します。ストリームハンドルでは `read-char` と同じで、[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでは `rontolisp:stream-read-char-no-hang` にディスパッチします |
 | `unread-char` | `(unread-char c s)` | 直前に読み取った文字を押し戻し、次の読み取りが再びそれを返すようにします。`nil` を返します。[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでもストリームハンドルでも、1 ストリームにつき 1 文字を保持します |
@@ -322,7 +322,7 @@
 | `isqrt` | `(isqrt 17)` | `4`(整数平方根、実数根の床) |
 | `expt` | `(expt 2 10)`, `(expt 2.0 3)` | `1024`, `8.0` |
 | `random` | `(random 100)`, `(random 1.0)` | `[0, 100)` / `[0.0, 1.0)` の範囲の値(結果型は上限に従います。`(random 1)` は常に `0`)。どのバックエンドもプログラム内部の生成器(インタプリタとJVMは `ThreadLocalRandom`、WASMは組み込みの生成器)から draw し、ホストがある場合はそのエントロピー(Preview 1モードではWASIの `random_get`、`--component` モードでは `wasi:random@0.3.0`)で実行ごとに一度シードされるため、列は実行ごとに異なります |
-| `make-random-state` | `(make-random-state t)` | 新しい random-state。生成器は持ちません。`random` は省略可能な state 引数を受理して無視するため、保存して渡し直すシードのイディオムは動きます |
+| `make-random-state` | `(make-random-state t)` | 新しい random-state。`t` なら新しいシードから始まり、それ以外は渡した state(省略時は `*random-state*`)のコピーで、同じ列を繰り返します。`random` は第 2 引数に state を取ります |
 | `random-state-p` | `(random-state-p *random-state*)` | random-state なら真 |
 | `get-universal-time` | `(get-universal-time)` | 1900-01-01 GMTからの秒数。すべてのバックエンドで整数です(WASMはPreview 1では実際のホストクロック、`--component` モードでは `wasi:clocks@0.3.0` を読みます) |
 | `encode-universal-time` | `(encode-universal-time 0 0 0 1 1 1970 0)` | `2208988800` -- 分解された時刻要素からユニバーサルタイムへ。タイムゾーン省略時は夏時間を含むローカルゾーン |
@@ -332,7 +332,7 @@
 | `get-internal-run-time` | `(get-internal-run-time)` | 消費した実行時間(ミリ秒)(すべてのバックエンドで整数) |
 | `sleep` | `(sleep 0.5)` | 非負の秒数だけブロックして `nil` を返します(どのバックエンドでも CPU を消費しません。`--no-wasi` はシグナル) |
 | `lisp-implementation-type` `lisp-implementation-version` `software-type` `software-version` `machine-type` `machine-version` `machine-instance` `short-site-name` `long-site-name` | `(lisp-implementation-type)` | `"rontolisp"` — 環境問い合わせの定数群。バージョンはビルド固有、`software-type` は `"Unix"`、`machine-type` は対象 ABI(`"JVM"` / `"WASM32"`)、rontolisp が知り得ないものはすべて `nil` |
-| `user-homedir-pathname` | `(user-homedir-pathname)` | `HOME` を**ディレクトリ**パス名として返す(末尾は区切り文字)。変数が未設定なら `nil` |
+| `user-homedir-pathname` | `(user-homedir-pathname)` | `HOME` を**ディレクトリ**パス名として返す(末尾は区切り文字)。変数が未設定なら `#P"/"` |
 | `invoke-debugger` | `(invoke-debugger c)` | 条件を通知し決して戻らない -- 入り込めるデバッガはどのバックエンドにも無い |
 | `compile-file` `compile-file-pathname` | `(compile-file "x.lisp")` | 存在して通知する: rontolisp のプログラムは丸ごとコンパイルされる(fasl も、それを指すパス名も無い) |
 | [`room`](room.md) | `(room)` | `*standard-output*` にメモリ情報の 1 行を出力し `nil` を返します |

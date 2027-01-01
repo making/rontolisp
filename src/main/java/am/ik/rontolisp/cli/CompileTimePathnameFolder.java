@@ -448,11 +448,17 @@ final class CompileTimePathnameFolder {
 
 	/**
 	 * The operators that take a file's stream for the file it is open on, which a string
-	 * stream is not.
+	 * stream is not. Not {@code load}, which reads a string stream as it reads a file's.
 	 */
 	private static final java.util.Set<String> FILE_OPERATORS = java.util.Set.of(LispNames.FILE_LENGTH,
 			LispNames.PATHNAME, LispNames.TRUENAME, LispNames.PROBE_FILE, LispNames.FILE_WRITE_DATE,
-			LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.NAMESTRING);
+			LispNames.FILE_AUTHOR, LispNames.ENSURE_DIRECTORIES_EXIST, LispNames.DELETE_FILE, LispNames.RENAME_FILE,
+			LispNames.DIRECTORY, LispNames.OPEN, LispNames.NAMESTRING, LispNames.FILE_NAMESTRING,
+			LispNames.DIRECTORY_NAMESTRING, LispNames.HOST_NAMESTRING, LispNames.ENOUGH_NAMESTRING,
+			LispNames.PATHNAME_HOST, LispNames.PATHNAME_DEVICE, LispNames.PATHNAME_DIRECTORY, LispNames.PATHNAME_NAME,
+			LispNames.PATHNAME_TYPE, LispNames.PATHNAME_VERSION, LispNames.MERGE_PATHNAMES, LispNames.WILD_PATHNAME_P,
+			LispNames.PATHNAME_MATCH_P, LispNames.TRANSLATE_PATHNAME, LispNames.LOGICAL_PATHNAME,
+			LispNames.TRANSLATE_LOGICAL_PATHNAME);
 
 	/** Whether the form hands the stream variable to one of {@link #FILE_OPERATORS}. */
 	private static boolean asksForTheFile(LispVal form, String var) {

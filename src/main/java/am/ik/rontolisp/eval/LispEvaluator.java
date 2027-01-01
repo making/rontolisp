@@ -18,8 +18,10 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import am.ik.rontolisp.AsdfExports;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.DispatchChain;
 import am.ik.rontolisp.LambdaLists;
@@ -92,6 +94,7 @@ import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.clojure.Clojure;
+import am.ik.rontolisp.clojure.ClojureRoots;
 import am.ik.rontolisp.clojure.ClojureRunTime;
 import am.ik.rontolisp.clojure.ClojureTopLevel;
 import am.ik.rontolisp.reader.Features;
@@ -341,6 +344,12 @@ public final class LispEvaluator {
 	 * ({@link #setClojureRunTime}); null where none runs.
 	 */
 	private @Nullable ClojureRunTime clojureRunTime;
+
+	/**
+	 * The vars whose setter the lowering recorded, by key, and how much it had lowered
+	 * then ({@link #askClojureRoot}).
+	 */
+	private final Map<String, Integer> clojureRootsAsked = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
 	 * How many threads an interrupt is pending for ({@link #interrupt}), read at every
@@ -757,11 +766,14 @@ public final class LispEvaluator {
 				this.packageResolver.setCurrentPackage(bound);
 			}
 		}
-		else if (value == null) {
-			this.dynamicBindings.pushUnbound(name);
-		}
 		else {
-			this.dynamicBindings.push(name, value);
+			loadLibraryVariable(name);
+			if (value == null) {
+				this.dynamicBindings.pushUnbound(name);
+			}
+			else {
+				this.dynamicBindings.push(name, value);
+			}
 		}
 	}
 
@@ -1392,12 +1404,28 @@ public final class LispEvaluator {
 		// entry of the dynamic store: every form that binds a special binds it, through
 		// pushBinding.
 		this.specialVars.add(LispNames.PACKAGE_VAR);
+		// *random-state* joins them: a program binds it to a copy around the draws it
+		// repeats, as the compile paths' injected defvar lets it.
+		this.specialVars.add(LispNames.RANDOM_STATE_VAR);
 		// *modules* joins them: a program binds it around a provide ((let ((*modules*
 		// *modules*)) (provide ...))), and provide and require read the binding.
 		this.specialVars.add(LispNames.MODULES_VAR);
 		// java:*warn-on-reflection*: a program binds it around the code it wants reports
 		// for, as in Clojure.
 		this.specialVars.add(LispNames.JAVA_WARN_ON_REFLECTION_QUALIFIED);
+		// The variables of uiop and asdf join them: a program that binds one before
+		// anything needed its definition (loadLibraryVariable) binds it dynamically, as
+		// the compile paths, which splice the definition, do.
+		for (UiopExports.Entry entry : UiopExports.entries()) {
+			if (entry.is("variable") || entry.is("constant")) {
+				this.specialVars.add(UiopExports.qualified(entry.symbol()));
+			}
+		}
+		for (AsdfExports.Entry entry : AsdfExports.externals().values()) {
+			if (entry.is("variable") && !entry.isUiopHomed()) {
+				this.specialVars.add(PackageRegistry.qualify(LispNames.ASDF_PKG, entry.symbol()));
+			}
+		}
 		// What a socket-server handler finds its peer in: a program calling the handler
 		// itself binds the two, perhaps before any usocket name has loaded their defvars,
 		// which the compile paths splice in front of it.
@@ -2443,6 +2471,7 @@ public final class LispEvaluator {
 		this.globalEnv.setInterruptResumed(this::resumeAfterInterrupt);
 		this.closRegistry.ensureInteractiveInterruptSeeded();
 		this.closRegistry.ensureClosedStreamErrorSeeded();
+		defineRandom();
 		this.globalEnv.defineFunction(LispNames.EVAL, new LispFunction(LispNames.EVAL, args -> {
 			if (args.size() != 1) {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
@@ -3932,9 +3961,17 @@ public final class LispEvaluator {
 			return switch (args.get(0)) {
 				case LispTrue ignored -> LispTrue.INSTANCE;
 				case LispNil ignored -> LispTrue.INSTANCE;
-				case LispSymbol sym -> sym.isKeyword() || LispNames.PACKAGE_VAR.equals(sym.name())
-						|| (this.dynamicBindings.isBound(sym.name()) ? this.dynamicBindings.get(sym.name()) != null
-								: this.globalEnv.hasBinding(sym.name())) ? LispTrue.INSTANCE : LispNil.INSTANCE;
+				case LispSymbol sym -> {
+					boolean bound = sym.isKeyword() || LispNames.PACKAGE_VAR.equals(sym.name());
+					if (!bound && this.dynamicBindings.isBound(sym.name())) {
+						bound = this.dynamicBindings.get(sym.name()) != null;
+					}
+					else if (!bound) {
+						loadLibraryVariable(sym.name());
+						bound = this.globalEnv.hasBinding(sym.name());
+					}
+					yield bound ? LispTrue.INSTANCE : LispNil.INSTANCE;
+				}
 				default -> throw OperandTypeException.of(args.get(0), OperandTypes.Kind.SYMBOL, LispNames.BOUNDP);
 			};
 		}));
@@ -3950,8 +3987,14 @@ public final class LispEvaluator {
 					if (LispNames.PACKAGE_VAR.equals(sym.name())) {
 						yield currentPackageValue();
 					}
-					LispVal value = this.dynamicBindings.isBound(sym.name()) ? this.dynamicBindings.get(sym.name())
-							: this.globalEnv.lookupOrNull(sym.name());
+					LispVal value;
+					if (this.dynamicBindings.isBound(sym.name())) {
+						value = this.dynamicBindings.get(sym.name());
+					}
+					else {
+						loadLibraryVariable(sym.name());
+						value = this.globalEnv.lookupOrNull(sym.name());
+					}
 					if (value == null) {
 						throw CellErrorException.unboundVariable(sym.name());
 					}
@@ -3987,6 +4030,7 @@ public final class LispEvaluator {
 				this.dynamicBindings.setCurrent(sym.name(), args.get(1));
 			}
 			else {
+				loadLibraryVariable(sym.name());
 				this.globalEnv.define(sym.name(), args.get(1));
 			}
 			return args.get(1);
@@ -4069,6 +4113,7 @@ public final class LispEvaluator {
 				this.dynamicBindings.unbindCurrent(sym.name());
 			}
 			else {
+				loadLibraryVariable(sym.name());
 				this.globalEnv.undefine(sym.name());
 			}
 			return sym;
@@ -9987,10 +10032,11 @@ public final class LispEvaluator {
 	/**
 	 * Everything this evaluator's reader recorded, for the compilers' resolution pass
 	 * ({@link PackageResolver#wholeReadSymbolsMarker}).
+	 * @param held whether a symbol of the name stands in the program
 	 * @return the marker
 	 */
-	public LispVal wholeReadSymbolsMarker() {
-		return this.packageResolver.wholeReadSymbolsMarker();
+	public LispVal wholeReadSymbolsMarker(Predicate<String> held) {
+		return this.packageResolver.wholeReadSymbolsMarker(held);
 	}
 
 	/**
@@ -10079,6 +10125,8 @@ public final class LispEvaluator {
 		for (LispVal form : ClojureLibrary.forms()) {
 			evalResolved(form);
 		}
+		ClojureRootCells.install(this, this::askClojureRoot, (cell, function) -> {
+		});
 		if (this.clojureRunTime != null) {
 			installClojureRunTime();
 		}
@@ -10105,6 +10153,23 @@ public final class LispEvaluator {
 	private void installClojureRunTime() {
 		this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
 				new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
+		this.clojureRootsAsked.clear();
+	}
+
+	/**
+	 * Has the lowering record the setter of a var whose root is about to be stored
+	 * ({@link ClojureRoots#SETTABLE_VERB}), unless nothing lowered since it last did.
+	 */
+	private void askClojureRoot(LispString key) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			return;
+		}
+		int lowered = runTime.lowered();
+		if (!Integer.valueOf(lowered).equals(this.clojureRootsAsked.get(key.value()))) {
+			lowerClojureAtRunTime(ClojureRoots.SETTABLE_VERB, List.of(key));
+			this.clojureRootsAsked.put(key.value(), lowered);
+		}
 	}
 
 	/**
@@ -10114,15 +10179,21 @@ public final class LispEvaluator {
 	 * {@code Compiler$CompilerException} with the lowering's words.
 	 */
 	private LispVal lowerClojureAtRunTime(LispVal verbValue, LispVal argsValue) {
-		ClojureRunTime runTime = this.clojureRunTime;
-		if (runTime == null || !(verbValue instanceof LispString verb)) {
-			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		if (!(verbValue instanceof LispString verb)) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + " takes a verb's name, not " + verbValue.print());
 		}
 		LispVal prepared = applyGlobal(RUN_TIME_ARGUMENTS, List.of(verbValue, argsValue));
-		List<LispVal> args = prepared instanceof LispCons cons ? cons.toList() : List.of();
+		return lowerClojureAtRunTime(verb.value(), prepared instanceof LispCons cons ? cons.toList() : List.of());
+	}
+
+	private LispVal lowerClojureAtRunTime(String verb, List<LispVal> args) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		}
 		List<ClojureTopLevel> lowered;
 		try {
-			lowered = runTime.lower(verb.value(), args, currentClojureNamespace(), new ClojureRunTime.Host() {
+			lowered = runTime.lower(verb, args, currentClojureNamespace(), new ClojureRunTime.Host() {
 				@Override
 				public @Nullable List<LispVal> metasOf(List<LispVal> values) {
 					return clojureMetasOf(values);
@@ -10349,6 +10420,15 @@ public final class LispEvaluator {
 			}
 			return eval(valueForm);
 		});
+	}
+
+	/**
+	 * The name a symbol of a form not yet evaluated has in the global environment.
+	 * @param symbol the symbol
+	 * @return the name
+	 */
+	String globalName(LispSymbol symbol) {
+		return ((LispSymbol) this.packageResolver.resolve(symbol)).name();
 	}
 
 	/**
@@ -10735,22 +10815,34 @@ public final class LispEvaluator {
 			ensureMetalLoaded();
 			value = this.globalEnv.lookupOrNull(name);
 		}
-		if (value == null && UiopLibrary.definesName(name)) {
-			// uiop exports variables too (49 of them), so the same lazy load has to be
-			// reachable from a variable read.
-			loadUiopDefinition(name);
-			value = this.globalEnv.lookupOrNull(name);
-		}
-		if (value == null && !this.asdfRuntimeLoaded && AsdfRuntimeLibrary.definesName(name)) {
-			// asdf:*central-registry* is a variable, so the asdf runtime's lazy load must
-			// be reachable from a variable read too.
-			ensureAsdfRuntimeLoaded();
+		if (value == null) {
+			loadLibraryVariable(name);
 			value = this.globalEnv.lookupOrNull(name);
 		}
 		if (value == null) {
 			throw CellErrorException.unboundVariable(name);
 		}
 		return value;
+	}
+
+	/**
+	 * Evaluates the definition of a variable of uiop or asdf where nothing needed it so
+	 * far. A binding, an assignment and a question by name ask this first, as a read
+	 * does: a definition evaluated inside a binding finds the variable bound and leaves
+	 * the global without a value, and one evaluated after an assignment may assign it
+	 * again.
+	 * @param name the variable's canonical name
+	 */
+	private void loadLibraryVariable(String name) {
+		if (UiopLibrary.mayDefine(name)) {
+			if (!this.globalEnv.isBound(name) && UiopLibrary.definesName(name)) {
+				loadUiopDefinition(name);
+			}
+		}
+		else if (!this.asdfRuntimeLoaded && name.startsWith(LispNames.ASDF_PKG)
+				&& AsdfRuntimeLibrary.definesName(name)) {
+			ensureAsdfRuntimeLoaded();
+		}
 	}
 
 	/**
@@ -13270,10 +13362,12 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.RANDOM_FROM_INTERNAL:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandRandomFrom);
 			case LispNames.TRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandTrace(call, this::isUserMacro));
 			case LispNames.UNTRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandUntrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandUntrace(call, this::isUserMacro));
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -13342,6 +13436,8 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithConnectedSocket);
 			case LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithSocketListener);
+			case LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandUsocketWithMappedConditions);
 			case LispNames.USOCKET_GUARD_QUALIFIED:
 				return builtinMacroExpansion(cons, c -> LispMacroExpander.expandUsocketGuard(c, true));
 			case LispNames.DEFINE_MODIFY_MACRO:
@@ -14519,10 +14615,72 @@ public final class LispEvaluator {
 		// report may name it (ConditionTrace): a library's function never does.
 		boolean sourced = LispTrees.anyCons(blockForm, form -> form instanceof LocatedCons);
 		body.add(blockForm);
-		this.globalEnv.defineFunction(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body),
-				env, funcName, sourced, readPackageOf(env)));
+		bindDefinition(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body), env, funcName,
+				sourced, readPackageOf(env)));
 		recordDefinition(funcName, source, parts);
 		return singleValue(nameForm);
+	}
+
+	/**
+	 * {@code random}, which draws from the random-state it is given or else from
+	 * {@code *random-state*}: {@link LispNames#RANDOM_IN_INTERNAL} -- but the
+	 * environment's own generator while {@code *random-state*} has no seed, which only a
+	 * copy and a draw that names it give it.
+	 */
+	private void defineRandom() {
+		java.util.function.Function<List<LispVal>, LispVal> draw = ((LispFunction) Objects
+			.requireNonNull(this.globalEnv.lookupFunctionOrNull(LispNames.RANDOM_NATIVE_INTERNAL))).body();
+		this.globalEnv.defineFunction(LispNames.RANDOM, new LispFunction(LispNames.RANDOM, args -> {
+			if (args.size() != 1 && args.size() != 2) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.RANDOM + " expects 1 or 2 arguments, got " + args.size());
+			}
+			LispVal state = args.size() == 2 ? args.get(1) : currentSpecialValue(LispNames.RANDOM_STATE_VAR);
+			if (args.size() == 1 && (state == null || state instanceof LispInstance instance
+					&& instance.layout() == LispLayout.RANDOM_STATE && instance.slot(0) instanceof LispNil)) {
+				return draw.apply(args);
+			}
+			return apply(resolveFunction(LispNames.RANDOM_IN_INTERNAL), List.of(args.get(0), state), this.globalEnv);
+		}));
+	}
+
+	/**
+	 * Gives a name the function a definition form made: what its wrapper calls while the
+	 * name is traced, as {@code %trace-defined} does on the compile paths.
+	 * @param name the defined name
+	 * @param function its function
+	 */
+	private void bindDefinition(String name, LispVal function) {
+		LispCons traced = tracedFunction(name);
+		if (traced != null) {
+			traced.setCdr(function);
+		}
+		else {
+			this.globalEnv.defineFunction(name, function);
+		}
+	}
+
+	/** The function of a name's definition: behind the wrapper of a traced name. */
+	private @Nullable LispVal definedFunction(String name) {
+		LispCons traced = tracedFunction(name);
+		return traced != null ? traced.cdr() : this.globalEnv.lookupFunctionOrNull(name);
+	}
+
+	/**
+	 * The {@code (wrapper . function)} of a name's entry in the trace table
+	 * ({@link LispNames#TRACED_FUNCTIONS_VAR}), where the wrapper is the name's function.
+	 */
+	private @Nullable LispCons tracedFunction(String name) {
+		LispVal entries = this.globalEnv.lookupOrNull(LispNames.TRACED_FUNCTIONS_VAR);
+		for (; entries instanceof LispCons rest; entries = rest.cdr()) {
+			if (rest.car() instanceof LispCons entry && entry.car() instanceof LispSymbol key
+					&& key.name().equals(name)) {
+				return entry.cdr() instanceof LispCons named && named.cdr() instanceof LispCons read
+						&& read.cdr() instanceof LispCons cell
+						&& cell.car() == this.globalEnv.lookupFunctionOrNull(name) ? cell : null;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -14935,11 +15093,11 @@ public final class LispEvaluator {
 	 */
 	private void regenerateDispatcher(String genericName, Environment env) {
 		LispVal dispatcher = this.genericDispatchers.get(genericName);
-		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
-		if (dispatcher == null || current == dispatcher) {
+		if (dispatcher == null || definedFunction(genericName) == dispatcher) {
 			defineDispatcher(genericName, env);
 			return;
 		}
+		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
 		this.globalEnv.defineFunction(genericName, dispatcher);
 		defineDispatcher(genericName, env);
 		if (current == null) {
@@ -15183,7 +15341,7 @@ public final class LispEvaluator {
 		defineNoApplicableMethodSignal(env);
 		boolean producerWasMethoded = this.methodedProducerDispatch.containsKey(genericName);
 		String fallback = builtinDefaultMethodFor(genericName);
-		LispVal previous = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal previous = definedFunction(genericName);
 		// The dispatcher is a defun whose lambda list is the dispatch's: the generic
 		// keeps
 		// the one its definition wrote.
@@ -15200,7 +15358,7 @@ public final class LispEvaluator {
 			// The name answers its generic function METAOBJECT (the generic-function
 			// protocol bound it): the metaobject stays the name's function and calls the
 			// new dispatcher.
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			int staticSlot = metaobject.layout().slotNames().indexOf("%STATIC");
 			if (dispatcher != null && staticSlot >= 0) {
 				metaobject.setSlot(staticSlot, dispatcher);
@@ -15208,18 +15366,18 @@ public final class LispEvaluator {
 					metaobject.setSlot(metaobject.cellCount() + LispLayout.FUNCALLABLE_CELL, dispatcher);
 					this.metaobjectDispatchers.put(metaobject, dispatcher);
 				}
-				this.globalEnv.defineFunction(genericName, metaobject);
+				bindDefinition(genericName, metaobject);
 			}
 		}
 		forgetEffectiveMethods();
 		installGrayOwnableDefault(genericName);
-		LispVal installed = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal installed = definedFunction(genericName);
 		if (installed != null) {
 			this.genericDispatchers.put(genericName, installed);
 		}
 		String alias = this.methodedProducerDispatch.get(genericName);
 		if (alias != null) {
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			if (dispatcher != null) {
 				this.globalEnv.defineFunction(alias, dispatcher);
 			}
@@ -15833,6 +15991,19 @@ public final class LispEvaluator {
 		}
 		for (LispVal cursor = cons; cursor instanceof LispCons cell; cursor = cell.cdr()) {
 			markCalls(cell.car(), names);
+		}
+	}
+
+	/**
+	 * Keeps a place that is a call of a function with a compiler macro as it is written:
+	 * the macro rewrites the calls of the function, and a place is none of them (CLHS
+	 * 5.1.2).
+	 * @param place the place
+	 */
+	void markPlace(LispCons place) {
+		if (place.car() instanceof LispSymbol head) {
+			this.compilerMacroExpansions.put(place, place);
+			this.notinlineCalls.put(place, Set.of(head.name()));
 		}
 	}
 
@@ -17965,13 +18136,12 @@ public final class LispEvaluator {
 	LispVal functionValue(String name, String genericKey) {
 		if (this.closRegistry.findNormalizedGeneric(genericKey) != null) {
 			LispVal dispatcher = this.genericDispatchers.get(name);
-			if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
-				// Its metaobject calls the current dispatcher, and is what find-method
-				// and
-				// remove-method take.
-				return metaobject;
-			}
 			if (dispatcher == null || dispatcher == this.globalEnv.lookupFunctionOrNull(name)) {
+				if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
+					// Its metaobject calls the current dispatcher, and is what
+					// find-method and remove-method take.
+					return metaobject;
+				}
 				return this.genericFunctionValues.computeIfAbsent(name, generic -> new LispFunction(generic, args -> {
 					LispVal current = this.genericDispatchers.get(generic);
 					return apply(current != null ? current : resolveFunction(generic), args, this.globalEnv);
@@ -19165,7 +19335,8 @@ public final class LispEvaluator {
 			// The run-time half of the experimental Clojure front end (clojure.lisp)
 			// loads the same way on the first resolution of a rontolisp::%clojure-
 			// helper, which only a lowered Clojure program names.
-			if (!this.clojureLibraryLoaded && ClojureLibrary.isClojureFunction(name)) {
+			if (!this.clojureLibraryLoaded
+					&& (ClojureLibrary.isClojureFunction(name) || ClojureRoots.isRootFunction(name))) {
 				loadClojureLibrary();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
@@ -20421,6 +20592,7 @@ public final class LispEvaluator {
 				this.dynamicBindings.push(name, value);
 			}
 			else if (!env.setLexical(name, value)) {
+				loadLibraryVariable(name);
 				env.root().set(name, value);
 			}
 			return;

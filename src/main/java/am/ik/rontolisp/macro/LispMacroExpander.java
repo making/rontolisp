@@ -2032,121 +2032,117 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (trace name...)}: each literal function name is wrapped through
-	 * {@code %trace-one} (a {@code symbol} or {@code (setf name)}; anything else warns
-	 * and is skipped, as SBCL does), and the answer is the list of names traced by this
-	 * call. {@code (trace)} answers the list of currently traced names.
+	 * Expands {@code (trace name...)} into a {@code %trace-on} call for each name, whose
+	 * lists of the names it traced make the value, and {@code (trace)} into the list of
+	 * the names traced.
 	 * @param cons the trace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandTrace(LispCons cons) {
-		if (cons.cdr() instanceof LispNil) {
-			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
-		}
-		List<LispVal> results = new ArrayList<>();
-		LispVal arg = cons.cdr();
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name == null) {
-				results.add(listToCons(List.of(new LispSymbol(LispNames.PROGN),
-						listToCons(List.of(new LispSymbol(LispNames.WARN),
-								new LispString("~S is not a valid function name, not tracing."), quoteOf(cell.car()))),
-						LispNil.INSTANCE)));
-			}
-			else {
-				results.add(traceOneForm(name));
-			}
-			arg = cell.cdr();
-		}
-		return listToCons(
-				List.of(new LispSymbol(LispNames.REMOVE), LispNil.INSTANCE, prepend(LispNames.LIST, results)));
+		return expandTrace(cons, name -> false);
 	}
 
 	/**
-	 * Expands {@code (untrace)} (restore every traced function, answer t) and
-	 * {@code (untrace name...)} (restore each literal name when it is traced, answer t).
+	 * {@link #expandTrace(LispCons)} where the program's own macros are known: a macro
+	 * has no function to trace.
+	 * @param cons the trace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandTrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
+		}
+		List<LispVal> traced = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				traced.add(refusedTrace(cell.car()));
+				continue;
+			}
+			LispVal read = LispNil.INSTANCE;
+			if (!PackageRegistry.isStandardOperatorName(key.name()) && !macros.test(key.name())) {
+				read = makeIf(fboundpOf(key), listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quoteOf(key))),
+						LispNil.INSTANCE);
+			}
+			traced.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_ON_INTERNAL), quoteOf(cell.car()),
+					quoteOf(key), listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, read)))));
+		}
+		return traced.size() == 1 ? traced.get(0) : prepend(LispNames.APPEND, traced);
+	}
+
+	/**
+	 * Expands {@code (untrace name...)} into a {@code %trace-off} call for each name, and
+	 * {@code (untrace)} into the call that ends every trace; the value is t.
 	 * @param cons the untrace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandUntrace(LispCons cons) {
-		List<LispVal> body = new ArrayList<>();
-		body.add(new LispSymbol(LispNames.PROGN));
-		LispVal arg = cons.cdr();
-		if (arg instanceof LispNil) {
-			body.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_UNTREACE_ALL_INTERNAL))));
-			return listToCons(body);
+		return expandUntrace(cons, name -> false);
+	}
+
+	/**
+	 * {@link #expandUntrace(LispCons)} where the program's own macros are known.
+	 * @param cons the untrace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandUntrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_OFF_ALL_INTERNAL)));
 		}
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name != null) {
-				LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-				LispVal original = listToCons(
-						List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quoteOf(name)));
-				LispVal restore = makeIf(original,
-						makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.SETF),
-								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey)), original)),
-								listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quoteOf(name))))),
-						LispNil.INSTANCE);
-				body.add(restore);
+		List<LispVal> forms = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				forms.add(refusedTrace(cell.car()));
+				continue;
 			}
-			arg = cell.cdr();
+			LispVal defined = PackageRegistry.isStandardOperatorName(key.name()) || macros.test(key.name())
+					? LispNil.INSTANCE : fboundpOf(key);
+			forms.add(listToCons(
+					List.of(new LispSymbol(LispNames.TRACE_OFF_INTERNAL), quoteOf(cell.car()), quoteOf(key), defined)));
 		}
-		body.add(LispTrue.INSTANCE);
-		return listToCons(body);
+		forms.add(LispTrue.INSTANCE);
+		return makeProgn(forms);
 	}
 
-	/** The literal function name data of a trace argument: a symbol or (setf symbol). */
-	private static @Nullable LispVal traceFunctionName(LispVal arg) {
-		if (arg instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * Whether an argument of a {@code trace} or {@code untrace} call names no function:
+	 * it is no function name, or a special operator.
+	 * @param call the call
+	 * @return whether the expansion warns of one
+	 */
+	public static boolean tracesNoFunction(LispCons call) {
+		for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (tracedKey(cell.car()) == null) {
+				return true;
+			}
 		}
-		LispSymbol place = LambdaLists.setfFunctionPlaceName(arg);
-		if (place != null) {
-			return listToCons(List.of(new LispSymbol(LispNames.SETF), place));
-		}
-		return null;
+		return false;
 	}
 
-	/** The symbol the function namespace stores {@code name} under. */
-	private static LispVal functionStorageSymbol(LispVal name) {
-		if (name instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * The symbol the function namespace has an argument of {@code trace} under: the name
+	 * itself, or the writer of a {@code (setf name)} list. Null for a special operator
+	 * and for what is no function name.
+	 */
+	private static @Nullable LispSymbol tracedKey(LispVal name) {
+		if (name instanceof LispSymbol symbol) {
+			return PackageRegistry.ansiSpecialOperatorNames().contains(symbol.name()) ? null : symbol;
 		}
 		LispSymbol place = LambdaLists.setfFunctionPlaceName(name);
-		return new LispSymbol(place == null ? "" : setfFunctionName(place.name()));
+		return place == null ? null : new LispSymbol(setfFunctionName(place.name()));
 	}
 
-	/** The {@code %trace-one} call of one literal function name. */
-	private static LispVal traceOneForm(LispVal name) {
-		LispVal quotedName = quoteOf(name);
-		LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-		LispVal previousCall = listToCons(List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quotedName));
-		LispSymbol previousVar = new LispSymbol("%tr_prev");
-		LispVal symbolFunctionPlace = listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey));
-		// A traced name is untraced first: the saved definition is the one to wrap.
-		LispVal restorePrevious = makeProgn(List.of(
-				listToCons(List.of(new LispSymbol(LispNames.WARN),
-						new LispString("~S is already TRACE'd, untracing it first."), quotedName)),
-				listToCons(List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, previousVar)),
-				listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quotedName)), previousVar));
-		LispVal current = makeIf(listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quotedKey)),
-				listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quotedKey)), LispNil.INSTANCE);
-		LispVal original = makeIf(previousVar, restorePrevious, current);
-		LispVal wrapper = listToCons(
-				List.of(new LispSymbol(LispNames.TRACE_WRAPPER_INTERNAL), quotedName, new LispSymbol("%tr_orig")));
-		LispVal install = makeLet("%tr_w", wrapper,
-				makeProgn(List.of(
-						listToCons(
-								List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, new LispSymbol("%tr_w"))),
-						listToCons(List.of(new LispSymbol(LispNames.TRACE_REMEMBER_INTERNAL), quotedName, quotedKey,
-								new LispSymbol("%tr_orig"))),
-						quotedName)));
-		LispVal missing = listToCons(List.of(
-				new LispSymbol(LispNames.PROGN), makeIf(previousVar, LispNil.INSTANCE, listToCons(List
-					.of(new LispSymbol(LispNames.WARN), new LispString("~S is undefined, not tracing."), quotedName))),
-				LispNil.INSTANCE));
-		return makeLet("%tr_prev", previousCall,
-				makeLet("%tr_orig", original, makeIf(new LispSymbol("%tr_orig"), install, missing)));
+	/** The call that warns of an argument {@link #tracedKey} has no symbol for. */
+	private static LispVal refusedTrace(LispVal name) {
+		return listToCons(List.of(new LispSymbol(LispNames.TRACE_REFUSE_INTERNAL), quoteOf(name),
+				name instanceof LispSymbol ? LispTrue.INSTANCE : LispNil.INSTANCE));
+	}
+
+	private static LispVal fboundpOf(LispSymbol key) {
+		return listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quoteOf(key)));
 	}
 
 	/** {@code (head items...)} built from a Java list. */
@@ -3393,9 +3389,10 @@ public final class LispMacroExpander {
 		/**
 		 * Builds
 		 * {@code (let ((acc nil)) (maphash (lambda (k v) (setq acc (cons (cons k v)
-		 * acc))) HASH) acc)} -- a self-contained expression snapshotting a hash table's
-		 * entries into a {@code (key . value)} alist. Reusing {@code maphash} keeps the
-		 * hash iteration backend-neutral (no new primitive).
+		 * acc))) HASH) (nreverse acc))} -- a self-contained expression snapshotting a
+		 * hash table's entries into a {@code (key . value)} alist, in {@code maphash}'s
+		 * order. Reusing {@code maphash} keeps the hash iteration backend-neutral (no new
+		 * primitive).
 		 */
 		private LispVal hashPairsForm(LispVal hashForm) {
 			LispSymbol acc = gensym("hacc");
@@ -3405,7 +3402,7 @@ public final class LispMacroExpander {
 					setq(acc, call(LispNames.CONS, call(LispNames.CONS, k, v), acc))));
 			LispVal maphash = listToCons(List.of(new LispSymbol(LispNames.MAPHASH), lambda, hashForm));
 			LispVal bindings = listToCons(List.of(listToCons(List.of(acc, LispNil.INSTANCE))));
-			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, maphash, acc));
+			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, maphash, call(LispNames.NREVERSE, acc)));
 		}
 
 		private LispVal stepCdr(LispSymbol cursor, @Nullable LispVal byFn) {
@@ -4677,7 +4674,7 @@ public final class LispMacroExpander {
 	 * Common Lisp right fold combines elements from the right with the accumulator on the
 	 * RIGHT: {@code (reduce #'f '(a b c) :from-end t)} = {@code (f a (f b c))} and, with
 	 * an initial value, {@code (f a (f b (f c i)))}. It is realized by reversing the
-	 * (already {@code :key}-mapped) sequence and folding left with an argument-swapping
+	 * sequence, mapping {@code :key} over it and folding left with an argument-swapping
 	 * wrapper, so the native left fold and the accumulator side stay correct.
 	 * {@code :key} maps each element but NOT the initial value.
 	 * @param cons the reduce expression
@@ -4744,32 +4741,34 @@ public final class LispMacroExpander {
 				? listToCons(List.of(new LispSymbol(LispNames.OR), keyForm,
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.IDENTITY)))))
 				: keyForm;
-		LispVal seqExpr = keyAbsent ? seqForm : listToCons(
-				List.of(new LispSymbol(LispNames.MAPCAR), keyUse, seqAsListForm(seqForm, LispNames.REDUCE)));
-		LispVal forward = buildPlainReduce(fnForm, seqExpr, initForm, null);
-		// The direction decides which of two shapes to fold with, so a literal
-		// :from-end is folded away here (byte-identical to before) and only a COMPUTED
-		// one -- necessarily a hoisted variable now, its value unknowable in Java --
-		// costs a runtime branch over both shapes (remove-duplicates' :from-end
-		// precedent, .kb/sequence-bounding-keywords.md).
+		LispVal elements = keyAbsent ? seqForm : seqAsListForm(seqForm, LispNames.REDUCE);
+		java.util.function.UnaryOperator<LispVal> keyed = list -> keyAbsent ? list
+				: listToCons(List.of(new LispSymbol(LispNames.MAPCAR), keyUse, list));
 		if (fromEndForm == null || isLiteralNil(fromEndForm)) {
-			return tail.wrap(forward);
+			return tail.wrap(buildPlainReduce(fnForm, keyed.apply(elements), initForm, null));
 		}
-		// Right fold: reverse the (mapped) sequence and swap the folding function's args
-		// so the accumulator stays on the right. The function is bound once (not
+		// Right fold: reverse the sequence -- ahead of :key, which sees the elements in
+		// the order the fold takes them (CLHS reduce) -- and swap the folding function's
+		// args so the accumulator stays on the right. The function is bound once (not
 		// re-evaluated -- it may already be a hoisted variable, but the SWAPPED lambda
 		// still needs its own name to close over).
 		LispSymbol fnVar = new LispSymbol(REDUCE_FN_VAR);
 		LispSymbol a = new LispSymbol(REDUCE_A_VAR);
 		LispSymbol b = new LispSymbol(REDUCE_B_VAR);
-		LispVal swapped = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(a, b)),
+		LispVal folding = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(a, b)),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), fnVar, b, a))));
-		LispVal reversed = listToCons(List.of(new LispSymbol(LispNames.REVERSE), seqExpr));
-		LispVal backward = makeLet(REDUCE_FN_VAR, fnForm, buildPlainReduce(swapped, reversed, initForm, fnVar));
-		if (isLiteralTrue(fromEndForm)) {
-			return tail.wrap(backward);
+		LispVal ordered = listToCons(List.of(new LispSymbol(LispNames.REVERSE), elements));
+		if (!isLiteralTrue(fromEndForm)) {
+			// A COMPUTED direction -- necessarily a hoisted variable now, its value
+			// unknowable in Java -- picks the order and the function at run time, around
+			// one fold.
+			LispSymbol given = new LispSymbol(SEQ_LIST_VAR);
+			ordered = makeLet(SEQ_LIST_VAR, elements,
+					makeIf(fromEndForm, listToCons(List.of(new LispSymbol(LispNames.REVERSE), given)), given));
+			folding = makeIf(fromEndForm, folding, fnVar);
 		}
-		return tail.wrap(makeIf(fromEndForm, backward, forward));
+		return tail
+			.wrap(makeLet(REDUCE_FN_VAR, fnForm, buildPlainReduce(folding, keyed.apply(ordered), initForm, fnVar)));
 	}
 
 	/**
@@ -8767,11 +8766,13 @@ public final class LispMacroExpander {
 	}
 
 	// Scans a keyword/value argument tail starting at the given index for the named
-	// keyword, returning the form following the first match, or null when absent.
+	// keyword, returning the form following the first match, or null when absent. A
+	// quoted nil is the literal nil, which the callers take for no :key or :end.
 	private static @Nullable LispVal keywordValue(List<LispVal> parts, int start, String keyword) {
 		for (int i = start; i + 1 < parts.size(); i += 2) {
 			if (parts.get(i) instanceof LispSymbol kw && keyword.equals(kw.name())) {
-				return parts.get(i + 1);
+				LispVal value = parts.get(i + 1);
+				return quotedDatum(value) instanceof LispNil ? LispNil.INSTANCE : value;
 			}
 		}
 		return null;
@@ -15982,6 +15983,8 @@ public final class LispMacroExpander {
 
 	private static final String USOCKET_RESIGNAL_QUALIFIED = LispNames.USOCKET_PKG + "::%USOCK-RESIGNAL";
 
+	private static final String USOCKET_MAP_CONDITION_QUALIFIED = LispNames.USOCKET_PKG + "::%USOCK-MAP-CONDITION";
+
 	private static final String USOCKET_RESULT_VAR = "__usocket_result";
 
 	/**
@@ -16129,6 +16132,30 @@ public final class LispMacroExpander {
 		LispVal bindings = new LispCons(listToCons(List.of(var, listToCons(listenCall))), LispNil.INSTANCE);
 		return listToCons(List.of(new LispSymbol(LispNames.LET), bindings,
 				usocketCloseBody(var, parts.subList(2, parts.size()), unwindProtect)));
+	}
+
+	/**
+	 * Expands {@code (usocket:with-mapped-conditions (&optional socket host) body...)}
+	 * into {@code (handler-bind ((error #'usocket::%usock-map-condition)) body...)}: the
+	 * function signals usocket's condition for one of the implementation's and declines
+	 * the rest. The socket and the host are evaluated where a condition is mapped, as
+	 * upstream's are, and name nothing in this shim's conditions.
+	 * @param cons the with-mapped-conditions expression
+	 * @return the expanded expression
+	 */
+	public static LispVal expandUsocketWithMappedConditions(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		if (parts.size() < 2 || !(parts.get(1) instanceof LispCons || parts.get(1) instanceof LispNil)) {
+			throw new UnsupportedOperationException(
+					LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED + " expects (&optional socket host)");
+		}
+		LispVal mapper = listToCons(
+				List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(USOCKET_MAP_CONDITION_QUALIFIED)));
+		List<LispVal> form = new java.util.ArrayList<>();
+		form.add(new LispSymbol(LispNames.HANDLER_BIND));
+		form.add(listToCons(List.of(listToCons(List.of(new LispSymbol("ERROR"), mapper)))));
+		form.addAll(parts.subList(2, parts.size()));
+		return listToCons(form);
 	}
 
 	/**
@@ -16951,6 +16978,9 @@ public final class LispMacroExpander {
 		if (args.tailError() != null) {
 			return args.tailError();
 		}
+		if (!byteOnly && declaredByteVector(args.seq())) {
+			return expandReadSequence(cons, true, characterStreams, boundsCheck);
+		}
 		LispSymbol seq = new LispSymbol("__rseq_seq");
 		LispSymbol st = new LispSymbol("__rseq_st");
 		LispSymbol i = new LispSymbol("__rseq_i");
@@ -17037,24 +17067,24 @@ public final class LispMacroExpander {
 	 *   (let ((__wseq_i 0) (__wseq_end nil))     ; nil = the whole buffer
 	 *     (or (%write-sequence-packed __wseq_seq __wseq_st __wseq_i __wseq_end)
 	 *         (if (stringp __wseq_seq)
-	 *             (progn (write-string (subseq __wseq_seq __wseq_i
-	 *                                          (if __wseq_end __wseq_end (length __wseq_seq)))
-	 *                                  __wseq_st)
+	 *             (progn (write-string (subseq __wseq_seq __wseq_i __wseq_end) __wseq_st)
 	 *                    __wseq_seq)
-	 *             (let ((__wseq_end (if __wseq_end __wseq_end (length __wseq_seq)))
+	 *             (let ((__wseq_end (length (%check-sequence __wseq_seq 'write-sequence)))
 	 *                   (__wseq_ch (%character-stream-p __wseq_st)))
 	 *               (while (&lt; __wseq_i __wseq_end)
 	 *                 (let ((__wseq_x (if (consp __wseq_seq) (nth __wseq_i __wseq_seq)
 	 *                                     (aref __wseq_seq __wseq_i))))
-	 *                   (if __wseq_ch (write-char __wseq_x __wseq_st) (write-byte __wseq_x __wseq_st)))
+	 *                   (if (if __wseq_ch t (characterp __wseq_x))
+	 *                       (write-char __wseq_x __wseq_st)
+	 *                       (write-byte __wseq_x __wseq_st)))
 	 *                 (setq __wseq_i (+ __wseq_i 1)))
 	 *               __wseq_seq)))))
 	 * </pre>
 	 *
-	 * A string buffer is written as characters to any stream; any other buffer writes
-	 * characters to a CHARACTER stream ({@link #characterStreamTest}) and bytes to the
-	 * rest. Without {@code characterStreams} the {@code __wseq_ch} binding and the
-	 * {@code write-char} arm are absent.
+	 * A string buffer is written as characters to any stream; of any other buffer a
+	 * character is written as one, and the rest as bytes, save to a CHARACTER stream
+	 * ({@link #characterStreamTest}), which takes characters alone. Without
+	 * {@code characterStreams} the {@code __wseq_ch} binding is absent.
 	 * @param cons the write-sequence expression
 	 * @return the expanded expression
 	 */
@@ -17067,8 +17097,9 @@ public final class LispMacroExpander {
 	 * reach the site at all, and optionally with the sequence proven to be a byte buffer
 	 * ({@code compiler.SequenceIoNarrowing}): then the runtime tests and the whole
 	 * {@code write-string} / {@code write-char} arms are gone, so the write-byte loop
-	 * runs unconditionally. The packed fast path stays. Both shapes run
-	 * {@link #sequenceBoundsCheck} before the packed / string / element arms, so a bad
+	 * runs unconditionally. The packed fast path stays. A call that gives a bound runs
+	 * {@link #sequenceBoundsCheck} before the packed / string / element arms, and one
+	 * that gives none has the sequence checked where its length is asked, so a bad
 	 * sequence or bound signals {@code type-error} on every backend.
 	 * @param cons the write-sequence expression
 	 * @param byteOnly whether the sequence is certainly a byte buffer
@@ -17095,14 +17126,18 @@ public final class LispMacroExpander {
 		if (args.tailError() != null) {
 			return args.tailError();
 		}
+		if (!byteOnly && declaredByteVector(args.seq())) {
+			return expandWriteSequence(cons, true, characterStreams, boundsCheck);
+		}
 		LispSymbol seq = new LispSymbol("__wseq_seq");
 		LispSymbol st = new LispSymbol("__wseq_st");
 		LispSymbol i = new LispSymbol("__wseq_i");
 		LispSymbol end = new LispSymbol("__wseq_end");
 		LispVal wholeEnd = makeIf(end, end, callOf(LispNames.LENGTH, seq));
 		// String branch: write the (start,end) slice as one write-string, yielding seq.
+		// An absent end is the whole rest to subseq too.
 		LispVal writeStr = listToCons(List.of(new LispSymbol(LispNames.WRITE_STRING),
-				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), seq, i, wholeEnd)), st));
+				listToCons(List.of(new LispSymbol(LispNames.SUBSEQ), seq, i, end)), st));
 		LispVal stringBranch = makeProgn(List.of(writeStr, seq));
 		// Array branch: the write-byte loop over the (start,end) range.
 		LispVal test = listToCons(List.of(new LispSymbol(LispNames.LT), i, end));
@@ -17116,26 +17151,29 @@ public final class LispMacroExpander {
 		else {
 			// A LIST is a sequence too; a byte-only site is a proven vector.
 			LispVal element = makeIf(callOf(LispNames.CONSP, seq), fmtCall(LispNames.NTH, i, seq), arrayElement);
-			if (characterStream == null) {
-				writeElement = fmtCall(LispNames.WRITE_BYTE, element, st);
+			LispSymbol x = new LispSymbol("__wseq_x");
+			LispVal asCharacter = callOf(LispNames.CHARACTERP, x);
+			if (characterStream != null) {
+				asCharacter = makeIf(chars, LispTrue.INSTANCE, asCharacter);
 			}
-			else {
-				LispSymbol x = new LispSymbol("__wseq_x");
-				writeElement = makeLet(x.name(), element,
-						makeIf(chars, fmtCall(LispNames.WRITE_CHAR, x, st), fmtCall(LispNames.WRITE_BYTE, x, st)));
-			}
+			writeElement = makeLet(x.name(), element,
+					makeIf(asCharacter, fmtCall(LispNames.WRITE_CHAR, x, st), fmtCall(LispNames.WRITE_BYTE, x, st)));
 		}
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.SETQ), i,
 				listToCons(List.of(new LispSymbol(LispNames.ADD), i, new LispInteger(1)))));
 		LispVal loop = listToCons(List.of(new LispSymbol(LispNames.WHILE), test, writeElement, step));
-		List<LispVal> loopBindingList = new java.util.ArrayList<>(List.of(listToCons(List.of(end, wholeEnd))));
+		// The sequence is checked where its length is asked, or ahead of a given end.
+		LispVal checked = byteOnly ? seq : checkedSequenceOf(seq, LispNames.WRITE_SEQUENCE);
+		boolean wholeRest = isLiteralNil(args.end());
+		List<LispVal> loopBindingList = new java.util.ArrayList<>(
+				List.of(listToCons(List.of(end, wholeRest ? callOf(LispNames.LENGTH, checked) : wholeEnd))));
 		if (characterStream != null) {
 			loopBindingList.add(listToCons(List.of(chars, characterStream)));
 		}
 		LispVal loopBindings = listToCons(loopBindingList);
 		LispVal arrayBranch = listToCons(List.of(new LispSymbol(LispNames.LET), loopBindings, loop, seq));
-		if (!byteOnly) {
-			arrayBranch = makeProgn(List.of(checkedSequenceOf(seq, LispNames.WRITE_SEQUENCE), arrayBranch));
+		if (!byteOnly && !wholeRest) {
+			arrayBranch = makeProgn(List.of(checked, arrayBranch));
 		}
 		LispVal dispatch = byteOnly ? arrayBranch : makeIf(callOf(LispNames.STRINGP, seq), stringBranch, arrayBranch);
 		LispVal packed = listToCons(List.of(new LispSymbol(LispNames.WRITE_SEQUENCE_PACKED), seq, st, i, end));
@@ -17143,7 +17181,10 @@ public final class LispMacroExpander {
 		LispVal innerBindings = listToCons(
 				List.of(listToCons(List.of(i, args.start())), listToCons(List.of(end, args.end()))));
 		LispVal orBody = listToCons(List.of(new LispSymbol(LispNames.OR), packed, dispatch));
-		LispVal checkedBody = boundsCheck
+		// Without a bound there is none to check, and length signals for what is no
+		// proper sequence.
+		boolean bounded = !wholeRest || !(args.start() instanceof LispInteger from && from.value() == 0);
+		LispVal checkedBody = boundsCheck && bounded
 				? listToCons(List.of(new LispSymbol(LispNames.LET),
 						listToCons(List.of(listToCons(List.of(wchk, sequenceBoundsCheck(seq, i, end))))), orBody))
 				: orBody;
@@ -18203,24 +18244,64 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Normalizes {@code (random limit state)} -- CL's optional random-state argument --
-	 * onto the 1-argument {@code random} the backends implement: a random-state carries
-	 * no generator here (.kb/random.md), so the state is evaluated for effect after the
-	 * limit (left to right, like any argument list) and dropped; the backend's own
-	 * entropy draws. uuid's {@code (random #xffffffffffff *uuid-random-state*)} is the
-	 * driving consumer.
-	 * @param cons the 2-argument random expression
+	 * Expands a {@code random} that draws from a random-state -- the one it is given, or
+	 * {@code *random-state*} -- onto {@code %random-in}. In a program without it (one
+	 * that can make no state, where {@code #'random} still takes two arguments) the state
+	 * is evaluated behind the limit and the backend's own generator draws.
+	 * @param cons the random expression
+	 * @param states whether the program has {@code %random-in}
 	 * @return the expanded expression
 	 */
-	public static LispVal expandRandomWithState(LispCons cons) {
+	public static LispVal expandRandomWithState(LispCons cons, boolean states) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 3) {
+		if (parts.size() != 3 && !(states && parts.size() == 2)) {
 			return programErrorForm(cons, LispNames.RANDOM + " expects 1 or 2 arguments, got " + (parts.size() - 1));
+		}
+		if (states) {
+			return mvCall(LispNames.RANDOM_IN_INTERNAL, parts.get(1),
+					parts.size() == 3 ? parts.get(2) : new LispSymbol(LispNames.RANDOM_STATE_VAR));
 		}
 		String prefix = "__rnd" + MV_COUNTER.getAndIncrement();
 		LispSymbol limit = new LispSymbol(prefix + "_l");
 		return makeLet(limit.name(), parts.get(1), makeProgn(List.of(parts.get(2), mvCall(LispNames.RANDOM, limit))));
 	}
+
+	/**
+	 * Expands {@code (%random-from limit seed)} for the interpreter and the JVM, whose
+	 * own generator takes no seed: L'Ecuyer's combination of two multiplicative
+	 * congruential generators (Communications of the ACM 31(6), 1988), whose products
+	 * stay below 2^63. The seed holds the first one's state in its low 32 bits and the
+	 * second one's above them; any integer is brought into their ranges. Steps are
+	 * combined until their range is 2^32 times the limit, two for a float, whose 53 bits
+	 * they hold.
+	 * @param cons the call
+	 * @return the expansion
+	 */
+	public static LispVal expandRandomFrom(LispCons cons) {
+		return new LispCons(RANDOM_FROM_SOURCE, cons.cdr());
+	}
+
+	private static final LispVal RANDOM_FROM_SOURCE = LispReader.readAllFromString("""
+			(lambda (%rf-limit %rf-seed)
+			  (if (if (floatp %rf-limit) (> %rf-limit 0.0) (if (integerp %rf-limit) (> %rf-limit 0) nil))
+			      nil
+			      (%random %rf-limit))
+			  (let* ((%rf-seed (or %rf-seed (%random 4611686018427387904)))
+			         (%rf-a (+ 1 (mod (- (logand %rf-seed 4294967295) 1) 2147483562)))
+			         (%rf-b (+ 1 (mod (- (ash %rf-seed -32) 1) 2147483398)))
+			         (%rf-reach (if (floatp %rf-limit) 2305843009213693952 (* %rf-limit 4294967296)))
+			         (%rf-range 1)
+			         (%rf-draw 0))
+			    (do () ((>= %rf-range %rf-reach))
+			      (setq %rf-a (mod (* 40014 %rf-a) 2147483563))
+			      (setq %rf-b (mod (* 40692 %rf-b) 2147483399))
+			      (setq %rf-draw (+ (* %rf-draw 2147483562) (mod (- %rf-a %rf-b) 2147483562)))
+			      (setq %rf-range (* %rf-range 2147483562)))
+			    (cons (if (floatp %rf-limit)
+			              (* %rf-limit (/ (ash %rf-draw -9) 9007199254740992.0))
+			              (mod %rf-draw %rf-limit))
+			          (+ %rf-a (ash %rf-b 32)))))
+			""", Features.INTERPRETER).get(0);
 
 	/**
 	 * Expands a lite always-constant operator ({@code file-position},
@@ -24559,6 +24640,26 @@ public final class LispMacroExpander {
 		}
 		return new SequenceArgs(parts.get(1), parts.get(2), start == null ? new LispInteger(0) : start,
 				end == null ? LispNil.INSTANCE : end, tailError);
+	}
+
+	/**
+	 * Whether the sequence of a {@code read-sequence} / {@code write-sequence} call is a
+	 * {@code the} that says it is a vector of bytes,
+	 * {@code (the (simple-array (unsigned-byte 8) (*)) bytes)}: no character is in it, so
+	 * the call needs the byte arm alone, as one {@code compiler.SequenceIoNarrowing}
+	 * proves does.
+	 */
+	private static boolean declaredByteVector(LispVal form) {
+		if (!(form instanceof LispCons the) || !(the.car() instanceof LispSymbol head)
+				|| !LispNames.THE.equals(plainTypeName(head)) || the.properLength() != 3
+				|| !(the.toList().get(1) instanceof LispCons type) || type.properLength() != 3
+				|| !(type.car() instanceof LispSymbol family) || !(type.toList().get(1) instanceof LispCons element)
+				|| !(element.car() instanceof LispSymbol integer)
+				|| !(type.toList().get(2) instanceof LispCons dimensions) || dimensions.properLength() != 1) {
+			return false;
+		}
+		return Set.of("SIMPLE-ARRAY", "ARRAY").contains(plainTypeName(family))
+				&& Set.of("UNSIGNED-BYTE", "SIGNED-BYTE").contains(plainTypeName(integer));
 	}
 
 	/**
@@ -42072,7 +42173,7 @@ public final class LispMacroExpander {
 		catch (IllegalArgumentException malformed) {
 			parsed = List.of(new FmtString(controlSignal(malformed)));
 		}
-		List<LispVal> forms = toString ? opsToPieces(parsed) : formatOutputForms(parsed);
+		List<LispVal> forms = toString ? opsToPieces(parsed, LispTrue.INSTANCE) : formatOutputForms(parsed);
 		if (toString) {
 			// Fold the pieces into nested %string-concat calls (left-associative).
 			LispVal result = forms.isEmpty() ? new LispString("") : forms.get(0);
@@ -42086,7 +42187,7 @@ public final class LispMacroExpander {
 				LispSymbol streamVar = new LispSymbol(FORMAT_STREAM_VAR);
 				bindings.add(0, listToCons(List.of(streamVar, streamDest)));
 				forms = new java.util.ArrayList<>(
-						List.of(formatDestinationDispatch(result, streamVar, formatStartsFresh(control))));
+						List.of(formatDestinationDispatch(result, streamVar, opensFresh(parsed))));
 			}
 			else {
 				forms = new java.util.ArrayList<>(List.of(result));
@@ -42168,6 +42269,42 @@ public final class LispMacroExpander {
 
 	private static final java.util.regex.Pattern OPENING_FRESH_LINE = java.util.regex.Pattern
 		.compile("~(?:0*[1-9][0-9]*)?&");
+
+	/**
+	 * What a {@code format} call whose text is rendered apart from its destination asks
+	 * that destination first ({@link #formatStartsFresh}), where a {@code ~&} inside a
+	 * composite may open the text: {@code "~@[~&~a~]"} does for a true argument alone.
+	 *
+	 * @param test whether one opens it, a form; null where none can
+	 * @param bindings the {@code let} bindings {@code test} and {@code args} read, for a
+	 * test that reads an argument
+	 * @param args the arguments to render with
+	 */
+	public record FormatOpening(@Nullable LispVal test, List<LispVal> bindings, List<LispVal> args) {
+	}
+
+	/**
+	 * The {@link FormatOpening} of a call.
+	 * @param control the control's form, a distributed {@code if} excluded
+	 * @param args the argument forms
+	 * @return what it asks
+	 */
+	public static FormatOpening formatOpening(LispVal control, List<LispVal> args) {
+		LispVal test = formatStartsFresh(control);
+		if (test != null || !(control instanceof LispString literal) || literal.value().indexOf('&') < 0) {
+			return new FormatOpening(test, List.of(), args);
+		}
+		List<LispVal> bindings = new java.util.ArrayList<>();
+		List<LispVal> held = formatArgExprs(args, bindings);
+		try {
+			test = opensFresh(truncateAtCut(new FmtParser(literal.value()).parseTop(FmtArgs.forTemps(held))));
+		}
+		catch (RuntimeException declined) {
+			test = null;
+		}
+		return test == null || test instanceof LispTrue ? new FormatOpening(test, List.of(), args)
+				: new FormatOpening(test, bindings, held);
+	}
 
 	/**
 	 * Whether the program may ask a stream that keeps no text for its line start: a
@@ -42436,7 +42573,72 @@ public final class LispMacroExpander {
 	private record FmtLiteral(String text) implements FmtOp {
 	}
 
-	private record FmtString(LispVal expr) implements FmtOp {
+	/**
+	 * A string-valued expression. A composite's tells more of its text: {@code lineStart}
+	 * whether the text after it starts a line, {@code opensFresh} whether a {@code ~&}
+	 * opens it; each a form, often {@code t} or nil.
+	 */
+	private record FmtString(LispVal expr, LispVal lineStart, LispVal opensFresh) implements FmtOp {
+
+		FmtString(LispVal expr) {
+			this(expr, LispNil.INSTANCE, LispNil.INSTANCE);
+		}
+
+		/** The text a parsed run of ops makes where {@code lineStart} holds. */
+		static FmtString of(List<FmtOp> ops, LispVal lineStart) {
+			LispVal opens = LispMacroExpander.opensFresh(ops);
+			return new FmtString(opsToExpr(ops, lineStart), lineStartAfter(ops, lineStart),
+					opens == null ? LispNil.INSTANCE : opens);
+		}
+
+		/** One text or the other, by a test without effects. */
+		static FmtString choice(LispVal test, FmtString then, FmtString otherwise) {
+			return new FmtString(makeIf(test, then.expr, otherwise.expr),
+					testChoice(test, then.lineStart, otherwise.lineStart),
+					testChoice(test, then.opensFresh, otherwise.opensFresh));
+		}
+
+	}
+
+	/**
+	 * The body of a {@code ~{} as its passes run it.
+	 *
+	 * @param items the elements a pass reads
+	 *
+	 * @param body its ops
+	 * @param passStart whether a pass begins where a line does, a form
+	 * @param start whether the first one does, a form
+	 */
+	private record FmtPass(FmtArgs items, List<FmtOp> body, LispVal passStart, LispVal start) {
+
+		/**
+		 * Whether the text of the last pass ends a line, a {@code ~^} ending that pass
+		 * where the body has one: asked after the loop, so nil where it is no constant.
+		 */
+		LispVal lastEnd() {
+			LispVal end = lineStartAfter(truncateAtCut(this.body), this.passStart);
+			return isConstantTest(end) ? end : LispNil.INSTANCE;
+		}
+
+		/** The binding of the variable {@link #passStart} is, where the body asks it. */
+		void bindStart(LispVal bodyExpr, List<LispVal> bindings) {
+			if (asksStart(bodyExpr)) {
+				bindings.add(listToCons(List.of(this.passStart, this.start)));
+			}
+		}
+
+		/** The form appending a pass's text, and telling the next one where it begins. */
+		LispVal appending(LispVal bodyExpr, LispVal append) {
+			return asksStart(bodyExpr)
+					? makeProgn(List.of(append,
+							fmtCall(LispNames.SETQ, this.passStart, lineStartAfter(this.body, this.passStart))))
+					: append;
+		}
+
+		private boolean asksStart(LispVal bodyExpr) {
+			return this.passStart instanceof LispSymbol variable && mentionsSymbol(bodyExpr, variable.name());
+		}
+
 	}
 
 	private record FmtNewline(int count) implements FmtOp {
@@ -42670,12 +42872,24 @@ public final class LispMacroExpander {
 		/** How many times a remainder has been re-parsed, to bound the fan-out. */
 		private int remainderExpansions;
 
+		/** Whether the text of the ops being parsed begins where a line does, a form. */
+		private LispVal lineStart = LispTrue.INSTANCE;
+
 		FmtParser(String src) {
 			this.src = src;
 		}
 
 		List<FmtOp> parseTop(FmtArgs args) {
 			return parseOps(args, "");
+		}
+
+		/** {@link #parseOps} of ops whose text begins where {@code lineStart} holds. */
+		private List<FmtOp> parseOps(FmtArgs args, String stoppers, LispVal lineStart) {
+			LispVal enclosing = this.lineStart;
+			this.lineStart = lineStart;
+			List<FmtOp> ops = parseOps(args, stoppers);
+			this.lineStart = enclosing;
+			return ops;
 		}
 
 		/**
@@ -42989,7 +43203,9 @@ public final class LispMacroExpander {
 				}
 				case '(' -> {
 					flushFmtLiteral(lit, ops);
-					LispVal body = opsToExpr(parseOps(args, ")"));
+					LispVal start = lineStartAfter(ops, this.lineStart);
+					FmtString text = FmtString.of(parseOps(args, ")", start), start);
+					LispVal body = text.expr();
 					LispVal converted;
 					if (colon && at) {
 						converted = fmtCall(LispNames.STRING_UPCASE, body);
@@ -43003,7 +43219,7 @@ public final class LispMacroExpander {
 					else {
 						converted = fmtCall(LispNames.STRING_DOWNCASE, body);
 					}
-					ops.add(new FmtString(converted));
+					ops.add(new FmtString(converted, text.lineStart(), text.opensFresh()));
 				}
 				case '[' -> {
 					flushFmtLiteral(lit, ops);
@@ -43060,12 +43276,12 @@ public final class LispMacroExpander {
 		/**
 		 * Parses the clauses of a {@code ~[...~]}, each against a branch of the cursor.
 		 */
-		private List<FmtClause> parseClauses(FmtArgs args) {
+		private List<FmtClause> parseClauses(FmtArgs args, LispVal lineStart) {
 			List<FmtClause> clauses = new java.util.ArrayList<>();
 			boolean nextIsDefault = false;
 			while (true) {
 				FmtArgs branch = args.branch();
-				List<FmtOp> body = parseOps(branch, ";]");
+				List<FmtOp> body = parseOps(branch, ";]", lineStart);
 				clauses.add(new FmtClause(body, branch.position(), nextIsDefault, branch.covered()));
 				if (this.stopChar == ']') {
 					return clauses;
@@ -43090,12 +43306,11 @@ public final class LispMacroExpander {
 		 * {@code ~:[NOT DEFERRABLE~;DEFERRABLE INITIALLY ~:[IMMEDIATE~;DEFERRED~]~]},
 		 * whose two clauses consume one argument apart.
 		 * <p>
-		 * Two consequences of folding the tail into a branch: a {@code ~&} in it is
-		 * approximated from the branch's own literal text (as in any composite body), and
-		 * the fan-out is multiplicative in the number of divergent conditionals, so it is
-		 * bounded by {@link #MAX_REMAINDER_EXPANSIONS}.
+		 * Folding the tail into a branch makes the fan-out multiplicative in the number
+		 * of divergent conditionals, so it is bounded by
+		 * {@link #MAX_REMAINDER_EXPANSIONS}.
 		 */
-		private List<LispVal> clauseExprs(List<FmtClause> clauses, FmtArgs args, String stoppers) {
+		private List<FmtString> clauseTexts(List<FmtClause> clauses, FmtArgs args, String stoppers, LispVal lineStart) {
 			int end = clauses.get(0).end();
 			boolean diverges = false;
 			for (FmtClause clause : clauses) {
@@ -43103,14 +43318,14 @@ public final class LispMacroExpander {
 			}
 			if (!diverges) {
 				args.adoptIndex(end);
-				return clauses.stream().map(clause -> opsToExpr(clause.ops())).toList();
+				return clauses.stream().map(clause -> FmtString.of(clause.ops(), lineStart)).toList();
 			}
 			if (++this.remainderExpansions > MAX_REMAINDER_EXPANSIONS) {
 				throw new UnsupportedOperationException(
 						"format: too many argument-divergent ~[ conditionals to expand statically");
 			}
 			int remainderStart = this.pos;
-			List<LispVal> exprs = new java.util.ArrayList<>();
+			List<FmtString> texts = new java.util.ArrayList<>();
 			int tailEnd = -1;
 			int tailPos = -1;
 			char tailStop = 0;
@@ -43122,17 +43337,17 @@ public final class LispMacroExpander {
 				FmtArgs branch = args.branchAt(clause.end());
 				List<FmtOp> whole = new java.util.ArrayList<>(clause.ops());
 				try {
-					whole.addAll(parseOps(branch, stoppers));
+					whole.addAll(parseOps(branch, stoppers, lineStartAfter(clause.ops(), lineStart)));
 				}
 				catch (FmtShortOfArguments shortOfArguments) {
 					// This branch consumes more arguments than were supplied. CL only
 					// notices when the branch actually RUNS, so the clause folds to a
 					// call that signals then, and the others still expand statically.
 					lastFailure = shortOfArguments;
-					exprs.add(controlSignal(shortOfArguments));
+					texts.add(new FmtString(controlSignal(shortOfArguments)));
 					continue;
 				}
-				exprs.add(opsToExpr(whole));
+				texts.add(FmtString.of(whole, lineStart));
 				tailDiverges |= tailEnd >= 0 && branch.position() != tailEnd;
 				tailEnd = Math.max(tailEnd, branch.position());
 				tailPos = this.pos;
@@ -43154,34 +43369,35 @@ public final class LispMacroExpander {
 			this.stopColon = tailStopColon;
 			args.adoptIndex(tailEnd);
 			this.remainderTaken = true;
-			return exprs;
+			return texts;
 		}
 
 		private void parseConditional(List<LispVal> params, boolean colon, boolean at, FmtArgs args, List<FmtOp> ops,
 				String stoppers) {
+			LispVal start = lineStartAfter(ops, this.lineStart);
 			if (at) {
 				// ~@[str~]: the tested argument is re-used by the clause when non-nil
 				// and consumed outright when nil, so the clause must consume exactly it.
 				LispVal sel = args.next('[');
 				FmtArgs branch = args.branchAt(args.position() - 1);
-				List<FmtOp> body = parseOps(branch, "]");
+				List<FmtOp> body = parseOps(branch, "]", start);
 				if (branch.position() != args.position()) {
 					throw new UnsupportedOperationException(
 							"format: the ~@[ clause must consume exactly the tested argument");
 				}
-				ops.add(new FmtString(makeIf(sel, opsToExpr(body), new LispString(""))));
+				ops.add(FmtString.choice(sel, FmtString.of(body, start), FmtString.of(List.of(), start)));
 				return;
 			}
 			if (colon) {
 				LispVal sel = args.next('[');
-				List<FmtClause> clauses = parseClauses(args);
+				List<FmtClause> clauses = parseClauses(args, start);
 				if (clauses.size() != 2) {
 					throw new IllegalArgumentException("format: ~:[ requires exactly two clauses");
 				}
-				List<LispVal> exprs = clauseExprs(clauses, args, stoppers);
+				List<FmtString> texts = clauseTexts(clauses, args, stoppers, start);
 				// One of the two runs, and each checked what it read.
 				args.guaranteeAtLeast(Math.min(clauses.get(0).covered(), clauses.get(1).covered()));
-				ops.add(new FmtString(makeIf(sel, exprs.get(1), exprs.get(0))));
+				ops.add(FmtString.choice(sel, texts.get(1), texts.get(0)));
 				return;
 			}
 			LispVal selParam = params.isEmpty() ? LispNil.INSTANCE : params.get(0);
@@ -43204,7 +43420,7 @@ public final class LispMacroExpander {
 					}
 					if (choose) {
 						FmtArgs branch = args.branch();
-						chosenOps = parseOps(branch, ";]");
+						chosenOps = parseOps(branch, ";]", start);
 						chosenEnd = branch.position();
 						args.guaranteeAtLeast(branch.covered());
 					}
@@ -43223,7 +43439,7 @@ public final class LispMacroExpander {
 				return;
 			}
 			LispVal sel = (selParam instanceof LispNil) ? args.next('[') : selParam;
-			List<FmtClause> clauses = parseClauses(args);
+			List<FmtClause> clauses = parseClauses(args, start);
 			int defaultIdx = -1;
 			for (int i = 0; i < clauses.size(); i++) {
 				if (clauses.get(i).isDefault()) {
@@ -43238,20 +43454,20 @@ public final class LispMacroExpander {
 				clauses.add(new FmtClause(List.of(), args.position(), true, 0));
 				defaultIdx = clauses.size() - 1;
 			}
-			List<LispVal> exprs = clauseExprs(clauses, args, stoppers);
+			List<FmtString> texts = clauseTexts(clauses, args, stoppers, start);
 			// Some clause always runs and checked what it read.
 			args.guaranteeAtLeast(clauses.stream().mapToInt(FmtClause::covered).min().orElse(0));
-			LispVal chain = exprs.get(defaultIdx);
-			List<LispVal> numbered = new java.util.ArrayList<>();
+			FmtString chain = texts.get(defaultIdx);
+			List<FmtString> numbered = new java.util.ArrayList<>();
 			for (int i = 0; i < clauses.size(); i++) {
 				if (!clauses.get(i).isDefault()) {
-					numbered.add(exprs.get(i));
+					numbered.add(texts.get(i));
 				}
 			}
 			for (int i = numbered.size() - 1; i >= 0; i--) {
-				chain = makeIf(fmtCall(LispNames.EQL, sel, new LispInteger(i)), numbered.get(i), chain);
+				chain = FmtString.choice(fmtCall(LispNames.EQL, sel, new LispInteger(i)), numbered.get(i), chain);
 			}
-			ops.add(new FmtString(chain));
+			ops.add(chain);
 		}
 
 		private void parseIteration(List<LispVal> params, boolean colon, boolean at, FmtArgs args, List<FmtOp> ops) {
@@ -43281,7 +43497,8 @@ public final class LispMacroExpander {
 						// ~:@{: each remaining argument is one iteration's sublist.
 						LispVal sub = args.next('{');
 						this.pos = bodyStart;
-						ops.add(sublistPass(sub, "__fmtsub" + id + "_" + passes + "_"));
+						ops.add(sublistPass(sub, "__fmtsub" + id + "_" + passes + "_",
+								lineStartAfter(ops, this.lineStart)));
 						bodyEnd = this.pos;
 						passes++;
 					}
@@ -43290,7 +43507,7 @@ public final class LispMacroExpander {
 						this.pos = bodyStart;
 						// A ~^ in the pass fires only when it exhausted the arguments,
 						// so truncating the pass also ends the unroll (remaining is 0).
-						ops.addAll(truncateAtCut(parseOps(args, "}")));
+						ops.addAll(truncateAtCut(parseOps(args, "}", lineStartAfter(ops, this.lineStart))));
 						bodyEnd = this.pos;
 						passes++;
 						if (args.position() == before) {
@@ -43307,10 +43524,11 @@ public final class LispMacroExpander {
 						// arguments, whose first read fails as any static one does.
 						this.pos = bodyStart;
 						if (colon) {
-							ops.add(sublistPass(LispNil.INSTANCE, "__fmtsub" + id + "_0_"));
+							ops.add(sublistPass(LispNil.INSTANCE, "__fmtsub" + id + "_0_",
+									lineStartAfter(ops, this.lineStart)));
 						}
 						else {
-							ops.addAll(truncateAtCut(parseOps(args, "}")));
+							ops.addAll(truncateAtCut(parseOps(args, "}", lineStartAfter(ops, this.lineStart))));
 						}
 					}
 				}
@@ -43326,29 +43544,40 @@ public final class LispMacroExpander {
 			// unless ~:} forces a pass over an empty list, known only at the body's end.
 			FmtArgs items = colon ? FmtArgs.forRuntimeItems("__fmtit" + id + "_", sublistLoopSublist(id), 0)
 					: FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), 1);
-			List<FmtOp> body = parseOps(items, "}");
+			LispVal start = lineStartAfter(ops, this.lineStart);
+			LispSymbol passStart = new LispSymbol("__fmtls" + id);
+			List<FmtOp> body = parseOps(items, "}", passStart);
 			boolean forced = this.stopColon;
-			if (forced && !colon) {
-				items = FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), 0);
+			// A pass begins where the one before it ended, the first where the loop does:
+			// a constant where they agree, else a variable of the loop.
+			boolean constant = isConstantTest(start) && lineStartAfter(body, passStart).equals(start);
+			if (forced && !colon || constant && body.stream()
+				.anyMatch(op -> op instanceof FmtString text && mentionsSymbol(text.expr(), passStart.name()))) {
+				items = colon ? FmtArgs.forRuntimeItems("__fmtit" + id + "_", sublistLoopSublist(id), 0)
+						: FmtArgs.forRuntimeItems("__fmtit" + id + "_", flatLoopTail(id), forced ? 0 : 1);
 				this.pos = bodyStart;
-				body = parseOps(items, "}");
+				body = parseOps(items, "}", constant ? start : passStart);
 			}
 			if (!colon && items.position() == 0) {
 				throw new UnsupportedOperationException("format: the ~{ body must consume at least one argument");
 			}
-			LispVal loop = colon ? sublistLoopExpr(listSym, items, body, maxExpr, forced, id)
-					: flatLoopExpr(listSym, items, body, maxExpr, forced, id);
-			ops.add(new FmtString(loop));
+			FmtPass pass = new FmtPass(items, body, constant ? start : passStart, start);
+			LispVal loop = colon ? sublistLoopExpr(listSym, pass, maxExpr, forced, id)
+					: flatLoopExpr(listSym, pass, maxExpr, forced, id);
+			LispVal ran = forced ? LispTrue.INSTANCE : fmtCall(LispNames.CONSP, listSym);
+			ops.add(new FmtString(loop, testChoice(ran, pass.lastEnd(), start), testChoice(ran,
+					opensFresh(body) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE, LispNil.INSTANCE)));
 		}
 
 		/**
 		 * Parses one {@code ~:@&#123;} pass over the sublist {@code sub} from the body
 		 * start into its string piece.
 		 */
-		private FmtOp sublistPass(LispVal sub, String prefix) {
+		private FmtOp sublistPass(LispVal sub, String prefix, LispVal start) {
 			FmtArgs items = FmtArgs.forRuntimeItems(prefix, sub, 0);
-			List<FmtOp> body = parseOps(items, "}");
-			return new FmtString(letItems(items.items(), sub, cutBodyExpr(body, sub, null)));
+			FmtPass pass = new FmtPass(items, parseOps(items, "}", start), start, start);
+			return new FmtString(letItems(items.items(), sub, cutBodyExpr(pass, sub, null)), pass.lastEnd(),
+					opensFresh(pass.body()) instanceof LispTrue ? LispTrue.INSTANCE : LispNil.INSTANCE);
 		}
 
 	}
@@ -43871,6 +44100,10 @@ public final class LispMacroExpander {
 
 	private static List<LispVal> formatOutputForms(List<FmtOp> ops) {
 		List<LispVal> forms = new java.util.ArrayList<>();
+		LispVal opens = opensFresh(ops);
+		if (opens != null && !(ops.get(0) instanceof FmtFreshLine)) {
+			forms.add(whenStartsFresh(opens, listToCons(List.of(new LispSymbol(LispNames.FRESH_LINE)))));
+		}
 		for (FmtOp op : ops) {
 			switch (op) {
 				case FmtLiteral l -> forms.add(fmtCall(LispNames.PRINC, new LispString(l.text())));
@@ -43898,37 +44131,83 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Renders the parsed ops into string-valued pieces for the {@code nil} destination
-	 * (and for the bodies of composite directives). Newlines become literal {@code \n}
-	 * runs; {@code ~&} is statically approximated from the surrounding literal text (a
-	 * value piece is assumed not to end a line).
+	 * Whether the text of {@code ops} ends where a line starts, a form: where it is
+	 * empty, whether it began there. A value's text is assumed not to end a line.
 	 */
-	private static List<LispVal> opsToPieces(List<FmtOp> ops) {
+	private static LispVal lineStartAfter(List<FmtOp> ops, LispVal lineStart) {
+		LispVal at = lineStart;
+		for (FmtOp op : ops) {
+			at = switch (op) {
+				case FmtLiteral l -> l.text().endsWith("\n") ? LispTrue.INSTANCE : LispNil.INSTANCE;
+				case FmtString f -> f.lineStart();
+				case FmtNewline nl -> nl.count() > 0 ? LispTrue.INSTANCE : at;
+				case FmtFreshLine fl -> fl.count() > 0 ? LispTrue.INSTANCE : at;
+				case FmtCut ignored -> at;
+				case FmtNeed ignored -> at;
+			};
+		}
+		return at;
+	}
+
+	/**
+	 * Whether a {@code ~&} opens the text of {@code ops}, a form; null where none can.
+	 */
+	private static @Nullable LispVal opensFresh(List<FmtOp> ops) {
+		for (FmtOp op : ops) {
+			if (op instanceof FmtFreshLine fl && fl.count() > 0) {
+				return LispTrue.INSTANCE;
+			}
+			if (op instanceof FmtString f) {
+				return f.opensFresh() instanceof LispNil ? null : f.opensFresh();
+			}
+			if (op instanceof FmtLiteral || op instanceof FmtNewline) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isConstantTest(LispVal test) {
+		return test instanceof LispTrue || test instanceof LispNil;
+	}
+
+	/** {@code (if test then otherwise)} of two tests, for its truth alone. */
+	private static LispVal testChoice(LispVal test, LispVal then, LispVal otherwise) {
+		if (then.equals(otherwise) || test instanceof LispTrue) {
+			return then;
+		}
+		return then instanceof LispTrue && otherwise instanceof LispNil ? test : makeIf(test, then, otherwise);
+	}
+
+	/**
+	 * Renders the parsed ops into string-valued pieces for the {@code nil} destination
+	 * (and for the bodies of composite directives), a text beginning where
+	 * {@code lineStart} holds. Newlines become literal {@code \n} runs; a {@code ~&} is
+	 * decided by the text in front of it ({@link #lineStartAfter}), where that is a
+	 * run-time fact by a test.
+	 */
+	private static List<LispVal> opsToPieces(List<FmtOp> ops, LispVal lineStart) {
 		List<LispVal> pieces = new java.util.ArrayList<>();
 		List<FmtNeed> needs = new java.util.ArrayList<>();
-		boolean atLineStart = true;
+		LispVal at = lineStart;
 		for (FmtOp op : ops) {
 			switch (op) {
-				case FmtLiteral l -> {
-					addGuardedPiece(pieces, needs, new LispString(l.text()));
-					atLineStart = l.text().endsWith("\n");
-				}
-				case FmtString f -> {
-					addGuardedPiece(pieces, needs, f.expr());
-					atLineStart = false;
-				}
+				case FmtLiteral l -> addGuardedPiece(pieces, needs, new LispString(l.text()));
+				case FmtString f -> addGuardedPiece(pieces, needs, f.expr());
 				case FmtNewline nl -> {
 					if (nl.count() > 0) {
 						addGuardedPiece(pieces, needs, new LispString("\n".repeat(nl.count())));
-						atLineStart = true;
 					}
 				}
 				case FmtFreshLine fl -> {
-					int emit = atLineStart ? fl.count() - 1 : fl.count();
-					if (emit > 0) {
-						addGuardedPiece(pieces, needs, new LispString("\n".repeat(emit)));
+					LispString full = new LispString("\n".repeat(fl.count()));
+					LispString less = new LispString("\n".repeat(Math.max(0, fl.count() - 1)));
+					if (!isConstantTest(at) && fl.count() > 0) {
+						addGuardedPiece(pieces, needs, makeIf(at, less, full));
 					}
-					atLineStart = true;
+					else if (!(at instanceof LispTrue ? less : full).value().isEmpty()) {
+						addGuardedPiece(pieces, needs, at instanceof LispTrue ? less : full);
+					}
 				}
 				// ~{ bodies and ~@{ passes handle their cuts before rendering; a cut
 				// leaking into any other composite body cannot be lowered statically.
@@ -43936,6 +44215,7 @@ public final class LispMacroExpander {
 						"format: ~^ is only supported at the top level and inside ~{ ... ~}");
 				case FmtNeed need -> needs.add(need);
 			}
+			at = lineStartAfter(List.of(op), at);
 		}
 		if (!needs.isEmpty()) {
 			addGuardedPiece(pieces, needs, new LispString(""));
@@ -43969,11 +44249,11 @@ public final class LispMacroExpander {
 	 * items consumed before it and, when none does, skips the rest of the body; a
 	 * non-null {@code doneSym} is additionally set so the enclosing flat loop stops.
 	 */
-	private static LispVal cutBodyExpr(List<FmtOp> body, LispVal base, @Nullable LispSymbol doneSym) {
+	private static LispVal cutBodyExpr(FmtPass pass, LispVal base, @Nullable LispSymbol doneSym) {
 		List<List<FmtOp>> segments = new java.util.ArrayList<>();
 		List<Integer> cuts = new java.util.ArrayList<>();
 		List<FmtOp> current = new java.util.ArrayList<>();
-		for (FmtOp op : body) {
+		for (FmtOp op : pass.body()) {
 			if (op instanceof FmtCut cut) {
 				segments.add(current);
 				cuts.add(cut.consumed());
@@ -43984,25 +44264,32 @@ public final class LispMacroExpander {
 			}
 		}
 		if (segments.isEmpty()) {
-			return opsToExpr(current);
+			return opsToExpr(current, pass.passStart());
 		}
 		segments.add(current);
-		LispVal expr = opsToExpr(segments.get(segments.size() - 1));
+		List<LispVal> texts = new java.util.ArrayList<>();
+		LispVal at = pass.passStart();
+		for (List<FmtOp> segment : segments) {
+			texts.add(opsToExpr(segment, at));
+			at = lineStartAfter(segment, at);
+		}
+		LispVal expr = texts.get(texts.size() - 1);
 		for (int i = segments.size() - 2; i >= 0; i--) {
 			LispVal exhausted = fmtCall(LispNames.NULL, fmtCall(LispNames.NTHCDR, new LispInteger(cuts.get(i)), base));
 			LispVal fired = (doneSym == null) ? new LispString("")
 					: makeProgn(List.of(fmtCall(LispNames.SETQ, doneSym, LispTrue.INSTANCE), new LispString("")));
-			expr = fmtCall(LispNames.STRING_CONCAT, opsToExpr(segments.get(i)), makeIf(exhausted, fired, expr));
+			expr = fmtCall(LispNames.STRING_CONCAT, texts.get(i), makeIf(exhausted, fired, expr));
 		}
 		return expr;
 	}
 
 	/**
 	 * Folds the string pieces of a composite-directive body into one string-valued
-	 * expression (the empty string when the body is empty).
+	 * expression (the empty string when the body is empty), its text beginning where
+	 * {@code lineStart} holds.
 	 */
-	private static LispVal opsToExpr(List<FmtOp> ops) {
-		List<LispVal> pieces = opsToPieces(ops);
+	private static LispVal opsToExpr(List<FmtOp> ops, LispVal lineStart) {
+		List<LispVal> pieces = opsToPieces(ops, lineStart);
 		if (pieces.isEmpty()) {
 			return new LispString("");
 		}
@@ -44119,14 +44406,14 @@ public final class LispMacroExpander {
 		return fmtCall(LispNames.OR, first, test);
 	}
 
-	private static LispVal flatLoopExpr(LispVal listSym, FmtArgs items, List<FmtOp> body, @Nullable LispVal maxExpr,
-			boolean forced, int id) {
-		int m = items.position();
+	private static LispVal flatLoopExpr(LispVal listSym, FmtPass pass, @Nullable LispVal maxExpr, boolean forced,
+			int id) {
+		int m = pass.items().position();
 		LispSymbol l = flatLoopTail(id);
 		LispSymbol o = new LispSymbol("__fmto" + id);
 		LispSymbol c = new LispSymbol("__fmtc" + id);
 		LispSymbol first = new LispSymbol("__fmtf" + id);
-		boolean hasCut = body.stream().anyMatch(op -> op instanceof FmtCut);
+		boolean hasCut = pass.body().stream().anyMatch(op -> op instanceof FmtCut);
 		LispSymbol done = new LispSymbol("__fmtdone" + id);
 		List<LispVal> bindings = new java.util.ArrayList<>();
 		bindings.add(listToCons(List.of(l, listSym)));
@@ -44145,9 +44432,10 @@ public final class LispMacroExpander {
 			bindings.add(listToCons(List.of(c, new LispInteger(0))));
 			test = fmtCall(LispNames.AND, test, fmtCall(LispNames.LT, c, maxExpr));
 		}
-		LispVal bodyExpr = hasCut ? cutBodyExpr(body, l, done) : opsToExpr(body);
-		LispVal append = letItems(items.items(), l,
-				fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr)));
+		LispVal bodyExpr = cutBodyExpr(pass, l, done);
+		pass.bindStart(bodyExpr, bindings);
+		LispVal append = letItems(pass.items().items(), l,
+				pass.appending(bodyExpr, fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr))));
 		LispVal advance = fmtCall(LispNames.SETQ, l,
 				(m == 1) ? fmtCall(LispNames.CDR, l) : fmtCall(LispNames.NTHCDR, new LispInteger(m), l));
 		List<LispVal> loopParts = new java.util.ArrayList<>(
@@ -44164,8 +44452,8 @@ public final class LispMacroExpander {
 	 * the body's item temporaries to the elements of the next sublist and advances by
 	 * one.
 	 */
-	private static LispVal sublistLoopExpr(LispVal listSym, FmtArgs items, List<FmtOp> body, @Nullable LispVal maxExpr,
-			boolean forced, int id) {
+	private static LispVal sublistLoopExpr(LispVal listSym, FmtPass pass, @Nullable LispVal maxExpr, boolean forced,
+			int id) {
 		LispSymbol l = flatLoopTail(id);
 		LispSymbol o = new LispSymbol("__fmto" + id);
 		LispSymbol c = new LispSymbol("__fmtc" + id);
@@ -44185,14 +44473,15 @@ public final class LispMacroExpander {
 		}
 		List<LispVal> innerBindings = new java.util.ArrayList<>();
 		innerBindings.add(listToCons(List.of(sub, fmtCall(LispNames.CAR, l))));
-		List<LispVal> syms = items.items();
+		List<LispVal> syms = pass.items().items();
 		for (int k = 0; k < syms.size(); k++) {
 			innerBindings.add(listToCons(List.of(syms.get(k), carChain(sub, k))));
 		}
 		// A ~^ here ends the current sublist's body only, so no loop-exit flag.
-		LispVal bodyExpr = cutBodyExpr(body, sub, null);
+		LispVal bodyExpr = cutBodyExpr(pass, sub, null);
+		pass.bindStart(bodyExpr, bindings);
 		LispVal append = listToCons(List.of(new LispSymbol(LispNames.LET_STAR), listToCons(innerBindings),
-				fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr))));
+				pass.appending(bodyExpr, fmtCall(LispNames.SETQ, o, fmtCall(LispNames.STRING_CONCAT, o, bodyExpr)))));
 		LispVal advance = fmtCall(LispNames.SETQ, l, fmtCall(LispNames.CDR, l));
 		List<LispVal> loopParts = new java.util.ArrayList<>(
 				List.of(new LispSymbol(LispNames.WHILE), test, append, advance));
@@ -45596,7 +45885,7 @@ public final class LispMacroExpander {
 		catch (IllegalArgumentException malformed) {
 			return controlSignal(malformed);
 		}
-		List<LispVal> pieces = opsToPieces(parsed);
+		List<LispVal> pieces = opsToPieces(parsed, LispTrue.INSTANCE);
 		LispVal message = pieces.isEmpty() ? new LispString("") : pieces.get(0);
 		for (int i = 1; i < pieces.size(); i++) {
 			message = listToCons(List.of(new LispSymbol(LispNames.STRING_CONCAT), message, pieces.get(i)));
@@ -51259,14 +51548,15 @@ public final class LispMacroExpander {
 		LispSymbol value = new LispSymbol(prefix + stem + "_v");
 		LispSymbol entry = new LispSymbol(prefix + stem + "_e");
 		// (let ((acc nil)) (maphash (lambda (k v) (setq acc (cons (cons k v) acc)))
-		// TABLE) acc)
+		// TABLE) (nreverse acc))
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(key, value)),
 				listToCons(
 						List.of(new LispSymbol(LispNames.SETQ), acc, listToCons(List.of(new LispSymbol(LispNames.CONS),
 								listToCons(List.of(new LispSymbol(LispNames.CONS), key, value)), acc))))));
 		LispVal snapshot = listToCons(
 				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(acc, LispNil.INSTANCE)))),
-						listToCons(List.of(new LispSymbol(LispNames.MAPHASH), collect, table)), acc));
+						listToCons(List.of(new LispSymbol(LispNames.MAPHASH), collect, table)),
+						listToCons(List.of(new LispSymbol(LispNames.NREVERSE), acc))));
 		// (let ((e (car rest))) (setq rest (cdr rest)) (values t (car e) (cdr e)))
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(
@@ -59395,7 +59685,9 @@ public final class LispMacroExpander {
 					LispNames.WITH_LOCK_HELD_QUALIFIED, LispNames.WITH_RECURSIVE_LOCK_HELD_QUALIFIED,
 					LispNames.WITH_ARENA_QUALIFIED, LispNames.USOCKET_WITH_CLIENT_SOCKET_QUALIFIED,
 					LispNames.USOCKET_WITH_CONNECTED_SOCKET_QUALIFIED, LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED,
-					LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED, LispNames.OBJC_WITH_AUTORELEASE_POOL_QUALIFIED ->
+					LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED,
+					LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED,
+					LispNames.OBJC_WITH_AUTORELEASE_POOL_QUALIFIED ->
 				settleLast(cons, parts, 2, mode, restartMode);
 			case LispNames.TORCH_NO_GRAD_QUALIFIED -> settleLast(cons, parts, 1, mode, restartMode);
 			// A name in the body may stand for a form answering several values, and the
@@ -66843,11 +67135,13 @@ public final class LispMacroExpander {
 		// its own #+ conditionals were resolved against.
 		boolean usesFeatures = mentioned.contains(LispNames.FEATURES_VAR);
 		// *gensym-counter* and *random-state*: bound on the interpreter so a reference is
-		// not unbound (Environment.createGlobal). The interpreter never reads them --
-		// gensym counts on a private counter and random draws from the in-program
-		// generator (.kb/random.md) -- so their values are the initial ones. The compile
-		// paths seed the same initial values with defvar: a reference answers what the
-		// interpreter answers, and a setq works on both.
+		// not unbound (Environment.createGlobal). The interpreter never reads the first
+		// --
+		// gensym counts on a private counter -- so its value is the initial one; random
+		// draws from the second (.kb/random.md). The compile paths seed the same initial
+		// values with defvar: a reference answers what the interpreter answers, and a
+		// setq
+		// works on both.
 		boolean usesGensymCounter = mentioned.contains(LispNames.GENSYM_COUNTER_VAR);
 		boolean usesMacroexpandHook = mentioned.contains(LispNames.MACROEXPAND_HOOK_VAR);
 		boolean usesRandomState = mentioned.contains(LispNames.RANDOM_STATE_VAR);
@@ -66941,7 +67235,7 @@ public final class LispMacroExpander {
 		}
 		if (usesRandomState) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.RANDOM_STATE_VAR),
-					objNew(LispLayout.RANDOM_STATE_TAG, List.of()))));
+					objNew(LispLayout.RANDOM_STATE_TAG, List.of(LispNil.INSTANCE)))));
 		}
 		if (usesJavaWarnVar) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR),

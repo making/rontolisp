@@ -178,6 +178,10 @@ class WasmCallSitesTest {
 				i32 -> i32: local.get 0, if, local.get 0, call 0, drop, else, i32.const 5, throw 1, end, \
 				i32.const 0, call 1, end
 				i32 -> i32: block, local.get 0, br_if 0, local.get 0, call 0, drop, end, local.get 0, call 2, end
+				i32 -> i32: local.get 0, if, local.get 0, return_call 4, end, local.get 0, call 3, end
+				i32 -> i32: local.get 0, call 5, i32.eqz, end
+				i32 -> i32: local.get 0, call 6, return_call 7, end
+				i32 -> i32: local.get 0, if, local.get 0, call 7, drop, end, local.get 0, call 6, end
 				""", """
 				i32 -> i32: local.get 0, if, local.get 0, throw 1, end, local.get 0, i32.eqz, call 0, end
 				i32 -> i32: local.get 0, if i32, local.get 0, call 0, else, local.get 0, i32.const 0, \
@@ -187,6 +191,10 @@ class WasmCallSitesTest {
 				unreachable, end
 				i32 -> i32: block, local.get 0, br_if 0, local.get 0, call 0, unreachable, end, local.get 0, \
 				call 2, end
+				i32 -> i32: local.get 0, if, local.get 0, return_call 4, end, local.get 0, call 3, end
+				i32 -> i32: local.get 0, call 5, i32.eqz, end
+				i32 -> i32: local.get 0, call 6, return_call 7, end
+				i32 -> i32: local.get 0, if, local.get 0, call 7, unreachable, end, local.get 0, call 6, end
 				"""));
 	}
 

@@ -588,7 +588,8 @@ final class ClojureVarLowering {
 			if (key != null) {
 				LispSymbol cell = ClojureLowering.varSym(key);
 				cells.putIfAbsent(cell, key);
-				sets.add(ClojureStateLowering.guardedVarStore(ctx, cell, value, key));
+				sets.add(ctx.repointsRoots() ? ClojureRoots.guardedStore(ctx, key, value)
+						: ClojureStateLowering.guardedVarStore(ctx, cell, value, key));
 			}
 		}
 		LispVal body = ClojureStateLowering.barrierBody(ctx, items, 2);
@@ -605,8 +606,10 @@ final class ClojureVarLowering {
 		List<LispVal> restores = new ArrayList<>();
 		for (Map.Entry<LispSymbol, String> cell : cells.entrySet()) {
 			LispSymbol old = ctx.freshTemp();
-			saved.add(ClojureLowerUtil.list(old, cell.getKey()));
-			restores.add(ClojureStateLowering.guardedVarStore(ctx, cell.getKey(), old, cell.getValue()));
+			boolean repoints = ctx.repointsRoots();
+			saved.add(ClojureLowerUtil.list(old, repoints ? rootOfKey(ctx, cell.getValue()) : cell.getKey()));
+			restores.add(repoints ? ClojureRoots.guardedStore(ctx, cell.getValue(), old)
+					: ClojureStateLowering.guardedVarStore(ctx, cell.getKey(), old, cell.getValue()));
 		}
 		List<LispVal> run = new ArrayList<>();
 		run.add(ClojureLowerUtil.sym("progn"));
@@ -642,10 +645,11 @@ final class ClojureVarLowering {
 		if (kind == ClojureLowering.Kind.MACRO) {
 			throw new LispReadException("with-redefs of a macro is not supported: " + key);
 		}
-		if (kind != ClojureLowering.Kind.FUNCTION && !ctx.globalDirectFuns.contains(key)) {
+		if (ctx.repointsRoots() ? ClojureRoots.settable(ctx, key)
+				: kind != ClojureLowering.Kind.FUNCTION && !ctx.globalDirectFuns.contains(key)) {
 			return key;
 		}
-		if (ctx.redefinable.contains(key)) {
+		if (ctx.repointsRoots() || ctx.redefinable.contains(key)) {
 			// the program already lowers again with the var redefinable, and its
 			// definition still calls directly: no defn or def defined it
 			throw new LispReadException("with-redefs of " + key
@@ -765,6 +769,10 @@ final class ClojureVarLowering {
 
 	private static LispVal varOfKey(ClojureLowering ctx, String key) {
 		LispVal var = internedVarOf(ctx, key);
+		if (ctx.repointsRoots()) {
+			// the run asks for the setter of a var it computed
+			return var;
+		}
 		if (!ctx.rootSetters) {
 			// a computed alter-var-root met later in this pass would have needed the
 			// site's setter, or the function made redefinable
@@ -904,11 +912,12 @@ final class ClojureVarLowering {
 		if (name != null) {
 			String core = ctx.coreSpelling(name);
 			String key = core != null ? null : ctx.lookupVar(name);
-			if (key != null && hasValueCell(ctx, key)) {
-				return ClojureLowerUtil.list(runtime("ALTER-ROOT"), var, rootSetterOf(ctx, key), f, args);
+			if (key != null && (ctx.repointsRoots() ? ClojureRoots.settable(ctx, key) : hasValueCell(ctx, key))) {
+				return ClojureLowerUtil.list(runtime("ALTER-ROOT"), var,
+						ctx.repointsRoots() ? ClojureRoots.setter(ctx, key) : rootSetterOf(ctx, key), f, args);
 			}
 			if (key != null && ctx.globals.get(key) != ClojureLowering.Kind.MACRO && !ctx.redefinable.contains(key)
-					&& !ctx.incremental) {
+					&& !ctx.repointsRedefinitions()) {
 				// this pass is thrown away: the program lowers again with the var
 				// redefinable
 				ctx.redefMisses.add(key);
@@ -1033,10 +1042,12 @@ final class ClojureVarLowering {
 		if (ctx.late != null && ctx.late.waits(key)) {
 			return ctx.late.rootOf(key);
 		}
+		if (ctx.repointsRoots() && ctx.rootInEitherCell(key)) {
+			return ClojureRoots.current(ctx, key);
+		}
 		if (kind == ClojureLowering.Kind.FUNCTION) {
-			LispSymbol fn = ctx.defnCounts.getOrDefault(key, 0) > 1 ? ctx.currentDefnSym(key)
-					: ClojureLowering.varSym(key);
-			return ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), fn);
+			return ClojureRoots.rootOf(ctx,
+					ctx.defnCounts.getOrDefault(key, 0) > 1 ? ctx.currentDefnSym(key) : ClojureLowering.varSym(key));
 		}
 		if (key.startsWith("user/") && ctx.isLocal(key.substring("user/".length()))) {
 			// a user var's symbol is also the local's: read the root through a
@@ -1049,7 +1060,7 @@ final class ClojureVarLowering {
 			return ClojureLowerUtil.list(reader);
 		}
 		if (kind == ClojureLowering.Kind.DECLARED && ctx.open) {
-			return sessionDeclaredRoot(ClojureLowering.varSym(key));
+			return rootInEither(ctx, key);
 		}
 		return ClojureLowering.varSym(key);
 	}
@@ -1077,7 +1088,8 @@ final class ClojureVarLowering {
 			ctx.declaredAbove.add(key);
 			ctx.unboundCapable.add(key);
 			forms.addAll(record(ctx, key, form, nameDatum, null, null, declared, false, false));
-			if (ClojureLowerUtil.nameIsDynamic(nameDatum) && ctx.dynamicVars.add(key)) {
+			if (ClojureLowerUtil.nameIsDynamic(nameDatum)
+					&& (ctx.dynamicVars.add(key) || ctx.repointsRoots() && ctx.seededDynamicVars.remove(key))) {
 				ctx.hoisted.add(ClojureLowering.declaimSpecial(ClojureLowering.varSym(key),
 						ClojureLowering.boundDepthSym(key)));
 				ctx.hoisted.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defparameter"),
@@ -1143,11 +1155,15 @@ final class ClojureVarLowering {
 	}
 
 	/**
-	 * A session's read of a name only declared so far: the function a later buffer's
-	 * {@code defn} defined, else the value cell (a later {@code def}'s value, or the
-	 * unbound root). The session runs on the interpreter, where both probes are cheap.
+	 * An open lowering's read of a var whose root may stand in either cell
+	 * ({@link ClojureLowering#rootInEitherCell}): the function where one is defined, else
+	 * the value cell -- a {@code def}'s value, or a declared var's unbound root.
 	 */
-	static LispVal sessionDeclaredRoot(LispSymbol var) {
+	static LispVal rootInEither(ClojureLowering ctx, String key) {
+		if (ctx.repointsRoots()) {
+			return ClojureRoots.current(ctx, key);
+		}
+		LispSymbol var = ClojureLowering.varSym(key);
 		LispVal quoted = ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), var);
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("fboundp"), quoted),

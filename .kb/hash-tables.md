@@ -407,8 +407,11 @@ hash is deliberately absent (`.kb/emitted-output-determinism.md`).
 A MACRO, like `with-package-iterator`: the name is bound by `flet` to a local FUNCTION, not CL's
 `macrolet`, so the iterator can be passed as a value. It lowers to a `let` over a SNAPSHOT alist plus
 an `flet` answering `(values t key value)`, then the one value nil -- the snapshot avoids a
-per-backend cursor. An entry added or removed DURING the walk is not seen. The walk is NEWEST first,
-unlike `maphash`'s insertion order, so the page keeps "the order is unspecified" and no case pins it.
+per-backend cursor. An entry added or removed DURING the walk is not seen. The walk is in `maphash`'s
+insertion order, as LOOP's `being the hash-keys` is, the same snapshot (both newest first until
+2027-01-01): the page keeps "the order is unspecified", but a library's output shows it, and lisp-unit's,
+fiasco's and plump's then equal SBCL's (ci-spec's `being the hash-keys` lines). Not equal: a key added
+after a `remhash`, which takes the freed place in SBCL and the end here.
 Internal variables are named after the ITERATOR (`__whti_<name>`), not gensyms, so nesting shadows as
 the iterator names do and the form is identical across backends. The prefix goes on the MEMBER: an
 uninterned name gives `#:__whti_G1`, a qualified one `P::__whti_N` -- spliced onto the whole name, a

@@ -22,7 +22,8 @@ public final class UsocketHostNamesFixture {
 			             (usocket:host-to-hostname #(192 168 0 1))
 			             (usocket:host-to-hostname 2130706433)
 			             (usocket:host-to-hostname #(32 1 13 184 0 0 0 0 0 0 0 0 0 0 0 1))
-			             (usocket:host-to-hostname #(0 1 0 0 0 0 0 3 0 0 0 0 0 0 0 8))))
+			             (usocket:host-to-hostname #(0 1 0 0 0 0 0 3 0 0 0 0 0 0 0 8))
+			             (usocket:vector-quad-to-dotted-quad #(10 20 30 255))))
 			(print (mapcar #'usocket:get-host-by-name
 			               '("127.0.0.1" "LocalHost" "0x7f.1" "1.2.3" "::ffff:1.2.3.4" "fe80::1%1")))
 			(print (list (usocket:host-to-hostname (usocket:get-host-by-name "::1"))
@@ -32,7 +33,8 @@ public final class UsocketHostNamesFixture {
 
 	/** What {@link #NUMBERS} prints. */
 	public static final String NUMBERS_EXPECTED = """
-			("0.0.0.0" "example.com" "192.168.0.1" "127.0.0.1" "2001:DB8::1" "1::3:0:0:0:8")
+			("0.0.0.0" "example.com" "192.168.0.1" "127.0.0.1" "2001:DB8::1" "1::3:0:0:0:8" \
+			"10.20.30.255")
 			(#(127 0 0 1) #(127 0 0 1) #(127 0 0 1) #(1 2 0 3) #(0 0 0 0 0 0 0 0 0 0 255 255 1 2 3 4) \
 			#(254 128 0 0 0 0 0 0 0 0 0 0 0 0 0 1))
 			("::1" "[::1]")""";

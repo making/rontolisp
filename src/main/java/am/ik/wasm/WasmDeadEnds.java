@@ -5,8 +5,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import am.ik.wasm.WasmBodyTree.Frame;
@@ -41,6 +44,9 @@ public final class WasmDeadEnds {
 
 	/** The frames a branch or a catch that may run names. */
 	private final Set<Frame> named = Collections.newSetFromMap(new IdentityHashMap<>());
+
+	/** The functions that never return a way through the body ends at a call of. */
+	private final BitSet ends = new BitSet();
 
 	/** Whether the function comes back other than by its body's end. */
 	private boolean returns;
@@ -157,23 +163,34 @@ public final class WasmDeadEnds {
 		for (int d = 0; d < trees.length; d++) {
 			never.set(imported + d, trees[d] != null);
 		}
-		boolean more = true;
-		while (more) {
-			boolean[] back = new boolean[trees.length];
-			WasmParallel.forEach(trees.length, threads, d -> {
-				WasmBodyTree tree = trees[d];
-				if (tree != null && never.get(imported + d)) {
-					WasmDeadEnds walk = new WasmDeadEnds(never, context, null);
-					back[d] = walk.falls(tree.root.body, tree.root) || walk.returns || walk.named.contains(tree.root);
-				}
+		// The functions to walk: each once, then again when one a walk of it ended at is
+		// found to return. And those that wait for each.
+		BitSet left = (BitSet) never.clone();
+		Map<Integer, BitSet> waiting = new HashMap<>();
+		while (!left.isEmpty()) {
+			int[] asked = left.stream().toArray();
+			@Nullable BitSet[] ends = new BitSet[asked.length];
+			WasmParallel.forEach(asked.length, threads, k -> {
+				WasmBodyTree tree = Objects.requireNonNull(trees[asked[k] - imported]);
+				WasmDeadEnds walk = new WasmDeadEnds(never, context, null);
+				boolean back = walk.falls(tree.root.body, tree.root) || walk.returns || walk.named.contains(tree.root);
+				ends[k] = back ? null : walk.ends;
 			});
-			more = false;
-			for (int d = 0; d < back.length; d++) {
-				if (back[d]) {
-					never.clear(imported + d);
-					more = true;
+			left.clear();
+			for (int k = 0; k < asked.length; k++) {
+				@Nullable BitSet at = ends[k];
+				if (at == null) {
+					never.clear(asked[k]);
+					left.or(waiting.getOrDefault(asked[k], new BitSet()));
+				}
+				else {
+					for (int f = at.nextSetBit(0); f >= 0; f = at.nextSetBit(f + 1)) {
+						waiting.computeIfAbsent(f, called -> new BitSet()).set(asked[k]);
+						left.set(asked[k], left.get(asked[k]) || !never.get(f));
+					}
 				}
 			}
+			left.and(never);
 		}
 		return never;
 	}
@@ -203,9 +220,14 @@ public final class WasmDeadEnds {
 
 	private boolean falls(Node node) {
 		Collections.addAll(this.named, node.targets);
-		this.returns |= node.is(Instruction.RETURN_CALL_REF) || node.is(Instruction.RETURN_CALL_INDIRECT)
-				|| node.is(Instruction.RETURN_CALL) && !this.never.get((int) node.in.a);
-		return !node.transfers() && !(node.is(Instruction.CALL) && this.never.get((int) node.in.a));
+		boolean tail = node.is(Instruction.RETURN_CALL);
+		boolean ends = (tail || node.is(Instruction.CALL)) && this.never.get((int) node.in.a);
+		if (ends) {
+			this.ends.set((int) node.in.a);
+		}
+		this.returns |= tail && !ends || node.is(Instruction.RETURN_CALL_REF)
+				|| node.is(Instruction.RETURN_CALL_INDIRECT);
+		return !ends && !node.transfers();
 	}
 
 	// Has the arm end with the node at i, which nothing falls out of.

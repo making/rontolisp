@@ -2743,16 +2743,27 @@ final class WasmRuntimeBuilder {
 					counted.put(target.funcId(), shapes.of(target));
 				}
 			}
-			return dispatchOver(arity, dispatchArgs, own, counted, null, usesEval, probesNamespace, true, pageFuncBase,
-					report, arityChkIndex, sharedConsReaders, notFunction, identityHash, unsuppliedGlobal, funcallable,
-					tabled, shapes);
+			return dispatchOver(arity, dispatchArgs, own, counted, false, null, usesEval, probesNamespace, true,
+					pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash, unsuppliedGlobal,
+					funcallable, tabled, shapes);
 		}
 		// The callables this dispatcher CANNOT serve: their funcId reaching it is a call
 		// with the wrong number of arguments, not an unknown function, and the arm
 		// reports it (ArityReport). The spread dispatcher serves every callable, so it
 		// has no such ids -- it checks the LIST LENGTH inside each case instead.
-		SortedMap<Integer, Integer> missShapes = report == null || spread ? new TreeMap<>()
+		boolean failing = notFunction != null && notFunction.alike();
+		SortedMap<Integer, Integer> missShapes = report == null && !failing || spread ? new TreeMap<>()
 				: missShapes(arity, defuns, lambdaDecls, dispatchable, numbers);
+		if (failing && !missShapes.isEmpty()) {
+			// A program that signals its raw failures itself tells no count: a callable
+			// this dispatcher cannot serve fails as a value that is no function does.
+			if (targets.isEmpty() && !usesEval) {
+				return new DispatchFunctions(Objects.requireNonNull(notFunction).failingBody(), List.of());
+			}
+			return dispatchOver(arity, dispatchArgs, targets, new TreeMap<>(), true, null, usesEval, probesNamespace,
+					false, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction, identityHash,
+					unsuppliedGlobal, funcallable, tabled, null);
+		}
 		if (report != null && report.missIndex >= 0 && !missShapes.isEmpty()) {
 			// The callables it cannot serve are no keys of its own then: any but the ones
 			// it serves is the miss function's.
@@ -2760,10 +2771,10 @@ final class WasmRuntimeBuilder {
 					probesNamespace, sharedConsReaders, notFunction, identityHash, unsuppliedGlobal, funcallable),
 					List.of());
 		}
-		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, null, usesEval,
+		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, false, null, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
 				identityHash, unsuppliedGlobal, funcallable, tabled, null);
-		if (!spread || routes == null || routes.isEmpty() || report == null || arityChkIndex < 0) {
+		if (!spread || routes == null || routes.isEmpty() || report == null && !failing || arityChkIndex < 0) {
 			return whole;
 		}
 		List<DispatchTarget> unrouted = new ArrayList<>();
@@ -2773,11 +2784,11 @@ final class WasmRuntimeBuilder {
 				unrouted.add(target);
 			}
 			else {
-				routed.put(target.funcId(),
-						arityShape(target.required(), false, report.names(target.funcId()) ? target.funcId() : -1));
+				routed.put(target.funcId(), arityShape(target.required(), false,
+						report != null && report.names(target.funcId()) ? target.funcId() : -1));
 			}
 		}
-		DispatchFunctions through = dispatchOver(arity, dispatchArgs, unrouted, routed, routes, usesEval,
+		DispatchFunctions through = dispatchOver(arity, dispatchArgs, unrouted, routed, false, routes, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
 				identityHash, unsuppliedGlobal, funcallable, tabled, null);
 		boolean wholeFits = maxPages < 0 || whole.pages().size() <= maxPages;
@@ -3045,11 +3056,12 @@ final class WasmRuntimeBuilder {
 	}
 
 	// The dispatcher over targets (and the ids that miss, reported by shape), routing a
-	// spread call's short list where routes are given.
+	// spread call's short list where routes are given. `failing`: a function that is none
+	// of them goes where a value that is no function goes, and traps elsewhere.
 	private static DispatchFunctions dispatchOver(int arity, int dispatchArgs, List<DispatchTarget> targets,
-			SortedMap<Integer, Integer> missShapes, @Nullable SortedSet<Integer> routes, boolean usesEval,
-			boolean probesNamespace, boolean spread, int pageFuncBase, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
+			SortedMap<Integer, Integer> missShapes, boolean failing, @Nullable SortedSet<Integer> routes,
+			boolean usesEval, boolean probesNamespace, boolean spread, int pageFuncBase, @Nullable ArityReport report,
+			int arityChkIndex, boolean sharedConsReaders, @Nullable NotFunctionReport notFunction, boolean identityHash,
 			int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable, boolean tabled,
 			@Nullable SpreadShapes central) {
 		int routedArguments = routes == null ? 0 : routes.last();
@@ -3114,7 +3126,13 @@ final class WasmRuntimeBuilder {
 						sharedConsReaders);
 			}
 			emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, 0, report, arityChkIndex,
-					sharedConsReaders, identityHash, unsuppliedGlobal, central);
+					sharedConsReaders, identityHash, unsuppliedGlobal, central, () -> {
+						if (failing) {
+							w.write(Instruction.BR, 1); // out of $result, to $notFunction
+							return;
+						}
+						w.write(Instruction.UNREACHABLE);
+					});
 			emitDispatchEpilogue(w, dispatchArgs, notFunction);
 			w.write(Instruction.END); // end function
 			byte[] single = body.toByteArray();
@@ -3142,8 +3160,9 @@ final class WasmRuntimeBuilder {
 			childIndex.put(leaf.getKey(), pageFuncBase + pages.size());
 			SortedMap<Integer, Integer> pageMisses = missShapes.subMap(leaf.getKey() << DISPATCH_PAGE_BITS,
 					((leaf.getKey() + 1) << DISPATCH_PAGE_BITS));
-			pages.add(buildDispatchLeafPage(leaf.getValue(), pageMisses, leaf.getKey(), arity, dispatchArgs, spread,
-					report, arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal, central));
+			pages.add(buildDispatchLeafPage(leaf.getValue(), pageMisses, failing ? notFunction : null, leaf.getKey(),
+					arity, dispatchArgs, spread, report, arityChkIndex, sharedConsReaders, identityHash,
+					unsuppliedGlobal, central));
 		}
 		for (int level = 1; level <= levels - 2; level++) {
 			Map<Integer, Map<Integer, Integer>> parents = new TreeMap<>();
@@ -3154,7 +3173,7 @@ final class WasmRuntimeBuilder {
 			Map<Integer, Integer> next = new TreeMap<>();
 			for (Map.Entry<Integer, Map<Integer, Integer>> parent : parents.entrySet()) {
 				next.put(parent.getKey(), pageFuncBase + pages.size());
-				pages.add(buildDispatchNodePage(parent.getValue(), dispatchArgs, level));
+				pages.add(buildDispatchNodePage(parent.getValue(), failing ? notFunction : null, dispatchArgs, level));
 			}
 			childIndex = next;
 		}
@@ -3177,6 +3196,12 @@ final class WasmRuntimeBuilder {
 		rw.write(Instruction.SET_LOCAL);
 		rw.writeUnsignedLeb128(funcIdLocal);
 		emitPageTable(rw, childIndex, dispatchArgs, funcIdLocal);
+		if (failing) {
+			rw.write(Instruction.BR, 0); // $notFunction
+		}
+		else {
+			rw.write(Instruction.UNREACHABLE);
+		}
 		emitDispatchEpilogue(rw, dispatchArgs, notFunction);
 		rw.write(Instruction.END); // end function
 		return new DispatchFunctions(rootBody.toByteArray(), pages);
@@ -3353,21 +3378,18 @@ final class WasmRuntimeBuilder {
 	 * <p>
 	 * Built only in EH mode behind a handler landing pad -- outside that nothing could
 	 * catch the throw and the instance representation may not exist, so the arm stays the
-	 * {@code unreachable} it was, byte for byte.
-	 *
-	 * <p>
-	 * A program that signals its raw failures itself
-	 * ({@code LispMacroExpander.signalsRawFailures}) asks no condition of it for its
-	 * class: the throw carries the text alone ({@code layoutAddress} -1), a raw failure
-	 * as any other, and such a program names no callee.
+	 * {@code unreachable} it was, byte for byte. Nor in a program that signals its raw
+	 * failures itself ({@code LispMacroExpander.signalsRawFailures}), which is told of a
+	 * callee of another count as of a value that is no function
+	 * ({@link NotFunctionReport#alike}).
 	 */
 	static final class ArityReport {
 
 		private final WasmLispCompiler.StringTable stringTable;
 
 		/**
-		 * The baked layout record of {@code %class-PROGRAM-ERROR}, or -1 where the report
-		 * is its text alone.
+		 * The baked layout record of {@code %class-PROGRAM-ERROR}, or -1 where nothing
+		 * asks for the class.
 		 */
 		private final int layoutAddress;
 
@@ -3705,6 +3727,19 @@ final class WasmRuntimeBuilder {
 			return true;
 		}
 
+		/**
+		 * A dispatcher no callable of the module is a case of, where the program signals
+		 * its raw failures itself: whatever it is handed is handed on to that.
+		 */
+		private byte[] failingBody() {
+			ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+			WasmWriter w = new WasmWriter(body);
+			w.write(0); // no locals
+			emitRaw(w);
+			w.write(Instruction.END); // end function
+			return body.toByteArray();
+		}
+
 		private void intern() {
 			if (this.notFunctionPrefix == null) {
 				this.notFunctionPrefix = quoted(ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX);
@@ -3998,14 +4033,16 @@ final class WasmRuntimeBuilder {
 	 * A module with no {@code program-error} to throw ({@code report} null: outside EH
 	 * mode, without a handler landing pad or its layout) TRAPS on both refusals, as a
 	 * per-arity dispatcher's no-match arm does there: the module stops rather than bind
-	 * nil past the list's end or drop its surplus.
+	 * nil past the list's end or drop its surplus. In a program that signals its raw
+	 * failures itself both are the failure of a value of another type.
 	 * @param report the message pieces and the {@code program-error} layout, or null
 	 * where the module throws none
 	 * @param namedShapes whether a call site may bake a funcId into the shape it hands
 	 * over ({@link #arityShape}), read when {@code report} is null
+	 * @param failures the functions the program signals its raw failures by, or null
 	 * @return the function body
 	 */
-	static byte[] buildArityChkBody(@Nullable ArityReport report, boolean namedShapes) {
+	static byte[] buildArityChkBody(@Nullable ArityReport report, boolean namedShapes, @Nullable RawFailures failures) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// Params: 0 = argList, 1 = shape. Locals: 2 = got (i32), 3 = cursor, 4 = slots,
@@ -4068,6 +4105,12 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.THROW);
 			w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
 		}
+		else if (failures != null) {
+			emitRawFailure(w, failures.type(), () -> {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(cursor);
+			});
+		}
 		else {
 			w.write(Instruction.UNREACHABLE);
 		}
@@ -4085,6 +4128,14 @@ final class WasmRuntimeBuilder {
 			emitArityThrow(w, report, 1, named, slots, msg, () -> {
 				w.write(Instruction.GET_LOCAL);
 				w.writeUnsignedLeb128(got);
+			});
+		}
+		else if (failures != null) {
+			// of any value but nil: the list may be empty
+			emitRawFailure(w, failures.type(), () -> {
+				w.write(Instruction.I32_CONST);
+				w.writeSignedLeb128(0);
+				w.write(Instruction.GC_PREFIX, Instruction.I31_REF_NEW);
 			});
 		}
 		else {
@@ -4124,10 +4175,9 @@ final class WasmRuntimeBuilder {
 	 * count is the LENGTH of an argument list), build the {@code program-error} instance
 	 * the way {@code %obj-new} does, and throw the {@code (instance . message)} payload
 	 * on {@code $lisp-cond} -- the channel {@code %error-cond} uses, so a
-	 * {@code program-error} clause matches and the entry landing pad reports it. A report
-	 * that is its text alone throws {@code (nil . message)}, which a handler takes for a
-	 * {@code simple-error}. {@code named}: the shape may carry a funcId, and the message
-	 * is {@code _arity_message}'s; otherwise the assembly is the one a module that named
+	 * {@code program-error} clause matches and the entry landing pad reports it.
+	 * {@code named}: the shape may carry a funcId, and the message is
+	 * {@code _arity_message}'s; otherwise the assembly is the one a module that named
 	 * nothing emitted. Where one function makes the report for all of them
 	 * ({@link #buildArityErrBody}), a call of it.
 	 */
@@ -4164,16 +4214,6 @@ final class WasmRuntimeBuilder {
 		}
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(msgLocal);
-		if (report.layoutAddress < 0) {
-			w.write(Instruction.REF_NULL);
-			w.writeHeapType(Type.EQ);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(msgLocal);
-			WasmEmitHelper.emitNewCons(w, report.identityHash);
-			w.write(Instruction.THROW);
-			w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
-			return;
-		}
 		emitConditionThrow(w, new ConditionInstance(report.layoutAddress, report.instanceTypeIndex, report.slotCapacity,
 				report.formatControlSlot, report.identityHash), slotsLocal, msgLocal);
 	}
@@ -5382,17 +5422,9 @@ final class WasmRuntimeBuilder {
 	 * The {@code br_table} over {@code targets} and their case bodies, ending the
 	 * function. {@code funcIdBias} is subtracted from every funcId first, so a leaf page
 	 * tables over its own 256 slots rather than over the program's whole funcId space.
+	 * {@code other} emits what a function that is no case comes to, which ends in no
+	 * value.
 	 */
-	private static void emitDispatchCases(WasmWriter w, List<DispatchTarget> targets,
-			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
-			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
-			int unsuppliedGlobal, @Nullable SpreadShapes central) {
-		emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, funcIdBias, report, arityChkIndex,
-				sharedConsReaders, identityHash, unsuppliedGlobal, central, () -> w.write(Instruction.UNREACHABLE));
-	}
-
-	// As above, `other` emitting what a function that is no case comes to, which ends in
-	// no value.
 	private static void emitDispatchCases(WasmWriter w, List<DispatchTarget> targets,
 			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
 			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
@@ -5671,28 +5703,39 @@ final class WasmRuntimeBuilder {
 	 * symbol designator into one -- so it only has to read the funcId back out.
 	 */
 	private static byte[] buildDispatchLeafPage(List<DispatchTarget> targets, SortedMap<Integer, Integer> missShapes,
-			int page, int arity, int dispatchArgs, boolean spread, @Nullable ArityReport report, int arityChkIndex,
-			boolean sharedConsReaders, boolean identityHash, int unsuppliedGlobal, @Nullable SpreadShapes central) {
+			@Nullable NotFunctionReport failing, int page, int arity, int dispatchArgs, boolean spread,
+			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
+			int unsuppliedGlobal, @Nullable SpreadShapes central) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		emitPageLocals(w, report != null);
 		emitPageFuncIdDigit(w, dispatchArgs, 0);
 		emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, page << DISPATCH_PAGE_BITS, report,
-				arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal, central);
+				arityChkIndex, sharedConsReaders, identityHash, unsuppliedGlobal, central, () -> emitOther(w, failing));
 		w.write(Instruction.END); // end function
 		return body.toByteArray();
+	}
+
+	// What a page does with a function that is none of its cases: the failure of a value
+	// that is no function, or the trap.
+	private static void emitOther(WasmWriter w, @Nullable NotFunctionReport failing) {
+		if (failing == null || !failing.emitRaw(w)) {
+			w.write(Instruction.UNREACHABLE);
+		}
 	}
 
 	/**
 	 * An INTERNAL page: one digit further up the funcId, each case calling the page below
 	 * it with the arguments untouched.
 	 */
-	private static byte[] buildDispatchNodePage(Map<Integer, Integer> children, int dispatchArgs, int level) {
+	private static byte[] buildDispatchNodePage(Map<Integer, Integer> children, @Nullable NotFunctionReport failing,
+			int dispatchArgs, int level) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		emitPageLocals(w, false);
 		emitPageFuncIdDigit(w, dispatchArgs, level);
 		emitPageTable(w, children, dispatchArgs, dispatchArgs + 1);
+		emitOther(w, failing);
 		w.write(Instruction.END); // end function
 		return body.toByteArray();
 	}
@@ -5979,7 +6022,8 @@ final class WasmRuntimeBuilder {
 	/**
 	 * The {@code br_table} of a node over its child pages: each case forwards the
 	 * dispatcher's own parameters and returns what the page answered, so a page is
-	 * invisible to every caller.
+	 * invisible to every caller. What a function of none of them comes to is the caller's
+	 * to emit behind it.
 	 */
 	private static void emitPageTable(WasmWriter w, Map<Integer, Integer> children, int dispatchArgs, int funcIdLocal) {
 		int numCases = children.size();
@@ -6022,7 +6066,6 @@ final class WasmRuntimeBuilder {
 			w.writeUnsignedLeb128(pageIndex);
 		}
 		w.write(Instruction.END); // $default
-		w.write(Instruction.UNREACHABLE);
 	}
 
 	/** The bytes of a line {@code _read_line} makes room for at a time. */

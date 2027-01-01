@@ -6,10 +6,12 @@ package am.ik.rontolisp;
  * deadlines"), on every backend with sockets: the interpreter, the JVM, the WASM
  * component and a {@code --native} executable. On a quiet socket {@code listen} answers
  * nil and {@code wait-for-input} WAITS its timeout, answering no socket and no time left;
- * the read past the deadline signals the interpreter's text; once the peer writes,
- * {@code wait-for-input} answers the socket with time to spare and {@code listen} t, nil
- * again once the line is read and at the peer's close. A listener's deadline is its
- * accept's: an accept past it signals the interpreter's text too.
+ * the read past the deadline signals the interpreter's text, and
+ * {@code usocket:timeout-error} inside {@code with-mapped-conditions}, which declines
+ * every other condition; once the peer writes, {@code wait-for-input} answers the socket
+ * with time to spare and {@code listen} t, nil again once the line is read and at the
+ * peer's close. A listener's deadline is its accept's: an accept past it signals the
+ * interpreter's text too.
  */
 public final class UsocketWaitFixture {
 
@@ -31,6 +33,11 @@ public final class UsocketWaitFixture {
 			                   (>= (- (get-internal-real-time) start)
 			                       (* 0.25 internal-time-units-per-second)))))
 			    (print (handler-case (read-line client) (error (e) (princ-to-string e))))
+			    (print (handler-case (usocket:with-mapped-conditions (client) (read-char client))
+			             (usocket:timeout-error (e) (list :timeout (princ-to-string e)))))
+			    (print (handler-case (usocket:with-mapped-conditions () (error "other"))
+			             (usocket:socket-condition () :mapped)
+			             (error (e) (princ-to-string e))))
 			    (setf (usocket:socket-option client :receive-timeout) nil)
 			    (print (list (usocket:socket-option client :receive-timeout)
 			                 (handler-case (setf (usocket:socket-option client :tcp-nodelay) t)
@@ -51,6 +58,7 @@ public final class UsocketWaitFixture {
 
 	/** What {@link #PROGRAM} prints. */
 	public static final String EXPECTED = String.join("\n", "0.2", "(NIL NIL NIL T)", "\"read-line: Read timed out\"",
-			"(NIL :UNSUPPORTED)", "(T T T)", "T", "(\"ping\" NIL)", "(NIL :EOF)", "\"tcp-accept: Accept timed out\"");
+			"(:TIMEOUT \"read-char: Read timed out\")", "\"other\"", "(NIL :UNSUPPORTED)", "(T T T)", "T",
+			"(\"ping\" NIL)", "(NIL :EOF)", "\"tcp-accept: Accept timed out\"");
 
 }

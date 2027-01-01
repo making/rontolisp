@@ -119,7 +119,10 @@ is never referenced, only stored into by one macro and read by a later one).
   arguments and `check-type`'s string (sento's `(assert ... (format t "~a" (name act:*self*)))`, `Cannot
   compile symbol`), a `with-lock-held`/`with-mutex` spec (lparallel's lock slot, `#:LOCK530 is unbound`).
 - A non-top-level definition is refused with `must be a top-level form`
-  (`nestedDefineSymbolMacro`); the interpreter just registers it. A `case`/`ecase`/`ccase` key
+  (`nestedDefineSymbolMacro`); the interpreter just registers it. One that repeats the definition in
+  force is its name instead (`withoutRepeatedSymbolMacros`): global-vars defines the symbol macro at top
+  level, for the compiler, and again inside the `unless` that gives the variable its value. A
+  `case`/`ecase`/`ccase` key
   spelling the name is data, not a definition (serapeum's `internal-definitions.lisp:411`, which
   stopped the compile paths until 2026-11-07).
 - **Trap**: `expandAll`'s `SETF` case must expand a user setf place FIRST and walk the expansion, or

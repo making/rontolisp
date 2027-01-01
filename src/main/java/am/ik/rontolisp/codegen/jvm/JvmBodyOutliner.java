@@ -207,6 +207,11 @@ final class JvmBodyOutliner {
 		if (ctx.body.size() < CODE_BUDGET) {
 			return false;
 		}
+		// A statement and its pop stay in one method. The open value keeps them together
+		// below, except after a statement that never returns, which leaves none.
+		if (!tail.queue.isEmpty() && tail.queue.getFirst().item() instanceof PopValue) {
+			return false;
+		}
 		// Every remaining Cleanup must be a suffix: an item AFTER one belongs to a scope
 		// this method is about to close, and the continuation -- which knows only the
 		// scope live at the split -- could not compile it in the right environment.

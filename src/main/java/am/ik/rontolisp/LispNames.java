@@ -544,14 +544,31 @@ public final class LispNames {
 	/** The {@code random} built-in function. */
 	public static final String RANDOM = "RANDOM";
 
+	/**
+	 * {@code (%random-in limit state)}: {@code random} from a random-state, which it
+	 * advances ({@code .kb/random.md}). Prelude Lisp over {@link #RANDOM_FROM_INTERNAL}.
+	 */
+	public static final String RANDOM_IN_INTERNAL = "%RANDOM-IN";
+
+	/**
+	 * {@code (%random-from limit seed)}: the draw a seed gives, consed onto the seed of
+	 * the next one. A nil seed is a fresh one.
+	 */
+	public static final String RANDOM_FROM_INTERNAL = "%RANDOM-FROM";
+
+	/**
+	 * {@code (%random limit)}: a draw from the backend's own generator, where
+	 * {@code random} is one from {@code *random-state*}.
+	 */
+	public static final String RANDOM_NATIVE_INTERNAL = "%RANDOM";
+
 	/** The {@code random-state-p} standard function, a prelude defun. */
 	public static final String RANDOM_STATE_P = "RANDOM-STATE-P";
 
 	/**
-	 * The {@code make-random-state} standard function, a prelude defun answering a fresh
-	 * random-state ({@link #RANDOM} ignores its optional state argument and draws from
-	 * the backend's own entropy), and nil is what a caller stores and later passes back
-	 * (uuid's {@code *uuid-random-state*} seeding).
+	 * The {@code make-random-state} standard function, a prelude defun: a random-state
+	 * with a seed of its own for {@code t}, else a copy, which repeats its original's
+	 * draws.
 	 */
 	public static final String MAKE_RANDOM_STATE = "MAKE-RANDOM-STATE";
 
@@ -740,8 +757,7 @@ public final class LispNames {
 
 	/**
 	 * The {@code user-homedir-pathname} prelude function: the {@code HOME} the process
-	 * was started with, as a DIRECTORY pathname; nil when the variable is unset, which
-	 * CLHS allows and is the honest answer on a component given no environment.
+	 * was started with, as a DIRECTORY pathname; the root when the variable is unset.
 	 */
 	public static final String USER_HOMEDIR_PATHNAME = "USER-HOMEDIR-PATHNAME";
 
@@ -3323,9 +3339,10 @@ public final class LispNames {
 	 * The function a program that signals the raw failures of its wasm-GC module itself
 	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
 	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
-	 * landing of a value of the wrong type calls it and constructs no condition. The
-	 * program is written in one language whose run time reports a failure by an exception
-	 * of its own ({@code .kb/error-handling.md}).
+	 * landing of a value of the wrong type, one called that is no function of the call's
+	 * argument count among them, calls it and constructs no condition. The program is
+	 * written in one language whose run time reports a failure by an exception of its own
+	 * ({@code .kb/error-handling.md}).
 	 */
 	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
 
@@ -6890,20 +6907,19 @@ public final class LispNames {
 
 	/**
 	 * The {@code y-or-n-p} built-in function: prints the (optional) {@code format}
-	 * control + arguments followed by {@code " (y or n) "} and reads one line from
-	 * standard input, answering {@code t} for a line starting with {@code y}/{@code Y}
-	 * and {@code nil} for one starting with {@code n}/{@code N}, re-asking otherwise.
-	 * Prelude Lisp over {@code read-line}, so every backend behaves identically. Lite
-	 * deviation: CL's {@code y-or-n-p} reads single CHARACTERS without echo where this
-	 * reads a line, and end-of-input answers {@code nil} instead of signalling (a
-	 * non-interactive backend has no way to ask again).
+	 * control + arguments followed by {@code "(y or n) "} and reads one line, both on
+	 * {@code *query-io*}, answering {@code t} for a line starting with
+	 * {@code y}/{@code Y} and {@code nil} for one starting with {@code n}/{@code N},
+	 * re-asking otherwise. Prelude Lisp over {@code read-line}, so every backend behaves
+	 * identically. Lite deviation: CL's {@code y-or-n-p} reads single CHARACTERS without
+	 * echo where this reads a line, and end-of-input answers {@code nil} instead of
+	 * signalling (a non-interactive backend has no way to ask again).
 	 */
 	public static final String Y_OR_N_P = "Y-OR-N-P";
 
 	/**
-	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p}'s line reader,
-	 * requiring a line starting with {@code yes}/{@code YES} or {@code no}/{@code NO}.
-	 * Prelude Lisp over {@code read-line}.
+	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p} for an answer that is
+	 * the whole word {@code yes} or {@code no}. Prelude Lisp over {@code read-line}.
 	 */
 	public static final String YES_OR_NO_P = "YES-OR-NO-P";
 
@@ -6931,38 +6947,43 @@ public final class LispNames {
 	/** The {@code untrace} CL macro. */
 	public static final String UNTRACE = "UNTRACE";
 
-	/**
-	 * The {@code %trace-list} prelude entry: the trace table, the wrapper maker and the
-	 * install/restore helpers the {@code trace} and {@code untrace} expansions call.
-	 * Selected when a program spells either macro.
-	 */
+	/** {@code %trace-on}: what {@code (trace name)} does for one name. Prelude Lisp. */
+	public static final String TRACE_ON_INTERNAL = "%TRACE-ON";
+
+	/** {@code %trace-off}: what {@code (untrace name)} does for one name. */
+	public static final String TRACE_OFF_INTERNAL = "%TRACE-OFF";
+
+	/** {@code %trace-off-all}: {@code (untrace)}. */
+	public static final String TRACE_OFF_ALL_INTERNAL = "%TRACE-OFF-ALL";
+
+	/** {@code %trace-list}: {@code (trace)}, the names traced, oldest first. */
 	public static final String TRACE_LIST_INTERNAL = "%TRACE-LIST";
 
-	/** {@code %trace-original}: the saved definition of a traced name, or nil. */
-	public static final String TRACE_ORIGINAL_INTERNAL = "%TRACE-ORIGINAL";
+	/** {@code %trace-refuse}: the warning about what cannot be traced. */
+	public static final String TRACE_REFUSE_INTERNAL = "%TRACE-REFUSE";
 
-	/** {@code %trace-wrapper}: the trace-printing wrapper around a function. */
-	public static final String TRACE_WRAPPER_INTERNAL = "%TRACE-WRAPPER";
+	/** {@code %trace-end}: takes an entry and its wrapper away. */
+	public static final String TRACE_END_INTERNAL = "%TRACE-END";
 
-	/** {@code %trace-remember}: record a traced name in the trace table. */
-	public static final String TRACE_REMEMBER_INTERNAL = "%TRACE-REMEMBER";
+	/** {@code %trace-line}: the start of a line of the trace, up to what it is about. */
+	public static final String TRACE_LINE_INTERNAL = "%TRACE-LINE";
 
-	/** {@code %trace-forget}: drop a name from the trace table. */
-	public static final String TRACE_FORGET_INTERNAL = "%TRACE-FORGET";
+	/**
+	 * {@code %trace-defined}: {@code %set-symbol-function} for a definition form, which a
+	 * traced name keeps its wrapper across.
+	 */
+	public static final String TRACE_DEFINED_INTERNAL = "%TRACE-DEFINED";
 
-	/** {@code %trace-untrace-all}: restore every traced name. */
-	public static final String TRACE_UNTREACE_ALL_INTERNAL = "%TRACE-UNTRACE-ALL";
-
-	/** {@code %trace-find}: the trace table entry of a name. */
-	public static final String TRACE_FIND_INTERNAL = "%TRACE-FIND";
-
-	/** {@code %trace-indent}: the leading spaces of a trace line at a depth. */
-	public static final String TRACE_INDENT_INTERNAL = "%TRACE-INDENT";
-
-	/** {@code %traced-functions%}: the trace table (display name, key, original). */
+	/**
+	 * {@code %traced-functions%}: the trace table, a list of
+	 * {@code (key name reader wrapper . function)}, oldest first.
+	 */
 	public static final String TRACED_FUNCTIONS_VAR = "%TRACED-FUNCTIONS%";
 
-	/** {@code %trace-depth%}: the dynamic nesting depth of traced calls. */
+	/**
+	 * {@code %trace-depth%}: how many traced calls the running one is inside of, nil
+	 * while the trace itself prints.
+	 */
 	public static final String TRACE_DEPTH_VAR = "%TRACE-DEPTH%";
 
 	/**
@@ -9950,6 +9971,19 @@ public final class LispNames {
 			+ USOCKET_WITH_SOCKET_LISTENER;
 
 	/**
+	 * The {@code usocket:with-mapped-conditions} macro:
+	 * {@code (with-mapped-conditions (&optional socket host) body...)} runs the body with
+	 * the implementation's own socket conditions signalled as usocket's.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS = "WITH-MAPPED-CONDITIONS";
+
+	/**
+	 * The canonical package-qualified spelling of {@code usocket:with-mapped-conditions}.
+	 */
+	public static final String USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED = USOCKET_PKG + ":"
+			+ USOCKET_WITH_MAPPED_CONDITIONS;
+
+	/**
 	 * The {@code wasm-export} directive provided by the {@code rontolisp} package. Used
 	 * as {@code (rontolisp:wasm-export 'name :params '(...) :returns ...)} to mark a
 	 * function for direct WASM export. A no-op on the interpreter and the JVM backend.
@@ -12257,6 +12291,9 @@ public final class LispNames {
 	 * there.
 	 */
 	public static final String GF_INSTALLED_P_INTERNAL = "%GF-INSTALLED-P";
+
+	/** The generic-function protocol's reader of a generic's metaobject, or nil. */
+	public static final String GF_METAOBJECT_INTERNAL = "%GF-METAOBJECT";
 
 	/** The generic-function protocol's table of its metaobjects, by generic. */
 	public static final String GF_METAOBJECTS_VAR = "%GF-METAOBJECTS%";

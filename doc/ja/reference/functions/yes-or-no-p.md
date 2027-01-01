@@ -2,11 +2,11 @@
 
 `(yes-or-no-p &optional format-control &rest format-arguments)`
 
-はい/いいえの質問をして `t` または `nil` を返します。省略可能な
-[`format`](../macros/format.md) の制御文字列とその引数をまず出力し、続けて
-`" (yes or no) "` を出力してから、標準入力から 1 行読み込みます。`y`/`Y` で始まる
-行は `t`、`n`/`N` で始まる行は `nil` を返し、それ以外は聞き直します。入力の終端では
-`nil` を返します。
+はい/いいえの質問をして `t` または `nil` を返します。`*query-io*` の新しい行に、省略可能な
+[`format`](../macros/format.md) の制御文字列とその引数、続けて `"(yes or no) "` を
+出力し、そこから 1 行読み込みます。大文字と小文字は区別せず、`yes` なら `t`、`no` なら
+`nil` を返します。1 文字だけの答えを含め、それ以外は聞き直します。入力の終端では `nil` を
+返します。1 文字で答えさせるのは [`y-or-n-p`](y-or-n-p.md) です。
 
 ```console
 (yes-or-no-p "Delete ~A?" "old.sql")

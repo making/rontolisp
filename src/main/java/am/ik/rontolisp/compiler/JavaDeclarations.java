@@ -350,7 +350,8 @@ public final class JavaDeclarations {
 						LispNames.USOCKET_WITH_CLIENT_SOCKET_QUALIFIED,
 						LispNames.USOCKET_WITH_CONNECTED_SOCKET_QUALIFIED,
 						LispNames.USOCKET_WITH_SERVER_SOCKET_QUALIFIED,
-						LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED, LispNames.WITH_ARENA_QUALIFIED ->
+						LispNames.USOCKET_WITH_SOCKET_LISTENER_QUALIFIED,
+						LispNames.USOCKET_WITH_MAPPED_CONDITIONS_QUALIFIED, LispNames.WITH_ARENA_QUALIFIED ->
 					walkElements(cons, 1, Scope.NONE);
 				default -> walkOther(cons, name, scope);
 			}
