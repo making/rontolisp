@@ -8021,6 +8021,9 @@ public final class Environment implements Scope {
 				if (stream instanceof Socket socket) {
 					SocketSupport.close(socket);
 				}
+				else if (stream instanceof ServerSocket listener) {
+					SocketSupport.close(listener);
+				}
 				else {
 					stream.close();
 				}
@@ -9196,6 +9199,18 @@ public final class Environment implements Scope {
 			}
 			SocketSupport.option(socket, (int) option.value(), (int) value.value());
 			return LispNil.INSTANCE;
+		}));
+		// (%tcp-pending x): 1 where an accept of the listener X would answer at once, 0
+		// where it would wait, nil for what is no open listener
+		// (LispNames.TCP_PENDING_INTERNAL).
+		String tcpPendingName = LispNames.TCP_PENDING_INTERNAL_QUALIFIED;
+		env.defineFunction(tcpPendingName, new LispFunction(tcpPendingName, args -> {
+			requireArgCount(LispNames.TCP_PENDING_INTERNAL, args, 1);
+			if (!(streamTarget(args.get(0)) instanceof LispInteger handle)
+					|| !(streams.get(handle.value()) instanceof ServerSocket listener)) {
+				return LispNil.INSTANCE;
+			}
+			return new LispInteger(SocketSupport.pending(listener) ? 1 : 0);
 		}));
 		// (%host-lookup name): the addresses the host's resolver gives NAME, a list of
 		// octet vectors, or the words of why there are none

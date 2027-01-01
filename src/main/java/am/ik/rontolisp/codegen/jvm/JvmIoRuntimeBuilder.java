@@ -3244,7 +3244,12 @@ final class JvmIoRuntimeBuilder {
 			code.ifeq(ifNotListener);
 			code.aload(2);
 			code.checkcast(this.sockets.serverSocketClass());
-			code.invokevirtual(this.sockets.serverSocketClose());
+			if (this.sockets.listenerClose() != null) {
+				code.invokestatic(this.sockets.listenerClose());
+			}
+			else {
+				code.invokevirtual(this.sockets.serverSocketClose());
+			}
 			code.goto_(closed);
 			code.labelBinding(ifNotListener);
 		}

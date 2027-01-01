@@ -428,10 +428,12 @@ class PackageResolverTest {
 		// compile-path pre-pass and the LoadInliner built-in-system hook) and after it
 		// (the interpreter's lazy load), which is only sound while usocket.lisp is
 		// written in canonical shape: resolving it must be a no-op. So are its name
-		// service (usocket-names.lisp) and its server (usocket-server.lisp).
+		// service (usocket-names.lisp), its wait (usocket-wait.lisp) and its server
+		// (usocket-server.lisp).
 		PackageResolver resolver = new PackageResolver();
 		List<LispVal> forms = new java.util.ArrayList<>(am.ik.rontolisp.eval.UsocketLibrary.forms());
 		forms.addAll(am.ik.rontolisp.eval.UsocketLibrary.nameForms());
+		forms.addAll(am.ik.rontolisp.eval.UsocketLibrary.waitForms());
 		for (am.ik.rontolisp.reader.Features features : List.of(am.ik.rontolisp.reader.Features.INTERPRETER,
 				am.ik.rontolisp.reader.Features.WASM)) {
 			forms.addAll(am.ik.rontolisp.eval.UsocketLibrary.serverForms(features, false));

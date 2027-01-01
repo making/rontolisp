@@ -681,15 +681,43 @@ seconds)` rides it.
   option, never accept-and-ignore -- even `:tcp-nodelay` (though `socket-connect`'s `:nodelay` KEY is
   accepted-and-ignored, the shim's connect-knob convention). The refusal happens BEFORE any
   bookkeeping.
-- `usocket:wait-for-input` is a `listen`-based poll in pure Lisp (every 10 ms), ONE shape on every
-  socket backend. Racing the probes against the timeout was weighed and not built: the poll is the interpreter's own
+- `usocket:wait-for-input` (`usocket-wait.lisp`) is a poll in pure Lisp (every 10 ms), ONE shape on every
+  socket backend: `listen` of a connected socket, `rontolisp::%tcp-pending` of a listener. Racing the probes
+  against the timeout was weighed and not built: the poll is the interpreter's own
   shape and granularity and needs no backend-only path in the shim. A socket at end of file is not
   ready (`listen` answers nil there), where upstream's `select` reports it; stream sockets only;
   wait-list objects are not reproduced. Pinned on all four by `UsocketWaitFixture` (the deadline,
-  the quiet wait, `listen` before and after data and at the peer's close):
-  `LispEvaluatorTest#usocketReceiveTimeoutAndWaitForInputAreReal`, its JVM twin,
+  the quiet wait, `listen` before and after data and at the peer's close, a listener; its threads on the
+  interpreter and JVM): `LispEvaluatorTest#usocketReceiveTimeoutAndWaitForInputAreReal`, its JVM twin,
   `WasmLispCompilerIntegrationTest#componentUsocketReceiveTimeoutAndWaitForInputAreReal`,
   `NativeTcpTest`.
+- **`%tcp-pending` answers whether an accept would answer at once** (1 or 0), and nil for what is no open
+  listener, so that a closed one reaches the wait's own `listen` and signals. `cl:listen` of a listener is
+  unchanged.
+  - **What a target can only ask by accepting is kept for the next accept**, at most one: the JDK's
+    `ServerSocket` (a timed accept of 1 ms; `runtime/RontoListeners`, for the interpreter and beside a JVM
+    class) and a component's accept stream (a read started and withdrawn; the entry's `buf`). The runner's
+    `wait` asks the kernel and takes nothing. Invariant: every accept, close and limit of such a listener
+    goes through the class. 180 connections in bursts between questions arrive once each, in order, on all
+    four.
+  - The listener's close ends the kept one as the host's queue does, reset (`SO_LINGER` 0); wasi:sockets has
+    no linger, so a component's peer reads the end.
+  - **While another thread or task waits in an accept the answer is 0**: the next connection is its.
+  - **Trap: an interrupt of a VIRTUAL thread in `ServerSocket.accept` closes the listener** (a platform
+    thread waits on), and `make-thread`'s are virtual: a thread destroyed in its wait left a dead listener.
+    The question is asked on a thread of its own. Evidence:
+    `.todo/artefacts/r42-a-listener-asked-for-its-connections/`.
+- **Only a program naming `wait-for-input` carries it** (`UsocketLibrary.WAIT_MEMBERS`, apart as the name
+  service is): `SocketsLibrary` reads its provider with `rontolisp-tcp-pending`, and every other program's
+  output is byte-identical. Bytes, before -> after (gzip -9):
+
+  | program | component | `--native` | `.class` + travelling |
+  |---|---|---|---|
+  | a client waiting for its answer | 81,879 -> 82,286 (+127) | 3,813,080 -> 3,821,712 (+2,087) | 69,279 -> 75,605 |
+  | a listener waited for, then accepted | 84,979 -> 85,179 (+126) | 3,818,008 -> 3,822,472 (+2,281) | 72,489 -> 78,838 |
+
+  Not cut for a client that never listens: whether a program listens is not read off its names
+  (`uiop:symbol-call`, `intern`). cl-postgres names no `wait-for-input`; cl-redis, toot and hunchentoot do.
 - `listen` on a plain Preview 1 module is a CALL-time error for any stream but a string one: a
   program calling `wait-for-input` builds its listen site on every target. Consequence: cl-postgres/postmodern/mito
   programs COMPILE on Preview 1 and fail loudly at the first socket call.

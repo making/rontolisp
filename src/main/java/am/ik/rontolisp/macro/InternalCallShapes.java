@@ -128,7 +128,7 @@ public final class InternalCallShapes {
 				LispNames.OCTETS_TO_STRING_PACKED_INTERNAL, LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
 				LispNames.OVERFLOW_CONDITION_P_INTERNAL, LispNames.OWN_STANDARD_P_INTERNAL,
 				LispNames.PROCESS_ALIVE_P_INTERNAL, LispNames.PROCESS_PID_INTERNAL, LispNames.PROCESS_WAIT_INTERNAL,
-				LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
+				LispNames.SWANK_STOP, LispNames.TCP_PENDING_INTERNAL, LispNames.THREAD_NAME_INTERNAL }) {
 			add(rows, internal(name), 1, 1);
 		}
 		for (String name : new String[] { LispNames.ARRAY_JAVA_COMPONENT, LispNames.FIND_SYMBOL_STATUS,

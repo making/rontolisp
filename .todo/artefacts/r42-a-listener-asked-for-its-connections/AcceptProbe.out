@@ -1,0 +1,25 @@
+1 virtual=false java.net.SocketTimeoutException: Accept timed out mean us 1379
+1 virtual=true java.net.SocketTimeoutException: Accept timed out mean us 1631
+2 blocked virtual=false asking virtual=false java.net.SocketTimeoutException: Accept timed out after ms 1 first done false
+  first got true
+  second java.net.SocketTimeoutException: Accept timed out after ms 1
+2 blocked virtual=false asking virtual=true java.net.SocketTimeoutException: Accept timed out after ms 1 first done false
+  first got true
+  second java.net.SocketTimeoutException: Accept timed out after ms 1
+2 blocked virtual=true asking virtual=false java.net.SocketTimeoutException: Accept timed out after ms 1 first done false
+  first got true
+  second java.net.SocketTimeoutException: Accept timed out after ms 1
+2 blocked virtual=true asking virtual=true java.net.SocketTimeoutException: Accept timed out after ms 1 first done false
+  first got true
+  second java.net.SocketTimeoutException: Accept timed out after ms 1
+3 virtual=false java.net.SocketTimeoutException: Accept timed out interrupted=true closed=false
+4 virtual=false before: java.net.SocketTimeoutException: Accept timed out interrupted=true closed=false
+3 virtual=true java.net.SocketException: Closed by interrupt interrupted=true closed=true
+4 virtual=true before: java.net.SocketException: Closed by interrupt interrupted=true closed=true
+5 queued true us 61
+6 closed meanwhile virtual=false java.net.SocketException: Socket closed; after: java.net.SocketException: Socket is closed
+6 closed meanwhile virtual=true java.net.SocketException: Socket closed; after: java.net.SocketException: Socket is closed
+7 reset=false socket read -1
+7 reset=true socket read Connection reset
+8 queue dropped, peer reads java.net.SocketException: Connection reset
+8 taken and closed, peer reads -1

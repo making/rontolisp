@@ -810,17 +810,17 @@ public final class PackageRegistry {
 	/**
 	 * The functions exported by the {@code usocket} package (a usocket-compatible shim
 	 * over the {@code rontolisp:tcp-*} built-ins), implemented in {@code usocket.lisp},
-	 * {@code usocket-names.lisp} and {@code usocket-server.lisp} (see
-	 * {@code UsocketLibrary}). Plain strings, like {@code linalg}: no evaluator or
-	 * compiler dispatches on them (only the {@code with-*} macros below are dispatched
-	 * on, by their qualified names).
+	 * {@code usocket-names.lisp}, {@code usocket-wait.lisp} and
+	 * {@code usocket-server.lisp} (see {@code UsocketLibrary}). Plain strings, like
+	 * {@code linalg}: no evaluator or compiler dispatches on them (only the
+	 * {@code with-*} macros below are dispatched on, by their qualified names).
 	 */
 	private static final Set<String> USOCKET_FUNCTIONS = Set.of(LispNames.USOCKET_SOCKET_CONNECT, "SOCKET-LISTEN",
-			"SOCKET-ACCEPT", "SOCKET-CLOSE", "SOCKET-STREAM", "SOCKET-OPTION", "WAIT-FOR-INPUT", "GET-LOCAL-PORT",
-			"GET-LOCAL-ADDRESS", "GET-LOCAL-NAME", "GET-PEER-PORT", "GET-PEER-ADDRESS", "GET-PEER-NAME",
-			"VECTOR-QUAD-TO-DOTTED-QUAD", LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME,
-			LispNames.USOCKET_HOST_OR_IP, LispNames.USOCKET_SOCKET_SERVER, LispNames.USOCKET_DEFAULT_TCP_HANDLER,
-			LispNames.USOCKET_ECHO_TCP_HANDLER);
+			"SOCKET-ACCEPT", "SOCKET-CLOSE", "SOCKET-STREAM", "SOCKET-OPTION", LispNames.USOCKET_WAIT_FOR_INPUT,
+			"GET-LOCAL-PORT", "GET-LOCAL-ADDRESS", "GET-LOCAL-NAME", "GET-PEER-PORT", "GET-PEER-ADDRESS",
+			"GET-PEER-NAME", "VECTOR-QUAD-TO-DOTTED-QUAD", LispNames.USOCKET_HOST_TO_HOSTNAME,
+			LispNames.USOCKET_GET_HOST_BY_NAME, LispNames.USOCKET_HOST_OR_IP, LispNames.USOCKET_SOCKET_SERVER,
+			LispNames.USOCKET_DEFAULT_TCP_HANDLER, LispNames.USOCKET_ECHO_TCP_HANDLER);
 
 	/**
 	 * The macros exported by the {@code usocket} package: built-in

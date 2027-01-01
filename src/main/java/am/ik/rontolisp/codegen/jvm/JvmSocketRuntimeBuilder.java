@@ -65,13 +65,15 @@ final class JvmSocketRuntimeBuilder {
 
 	/**
 	 * The emitted method bodies plus the constants {@link JvmIoRuntimeBuilder} needs to
-	 * add the socket branches to the shared stream built-ins.
+	 * add the socket branches to the shared stream built-ins. {@code listenerClose} is
+	 * the static close of a listener in a program that asks one for its connections
+	 * ({@link #LISTENERS_CLASS}), else {@code null}.
 	 */
 	record SocketRuntime(List<SocketMethod> methods, ClassEntry socketClass, ClassEntry serverSocketClass,
 			MethodRefEntry sockIn, MethodRefEntry sockOut, MethodRefEntry sockClose, MethodRefEntry serverSocketClose,
-			MethodRefEntry sockReadLine, MethodRefEntry sockWriteLine, MethodRefEntry sockWriteString,
-			MethodRefEntry sockReadChar, MethodRefEntry sockReadByte, MethodRefEntry sockWriteByte,
-			MethodRefEntry sockReadSeq, @Nullable MethodRefEntry sockReadLinePair,
+			@Nullable MethodRefEntry listenerClose, MethodRefEntry sockReadLine, MethodRefEntry sockWriteLine,
+			MethodRefEntry sockWriteString, MethodRefEntry sockReadChar, MethodRefEntry sockReadByte,
+			MethodRefEntry sockWriteByte, MethodRefEntry sockReadSeq, @Nullable MethodRefEntry sockReadLinePair,
 			@Nullable MethodRefEntry sockPeekChar) {
 	}
 
@@ -134,6 +136,10 @@ final class JvmSocketRuntimeBuilder {
 	static final String TCP_SHUTDOWN_METHOD = "_tcpShutdown";
 
 	static final String TCP_SHUTDOWN_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
+
+	static final String TCP_PENDING_METHOD = "_tcpPending";
+
+	static final String TCP_PENDING_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
 
 	static final String TCP_OPTION_METHOD = "_tcpOption";
 
@@ -233,6 +239,15 @@ final class JvmSocketRuntimeBuilder {
 	 * interpreter's too.
 	 */
 	static final List<String> RUNTIME_CLASS_FILES = List.of(SOCKET_INPUT_CLASS + ".class", SOCKETS_CLASS + ".class");
+
+	/**
+	 * The travelling class a listener is asked for a connection through, and then
+	 * accepted from, limited and closed.
+	 */
+	static final String LISTENERS_CLASS = "am/ik/rontolisp/runtime/RontoListeners";
+
+	/** What travels besides beside a program that names {@code %tcp-pending}. */
+	static final List<String> LISTENERS_RUNTIME_CLASS_FILES = List.of(LISTENERS_CLASS + ".class");
 
 	private static final String TLS_HANDSHAKE_METHOD = "_tlsHandshake";
 
@@ -421,10 +436,14 @@ final class JvmSocketRuntimeBuilder {
 	 */
 	private final @Nullable MethodRefEntry strvRef;
 
+	/** {@link #LISTENERS_CLASS} where the program asks a listener, else {@code null}. */
+	private final @Nullable ClassEntry listenersClass;
+
 	private JvmSocketRuntimeBuilder(ConstantPool cp, ClassEntry thisClass, ClassEntry stringClass, ClassEntry longClass,
 			MethodRefEntry longValueOf, MethodRefEntry longValue, MethodRefEntry stringLength,
-			MethodRefEntry stringSubstring, MethodRefEntry stringConcat, boolean arrayRuntime) {
+			MethodRefEntry stringSubstring, MethodRefEntry stringConcat, boolean arrayRuntime, boolean asksListeners) {
 		this.cp = cp;
+		this.listenersClass = asksListeners ? cp.classEntry(LISTENERS_CLASS) : null;
 		this.strvRef = arrayRuntime
 				? cp.methodRef(thisClass, JvmArrayRuntimeBuilder.STRV, JvmArrayRuntimeBuilder.STRV_DESC) : null;
 		this.stringClass = stringClass;
@@ -545,9 +564,9 @@ final class JvmSocketRuntimeBuilder {
 	static SocketRuntime build(ConstantPool cp, ClassEntry thisClass, ClassEntry stringClass, ClassEntry longClass,
 			MethodRefEntry longValueOf, MethodRefEntry longValue, MethodRefEntry stringLength,
 			MethodRefEntry stringSubstring, MethodRefEntry stringConcat, boolean arrayRuntime, boolean readLinePairs,
-			boolean peekChars) {
+			boolean peekChars, boolean asksListeners) {
 		JvmSocketRuntimeBuilder builder = new JvmSocketRuntimeBuilder(cp, thisClass, stringClass, longClass,
-				longValueOf, longValue, stringLength, stringSubstring, stringConcat, arrayRuntime);
+				longValueOf, longValue, stringLength, stringSubstring, stringConcat, arrayRuntime, asksListeners);
 		List<SocketMethod> methods = new ArrayList<>();
 		methods.add(new SocketMethod(cp.utf8Entry(TCP_CONNECT_METHOD), cp.utf8Entry(TCP_CONNECT_DESC),
 				builder.buildTcpConnect()));
@@ -631,9 +650,15 @@ final class JvmSocketRuntimeBuilder {
 					builder.buildSockReadChar(true)));
 			sockPeekChar = cp.methodRef(thisClass, SOCK_PEEK_CHAR_METHOD, SOCK_READ_CHAR_DESC);
 		}
+		MethodRefEntry listenerClose = null;
+		if (builder.listenersClass != null) {
+			methods.add(new SocketMethod(cp.utf8Entry(TCP_PENDING_METHOD), cp.utf8Entry(TCP_PENDING_DESC),
+					builder.buildTcpPending(builder.listenersClass)));
+			listenerClose = cp.methodRef(builder.listenersClass, "close", "(Ljava/net/ServerSocket;)V");
+		}
 		return new SocketRuntime(methods, builder.socketClass, builder.serverSocketClass, builder.sockInRef,
-				builder.sockOutRef, builder.sockCloseRef, builder.serverSocketClose, builder.sockReadLineRef,
-				builder.sockWriteLineRef, builder.sockWriteStringRef, builder.sockReadCharRef,
+				builder.sockOutRef, builder.sockCloseRef, builder.serverSocketClose, listenerClose,
+				builder.sockReadLineRef, builder.sockWriteLineRef, builder.sockWriteStringRef, builder.sockReadCharRef,
 				cp.methodRef(thisClass, SOCK_READ_BYTE_METHOD, SOCK_READ_BYTE_DESC),
 				cp.methodRef(thisClass, SOCK_WRITE_BYTE_METHOD, SOCK_WRITE_BYTE_DESC),
 				cp.methodRef(thisClass, SOCK_READ_SEQ_METHOD, SOCK_READ_SEQ_DESC), sockReadLinePair, sockPeekChar);
@@ -1036,11 +1061,33 @@ final class JvmSocketRuntimeBuilder {
 		code.checkcast(this.serverSocketClass);
 		code.invokestatic(this.sockFlushAllRef);
 		MethodCode.Label tryStart = code.newBoundLabel();
-		code.invokevirtual(this.serverSocketAccept);
+		if (this.listenersClass != null) {
+			code.invokestatic(
+					this.cp.methodRef(this.listenersClass, "accept", "(Ljava/net/ServerSocket;)Ljava/net/Socket;"));
+		}
+		else {
+			code.invokevirtual(this.serverSocketAccept);
+		}
 		code.invokestatic(this.addStreamRef);
 		MethodCode.Label tryEnd = code.newBoundLabel();
 		code.areturn();
 		emitHostFailure(code, tryStart, tryEnd, 1, false, c -> c.ldc(this.cp.stringEntry("tcp-accept: ")));
+		return code;
+	}
+
+	/**
+	 * {@code _tcpPending(Object x) -> Long}: {@code rontolisp::%tcp-pending}, 1 where an
+	 * accept of the listener {@code x} names would answer at once, 0 where it would wait,
+	 * {@code null} for anything else ({@code RontoListeners.pending}).
+	 */
+	private MethodCode buildTcpPending(ClassEntry listenersClass) {
+		MethodCode code = new MethodCode();
+		code.invokestatic(this.sockFlushAllRef);
+		code.aload(0);
+		code.getstatic(this.streamsField);
+		code.invokestatic(this.cp.methodRef(listenersClass, "pending",
+				"(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;"));
+		code.areturn();
 		return code;
 	}
 
@@ -1097,7 +1144,12 @@ final class JvmSocketRuntimeBuilder {
 		code.aload(2);
 		code.checkcast(this.serverSocketClass);
 		code.iload(3);
-		code.invokevirtual(this.cp.methodRef(this.serverSocketClass, "setSoTimeout", "(I)V"));
+		if (this.listenersClass != null) {
+			code.invokestatic(this.cp.methodRef(this.listenersClass, "setTimeout", "(Ljava/net/ServerSocket;I)V"));
+		}
+		else {
+			code.invokevirtual(this.cp.methodRef(this.serverSocketClass, "setSoTimeout", "(I)V"));
+		}
 		code.goto_(set);
 		code.labelBinding(socket);
 		code.aload(2);

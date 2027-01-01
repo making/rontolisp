@@ -68,7 +68,9 @@
 ;;; milliseconds, or nil; out = the output buffer of a connected socket (nil for a
 ;;; listener), out-fill = its byte count, pace (#+rontolisp-tls, "the output buffer"
 ;;; below) = nil, or for a TLS entry :idle and, while a piece of its output waits to
-;;; go out, :sending. A closed entry's socket is nil.
+;;; go out, :sending. A closed entry's socket is nil. In a program that asks a
+;;; listener for its connections (#+rontolisp-tcp-pending, %tcp-pending), a listener's
+;;; buf = the socket the asking took and its tx = whether an accept waits.
 
 (defvar rontolisp::*sock-table* (make-hash-table :test 'equal))
 (defvar rontolisp::*sock-next-fd* 200)
@@ -426,15 +428,20 @@
                         (or (rontolisp::%sock-of-kind listener 2)
                             (error "TCP-ACCEPT expects a listener handle")))
                        (stream (rontolisp::%sock-e-recv e))
-                       (rd (%sock:accept-stream-read stream))
+                       (rd
+                        (or #+rontolisp-tcp-pending (rontolisp::%sock-e-buf e)
+                            (%sock:accept-stream-read stream)))
                        (ms (rontolisp::%sock-e-deadline e))
                        (status nil))
+                  #+rontolisp-tcp-pending (rontolisp::%sock-set-buf e nil 0)
+                  #+rontolisp-tcp-pending (rontolisp::%sock-set-tx e t)
                   (when (and ms (not (rontolisp::%future-settled-p rd)))
                     (when (eql (rontolisp:await
                                 (rontolisp::%future-race
                                  (list rd (rontolisp:wait-for ms)))) 1)
                       (setq status (%sock:accept-stream-cancel-read stream))))
                   (let ((sock (rontolisp:await rd)))
+                    #+rontolisp-tcp-pending (rontolisp::%sock-set-tx e nil)
                     (cond (sock (rontolisp::%sock-plumb sock 1))
                      ((eql status 2) (error "tcp-accept: Accept timed out"))
                      ((rontolisp::%sock-e-sock e) nil)
@@ -443,6 +450,26 @@
 
 (defun rontolisp:tcp-accept (listener)
   (rontolisp::%future-force (rontolisp::%tcp-accept-f listener)))
+
+;; Whether an accept of LISTENER would answer at once, 1 or 0, and nil for what is no
+;; open listener (LispNames.TCP_PENDING_INTERNAL): the accept stream asked as
+;; %sock-probe-f asks a connection's, a read started and, where the host has nothing
+;; yet, withdrawn. A socket that comes is the next accept's. While an accept of another
+;; task waits the stream has its one read, and the next connection is that accept's.
+#+rontolisp-tcp-pending
+(defun rontolisp::%tcp-pending (listener)
+  (rontolisp::%sock-flush-all)
+  (let ((e (rontolisp::%sock-of-kind listener 2)))
+    (cond ((null e) nil)
+          ((rontolisp::%sock-e-tx e) 0)
+          ((rontolisp::%sock-e-buf e) 1)
+          (t (let* ((stream (rontolisp::%sock-e-recv e))
+                    (sock (%sock:accept-stream-read stream)))
+               (when (rontolisp:futurep sock)
+                 (%sock:accept-stream-cancel-read stream)
+                 (setq sock (rontolisp::%future-force sock)))
+               (rontolisp::%sock-set-buf e sock 0)
+               (if sock 1 0))))))
 
 ;;; --- a socket made before its connect (LispNames.TCP_SOCKET_INTERNAL,
 ;;; TCP_CONNECT_SOCKET_INTERNAL): bound first or not, connected in place within a
@@ -1559,6 +1586,9 @@
         ;; be among *sock-dirty*, whose next flush would write to its dropped stream
         (rontolisp::%sock-set-out-fill e 0)
         (cond ((= kind 2)
+               #+rontolisp-tcp-pending
+               (let ((taken (rontolisp::%sock-e-buf e)))
+                 (when taken (%sock:tcp-socket-drop taken)))
                (%sock:accept-stream-cancel-read recv)
                (%sock:accept-stream-drop-readable recv)
                (%sock:tcp-socket-drop sock))
