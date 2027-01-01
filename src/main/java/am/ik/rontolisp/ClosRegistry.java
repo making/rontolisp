@@ -2919,6 +2919,9 @@ public final class ClosRegistry {
 	 */
 	private boolean routesConditionReports;
 
+	/** See {@link #printObjectDefaultReports()}. */
+	private boolean printObjectDefaultReports;
+
 	/** What reads the text of a signal nothing caught (see {@link #readsErrorText()}). */
 	private boolean readsErrorText = true;
 
@@ -2937,6 +2940,12 @@ public final class ClosRegistry {
 
 	/** See {@link #associatesRestarts()}. */
 	private boolean associatesRestarts;
+
+	/** See {@link #restartRecord()}. */
+	private RestartRecord restartRecord = RestartRecord.WHOLE;
+
+	/** See {@link #printsRestarts()}. */
+	private boolean printsRestarts;
 
 	private Set<String> renderedSignalOperators = Set.of();
 
@@ -4316,15 +4325,59 @@ public final class ClosRegistry {
 		return this.associatesRestarts;
 	}
 
+	/** What the record of an established restart holds. */
+	public enum RestartRecord {
+
+		/** {@code (%restart name invoker report interactive test . conditions)}. */
+		WHOLE,
+
+		/**
+		 * The same with no report: no form of the program gets hold of a restart, and the
+		 * restart functions read none.
+		 */
+		UNREPORTED,
+
+		/** {@code (name . invoker)}: nor do they tell restarts of a name apart. */
+		NAMED
+
+	}
+
 	/**
-	 * Records what {@link #continuesAssertions()} and {@link #associatesRestarts()}
-	 * answer.
+	 * What the record of an established restart holds. The interpreter's holds it all.
+	 * @return the record
+	 */
+	public RestartRecord restartRecord() {
+		return this.restartRecord;
+	}
+
+	/**
+	 * Records what {@link #continuesAssertions()}, {@link #associatesRestarts()} and
+	 * {@link #restartRecord()} answer.
 	 * @param continuesAssertions the answer of the first
 	 * @param associatesRestarts the answer of the second
+	 * @param restartRecord the answer of the third
 	 */
-	public void setRestartUse(boolean continuesAssertions, boolean associatesRestarts) {
+	public void setRestartUse(boolean continuesAssertions, boolean associatesRestarts, RestartRecord restartRecord) {
 		this.continuesAssertions = continuesAssertions;
 		this.associatesRestarts = associatesRestarts;
+		this.restartRecord = restartRecord;
+	}
+
+	/**
+	 * Whether the printing operators write a restart as one, not as the list it is: some
+	 * form of the program but the restart functions may get hold of one.
+	 * @return whether they do
+	 */
+	public boolean printsRestarts() {
+		return this.printsRestarts;
+	}
+
+	/**
+	 * Records {@link #printsRestarts()}.
+	 * @param printsRestarts whether the printing operators write a restart as one
+	 */
+	public void setPrintsRestarts(boolean printsRestarts) {
+		this.printsRestarts = printsRestarts;
 	}
 
 	/**
@@ -4353,6 +4406,54 @@ public final class ClosRegistry {
 	 */
 	public boolean printsConditionReports() {
 		return this.printsConditionReports;
+	}
+
+	/**
+	 * Whether {@code print-object}'s system method writes what a condition reports under
+	 * a nil {@code *print-escape*}, as CL's does: where the program can hand it one,
+	 * which a print of a condition with no method does not.
+	 * @return whether the method asks for the report
+	 */
+	public boolean printObjectDefaultReports() {
+		return this.printObjectDefaultReports;
+	}
+
+	/**
+	 * Records {@link #printObjectDefaultReports()}.
+	 * @param reports whether the method asks for the report
+	 */
+	public void setPrintObjectDefaultReports(boolean reports) {
+		this.printObjectDefaultReports = reports;
+	}
+
+	/**
+	 * Whether a {@code print-object} method a condition runs leaves the object to the
+	 * next method, or stands beside the primary one: the system method is then what
+	 * prints the condition.
+	 * @return whether one does
+	 */
+	public boolean printsConditionsPastAMethod() {
+		for (GenericInfo generic : this.generics.values()) {
+			if (LispNames.PRINT_OBJECT.equals(plainNameOf(generic.name()))) {
+				return generic.methods().values().stream().anyMatch(this::leavesConditions);
+			}
+		}
+		return false;
+	}
+
+	private boolean leavesConditions(MethodInfo method) {
+		List<Specializer> specializers = method.specializers();
+		if (method.isPrimary() && !method.usesNext()
+				&& specializers.subList(1, specializers.size())
+					.stream()
+					.allMatch(specializer -> specializer.kind() == SpecializerKind.DEFAULT)) {
+			return false;
+		}
+		Specializer object = specializers.get(0);
+		ClassInfo cls = object.name() == null ? null : findClass(object.name());
+		return cls == null ? object.kind() != SpecializerKind.TYPE
+				: cls.ancestors().contains("CONDITION") || classes().get("CONDITION") instanceof ClassInfo condition
+						&& condition.ancestors().contains(cls.name());
 	}
 
 	/**

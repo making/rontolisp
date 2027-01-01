@@ -32,7 +32,7 @@ final class PostgresParameterMetaData implements ParameterMetaData {
 
 	@Override
 	public int getParameterType(int parameter) throws SQLException {
-		return TypeId.jdbc(type(parameter));
+		return this.connection.jdbc(type(parameter));
 	}
 
 	@Override
@@ -42,7 +42,7 @@ final class PostgresParameterMetaData implements ParameterMetaData {
 
 	@Override
 	public String getParameterClassName(int parameter) throws SQLException {
-		return TypeId.className(type(parameter));
+		return this.connection.className(type(parameter));
 	}
 
 	@Override

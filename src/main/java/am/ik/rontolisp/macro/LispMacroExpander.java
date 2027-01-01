@@ -187,6 +187,8 @@ public final class LispMacroExpander {
 			case LispNames.CERROR -> expandCerror(cons, false);
 			case LispNames.SIGNAL -> expandSignalMacro(cons);
 			case LispNames.TIME -> expandTimeAnsweringEveryValue(cons);
+			case LispNames.TRACE -> expandTrace(cons);
+			case LispNames.UNTRACE -> expandUntrace(cons);
 			case LispNames.LOOP -> expandLoop(cons);
 			case LispNames.CHECK_TYPE -> expandCheckType(cons);
 			case LispNames.ASSERT -> expandAssert(cons);
@@ -270,9 +272,11 @@ public final class LispMacroExpander {
 	 * answer CL's own ({@link #expandMultipleValuesForWalker}), not the reads of the
 	 * spill channel they lower to, which mean nothing outside compiled code;
 	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
-	 * restarts, which the scans of a program look for by name, and a {@code setf} of a
-	 * place whose store is read off the program ({@link #expandSetfForWalker}) answer a
-	 * form {@link #foldNativeExpansion} turns back into the native one.
+	 * restarts, which the scans of a program look for by name, the four operators whose
+	 * {@code store-value} restart is there only in a program that uses restarts, and a
+	 * {@code setf} of a place whose store is read off the program
+	 * ({@link #expandSetfForWalker}) answer a form {@link #foldNativeExpansion} turns
+	 * back into the native one.
 	 * </ul>
 	 * @param cons the form to expand
 	 * @return the expansion, or {@code null} when the operator has none here
@@ -284,8 +288,10 @@ public final class LispMacroExpander {
 		return switch (sym.name()) {
 			case LispNames.TYPECASE -> expandTypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.ETYPECASE -> expandEtypecase(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.CTYPECASE -> expandCtypecase(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.CCASE -> expandCorrectableCaseNatively(LispNames.CCASE_INTERNAL, cons);
+			case LispNames.CTYPECASE -> expandCorrectableCaseNatively(LispNames.CTYPECASE_INTERNAL, cons);
+			case LispNames.CHECK_TYPE -> expandCheckTypeNatively(cons);
+			case LispNames.ASSERT -> expandAssertNatively(cons);
 			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
 			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
 			case LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_BIND, LispNames.NTH_VALUE ->
@@ -544,6 +550,68 @@ public final class LispMacroExpander {
 		return listToCons(expansion);
 	}
 
+	/**
+	 * {@code (check-type place type [string])} as {@code (%check-type place 'type "The
+	 * value of place" [string])}: the report names the place as it was written, whatever
+	 * a walker makes of it.
+	 */
+	private static LispVal expandCheckTypeNatively(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 3 || parts.size() > 4 || StoredPlaces.anyIn(cons)) {
+			return expandCheckType(cons, ASKED_WHERE_IT_RUNS);
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(LispNames.CHECK_TYPE_INTERNAL), parts.get(1),
+				quoteOf(parts.get(2)), new LispString(WrittenReports.subject(parts))));
+		expansion.addAll(parts.subList(3, parts.size()));
+		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (assert test [(place...) [datum argument...]])} as {@code (%assert test
+	 * (list place...) datum argument...)}, the datum the message of the test as it was
+	 * written where there is none.
+	 */
+	private static LispVal expandAssertNatively(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		LispVal places = parts.size() > 2 ? parts.get(2) : LispNil.INSTANCE;
+		if (parts.size() < 2 || StoredPlaces.anyIn(cons)
+				|| !(places instanceof LispNil || places instanceof LispCons list && list.isProperList())) {
+			return expandAssert(cons);
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(LispNames.ASSERT_INTERNAL), parts.get(1),
+				places instanceof LispNil ? places : new LispCons(new LispSymbol(LispNames.LIST), places)));
+		if (parts.size() > 3) {
+			expansion.addAll(parts.subList(3, parts.size()));
+		}
+		else {
+			expansion.add(new LispString(WrittenReports.message(parts.get(1))));
+		}
+		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (ccase place (keys . body)...)} as {@code (%ccase place 'keys #'(lambda () .
+	 * body)...)}, a {@code ctypecase} the same. One whose place says what is stored
+	 * ({@link StoredPlaces}) answers its expansion, restart and all.
+	 */
+	private static LispVal expandCorrectableCaseNatively(String internal, LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 2 || StoredPlaces.anyIn(cons)
+				|| !parts.subList(2, parts.size())
+					.stream()
+					.allMatch(clause -> clause instanceof LispCons keyed && keyed.isProperList())) {
+			return LispNames.CCASE_INTERNAL.equals(internal) ? expandCcase(cons)
+					: expandCtypecase(cons, ASKED_WHERE_IT_RUNS, StoredPlaces.anyIn(cons));
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(internal), parts.get(1)));
+		for (LispVal form : parts.subList(2, parts.size())) {
+			LispCons clause = (LispCons) form;
+			expansion.add(quoteOf(clause.car()));
+			expansion.add(functionOfLambda(new LispCons(LispNil.INSTANCE, clause.cdr())));
+		}
+		return listToCons(expansion);
+	}
+
 	/** The elements of a binding or a clause: a name, what it names, any more. */
 	private static @Nullable List<LispVal> namedParts(LispVal form) {
 		return form instanceof LispCons cons && cons.isProperList() && cons.cdr() instanceof LispCons ? cons.toList()
@@ -578,7 +646,7 @@ public final class LispMacroExpander {
 					|| !(clauseCons.cdr() instanceof LispCons)) {
 				return null;
 			}
-			if (clauseCons.car() instanceof LispSymbol head && ":NO-ERROR".equals(head.name())) {
+			if (isNoErrorClause(clauseCons)) {
 				noError = clauseCons;
 			}
 		}
@@ -614,6 +682,11 @@ public final class LispMacroExpander {
 	}
 
 	private static final String NO_ERROR_BLOCK = "__hc_no_error";
+
+	private static boolean isNoErrorClause(LispVal clause) {
+		return clause instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& ":NO-ERROR".equals(head.name());
+	}
 
 	// A lambda list of plain variables: no lambda-list keyword, no (var init) entry.
 	private static boolean isRequiredOnly(LispVal lambdaList) {
@@ -684,12 +757,13 @@ public final class LispMacroExpander {
 	/**
 	 * The native form behind an expansion {@link #expandForWalker} answered for a CL
 	 * macro rontolisp runs as a special form or finds by name ({@code %handler-case},
-	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind}, {@code %setf},
-	 * {@code %defun}, {@code %definition}) or lowers to better code than the CL call it
-	 * is ({@link #foldMultipleValueCall}), whatever a walker did to the sub-forms it
-	 * exposes; null for any other form. The interpreter evaluates the answer in the
-	 * expansion's place and the compile path folds it before any pass that looks for the
-	 * native head.
+	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind},
+	 * {@code %check-type}, {@code %assert}, {@code %ccase}, {@code %ctypecase},
+	 * {@code %setf}, {@code %defun}, {@code %definition}) or lowers to better code than
+	 * the CL call it is ({@link #foldMultipleValueCall}), whatever a walker did to the
+	 * sub-forms it exposes; null for any other form. The interpreter evaluates the answer
+	 * in the expansion's place and the compile path folds it before any pass that looks
+	 * for the native head.
 	 * @param form a form
 	 * @return the native form, or null
 	 */
@@ -702,6 +776,10 @@ public final class LispMacroExpander {
 			case LispNames.HANDLER_BIND_INTERNAL -> foldBindings(LispNames.HANDLER_BIND, cons);
 			case LispNames.RESTART_BIND_INTERNAL -> foldBindings(LispNames.RESTART_BIND, cons);
 			case LispNames.RESTART_CASE_INTERNAL -> foldRestartCase(cons);
+			case LispNames.CHECK_TYPE_INTERNAL -> foldCheckType(cons);
+			case LispNames.ASSERT_INTERNAL -> foldAssert(cons);
+			case LispNames.CCASE_INTERNAL -> foldCorrectableCase(LispNames.CCASE, cons);
+			case LispNames.CTYPECASE_INTERNAL -> foldCorrectableCase(LispNames.CTYPECASE, cons);
 			case LispNames.SETF_INTERNAL -> foldSetf(cons);
 			case LispNames.DEFUN_INTERNAL -> foldDefun(cons);
 			case LispNames.DEFINITION_INTERNAL -> foldDefinition(cons);
@@ -767,6 +845,60 @@ public final class LispMacroExpander {
 			clause.addAll(parts.subList(i + 2, next));
 			clause.addAll(lambdaParts.subList(2, lambdaParts.size()));
 			nativeForm.add(listToCons(clause));
+		}
+		return listToCons(nativeForm);
+	}
+
+	private static LispVal foldCheckType(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		LispVal type = parts.size() == 4 || parts.size() == 5 ? quotedDatum(parts.get(2)) : null;
+		if (type == null || !(parts.get(3) instanceof LispString subject)) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> checkType = new ArrayList<>(List.of(new LispSymbol(LispNames.CHECK_TYPE), parts.get(1), type));
+		checkType.addAll(parts.subList(4, parts.size()));
+		return WrittenReports.reporting((LispCons) listToCons(checkType), subject.value());
+	}
+
+	private static LispVal foldAssert(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 4) {
+			throw malformedNativeExpansion(cons);
+		}
+		LispVal test = parts.get(1);
+		LispVal places = parts.get(2);
+		if (places instanceof LispCons list) {
+			if (!(list.car() instanceof LispSymbol head && LispNames.LIST.equals(head.name()))) {
+				throw malformedNativeExpansion(cons);
+			}
+			places = list.cdr();
+		}
+		List<LispVal> form = new ArrayList<>(List.of(new LispSymbol(LispNames.ASSERT), test));
+		// The message a native form without a datum has is none of its own.
+		if (parts.size() > 4 || !(parts.get(3) instanceof LispString message)
+				|| !message.value().equals(WrittenReports.message(test))) {
+			form.add(places);
+			form.addAll(parts.subList(3, parts.size()));
+		}
+		else if (!(places instanceof LispNil)) {
+			form.add(places);
+		}
+		return listToCons(form);
+	}
+
+	private static LispVal foldCorrectableCase(String operator, LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 2 || parts.size() % 2 != 0) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> nativeForm = new ArrayList<>(List.of(new LispSymbol(operator), parts.get(1)));
+		for (int i = 2; i < parts.size(); i += 2) {
+			LispVal keys = quotedDatum(parts.get(i));
+			LispCons lambda = functionLambda(parts.get(i + 1));
+			if (keys == null || lambda == null) {
+				throw malformedNativeExpansion(cons);
+			}
+			nativeForm.add(new LispCons(keys, ((LispCons) lambda.cdr()).cdr()));
 		}
 		return listToCons(nativeForm);
 	}
@@ -1869,15 +2001,145 @@ public final class LispMacroExpander {
 		return makeLet(TIME_START_VAR, listToCons(List.of(new LispSymbol(LispNames.GET_INTERNAL_REAL_TIME))), body);
 	}
 
-	/** The forms printing the time since {@code __time_start}. */
+	/**
+	 * The forms printing the time since {@code __time_start} to {@code *trace-output*}.
+	 */
 	private static List<LispVal> timeReport() {
 		// (- (get-internal-real-time) __time_start)
 		LispVal nowCall = listToCons(List.of(new LispSymbol(LispNames.GET_INTERNAL_REAL_TIME)));
 		LispVal elapsed = listToCons(List.of(new LispSymbol(LispNames.SUB), nowCall, new LispSymbol(TIME_START_VAR)));
-		return List.of(listToCons(List.of(new LispSymbol(LispNames.PRINC), new LispString("; Elapsed real time: "))),
-				listToCons(List.of(new LispSymbol(LispNames.PRINC), elapsed)),
-				listToCons(List.of(new LispSymbol(LispNames.PRINC), new LispString(" ms"))),
-				listToCons(List.of(new LispSymbol(LispNames.TERPRI))));
+		LispSymbol out = new LispSymbol(LispNames.TRACE_OUTPUT_VAR);
+		return List.of(
+				listToCons(List.of(new LispSymbol(LispNames.PRINC), new LispString("; Elapsed real time: "), out)),
+				listToCons(List.of(new LispSymbol(LispNames.PRINC), elapsed, out)),
+				listToCons(List.of(new LispSymbol(LispNames.PRINC), new LispString(" ms"), out)),
+				listToCons(List.of(new LispSymbol(LispNames.TERPRI), out)));
+	}
+
+	/**
+	 * Expands {@code (trace name...)}: each literal function name is wrapped through
+	 * {@code %trace-one} (a {@code symbol} or {@code (setf name)}; anything else warns
+	 * and is skipped, as SBCL does), and the answer is the list of names traced by this
+	 * call. {@code (trace)} answers the list of currently traced names.
+	 * @param cons the trace expression
+	 * @return the expansion
+	 */
+	public static LispVal expandTrace(LispCons cons) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
+		}
+		List<LispVal> results = new ArrayList<>();
+		LispVal arg = cons.cdr();
+		while (arg instanceof LispCons cell) {
+			LispVal name = traceFunctionName(cell.car());
+			if (name == null) {
+				results.add(listToCons(List.of(new LispSymbol(LispNames.PROGN),
+						listToCons(List.of(new LispSymbol(LispNames.WARN),
+								new LispString("~S is not a valid function name, not tracing."), quoteOf(cell.car()))),
+						LispNil.INSTANCE)));
+			}
+			else {
+				results.add(traceOneForm(name));
+			}
+			arg = cell.cdr();
+		}
+		return listToCons(
+				List.of(new LispSymbol(LispNames.REMOVE), LispNil.INSTANCE, prepend(LispNames.LIST, results)));
+	}
+
+	/**
+	 * Expands {@code (untrace)} (restore every traced function, answer t) and
+	 * {@code (untrace name...)} (restore each literal name when it is traced, answer t).
+	 * @param cons the untrace expression
+	 * @return the expansion
+	 */
+	public static LispVal expandUntrace(LispCons cons) {
+		List<LispVal> body = new ArrayList<>();
+		body.add(new LispSymbol(LispNames.PROGN));
+		LispVal arg = cons.cdr();
+		if (arg instanceof LispNil) {
+			body.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_UNTREACE_ALL_INTERNAL))));
+			return listToCons(body);
+		}
+		while (arg instanceof LispCons cell) {
+			LispVal name = traceFunctionName(cell.car());
+			if (name != null) {
+				LispVal quotedKey = quoteOf(functionStorageSymbol(name));
+				LispVal original = listToCons(
+						List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quoteOf(name)));
+				LispVal restore = makeIf(original,
+						makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.SETF),
+								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey)), original)),
+								listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quoteOf(name))))),
+						LispNil.INSTANCE);
+				body.add(restore);
+			}
+			arg = cell.cdr();
+		}
+		body.add(LispTrue.INSTANCE);
+		return listToCons(body);
+	}
+
+	/** The literal function name data of a trace argument: a symbol or (setf symbol). */
+	private static @Nullable LispVal traceFunctionName(LispVal arg) {
+		if (arg instanceof LispSymbol sym) {
+			return sym;
+		}
+		LispSymbol place = LambdaLists.setfFunctionPlaceName(arg);
+		if (place != null) {
+			return listToCons(List.of(new LispSymbol(LispNames.SETF), place));
+		}
+		return null;
+	}
+
+	/** The symbol the function namespace stores {@code name} under. */
+	private static LispVal functionStorageSymbol(LispVal name) {
+		if (name instanceof LispSymbol sym) {
+			return sym;
+		}
+		LispSymbol place = LambdaLists.setfFunctionPlaceName(name);
+		return new LispSymbol(place == null ? "" : setfFunctionName(place.name()));
+	}
+
+	/** The {@code %trace-one} call of one literal function name. */
+	private static LispVal traceOneForm(LispVal name) {
+		LispVal quotedName = quoteOf(name);
+		LispVal quotedKey = quoteOf(functionStorageSymbol(name));
+		LispVal previousCall = listToCons(List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quotedName));
+		LispSymbol previousVar = new LispSymbol("%tr_prev");
+		LispVal symbolFunctionPlace = listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey));
+		// A traced name is untraced first: the saved definition is the one to wrap.
+		LispVal restorePrevious = makeProgn(List.of(
+				listToCons(List.of(new LispSymbol(LispNames.WARN),
+						new LispString("~S is already TRACE'd, untracing it first."), quotedName)),
+				listToCons(List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, previousVar)),
+				listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quotedName)), previousVar));
+		LispVal current = makeIf(listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quotedKey)),
+				listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quotedKey)), LispNil.INSTANCE);
+		LispVal original = makeIf(previousVar, restorePrevious, current);
+		LispVal wrapper = listToCons(
+				List.of(new LispSymbol(LispNames.TRACE_WRAPPER_INTERNAL), quotedName, new LispSymbol("%tr_orig")));
+		LispVal install = makeLet("%tr_w", wrapper,
+				makeProgn(List.of(
+						listToCons(
+								List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, new LispSymbol("%tr_w"))),
+						listToCons(List.of(new LispSymbol(LispNames.TRACE_REMEMBER_INTERNAL), quotedName, quotedKey,
+								new LispSymbol("%tr_orig"))),
+						quotedName)));
+		LispVal missing = listToCons(List.of(
+				new LispSymbol(LispNames.PROGN), makeIf(previousVar, LispNil.INSTANCE, listToCons(List
+					.of(new LispSymbol(LispNames.WARN), new LispString("~S is undefined, not tracing."), quotedName))),
+				LispNil.INSTANCE));
+		return makeLet("%tr_prev", previousCall,
+				makeLet("%tr_orig", original, makeIf(new LispSymbol("%tr_orig"), install, missing)));
+	}
+
+	/** {@code (head items...)} built from a Java list. */
+	private static LispVal prepend(String head, List<LispVal> items) {
+		List<LispVal> all = new ArrayList<>(items.size() + 1);
+		all.add(new LispSymbol(head));
+		all.addAll(items);
+		return listToCons(all);
 	}
 
 	/**
@@ -5465,10 +5727,26 @@ public final class LispMacroExpander {
 						placeParts.subList(1, placeParts.size()), value, false);
 			}
 			return switch (accessor) {
-				// (setf (documentation 'name 'doc-type) "...") -> the docstring value,
-				// behind the place's computed subforms: docstrings are not stored
-				// anywhere (lite, matching the nil reader).
-				case LispNames.DOCUMENTATION -> afterOperands(placeCons, value);
+				// (setf (documentation 'name 'doc-type) "...") evaluates the name and
+				// the doc-type, then the value, stores the docstring in the runtime
+				// table and answers the value.
+				case LispNames.DOCUMENTATION -> {
+					if (placeParts.size() != 3) {
+						yield afterOperands(placeCons, value);
+					}
+					java.util.function.Supplier<LispSymbol> temps = freshTemps("__setf_doc_", placeCons);
+					LispSymbol nameVar = temps.get();
+					LispSymbol typeVar = temps.get();
+					LispSymbol valueVar = temps.get();
+					yield listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+							listToCons(List.of(listToCons(List.of(nameVar, placeParts.get(1))),
+									listToCons(List.of(typeVar, placeParts.get(2))),
+									listToCons(List.of(valueVar, value)))),
+							listToCons(List.of(new LispSymbol(LispNames.PROGN),
+									listToCons(List.of(new LispSymbol(LispNames.DOCUMENTATION_STORE_INTERNAL), nameVar,
+											typeVar, valueVar)),
+									valueVar))));
+				}
 				// (setf (symbol-function 'f) fn) / (setf (fdefinition 'f) fn): install
 				// fn as f's global function binding in the runtime function namespace
 				// (the write-side twin of fmakunbound's tombstone); the primitive
@@ -31012,9 +31290,10 @@ public final class LispMacroExpander {
 	 * {@code (make-condition 'name ...)} call with every keyword initarg the class
 	 * declares read out of the runtime plist, its slot's initform when the plist lacks
 	 * it. Chained-chunked like the change-class dispatch; a type naming no such class is
-	 * a {@code type-error}.
+	 * a {@code type-error}. A class is the type its name is.
 	 */
-	private static List<LispVal> makeConditionRuntimeDefuns(List<ClosRegistry.ClassInfo> classes, boolean rendered) {
+	private static List<LispVal> makeConditionRuntimeDefuns(List<ClosRegistry.ClassInfo> classes, boolean rendered,
+			ClosRegistry closRegistry) {
 		LispSymbol type = new LispSymbol("%mcr_t");
 		LispSymbol args = new LispSymbol("%mcr_a");
 		List<LispVal> clauses = new java.util.ArrayList<>();
@@ -31037,7 +31316,15 @@ public final class LispMacroExpander {
 			clauses.add(listToCons(List.of(designatorTest(type, info.name()), listToCons(call))));
 		}
 		LispVal fallback = rendered ? renderedDesignatorTypeError(type, false) : designatorTypeError(type, false);
-		return chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback);
+		List<LispVal> defuns = new java.util.ArrayList<>(
+				chainedDispatchDefuns(LispNames.MAKE_CONDITION_RUNTIME, List.of(type, args), clauses, fallback));
+		LispVal normalize = metaobjectNameNormalization(type, closRegistry);
+		if (normalize != null) {
+			List<LispVal> first = ((LispCons) defuns.get(0)).toList();
+			defuns.set(0, listToCons(
+					List.of(first.get(0), first.get(1), first.get(2), makeProgn(List.of(normalize, first.get(3))))));
+		}
+		return defuns;
 	}
 
 	/**
@@ -32615,7 +32902,7 @@ public final class LispMacroExpander {
 				// A malformed clause is the backends' error to raise, not this scan's.
 				return true;
 			}
-			if (clause.car() instanceof LispSymbol head && ":NO-ERROR".equals(head.name())) {
+			if (isNoErrorClause(clause)) {
 				// :no-error binds the protected form's VALUES, never a condition.
 				continue;
 			}
@@ -35180,15 +35467,33 @@ public final class LispMacroExpander {
 	 * method writes under the current {@code *print-escape*}.
 	 * @param value the form of the value
 	 * @param walks whether the program carries the walk ({@code %pos-default})
+	 * @param reports whether the value can be a condition
+	 * ({@link ClosRegistry#printObjectDefaultReports})
 	 * @return the equivalent expression
 	 */
-	public static LispVal expandPrintObjectDefault(LispVal value, boolean walks) {
+	public static LispVal expandPrintObjectDefault(LispVal value, boolean walks, boolean reports) {
 		LispSymbol escape = new LispSymbol(LispNames.PRINT_ESCAPE_VAR);
-		if (walks) {
-			return callOf(POS_DEFAULT, value, escape);
+		LispVal text = walks ? callOf(POS_DEFAULT, value, escape) : makeIf(escape,
+				callOf(LispNames.PRIN1_TO_STRING_RAW, value), callOf(LispNames.PRINC_TO_STRING_RAW, value));
+		if (!reports) {
+			return text;
 		}
-		return makeIf(escape, callOf(LispNames.PRIN1_TO_STRING_RAW, value),
-				callOf(LispNames.PRINC_TO_STRING_RAW, value));
+		LispSymbol report = new LispSymbol("__por");
+		return makeLet(report.name(),
+				makeIf(escape, LispNil.INSTANCE, makeIf(callOf(LispNames.OBJ_P, value),
+						callOf(LispNames.CONDITION_REPORT_STR_INTERNAL, value), LispNil.INSTANCE)),
+				makeIf(report, report, text));
+	}
+
+	/**
+	 * Whether a form calls {@code print-object} itself, or holds its name for something
+	 * that may.
+	 */
+	private static boolean callsPrintObject(LispVal form) {
+		return CallSiteWalk.anyCall(form,
+				(call, head) -> isNamed(head, LispNames.PRINT_OBJECT)
+						|| (LispNames.isQuote(head.name()) || isNamed(head, LispNames.FUNCTION))
+								&& call.cdr() instanceof LispCons name && isNamed(name.car(), LispNames.PRINT_OBJECT));
 	}
 
 	/** The walk's entry for the system method; see {@link #printObjectInstanceDefun}. */
@@ -38932,7 +39237,8 @@ public final class LispMacroExpander {
 		List<ClosRegistry.ClassInfo> readableClasses = readsNames
 				? runtimeDesignatedClasses(program, closRegistry, true) : designatedClasses;
 		if (makeConditionRuntime) {
-			out.addAll(makeConditionRuntimeDefuns(readableClasses, signalMessages != SignalMessages.LAZY));
+			out.addAll(
+					makeConditionRuntimeDefuns(readableClasses, signalMessages != SignalMessages.LAZY, closRegistry));
 		}
 		if (!closRegistry.classGenerations().isEmpty()) {
 			out.addAll(generationDefuns(closRegistry));
@@ -39128,10 +39434,15 @@ public final class LispMacroExpander {
 				}
 			}
 			RestartUse use = RestartUse.of(program);
-			closRegistry.setRestartUse(mayFindRestart(program, LispNames.CONTINUE), use.associates());
-			out.addAll(restartRuntimeDefunForms(userDefinedNames, use.distinguished(), use.associates()));
-			out.addAll(0, restartRuntimeGlobalForms(
-					use.associates() || SymbolCensus.of(program).holdsMember(LispNames.SIGNALLED_RESTARTS_VAR)));
+			SymbolCensus named = SymbolCensus.of(program);
+			boolean escape = HeldRestarts.escape(named);
+			ClosRegistry.RestartRecord record = escape || runsFormsAtRunTime(named) ? ClosRegistry.RestartRecord.WHOLE
+					: use.distinguished() ? ClosRegistry.RestartRecord.UNREPORTED : ClosRegistry.RestartRecord.NAMED;
+			closRegistry.setRestartUse(mayFindRestart(program, LispNames.CONTINUE), use.associates(), record);
+			closRegistry.setPrintsRestarts(escape);
+			out.addAll(restartRuntimeDefunForms(userDefinedNames, use.distinguished(), use.associates(), record));
+			out.addAll(0,
+					restartRuntimeGlobalForms(use.associates() || named.holdsMember(LispNames.SIGNALLED_RESTARTS_VAR)));
 		}
 		if (signalClauseMatch) {
 			// The signal-point clause match defun is position-independent and appended;
@@ -39233,10 +39544,14 @@ public final class LispMacroExpander {
 				out.addAll(conditionReportDefuns(closRegistry, narrowing, functionControls));
 			}
 		}
+		closRegistry.setPrintObjectDefaultReports(
+				closRegistry.printsConditionReports() && (closRegistry.printsConditionsPastAMethod()
+						|| census.anyHolding(LispMacroExpander::callsPrintObject, LispNames.PRINT_OBJECT)));
 		// The print-object renderer, once per program that defines a print-object method
 		// or routes condition reports. Emitted here so the tag list is the COMPLETE
 		// method set, whatever order the defmethods came in.
-		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()) {
+		if (!printObjectTags(closRegistry).isEmpty() || closRegistry.printsConditionReports()
+				|| closRegistry.printsRestarts()) {
 			boolean printReadably = census.anyHolding(
 					form -> mentionsPrinterVariable(form, LispNames.PRINT_READABLY_VAR), LispNames.PRINT_READABLY_VAR,
 					LispNames.WRITE_TO_STRING);
@@ -44062,7 +44377,8 @@ public final class LispMacroExpander {
 	 * as it evaluates each non-constant argument, so the error and the report see the
 	 * same values. Outside restart mode nothing can invoke the restart or print its
 	 * report, so the call stands alone, behind a control that is more than a constant:
-	 * {@code cerror} is a function, and evaluates it.
+	 * {@code cerror} is a function, and evaluates it. The arguments of a
+	 * {@code (make-condition ...)} are the report's alone.
 	 * @param cons the cerror expression
 	 * @param restartMode whether the program uses the restart system
 	 * @return the expanded expression
@@ -44074,11 +44390,14 @@ public final class LispMacroExpander {
 					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
 		}
 		LispVal control = parts.get(1);
+		LispVal datum = parts.get(2);
 		List<LispVal> args = parts.subList(3, parts.size());
+		boolean made = !args.isEmpty() && datum instanceof LispCons make && make.car() instanceof LispSymbol maker
+				&& LispNames.MAKE_CONDITION.equals(maker.name());
 		List<LispVal> errorParts = new ArrayList<>();
 		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.add(parts.get(2));
-		if (!restartMode) {
+		if (!restartMode && !made) {
+			errorParts.add(datum);
 			errorParts.addAll(args);
 			LispVal signal = listToCons(errorParts);
 			return isOrderFreeConstant(control) ? signal : makeProgn(List.of(control, signal));
@@ -44093,26 +44412,31 @@ public final class LispMacroExpander {
 		}
 		// Each non-constant argument is assigned to its temporary where the error call
 		// evaluates it: the order is the call's, and the datum stays as written for the
-		// signal lowering's static dispatch.
+		// signal lowering's static dispatch. One of a condition's is evaluated behind it,
+		// ahead of the call.
+		errorParts.add(made && !args.stream().allMatch(LispMacroExpander::isOrderFreeConstant) ? mvCall(LispNames.THE,
+				new LispSymbol(LispNames.CONDITION_TYPE_INTERNAL_QUALIFIED), bind(temps.get(), datum, bindings))
+				: datum);
 		List<LispVal> reportArgs = new ArrayList<>(args.size());
 		for (LispVal arg : args) {
-			if (isOrderFreeConstant(arg)) {
-				errorParts.add(arg);
-				reportArgs.add(arg);
+			LispVal given = arg;
+			LispVal reported = arg;
+			if (!isOrderFreeConstant(arg)) {
+				reported = bind(temps.get(), made ? arg : LispNil.INSTANCE, bindings);
+				given = mvCall(LispNames.SETQ, reported, arg);
 			}
-			else {
-				LispSymbol temp = bind(temps.get(), LispNil.INSTANCE, bindings);
-				errorParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), temp, arg)));
-				reportArgs.add(temp);
+			if (!made) {
+				errorParts.add(given);
 			}
+			reportArgs.add(reported);
 		}
-		LispVal report = formatted ? formatReport(cons, control, reportArgs) : control;
-		LispVal clause = listToCons(List.of(new LispSymbol(LispNames.CONTINUE), LispNil.INSTANCE,
-				new LispSymbol(":REPORT"), report, LispNil.INSTANCE));
-		LispVal restartCase = listToCons(
-				List.of(new LispSymbol(LispNames.RESTART_CASE), listToCons(errorParts), clause));
-		return bindings.isEmpty() ? restartCase
-				: listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), restartCase));
+		LispVal signal = listToCons(errorParts);
+		if (restartMode) {
+			LispVal report = formatted ? formatReport(cons, control, reportArgs) : control;
+			signal = mvCall(LispNames.RESTART_CASE, signal, listToCons(List.of(new LispSymbol(LispNames.CONTINUE),
+					LispNil.INSTANCE, new LispSymbol(":REPORT"), report, LispNil.INSTANCE)));
+		}
+		return bindings.isEmpty() ? signal : mvCall(LispNames.LET, listToCons(bindings), signal);
 	}
 
 	private static final String CERROR_ARG_VAR = "__cerror_arg";
@@ -44339,6 +44663,12 @@ public final class LispMacroExpander {
 			// of a class that is no warning leaves it for the object path, whose check
 			// answers the instance it built; so does a name no condition class holds,
 			// whose make-condition signals before anything else happens.
+			LispVal arguments = formatArgumentList(parts);
+			if (arguments != null) {
+				// A condition takes none (CLHS 9.1.2.1): the type-error comes before the
+				// signal.
+				return makeProgn(List.of(datum, typeError(arguments, LispNames.NULL)));
+			}
 			return muffleWarningRestart(expandTypedSignal(opName, internalName,
 					java.util.Objects.requireNonNull(quotedSymbol(mcArgs.car())),
 					mc.toList().subList(2, mc.toList().size()), closRegistry, signalHook, null, signalsHandlerCase),
@@ -44377,21 +44707,22 @@ public final class LispMacroExpander {
 			// class registry. Anything else falls to the object-designator expansion.
 			// Nil and t would come back here: no literal call quotes them.
 			LispSymbol datumVar = new LispSymbol("__sig_datum");
-			List<LispVal> argList = new java.util.ArrayList<>();
-			argList.add(new LispSymbol(LispNames.LIST));
-			argList.addAll(parts.subList(2, parts.size()));
-			LispVal symbolCase = listToCons(List.of(new LispSymbol(LispNames.APPLY),
-					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(opName))), datumVar,
-					listToCons(argList)));
+			// Evaluated ahead of the dispatch: a condition reads none of them.
+			LispVal arguments = formatArgumentList(parts);
+			LispVal argsVar = arguments == null ? LispNil.INSTANCE : new LispSymbol("__sig_args");
+			LispVal symbolCase = mvCall(LispNames.APPLY, callOf(LispNames.FUNCTION, new LispSymbol(opName)), datumVar,
+					argsVar);
 			// A runtime STRING value is a format control, so the object-designator
 			// expansion gets the arguments to render into it (its own string arm tests
 			// stringp first, before this branch's symbol test could see one).
 			LispVal objectCase = expandObjectSignal(internalName, datumVar, closRegistry, signalHook,
-					formatArgumentList(parts), signalsHandlerCase, ObjectDatum.CHECKED);
+					arguments == null ? null : argsVar, signalsHandlerCase, ObjectDatum.CHECKED);
 			LispVal symbolTest = listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SYMBOLP, datumVar),
 					callOf(LispNames.NOT, callOf(LispNames.NULL, datumVar)),
 					callOf(LispNames.NOT, mvCall(LispNames.EQ_GENERAL, datumVar, LispTrue.INSTANCE))));
-			return makeLet(datumVar.name(), datum, makeIf(symbolTest, symbolCase, objectCase));
+			LispVal dispatch = makeIf(symbolTest, symbolCase, objectCase);
+			return makeLet(datumVar.name(), datum,
+					arguments == null ? dispatch : makeLet("__sig_args", arguments, dispatch));
 		}
 		if (closRegistry.dispatchesRuntimeDatum(opName)) {
 			// Compiled backends: every computed datum goes through the shared
@@ -44454,9 +44785,12 @@ public final class LispMacroExpander {
 	 * @return the signal
 	 */
 	private static LispVal designatorTypeError(LispVal datum, boolean warn) {
+		return typeError(datum, warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME);
+	}
+
+	private static LispVal typeError(LispVal datum, String expected) {
 		return listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.TYPE_ERROR_CLASS_NAME),
-				new LispSymbol(":DATUM"), datum, new LispSymbol(":EXPECTED-TYPE"),
-				unspelledQuoteOf(warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME)));
+				new LispSymbol(":DATUM"), datum, new LispSymbol(":EXPECTED-TYPE"), unspelledQuoteOf(expected)));
 	}
 
 	/**
@@ -48639,6 +48973,21 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The arm of the {@code %print-object-str} walk for a restart: {@code princ} writes
+	 * its report, or its name where it has none, {@code prin1} the unreadable form.
+	 */
+	private static final String PRINT_OBJECT_RESTART_ARM = """
+			((and (consp %pos-x) (eq (car %pos-x) '%restart))
+			 (cond (%pos-esc
+			        (%pos-put "#<RESTART " %pos-s)
+			        (%pos-walk (nth 1 %pos-x) t %pos-s nil 0 0)
+			        (%pos-put ">" %pos-s))
+			       ((null (nth 3 %pos-x)) (%pos-walk (nth 1 %pos-x) nil %pos-s nil 0 0))
+			       ((stringp (nth 3 %pos-x)) (%pos-put (nth 3 %pos-x) %pos-s))
+			       (t (funcall (the rontolisp::%function (nth 3 %pos-x)) %pos-s))))
+			""";
+
+	/**
 	 * The cons arm of the {@code %print-object-str} walk: the element text is the
 	 * renderer's own, so an instance nested at any depth reaches the generic. It
 	 * reproduces the raw cons rendering exactly -- one space before every element but the
@@ -48998,7 +49347,8 @@ public final class LispMacroExpander {
 				+ " nil (%print-object-leaf %pos-x %pos-esc)))) (if %pos-r %pos-r"
 				+ " (%pos-stream-of %pos-s (%pos-walk %pos-x %pos-esc %pos-s nil 0 0)))))\n"
 				+ "(defun %pos-walk (%pos-x %pos-esc %pos-s %pos-path %pos-depth %pos-lvl)"
-				+ " (declare (type (integer 0 1000000000) %pos-depth %pos-lvl)) (cond " + PRINT_OBJECT_CONS_ARM
+				+ " (declare (type (integer 0 1000000000) %pos-depth %pos-lvl)) (cond "
+				+ (closRegistry.printsRestarts() ? PRINT_OBJECT_RESTART_ARM : "") + PRINT_OBJECT_CONS_ARM
 				+ (walkVectors ? printObjectVectorArm() : "") + "(t " + leafWritten + ")))\n"
 				+ (walkVectors ? PRINT_OBJECT_VECTOR_DEFUN : "") + PRINT_OBJECT_GUARD_HELPERS
 				+ (walkInstances ? printObjectInstanceDefun(printControls, keys) : "");
@@ -50523,8 +50873,8 @@ public final class LispMacroExpander {
 	 * method nor can build a condition nor mentions a printer-control variable
 	 */
 	@Nullable public static LispVal expandPrintObjectHook(LispCons cons, ClosRegistry closRegistry, boolean printControls) {
-		if ((printObjectTags(closRegistry).isEmpty() && !closRegistry.printsConditionReports() && !printControls)
-				|| !cons.isProperList()) {
+		if ((printObjectTags(closRegistry).isEmpty() && !closRegistry.printsConditionReports()
+				&& !closRegistry.printsRestarts() && !printControls) || !cons.isProperList()) {
 			return null;
 		}
 		List<LispVal> parts = cons.toList();
@@ -50572,7 +50922,8 @@ public final class LispMacroExpander {
 		// Nothing to route: the operator is here for the printer-control variables
 		// alone, so the %print-cased renderer IS the rewrite (and the %print-object-str
 		// defun this would otherwise call is not generated for such a program).
-		if (printObjectTags(closRegistry).isEmpty() && !closRegistry.printsConditionReports()) {
+		if (printObjectTags(closRegistry).isEmpty() && !closRegistry.printsConditionReports()
+				&& !closRegistry.printsRestarts()) {
 			return rawRendering(value, escape, printControls);
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.PRINT_OBJECT_STR_INTERNAL), value,
@@ -52550,13 +52901,17 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (proclaim specifier)} to {@code nil}, a parsed no-op like
-	 * {@code declaim} -- but {@code proclaim} is a function, so its argument is
-	 * evaluated.
+	 * Expands {@code (proclaim specifier)} to the runtime declaration check behind
+	 * {@code nil}: {@code (progn (%proclaim-check specifier) nil)}. Any other argument
+	 * count keeps the evaluated no-op.
 	 * @param cons the proclaim expression
-	 * @return nil, behind a computed argument
+	 * @return nil, behind the check
 	 */
 	public static LispVal expandProclaim(LispCons cons) {
+		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispNil) {
+			return makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.PROCLAIM_CHECK_INTERNAL), args.car())),
+					LispNil.INSTANCE));
+		}
 		return afterOperands(cons, LispNil.INSTANCE);
 	}
 
@@ -53280,7 +53635,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandRestartCase(LispCons cons) {
-		return expandRestartCase(cons, false);
+		return expandRestartCase(cons, false, ClosRegistry.RestartRecord.WHOLE);
 	}
 
 	/**
@@ -53291,9 +53646,10 @@ public final class LispMacroExpander {
 	 * @param cons the restart-case expression
 	 * @param associates whether the program tells the restarts of a condition apart
 	 * ({@link ClosRegistry#associatesRestarts()})
+	 * @param record what a restart's record holds
 	 * @return the expanded expression
 	 */
-	public static LispVal expandRestartCase(LispCons cons, boolean associates) {
+	public static LispVal expandRestartCase(LispCons cons, boolean associates, ClosRegistry.RestartRecord record) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			return LispNil.INSTANCE;
@@ -53314,19 +53670,16 @@ public final class LispMacroExpander {
 		LispSymbol clustersVar = new LispSymbol(LispNames.RESTART_CLUSTERS_VAR);
 		// (list (list '%restart 'name (lambda (__rc_args) (throw __rc_tag (cons i
 		// __rc_args))) report interactive test) ...)
-		List<LispVal> clusterParts = new java.util.ArrayList<>();
-		clusterParts.add(new LispSymbol(LispNames.LIST));
+		List<LispVal> records = new java.util.ArrayList<>();
 		for (int i = 0; i < clauses.size(); i++) {
 			RestartClause clause = clauses.get(i);
 			LispVal invoker = listToCons(List.of(new LispSymbol(LispNames.LAMBDA),
 					listToCons(List.<LispVal>of(argsVar)), listToCons(List.of(new LispSymbol(LispNames.THROW), tagVar,
 							listToCons(List.of(new LispSymbol(LispNames.CONS), new LispInteger(i), argsVar))))));
-			clusterParts.add(listToCons(List.of(new LispSymbol(LispNames.LIST), quoteOf(LispNames.RESTART_RECORD_TAG),
-					listToCons(List.of(ReaderSymbols.QUOTE, clause.name())), invoker, clause.report(),
-					clause.interactive(), clause.test())));
+			records.add(restartRecord(clause.name(), invoker, clause.report(), clause.interactive(), clause.test(),
+					record));
 		}
-		LispVal push = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar,
-				listToCons(List.of(new LispSymbol(LispNames.CONS), listToCons(clusterParts), clustersVar))));
+		LispVal push = pushRestarts(records, record);
 		LispVal normal = listToCons(List.of(new LispSymbol(LispNames.CONS), new LispInteger(-1),
 				callOf(LispNames.MULTIPLE_VALUE_LIST, associates && isSignal(primary)
 						? leavingRestarts((LispCons) primary, freshTemps("__rc_restarts_", cons).get()) : primary)));
@@ -53344,10 +53697,56 @@ public final class LispMacroExpander {
 						listToCons(List.of(argsVar, callOf(LispNames.CDR, resVar))))),
 				dispatch));
 		return listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-				listToCons(List.of(
-						listToCons(List.of(tagVar, callOf(LispNames.LIST, quoteOf(LispNames.RESTART_RECORD_TAG)))),
+				listToCons(List.of(listToCons(List.of(tagVar, callOf(LispNames.LIST, LispNil.INSTANCE))),
 						listToCons(List.of(resVar, catchForm)))),
 				inner));
+	}
+
+	/**
+	 * The form making the restarts of records active: a cluster of them in front, or each
+	 * in front of the one list there is where a restart is its name and invoker.
+	 */
+	private static LispVal pushRestarts(List<LispVal> records, ClosRegistry.RestartRecord record) {
+		LispSymbol stack = new LispSymbol(LispNames.RESTART_CLUSTERS_VAR);
+		LispVal pushed = stack;
+		if (record == ClosRegistry.RestartRecord.NAMED) {
+			for (LispVal restart : records.reversed()) {
+				pushed = mvCall(LispNames.CONS, restart, pushed);
+			}
+		}
+		else {
+			pushed = mvCall(LispNames.CONS, mvCall(LispNames.LIST, records.toArray(LispVal[]::new)), stack);
+		}
+		return mvCall(LispNames.SETQ, stack, pushed);
+	}
+
+	/** The form building a restart's record. */
+	private static LispVal restartRecord(LispVal name, LispVal invoker, LispVal report, LispVal interactive,
+			LispVal test, ClosRegistry.RestartRecord record) {
+		LispVal quoted = listToCons(List.of(ReaderSymbols.QUOTE, name));
+		return switch (record) {
+			case NAMED -> mvCall(LispNames.CONS, quoted, evaluating(invoker, report, interactive, test));
+			case UNREPORTED -> mvCall(LispNames.LIST, quoteOf(LispNames.RESTART_RECORD_TAG), quoted,
+					evaluating(invoker, report), LispNil.INSTANCE, interactive, test);
+			case WHOLE -> mvCall(LispNames.LIST, quoteOf(LispNames.RESTART_RECORD_TAG), quoted, invoker, report,
+					interactive, test);
+		};
+	}
+
+	/**
+	 * The form, with forms nothing reads the value of evaluated behind it: what
+	 * {@code restart-bind} takes its functions from may have effects.
+	 */
+	private static LispVal evaluating(LispVal form, LispVal... unread) {
+		List<LispVal> effects = new ArrayList<>();
+		for (LispVal other : unread) {
+			if (!IgnoredArgument.isInert(other)
+					&& !(other instanceof LispCons cons && cons.car() instanceof LispSymbol head
+							&& (LispNames.FUNCTION.equals(head.name()) || LispNames.LAMBDA.equals(head.name())))) {
+				effects.add(other);
+			}
+		}
+		return effects.isEmpty() ? form : makeProg1(form, effects.toArray(LispVal[]::new));
 	}
 
 	/**
@@ -53816,6 +54215,16 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandRestartBind(LispCons cons) {
+		return expandRestartBind(cons, ClosRegistry.RestartRecord.WHOLE);
+	}
+
+	/**
+	 * Expands {@code (restart-bind ...)} as above.
+	 * @param cons the restart-bind expression
+	 * @param record what a restart's record holds
+	 * @return the expanded expression
+	 */
+	public static LispVal expandRestartBind(LispCons cons, ClosRegistry.RestartRecord record) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 2) {
 			throw new IllegalArgumentException(
@@ -53825,8 +54234,7 @@ public final class LispMacroExpander {
 		LispSymbol savedVar = new LispSymbol(RC_SAVED_VAR);
 		LispSymbol argsVar = new LispSymbol(RC_ARGS_VAR);
 		LispSymbol fnVar = new LispSymbol("__rb_fn");
-		List<LispVal> clusterParts = new java.util.ArrayList<>();
-		clusterParts.add(new LispSymbol(LispNames.LIST));
+		List<LispVal> records = new java.util.ArrayList<>();
 		if (parts.get(1) instanceof LispCons bindingList) {
 			for (LispVal binding : bindingList.toList()) {
 				if (!(binding instanceof LispCons bindingCons) || !isRestartName(bindingCons.car())
@@ -53850,14 +54258,10 @@ public final class LispMacroExpander {
 				LispVal invoker = makeLet(fnVar.name(), fnCons.car(),
 						listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.<LispVal>of(argsVar)),
 								arityDispatchedCall(fnVar, argsVar))));
-				clusterParts
-					.add(listToCons(List.of(new LispSymbol(LispNames.LIST), quoteOf(LispNames.RESTART_RECORD_TAG),
-							listToCons(List.of(ReaderSymbols.QUOTE, bindingCons.car())), invoker, report, interactive,
-							test)));
+				records.add(restartRecord(bindingCons.car(), invoker, report, interactive, test, record));
 			}
 		}
-		LispVal push = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar,
-				listToCons(List.of(new LispSymbol(LispNames.CONS), listToCons(clusterParts), clustersVar))));
+		LispVal push = pushRestarts(records, record);
 		LispVal restore = listToCons(List.of(new LispSymbol(LispNames.SETQ), clustersVar, savedVar));
 		return makeLet(RC_SAVED_VAR, clustersVar,
 				listToCons(List.of(new LispSymbol(LispNames.UNWIND_PROTECT), listToCons(
@@ -55043,8 +55447,14 @@ public final class LispMacroExpander {
 					&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
 							? mcArgs.car() : datum;
 			LispSymbol type = quotedSymbol(named);
-			return type != null && namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry);
+			return type != null && (named != datum && hasArguments(member, call)
+					|| namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry));
 		});
+	}
+
+	/** Whether the call hands what it signals arguments. */
+	private static boolean hasArguments(String member, LispCons call) {
+		return call.isProperList() && call.toList().size() > signalDatumIndex(member) + 1;
 	}
 
 	/**
@@ -55146,7 +55556,7 @@ public final class LispMacroExpander {
 	 */
 	public static List<LispVal> restartRuntimeForms() {
 		List<LispVal> forms = new java.util.ArrayList<>(restartRuntimeGlobalForms(true));
-		forms.addAll(restartRuntimeDefunForms(java.util.Set.of(), true, true));
+		forms.addAll(restartRuntimeDefunForms(java.util.Set.of(), true, true, ClosRegistry.RestartRecord.WHOLE));
 		return forms;
 	}
 
@@ -55179,7 +55589,7 @@ public final class LispMacroExpander {
 	 * @return the defun forms
 	 */
 	public static List<LispVal> restartRuntimeDefunForms(java.util.Set<String> userDefinedNames, boolean distinguished,
-			boolean associates) {
+			boolean associates, ClosRegistry.RestartRecord record) {
 		List<LispVal> forms = new java.util.ArrayList<>();
 		forms.add(runHandlersDefun(associates));
 		if (distinguished) {
@@ -55191,16 +55601,16 @@ public final class LispMacroExpander {
 			return forms;
 		}
 		if (!userDefinedNames.contains(LispNames.FIND_RESTART)) {
-			forms.add(findRestartDefun());
+			forms.add(findRestartDefun(record));
 		}
 		if (!userDefinedNames.contains(LispNames.INVOKE_RESTART)) {
-			forms.add(invokeRestartDefun());
+			forms.add(invokeRestartDefun(record));
 		}
 		if (!userDefinedNames.contains(LispNames.COMPUTE_RESTARTS)) {
-			forms.add(computeRestartsDefun());
+			forms.add(computeRestartsDefun(record));
 		}
 		if (!userDefinedNames.contains(LispNames.RESTART_NAME)) {
-			forms.add(restartNameDefun());
+			forms.add(restartNameDefun(record));
 		}
 		if (!userDefinedNames.contains(LispNames.MUFFLE_WARNING)) {
 			forms.add(muffleWarningDefun());
@@ -55352,7 +55762,7 @@ public final class LispMacroExpander {
 			          (dolist (__cluster %restart-clusters% nil)
 			            (if (member __name __cluster) (return __name)))
 			          (find-restart __name __condition))
-			      (error "No active restart: ~a" __name)))
+			      (error 'control-error :format-control (%text-control (%string-concat "No active restart: " (%princ-piece __name))))))
 			(defun invoke-restart (__name &rest __arguments)
 			  (funcall (nth 2 (%active-restart __name nil)) __arguments))
 			(defun invoke-restart-interactively (__name)
@@ -55443,16 +55853,27 @@ public final class LispMacroExpander {
 	// (setq __fr_entries (cdr __fr_entries))))
 	// (setq __fr_clusters (cdr __fr_clusters)))
 	// __fr_found))
-	private static LispVal findRestartDefun() {
+	private static LispVal findRestartDefun(ClosRegistry.RestartRecord record) {
 		LispSymbol id = new LispSymbol("__fr_id");
 		LispSymbol cond = new LispSymbol("__fr_c");
 		LispSymbol clusters = new LispSymbol("__fr_clusters");
 		LispSymbol found = new LispSymbol("__fr_found");
 		LispSymbol entries = new LispSymbol("__fr_entries");
 		LispSymbol globalVar = new LispSymbol(LispNames.RESTART_CLUSTERS_VAR);
-		LispVal entryName = callOf(LispNames.CAR, callOf(LispNames.CDR, callOf(LispNames.CAR, entries)));
+		LispVal entryName = restartNameOf(callOf(LispNames.CAR, entries), record);
 		LispVal asked = mvCall(LispNames.OR, mvCall(LispNames.EQ_GENERAL, entryName, id),
 				mvCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, entries), id));
+		if (record == ClosRegistry.RestartRecord.NAMED) {
+			return mvCall(LispNames.DEFUN, new LispSymbol(LispNames.FIND_RESTART),
+					listToCons(List.of(id, new LispSymbol(LispNames.LAMBDA_OPTIONAL), cond)),
+					makeLet(entries.name(), globalVar,
+							makeProgn(List.of(
+									mvCall(LispNames.WHILE,
+											mvCall(LispNames.AND, callOf(LispNames.CONSP, entries),
+													callOf(LispNames.NOT, asked)),
+											mvCall(LispNames.SETQ, entries, callOf(LispNames.CDR, entries))),
+									callOf(LispNames.CAR, entries)))));
+		}
 		LispVal innerLoop = makeLet(entries.name(), callOf(LispNames.CAR, clusters),
 				listToCons(List.of(new LispSymbol(LispNames.WHILE),
 						listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.NULL, found),
@@ -55477,17 +55898,21 @@ public final class LispMacroExpander {
 	// (defun invoke-restart (__ir_r &rest __ir_args)
 	// (let ((__ir_restart (find-restart __ir_r)))
 	// (if (null __ir_restart)
-	// (error "No active restart: ~a" __ir_r)
+	// (error 'control-error :format-control
+	// (%text-control (%string-concat "No active restart: " (%princ-piece __ir_r))))
 	// (funcall (car (cdr (cdr __ir_restart))) __ir_args))))
-	private static LispVal invokeRestartDefun() {
+	private static LispVal invokeRestartDefun(ClosRegistry.RestartRecord record) {
 		LispSymbol r = new LispSymbol("__ir_r");
 		LispSymbol args = new LispSymbol("__ir_args");
 		LispSymbol restart = new LispSymbol("__ir_restart");
-		LispVal invoker = callOf(LispNames.CAR, callOf(LispNames.CDR, callOf(LispNames.CDR, restart)));
+		LispVal invoker = record == ClosRegistry.RestartRecord.NAMED ? callOf(LispNames.CDR, restart)
+				: callOf(LispNames.CAR, callOf(LispNames.CDR, callOf(LispNames.CDR, restart)));
 		LispVal body = makeLet(restart.name(), callOf(LispNames.FIND_RESTART, r),
 				makeIf(callOf(LispNames.NULL, restart),
-						listToCons(
-								List.of(new LispSymbol(LispNames.ERROR), new LispString("No active restart: ~a"), r)),
+						listToCons(List.of(new LispSymbol(LispNames.ERROR),
+								quoteOf(ClosRegistry.CONTROL_ERROR_CLASS_NAME), new LispSymbol(":FORMAT-CONTROL"),
+								textControlForm(mvCall(LispNames.STRING_CONCAT, new LispString("No active restart: "),
+										callOf(LispNames.PRINC_PIECE_INTERNAL, r))))),
 						listToCons(List.of(new LispSymbol(LispNames.FUNCALL), knownFunction(invoker), args))));
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.INVOKE_RESTART),
 				listToCons(List.of(r, new LispSymbol(LispNames.LAMBDA_REST), args)), body));
@@ -55502,12 +55927,16 @@ public final class LispMacroExpander {
 	// (setq __cr_entries (cdr __cr_entries))))
 	// (setq __cr_clusters (cdr __cr_clusters)))
 	// (nreverse __cr_out)))
-	private static LispVal computeRestartsDefun() {
+	private static LispVal computeRestartsDefun(ClosRegistry.RestartRecord record) {
 		LispSymbol cond = new LispSymbol("__cr_c");
 		LispSymbol out = new LispSymbol("__cr_out");
 		LispSymbol clusters = new LispSymbol("__cr_clusters");
 		LispSymbol entries = new LispSymbol("__cr_entries");
 		LispSymbol globalVar = new LispSymbol(LispNames.RESTART_CLUSTERS_VAR);
+		if (record == ClosRegistry.RestartRecord.NAMED) {
+			return mvCall(LispNames.DEFUN, new LispSymbol(LispNames.COMPUTE_RESTARTS),
+					listToCons(List.of(new LispSymbol(LispNames.LAMBDA_OPTIONAL), cond)), globalVar);
+		}
 		LispVal innerLoop = makeLet(entries.name(), callOf(LispNames.CAR, clusters), listToCons(List.of(
 				new LispSymbol(LispNames.WHILE), callOf(LispNames.CONSP, entries),
 				listToCons(List.of(new LispSymbol(LispNames.SETQ), out,
@@ -55525,10 +55954,15 @@ public final class LispMacroExpander {
 	}
 
 	// (defun restart-name (__rn_r) (car (cdr __rn_r)))
-	private static LispVal restartNameDefun() {
+	private static LispVal restartNameDefun(ClosRegistry.RestartRecord record) {
 		LispSymbol r = new LispSymbol("__rn_r");
 		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.RESTART_NAME),
-				listToCons(List.<LispVal>of(r)), callOf(LispNames.CAR, callOf(LispNames.CDR, r))));
+				listToCons(List.<LispVal>of(r)), restartNameOf(r, record)));
+	}
+
+	private static LispVal restartNameOf(LispVal restart, ClosRegistry.RestartRecord record) {
+		return callOf(LispNames.CAR,
+				record == ClosRegistry.RestartRecord.NAMED ? restart : callOf(LispNames.CDR, restart));
 	}
 
 	// (defun muffle-warning (&optional __mw_c) (invoke-restart 'muffle-warning))
@@ -55673,6 +56107,10 @@ public final class LispMacroExpander {
 	 * @return nil, behind the computed arguments
 	 */
 	public static LispVal expandDocumentation(LispCons cons) {
+		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons type
+				&& type.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.DOCUMENTATION_LOOKUP_INTERNAL), args.car(), type.car()));
+		}
 		return afterOperands(cons, LispNil.INSTANCE);
 	}
 
@@ -58550,7 +58988,7 @@ public final class LispMacroExpander {
 	 * @param rest the snapshot temporary
 	 * @return the list form
 	 */
-	private static LispVal allValues(LispVal primary, LispSymbol rest) {
+	public static LispVal allValues(LispVal primary, LispSymbol rest) {
 		return makeIf(mvCall(LispNames.EQ_GENERAL, rest, MV_ZERO_VALUES), LispNil.INSTANCE,
 				mvCall(LispNames.CONS, primary, rest));
 	}
@@ -59541,7 +59979,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * A {@code handler-case} answers its protected form or a clause body: both are tails,
-	 * and a bodyless clause answers nil.
+	 * and a bodyless clause answers nil. With a {@code :no-error} clause the protected
+	 * form's values are that clause's, which settles the form as it reads them.
 	 */
 	private static SettledTail settleHandlerCase(LispCons original, List<LispVal> parts, TailMode mode,
 			boolean restartMode) {
@@ -59549,9 +59988,12 @@ public final class LispMacroExpander {
 			return new SettledTail(original, false);
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		SettledTail protectedForm = settleTail(parts.get(1), mode, restartMode);
-		out.set(1, protectedForm.form());
-		boolean single = protectedForm.single();
+		boolean single = true;
+		if (parts.stream().skip(2).noneMatch(LispMacroExpander::isNoErrorClause)) {
+			SettledTail protectedForm = settleTail(parts.get(1), mode, restartMode);
+			out.set(1, protectedForm.form());
+			single = protectedForm.single();
+		}
 		for (int i = 2; i < parts.size(); i++) {
 			if (!(parts.get(i) instanceof LispCons clause) || !clause.isProperList()) {
 				continue;
@@ -66397,7 +66839,11 @@ public final class LispMacroExpander {
 			// A write-to-string keyword is a binding the Pass-2 lowering
 			// (expandWriteToStringKeywords) has not written yet, so it counts here too.
 			boolean escapeReader = LispNames.PRINT_ESCAPE_VAR.equals(name);
-			if (mentioned.contains(name) || (escapeReader && mentioned.contains(LispNames.PRINT_OBJECT))) {
+			// time's report is written to *trace-output*, spelled by its expansion after
+			// this scan.
+			boolean timeOutput = LispNames.TRACE_OUTPUT_VAR.equals(name) && mentioned.contains(LispNames.TIME);
+			if (mentioned.contains(name) || timeOutput
+					|| (escapeReader && mentioned.contains(LispNames.PRINT_OBJECT))) {
 				printerVars.add(name);
 				continue;
 			}

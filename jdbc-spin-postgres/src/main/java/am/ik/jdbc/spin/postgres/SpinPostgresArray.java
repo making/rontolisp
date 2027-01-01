@@ -3,14 +3,24 @@ package am.ik.jdbc.spin.postgres;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.sql.Array;
+import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Time;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
@@ -55,7 +65,75 @@ final class SpinPostgresArray implements Array {
 		if (!named) {
 			throw new SQLException("No type is named " + typeName, "42704");
 		}
+		for (Object element : elements) {
+			if (element != null && element.getClass().isArray() && !(element instanceof byte[])) {
+				throw Failures.unsupported("An array of more than one dimension");
+			}
+		}
 		return new SpinPostgresArray(base, elements.clone());
+	}
+
+	/**
+	 * An array given to {@code setObject} as it is: its elements' type is the one their
+	 * class is sent as.
+	 */
+	static SpinPostgresArray of(Object array) throws SQLException {
+		String base = base(array);
+		@Nullable Object[] elements = new Object[java.lang.reflect.Array.getLength(array)];
+		for (int i = 0; i < elements.length; i++) {
+			elements[i] = java.lang.reflect.Array.get(array, i);
+		}
+		return new SpinPostgresArray(base, elements);
+	}
+
+	// The type the elements of an array are sent as, by their class.
+	private static String base(Object array) throws SQLException {
+		if (array instanceof Integer[] || array instanceof int[]) {
+			return "int4";
+		}
+		if (array instanceof Long[] || array instanceof long[]) {
+			return "int8";
+		}
+		if (array instanceof String[] || array instanceof Character[] || array instanceof char[]) {
+			return "varchar";
+		}
+		if (array instanceof Short[] || array instanceof short[] || array instanceof Byte[]) {
+			return "int2";
+		}
+		if (array instanceof Boolean[] || array instanceof boolean[]) {
+			return "bool";
+		}
+		if (array instanceof Double[] || array instanceof double[]) {
+			return "float8";
+		}
+		if (array instanceof Float[] || array instanceof float[]) {
+			return "float4";
+		}
+		if (array instanceof BigDecimal[] || array instanceof BigInteger[]) {
+			return "numeric";
+		}
+		if (array instanceof UUID[]) {
+			return "uuid";
+		}
+		if (array instanceof byte[][]) {
+			return "bytea";
+		}
+		if (array instanceof Date[] || array instanceof LocalDate[]) {
+			return "date";
+		}
+		if (array instanceof Time[] || array instanceof LocalTime[]) {
+			return "time";
+		}
+		if (array instanceof OffsetTime[]) {
+			return "timetz";
+		}
+		if (array instanceof LocalDateTime[] || array instanceof java.util.Date[]) {
+			return "timestamp";
+		}
+		if (array instanceof OffsetDateTime[] || array instanceof ZonedDateTime[] || array instanceof Instant[]) {
+			return "timestamptz";
+		}
+		throw Failures.unsupported("A parameter of the class " + array.getClass().getName());
 	}
 
 	/** The array a value of the host's is, or null for a value that is no such array. */
@@ -253,6 +331,13 @@ final class SpinPostgresArray implements Array {
 	@Override
 	public void free() {
 		this.elements = null;
+	}
+
+	/** The server's text of the array. */
+	@Override
+	public String toString() {
+		@Nullable Object[] held = this.elements;
+		return held == null ? "null" : Values.array(held);
 	}
 
 }

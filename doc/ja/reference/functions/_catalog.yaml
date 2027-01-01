@@ -406,6 +406,7 @@ categories:
       - { slug: read, name: "read" }
       - { slug: read-line, name: "read-line" }
       - { slug: y-or-n-p, name: "y-or-n-p" }
+      - { slug: yes-or-no-p, name: "yes-or-no-p" }
       - { slug: read-char, name: "read-char" }
       - { slug: peek-char, name: "peek-char" }
       - { slug: read-char-no-hang, name: "read-char-no-hang" }
@@ -514,6 +515,7 @@ categories:
       - { slug: file-position, name: "file-position" }
       - { slug: file-length, name: "file-length" }
       - { slug: file-write-date, name: "file-write-date" }
+      - { slug: file-author, name: "file-author" }
       - { slug: ensure-directories-exist, name: "ensure-directories-exist" }
       - { slug: delete-file, name: "delete-file" }
       - { slug: rename-file, name: "rename-file" }
@@ -551,6 +553,8 @@ categories:
       - { slug: environment-enquiry, name: "lisp-implementation-type lisp-implementation-version software-type software-version machine-type machine-version machine-instance short-site-name long-site-name" }
       - { slug: user-homedir-pathname, name: "user-homedir-pathname" }
       - { slug: invoke-debugger, name: "invoke-debugger" }
+      - { slug: room, name: "room" }
+      - { slug: disassemble, name: "disassemble" }
       - { slug: compile-file, name: "compile-file compile-file-pathname" }
   - title: "rontolisp パッケージ"
     index_page: reference/functions/rontolisp.md

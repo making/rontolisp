@@ -1,0 +1,228 @@
+    sealed interface Ex<T> { } record IntL(int v) implements Ex<Integer> { } record BoolL(boolean v) implements Ex<Boolean> { } record If<T>(Ex<Boolean> c, Ex<T> t, Ex<T> e) implements Ex<T> { }
+    sealed interface M<T> { } record Ra() implements M<Runnable> { } record Sb(String s) implements M<String> { } record Lc(List<String> s) implements M<List<String>> { } record Ld(List<Integer> s) implements M<List<Integer>> { } record Ar(int[] s) implements M<int[]> { } record As(String[] s) implements M<String[]> { }
+    static sealed abstract class Nd<K extends Comparable<K>, V> { } static final class Lf<K extends Comparable<K>, V> extends Nd<K, V> { } static non-sealed class Br<K extends Comparable<K>> extends Nd<K, K> { }
+    sealed interface Q<A, B> { } record Same<A>(A a) implements Q<A, A> { } record Lst<A>(A a) implements Q<A, List<A>> { } record Num<N extends Number>(N n) implements Q<N, String> { } record Any<A, B>() implements Q<A, B> { }
+====
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1;  }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1;  }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1;  }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A extends Number> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1;  }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1;  }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Same<A> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Same<A> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Same<A> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, A> q) { return switch (q) { case Any<A, A> a -> 1; case Same<A> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1;  }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Lst<A> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Same<?> x0 -> 2; case Lst<A> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Lst<A> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<A, List<A>> q) { return switch (q) { case Any<A, List<A>> a -> 1; case Same<?> x0 -> 2; case Lst<A> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1;  }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static <A> int f(Q<String, A> q) { return switch (q) { case Any<String, A> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1;  }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<String, ?> q) { return switch (q) { case Any<String, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends Comparable<?>, ? extends Comparable<?>> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? super String, ? super String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<? extends CharSequence, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<Number, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1;  }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> x0 -> 2; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Lst<?> x0 -> 2; case Num<?> x1 -> 3; }; }
+--
+    static  int f(Q<Object, String> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> x0 -> 2; case Lst<?> x1 -> 3; case Num<?> x2 -> 4; }; }

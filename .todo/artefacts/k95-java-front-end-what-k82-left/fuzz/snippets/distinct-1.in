@@ -1,0 +1,37 @@
+    record Pair<A, B>(A a, B b) { }
+====
+    static <T> Collection<T> d@@(Collection<T> c) { return c.stream().collect(Collectors.toMap(x -> x.hashCode(), Function.identity(), (a, b) -> a, LinkedHashMap::new)).values(); }
+=> d@@(List.of("a", "b", "a"))
+--
+    static <T> Collection<T> d@@(Collection<T> c) { return c.stream().collect(Collectors.toMap(x -> x.hashCode(), x -> x, (a, b) -> a, LinkedHashMap::new)).values(); }
+=> d@@(List.of("a", "b", "a"))
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, x -> x, (a, b) -> a, LinkedHashMap::new)).values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a)).values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Map<K, T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a, LinkedHashMap::new)); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<T> d@@(Collection<T> c, Function<T, K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a, LinkedHashMap::new)).values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static Collection<String> d@@(Collection<String> c, Function<? super String, ? extends Integer> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a, LinkedHashMap::new)).values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Map<K, List<T>> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.groupingBy(k, LinkedHashMap::new, Collectors.toList())); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> Collection<List<T>> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.groupingBy(k, LinkedHashMap::new, Collectors.toList())).values(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> List<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.groupingBy(k, LinkedHashMap::new, Collectors.toList())).values().iterator().next(); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K> List<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return new ArrayList<>(c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> a, LinkedHashMap::new)).values()); }
+=> d@@(List.of("a", "b", "cc"), String::length)
+--
+    static <T, K extends Comparable<K>> List<T> d@@(Collection<T> c, Function<? super T, ? extends K> k) { return c.stream().collect(Collectors.toMap(k, Function.identity(), (a, b) -> b, TreeMap::new)).values().stream().toList(); }
+=> d@@(List.of("a", "b", "cc"), String::length)

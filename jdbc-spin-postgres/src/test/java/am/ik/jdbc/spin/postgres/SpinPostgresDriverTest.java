@@ -33,6 +33,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashSet;
@@ -362,10 +363,10 @@ class SpinPostgresDriverTest {
 				arrays.setArray(2, connection.createArrayOf("varchar", new String[] { "a", "b c", null, "" }));
 				arrays.setObject(3, connection.createArrayOf("bigint", new Long[] { 1L }));
 				arrays.setArray(4, connection.createArrayOf("numeric", new Object[] { new BigDecimal("1.50"), 2 }));
-				arrays.setArray(5, connection.createArrayOf("float8", new Double[] { 1.5, null }));
+				arrays.setObject(5, new Double[] { 1.5, null });
 				try (ResultSet row = arrays.executeQuery()) {
 					assertThat(row.next()).isTrue();
-					Array ints = row.getArray(1);
+					Array ints = (Array) row.getObject(1);
 					assertThat(ints.getBaseTypeName()).isEqualTo("int4");
 					assertThat(ints.getBaseType()).isEqualTo(Types.INTEGER);
 					assertThat((Object[]) ints.getArray()).isInstanceOf(Integer[].class).containsExactly(1, null, 3);
@@ -390,7 +391,10 @@ class SpinPostgresDriverTest {
 					assertThatThrownBy(() -> row.getArray(7)).isInstanceOf(SQLFeatureNotSupportedException.class)
 						.hasMessageContaining("::text[]");
 					assertThatThrownBy(() -> row.getArray(8)).isInstanceOf(SQLDataException.class);
+					assertThat(row.getMetaData().getColumnType(7)).isEqualTo(Types.ARRAY);
 				}
+				assertThatThrownBy(() -> connection.createArrayOf("int4", new Integer[][] { { 1 } }))
+					.isInstanceOf(SQLFeatureNotSupportedException.class);
 			}
 			assertThatThrownBy(() -> select.setObject(1, new URL("http://example.com")))
 				.isInstanceOf(SQLFeatureNotSupportedException.class);
@@ -426,8 +430,18 @@ class SpinPostgresDriverTest {
 				String what = literals[column - 1];
 				compare(differences, what + " text", a.getString(column), b.getString(column));
 				compare(differences, what + " class", className(a.getObject(column)), className(b.getObject(column)));
+				if (a.getObject(column) instanceof Array array) {
+					Array other = b.getArray(column);
+					compare(differences, what + " elements",
+							array + array.getBaseTypeName() + Arrays.asList((Object[]) array.getArray()),
+							other + other.getBaseTypeName() + Arrays.asList((Object[]) other.getArray()));
+					compare(differences, what + " elements' class", className(array.getArray()),
+							className(other.getArray()));
+				}
 				compare(differences, what + " type", described.getColumnType(column),
 						theirDescription.getColumnType(column));
+				compare(differences, what + " declared class", described.getColumnClassName(column),
+						theirDescription.getColumnClassName(column));
 				compare(differences, what + " type name", described.getColumnTypeName(column),
 						theirDescription.getColumnTypeName(column));
 				compare(differences, what + " label", described.getColumnLabel(column),
@@ -615,7 +629,7 @@ class SpinPostgresDriverTest {
 	}
 
 	private static String className(Object value) {
-		return value == null ? null : value.getClass().getSimpleName();
+		return value == null ? null : value instanceof Array ? "Array" : value.getClass().getSimpleName();
 	}
 
 	@Test

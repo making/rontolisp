@@ -91,15 +91,18 @@ too, whose e2e job compiles it as a library and serves it under Spin.
   is `text`). A statement's trailing semicolons, comments and white space (`Sql.trailing`)
   are cut before it is wrapped or a `RETURNING` appended: one appended after `-- c` was a
   comment until m26 (`SqlTest`).
-- **Arrays: `getArray`, `createArrayOf`, `setArray` here, refused by the sibling** (m26).
-  The host's four array cases read as `Integer[]`, `Long[]`, `BigDecimal[]`, `String[]`
-  (`varchar[]` is text); another element type is `unsupported` and refused with the cast
-  (`::text[]`). A parameter is the host's case of its element type when every element is of
-  that type's class, else `array-str` of the elements' texts cast `text[]::T[]` (measured:
-  the server casts `text[]` to `float8[]`, `bool[]`). `getObject` and `getColumnType` of an
-  array stay the server's text and `OTHER`, as the sibling answers, so the two change
-  together when the sibling has arrays (`.todo/l23-jdbc-postgresql-what-the-first-cut-left.md`).
-  A range has no JDBC class: its text, as there.
+- **Arrays** of one dimension, answering as the sibling's do
+  ([jdbc-postgresql.md](jdbc-postgresql.md), "An array is its text"): the class, the
+  elements, `Types.ARRAY`, the text of `toString`, `setObject` of a Java array by its
+  elements' class. The host's four array cases read as `Integer[]`, `Long[]`,
+  `BigDecimal[]`, `String[]` (`varchar[]` is text); another element type is `unsupported` and
+  refused with the cast (`::text[]`), its constant told by the name's underscore. A parameter
+  is the host's case of its element type when every element is of that type's class, else
+  `array-str` of the elements' texts cast `text[]::T[]` (measured: the server casts `text[]`
+  to `float8[]`, `bool[]`); more dimensions are refused (the host reads none). A range has no
+  JDBC class: its text, as there. `examples/java/spin-postgres` as a component at
+  `--optimize=size`: 331,508 / 148,062 (`gzip -9`) -> 332,123 / 148,334 B with `getObject`
+  answering the array.
 - **A parameter's type is a cast in the text: `?` becomes `($1::int4)`.** Measured: Spin
   converts a parameter by the type the SERVER infers and refuses any other case (`where id
   = $1` with an `int32` against a `bigint`: `Error { kind: ToSql(0), cause:

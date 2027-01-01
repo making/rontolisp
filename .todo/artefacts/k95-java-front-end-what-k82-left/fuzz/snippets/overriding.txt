@@ -1,0 +1,59 @@
+//// Ov1
+//== app/Ov1.java
+package app;
+public class Ov1 {
+    public static void main(String[] args) {
+        System.out.println(app.Keep.ask(new lib.core.Deep()) + new lib.core.Deep().fromTop() + app.Keep.ask(new lib.core.Off()) + app.Keep.ask(new app.Back()) + app.Keep.ask(new app.Flat()) + app.Keep.ask(new lib.core.Under()));
+    }
+}
+//== app/Keep.java
+package app;
+public class Keep {
+    String name() { return "Keep "; }
+    String own() { return "own.Keep "; }
+    public String fromTop() { return "top:" + name() + own(); }
+    public static String ask(Keep k) { return k.name() + k.own() + k.fromTop(); }
+}
+//== app/Wide.java
+package app;
+public class Wide extends lib.core.Near {
+    protected static String s(int i) { return "Wide.s "; }
+    protected String told() { return "Wide.told "; }
+}
+//== app/Open.java
+package app;
+public class Open extends Keep {
+    protected String name() { return "Open "; }
+}
+//== app/Flat.java
+package app;
+public class Flat extends Mid { protected String name() { return "Flat "; } }
+//== app/Mid.java
+package app;
+public abstract class Mid extends Keep { protected abstract String name(); }
+//== app/Back.java
+package app;
+public class Back extends lib.core.Off { String own() { return "own.Back "; } protected String name() { return "Back "; } }
+//== lib/core/Under.java
+package lib.core;
+public class Under extends app.Mid { protected String name() { return "Under "; } }
+//== lib/core/Deep.java
+package lib.core;
+public class Deep extends app.Open {
+    protected String name() { return "Deep "; }
+    String own() { return "own.Deep "; }
+}
+//== lib/core/Off.java
+package lib.core;
+public class Off extends app.Keep {
+    protected String name() { return "Off "; }
+    String own() { return "own.Off "; }
+}
+//== lib/core/Near.java
+package lib.core;
+public class Near {
+    protected static String s(int i) { return "Near.s "; }
+    protected static String s(Object i) { return "Near.s(Object) "; }
+    protected String told() { return "Near.told "; }
+    public static String ask(Object w) { return "no "; }
+}

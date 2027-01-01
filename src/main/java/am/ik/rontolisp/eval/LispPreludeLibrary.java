@@ -1628,6 +1628,165 @@ public final class LispPreludeLibrary {
 				                         ((char= %ynp-c #\\n) (setq %ynp-done t))
 				                         (t nil)))))))))
 				""");
+		// yes-or-no-p: like y-or-n-p, the line's first letter decides (y/Y yes, n/N
+		// no); lite, a line is read rather than a single character.
+		SOURCES.put(LispNames.YES_OR_NO_P, """
+				(defun yes-or-no-p (&optional %ynp-control &rest %ynp-args)
+				  (let ((%ynp-done nil) (%ynp-answer nil))
+				    (do () (%ynp-done %ynp-answer)
+				      (when %ynp-control
+				        (apply #'format t %ynp-control %ynp-args))
+				      (format t " (yes or no) ")
+				      (finish-output)
+				      (let ((%ynp-line (read-line *standard-input* nil nil)))
+				        (cond ((null %ynp-line) (setq %ynp-done t))
+				              ((string= %ynp-line "") nil)
+				              (t (let ((%ynp-c (char-upcase (char %ynp-line 0))))
+				                   (cond ((char= %ynp-c #\\Y) (setq %ynp-answer t) (setq %ynp-done t))
+				                         ((char= %ynp-c #\\N) (setq %ynp-done t))
+				                         (t nil)))))))))
+				""");
+		// room: one line of memory information on *standard-output*, nil. The
+		// optional argument accepts anything (CLHS leaves it implementation-defined).
+		SOURCES.put(LispNames.ROOM, """
+				(defun room (&optional %room-state)
+				  (declare (ignore %room-state))
+				  (format *standard-output* "Room: dynamic memory statistics are not available.~%")
+				  nil)
+				""");
+		// file-author: nil is a conforming answer (CLHS: "a string, or nil"); a wild
+		// pathspec names no file and signals a file-error.
+		SOURCES.put(LispNames.FILE_AUTHOR, """
+				(defun file-author (%fa-pathspec)
+				  (if (wild-pathname-p %fa-pathspec)
+				      (%file-error %fa-pathspec "FILE-AUTHOR: a wild pathname names no file")
+				      nil))
+				""");
+		// disassemble: checks its function designator, writes a placeholder line on
+		// *standard-output* and answers nil (CLHS: "returns nil").
+		SOURCES.put(LispNames.DISASSEMBLE, """
+				(defun disassemble (%dis-fn)
+				  (cond ((or (functionp %dis-fn)
+				             (symbolp %dis-fn)
+				             (and (consp %dis-fn) (eq (car %dis-fn) 'lambda))
+				             (and (consp %dis-fn) (eq (car %dis-fn) 'setf)
+				                  (consp (cdr %dis-fn)) (null (cddr %dis-fn))
+				                  (symbolp (cadr %dis-fn))))
+				         (format *standard-output* "; no machine code to show for ~S~%" %dis-fn)
+				         nil)
+				        (t (error 'type-error :datum %dis-fn :expected-type 'function))))
+				""");
+		// %proclaim-check: the declaration-specifier check behind proclaim's
+		// expansion -- a declaration must be a proper list (a dotted one signals).
+		SOURCES.put(LispNames.PROCLAIM_CHECK_INTERNAL, """
+				(defun %proclaim-check (%pc-spec)
+				  (let ((%pc-tail %pc-spec))
+				    (do () ((null %pc-tail) nil)
+				      (if (consp %pc-tail)
+				          (setq %pc-tail (cdr %pc-tail))
+				          (error "PROCLAIM: malformed declaration specifier ~S" %pc-spec)))))
+				""");
+		// The documentation table: a list of (name doc-type docstring) entries, read by
+		// %documentation-lookup and written by %documentation-store (setf) or installed
+		// once by %documentation-init with the docstrings a compile collected. One entry
+		// per function so the interpreter can load it by name.
+		SOURCES.put(LispNames.DOCUMENTATION_LOOKUP_INTERNAL, """
+				(defvar %docstrings% nil)
+				(defun %documentation-lookup (%doc-name %doc-type)
+				  (let ((%doc-hit nil))
+				    (dolist (%doc-e %docstrings% %doc-hit)
+				      (when (and (equal (car %doc-e) %doc-name)
+				                 (eq (cadr %doc-e) %doc-type))
+				        (setq %doc-hit (caddr %doc-e))))))
+				""");
+		SOURCES.put(LispNames.DOCUMENTATION_STORE_INTERNAL, """
+				(defvar %docstrings% nil)
+				(defun %documentation-store (%doc-name %doc-type %doc-value)
+				  (setq %docstrings%
+				        (cons (list %doc-name %doc-type %doc-value)
+				              (remove-if (lambda (%doc-e)
+				                           (and (equal (car %doc-e) %doc-name)
+				                                (eq (cadr %doc-e) %doc-type)))
+				                         %docstrings%)))
+				  %doc-value)
+				""");
+		SOURCES.put(LispNames.DOCUMENTATION_INIT_INTERNAL, """
+				(defvar %docstrings% nil)
+				(defun %documentation-init (%doc-entries)
+				  (setq %docstrings% %doc-entries)
+				  nil)
+				""");
+		// The trace runtime: %traced-functions% is an oldest-first list of
+		// (display-name key-symbol original-function) entries; each helper is an entry
+		// of its own so the interpreter can load it by name. The table writes are
+		// literal in expandTrace; these keep the table and print the SBCL-shaped lines
+		// on *trace-output*.
+		SOURCES.put(LispNames.TRACE_LIST_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-list ()
+				  (mapcar #'car %traced-functions%))
+				""");
+		SOURCES.put(LispNames.TRACE_FIND_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-find (%tf-name)
+				  (let ((%tf-hit nil))
+				    (dolist (%tf-e %traced-functions% %tf-hit)
+				      (when (equal (car %tf-e) %tf-name)
+				        (setq %tf-hit %tf-e)))))
+				""");
+		SOURCES.put(LispNames.TRACE_ORIGINAL_INTERNAL, """
+				(defun %trace-original (%tf-name)
+				  (let ((%tf-hit (%trace-find %tf-name)))
+				    (if %tf-hit (caddr %tf-hit) nil)))
+				""");
+		SOURCES.put(LispNames.TRACE_REMEMBER_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-remember (%tf-name %tf-key %tf-orig)
+				  (setq %traced-functions%
+				        (append (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
+				                           %traced-functions%)
+				                (list (list %tf-name %tf-key %tf-orig))))
+				  %tf-name)
+				""");
+		SOURCES.put(LispNames.TRACE_FORGET_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-forget (%tf-name)
+				  (setq %traced-functions%
+				        (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
+				                   %traced-functions%))
+				  nil)
+				""");
+		SOURCES.put(LispNames.TRACE_UNTREACE_ALL_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-untrace-all ()
+				  (dolist (%tf-e %traced-functions%)
+				    (setf (symbol-function (cadr %tf-e)) (caddr %tf-e)))
+				  (setq %traced-functions% nil)
+				  t)
+				""");
+		SOURCES.put(LispNames.TRACE_INDENT_INTERNAL, """
+				(defun %trace-indent (%tf-depth)
+				  (let ((%tf-s "") (%tf-i (* 2 (1+ %tf-depth))))
+				    (do () ((<= %tf-i 0) %tf-s)
+				      (setq %tf-s (concatenate 'string %tf-s " "))
+				      (setq %tf-i (- %tf-i 1)))))
+				""");
+		SOURCES.put(LispNames.TRACE_WRAPPER_INTERNAL, """
+				(defvar %trace-depth% 0)
+				(defun %trace-wrapper (%tf-name %tf-orig)
+				  (lambda (&rest %tf-args)
+				    (let* ((%tf-depth %trace-depth%)
+				           (%tf-spaces (%trace-indent %tf-depth)))
+				      (format *trace-output* "~A~D: ~S~%" %tf-spaces %tf-depth
+				              (cons %tf-name %tf-args))
+				      (let ((%trace-depth% (+ %tf-depth 1)))
+				        (let ((%tf-vals (multiple-value-list (apply %tf-orig %tf-args))))
+				          (format *trace-output* "~A~D: ~A returned" %tf-spaces %tf-depth %tf-name)
+				          (dolist (%tf-v %tf-vals)
+				            (format *trace-output* " ~S" %tf-v))
+				          (terpri *trace-output*)
+				          (values-list %tf-vals))))))
+				""");
 		// A broadcast stream WITH components is a Gray output stream whose two write
 		// generics loop the components (.kb/gray-streams.md): no runtime learns a new
 		// stream kind, the dispatch that already exists carries it, and the four backends
@@ -8283,6 +8442,30 @@ public final class LispPreludeLibrary {
 			// A slot's :accessor is a method on it too, and then the place calls it.
 			return spelled.namesSetfFunction(accessor) || LispMacroExpander.isGenericPlace(accessor) && spelled
 				.walkedAny("accessor-" + accessor, forms -> methodedNames(forms, canonical).contains(entry), accessor);
+		}
+		// %trace-list: the trace/untrace macro expansions call the helpers, inside the
+		// expression compilers, after this pass.
+		if (LispNames.TRACE_LIST_INTERNAL.equals(entry) || LispNames.TRACE_ORIGINAL_INTERNAL.equals(entry)
+				|| LispNames.TRACE_WRAPPER_INTERNAL.equals(entry) || LispNames.TRACE_REMEMBER_INTERNAL.equals(entry)
+				|| LispNames.TRACE_FORGET_INTERNAL.equals(entry) || LispNames.TRACE_UNTREACE_ALL_INTERNAL.equals(entry)
+				|| LispNames.TRACE_FIND_INTERNAL.equals(entry) || LispNames.TRACE_INDENT_INTERNAL.equals(entry)
+				|| LispNames.TRACED_FUNCTIONS_VAR.equals(entry) || LispNames.TRACE_DEPTH_VAR.equals(entry)) {
+			return spelled.spellsAny(LispNames.TRACE, LispNames.UNTRACE);
+		}
+		// %documentation-lookup / -store / -init: the documentation expansions call
+		// them, inside the expression compilers, after this pass; selected when the
+		// program names documentation (or can build that name).
+		if (LispNames.DOCUMENTATION_LOOKUP_INTERNAL.equals(entry)
+				|| LispNames.DOCUMENTATION_STORE_INTERNAL.equals(entry)
+				|| LispNames.DOCUMENTATION_INIT_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.DOCUMENTATION) || (am.ik.rontolisp.compiler.RuntimeNameProducers
+				.anyNameResolvable(spelled.program())
+					&& am.ik.rontolisp.compiler.DocumentationPass.mentionsString(spelled.program(), "DOCUMENTATION"));
+		}
+		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
+		// expression compilers, after this pass.
+		if (LispNames.PROCLAIM_CHECK_INTERNAL.equals(entry)) {
+			return spelled.spells(LispNames.PROCLAIM);
 		}
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.

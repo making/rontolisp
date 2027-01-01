@@ -57,6 +57,16 @@ public final class WrittenReports {
 	}
 
 	/**
+	 * A form that reports a text.
+	 * @param form a {@code check-type}, or an {@code assert} without a datum
+	 * @param text the text
+	 * @return the form, itself where it reports the text already
+	 */
+	static LispVal reporting(LispCons form, String text) {
+		return text.equals(text(form)) ? form : carrying(form, text);
+	}
+
+	/**
 	 * The message of an {@code assert} without a datum. It is the error's format control,
 	 * so a tilde the printed test holds (a string literal, a macro expansion's own format
 	 * string) is doubled: it reads back as itself, not as a directive with no argument.
