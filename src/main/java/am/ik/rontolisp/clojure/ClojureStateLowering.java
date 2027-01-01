@@ -345,9 +345,9 @@ final class ClojureStateLowering {
 	 * {@code Future} are an {@code IBlockingDeref} here, so every other value, once the
 	 * timeout and the timeout value have run like the oracle's arguments, is its
 	 * {@code ClassCastException} (nil a {@code NullPointerException}). A program that can
-	 * make neither kind folds every arm away ({@link ClojureArms.Family#FUTURE},
-	 * {@link ClojureArms.Family#FETCH}, {@link ClojureArms.Family#HOST}), leaving the
-	 * refusal.
+	 * make none of them folds every arm away ({@link ClojureArms.Family#FUTURE},
+	 * {@link ClojureArms.Family#PROMISE}, {@link ClojureArms.Family#FETCH},
+	 * {@link ClojureArms.Family#HOST}), leaving the refusal.
 	 */
 	private static LispVal timedDerefForm(ClojureLowering ctx, LispVal future, LispVal timeout, LispVal timeoutValue) {
 		LispSymbol cell = ctx.freshTemp();
