@@ -263,6 +263,33 @@ class EvalReferencesTest {
 		assertThat(definitions("(eval '(incf (car (ldb a b))))")).doesNotContain("%EVAL-PLACE-LDB");
 		assertThat(definitions("(eval (list 'incf '(ldb (byte 4 4) x)))")).contains("%EVAL-PLACE-LDB");
 		assertThat(definitions("(eval (list 'setf '(the fixnum x) 5))")).contains(LispNames.EVAL_MACRO_PLACE);
+		// A restart of these stores in the place they name, in a program of restarts.
+		String restarts = "(restart-case 1) ";
+		for (String form : List.of("(check-type (fill-pointer x) null)", "(ccase (fill-pointer x) (1 2))",
+				"(ctypecase (fill-pointer x) (null 1))", "(assert x ((fill-pointer x)))",
+				"(check-type (the t (fill-pointer x)) null)")) {
+			assertThat(definitions(restarts + "(eval '" + form + ")")).contains("%EVAL-PLACE-FILL-POINTER");
+			assertThat(definitions("(eval '" + form + ")")).doesNotContain("%EVAL-PLACE-FILL-POINTER");
+		}
+		assertThat(definitions(restarts + "(eval (list 'check-type '(fill-pointer x) 'null))"))
+			.contains("%EVAL-PLACE-FILL-POINTER");
+		// So does a store in a symbol macro, in a macro call, and in the tail of a list.
+		for (String form : List.of("(symbol-macrolet ((a (fill-pointer x))) (setq a 1))",
+				"(symbol-macrolet ((a b) (b (fill-pointer x))) (multiple-value-setq (c a) (f)))",
+				"(progn (define-symbol-macro a (fill-pointer x)) (incf a))",
+				"(with-accessors ((a fill-pointer)) x (setf a 1))",
+				"(macrolet ((a (x) (list 'fill-pointer x))) (setf (a x) 1))")) {
+			assertThat(definitions("(eval '" + form + ")")).contains("%EVAL-PLACE-FILL-POINTER");
+		}
+		assertThat(definitions("(eval (cdr '(a setf (fill-pointer x) 1)))")).contains("%EVAL-PLACE-FILL-POINTER");
+		assertThat(definitions("(eval (list 'progn '(define-symbol-macro a (fill-pointer x)) (list 'setq 'a 1)))"))
+			.contains("%EVAL-PLACE-FILL-POINTER");
+		assertThat(definitions("(eval (list 'symbol-macrolet '((a (fill-pointer x))) '(incf a)))"))
+			.contains("%EVAL-PLACE-FILL-POINTER");
+		assertThat(definitions("(eval (list (intern \"INCF\") '(fill-pointer x)))"))
+			.contains("%EVAL-PLACE-FILL-POINTER");
+		assertThat(definitions("(eval '(symbol-macrolet ((a (fill-pointer x))) (setf b (the fixnum a))))"))
+			.doesNotContain("%EVAL-PLACE-FILL-POINTER", LispNames.EVAL_MACRO_PLACE);
 		// The program's own function takes a store, where it always has one.
 		String own = "(defun (setf f) (v x) (list v x)) (eval '(setf (f 1) 2))";
 		assertThat(definitions(own + " (fboundp '(setf f)) (fmakunbound 'g)")).doesNotContain(LispNames.EVAL_NO_SETF);

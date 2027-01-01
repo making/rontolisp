@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.LispCons;
@@ -168,6 +169,14 @@ public final class EvalMacroRows {
 			LispNames.PUSHNEW, LispNames.POP, LispNames.INCF, LispNames.DECF, LispNames.MODIFY_INTERNAL, LispNames.REMF,
 			LispNames.ROTATEF, LispNames.SHIFTF);
 
+	/** The operators that assign variables, which symbol macros can be, and no place. */
+	private static final Set<String> ASSIGNING_OPERATORS = Set.of(LispNames.SETQ, LispNames.PSETQ,
+			LispNames.MULTIPLE_VALUE_SETQ);
+
+	/** The operators that define symbol macros. */
+	private static final Set<String> SYMBOL_MACRO_DEFINERS = Set.of(LispNames.SYMBOL_MACROLET,
+			LispNames.DEFINE_SYMBOL_MACRO, LispNames.WITH_ACCESSORS);
+
 	/**
 	 * The rows that evaluate a place's argument forms once to read the place and store
 	 * it: where a macro call can be one, they are handed its expansion.
@@ -238,6 +247,15 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * Whether a form of one of the operators establishes a restart, or handles with one.
+	 * @param operators the operators a program's forms spell
+	 * @return whether it uses the restart system
+	 */
+	public static boolean establishesRestarts(Collection<String> operators) {
+		return operators.stream().anyMatch(LispMacroExpander.RESTART_SYSTEM_MACROS::contains);
+	}
+
+	/**
 	 * The walk a word among a {@code loop}'s clauses needs, which {@link #select} takes
 	 * among the operators.
 	 * @param word the word's name, without a package
@@ -270,13 +288,13 @@ public final class EvalMacroRows {
 	 * @param ordersStores whether a {@code setf} can tell that its value is evaluated
 	 * ahead of the arguments of its place ({@link #storesOutOfOrder})
 	 * @param declaredPlaces whether a form stores in a place inside a {@code the}, whose
-	 * row expands to it as a macro call does ({@link #storesInDeclaredPlace})
+	 * row expands to it as a macro call does
 	 * @param writesMacros whether the program's code writes a macro function when it
 	 * runs, which {@code _eval} then asks for; an eval'd {@code defmacro} always does
-	 * @param restarts whether the program's code uses the restart system, which a row
-	 * establishing or handling with one always does
+	 * @param restarts whether the program's code uses the restart system, or a form can
+	 * ({@link #establishesRestarts})
 	 * @param storedPlaces the operators of the places a form stores in
-	 * ({@link #storedPlaces})
+	 * ({@link Stores#operators})
 	 * @param storesAnywhere whether a form can store in a place of any other operator the
 	 * forms spell
 	 * @param definesSetf whether a form can define a {@code (setf name)} function
@@ -313,58 +331,211 @@ public final class EvalMacroRows {
 	}
 
 	/**
-	 * Adds the operators of the places a form stores in, and of the places inside those
-	 * that store through one.
-	 * @param form the form
-	 * @param operators receives their names
+	 * What forms of a program's data store in, as far as the data says.
 	 */
-	public static void storedPlaces(LispCons form, Set<String> operators) {
-		if (!(form.car() instanceof LispSymbol operator) || !form.isProperList()) {
+	public static final class Stores {
+
+		private final Set<String> operators = new TreeSet<>();
+
+		private final Set<String> variables = new TreeSet<>();
+
+		private boolean anywhere;
+
+		private boolean anyVariable;
+
+		/**
+		 * The operators of the places, and of the places inside those that store through
+		 * one.
+		 * @return their names, to be changed
+		 */
+		public Set<String> operators() {
+			return this.operators;
+		}
+
+		/**
+		 * Whether a form can store in a place of any operator the forms spell.
+		 * @return whether a place is not in the data as a store of it
+		 */
+		public boolean anywhere() {
+			return this.anywhere;
+		}
+
+		/** Counts a storing operator apart from the place it stores in. */
+		public void addAnywhere() {
+			this.anywhere = true;
+		}
+
+		/** Counts an assigning operator apart from the variable it assigns. */
+		public void addAnyVariable() {
+			this.anyVariable = true;
+		}
+
+		/**
+		 * Adds what other forms store in.
+		 * @param other their stores
+		 */
+		public void addAll(Stores other) {
+			this.operators.addAll(other.operators);
+			this.variables.addAll(other.variables);
+			this.anywhere = this.anywhere || other.anywhere;
+			this.anyVariable = this.anyVariable || other.anyVariable;
+		}
+
+		/**
+		 * Adds the places the variables stand for that are symbol macros, and counts a
+		 * place a macro makes as any.
+		 * @param symbolMacros the expansions the data gives a name
+		 * @param unseen whether a form can define a symbol macro that is not among them
+		 * @param macro whether an operator is a macro of a form
+		 * @return whether a variable can be a symbol macro
+		 */
+		public boolean expand(Map<String, List<LispVal>> symbolMacros, boolean unseen, Predicate<String> macro) {
+			if (this.anyVariable) {
+				this.variables.addAll(symbolMacros.keySet());
+			}
+			Set<String> expanded = new TreeSet<>();
+			boolean grew = true;
+			while (grew) {
+				grew = false;
+				for (String name : List.copyOf(this.variables)) {
+					List<LispVal> expansions = symbolMacros.get(name);
+					if (expansions != null && expanded.add(name)) {
+						expansions.forEach(this::add);
+						grew = true;
+					}
+				}
+			}
+			boolean unknown = unseen && (this.anyVariable || !this.variables.isEmpty());
+			this.anywhere = this.anywhere || unknown || this.operators.stream().anyMatch(macro);
+			return unknown || !expanded.isEmpty();
+		}
+
+		private void add(LispVal place) {
+			if (place instanceof LispSymbol variable) {
+				this.variables.add(variable.name());
+				return;
+			}
+			if (!(place instanceof LispCons access && access.car() instanceof LispSymbol operator
+					&& access.isProperList())) {
+				return;
+			}
+			this.operators.add(operator.name());
+			List<LispVal> parts = access.toList();
+			switch (operator.name()) {
+				case LispNames.VALUES -> parts.subList(1, parts.size()).forEach(this::add);
+				case LispNames.THE, LispNames.LDB, LispNames.MASK_FIELD -> {
+					if (parts.size() > 2) {
+						add(parts.get(2));
+					}
+				}
+				case LispNames.GETF -> {
+					if (parts.size() > 1) {
+						add(parts.get(1));
+					}
+				}
+				case LispNames.AREF -> {
+					if (parts.size() != 3 && parts.size() != 4) {
+						this.operators.add(ANY_AREF);
+					}
+				}
+				default -> {
+				}
+			}
+		}
+
+	}
+
+	/**
+	 * Adds the places a form stores in.
+	 * @param form the form
+	 * @param stored receives those of an operator that stores in any program
+	 * @param corrected receives those a {@code store-value} restart of a correctable
+	 * operator stores in, which a program without restarts never does
+	 */
+	public static void stores(LispCons form, Stores stored, Stores corrected) {
+		if (!(form.car() instanceof LispSymbol operator)) {
 			return;
 		}
-		if (STORING_OPERATORS.contains(operator.name())) {
-			AssignedVariables.places(operator.name(), form.toList()).forEach(place -> storedPlace(place, operators));
+		String name = operator.name();
+		boolean assigns = ASSIGNING_OPERATORS.contains(name);
+		if (!assigns && !STORING_OPERATORS.contains(name) && !AssignedVariables.corrects(name)
+				&& !LispNames.WITH_INPUT_FROM_STRING.equals(name) || !form.isProperList()) {
+			return;
 		}
-		else if (LispNames.WITH_INPUT_FROM_STRING.equals(operator.name())) {
+		if (STORING_OPERATORS.contains(name)) {
+			AssignedVariables.places(name, form.toList()).forEach(stored::add);
+		}
+		else if (assigns) {
+			AssignedVariables.places(name, form.toList()).forEach(place -> {
+				if (place instanceof LispSymbol) {
+					stored.add(place);
+				}
+			});
+		}
+		else if (AssignedVariables.corrects(name)) {
+			AssignedVariables.places(name, form.toList()).forEach(corrected::add);
+		}
+		else {
 			// The :index place stores the stream's position when the body exits normally.
 			List<LispVal> parts = form.toList();
 			if (parts.size() > 1 && parts.get(1) instanceof LispCons spec && spec.isProperList()) {
 				List<LispVal> specParts = spec.toList();
 				for (int i = 2; i + 1 < specParts.size(); i += 2) {
 					if (specParts.get(i) instanceof LispSymbol key && ":INDEX".equals(key.name())) {
-						storedPlace(specParts.get(i + 1), operators);
+						stored.add(specParts.get(i + 1));
 					}
 				}
 			}
 		}
 	}
 
-	private static void storedPlace(LispVal place, Set<String> operators) {
-		if (!(place instanceof LispCons access && access.car() instanceof LispSymbol operator
-				&& access.isProperList())) {
+	/**
+	 * Adds the symbol macros a form defines, a {@code with-accessors}' among them.
+	 * @param form the form
+	 * @param symbolMacros receives the expansions by name
+	 */
+	public static void symbolMacros(LispCons form, Map<String, List<LispVal>> symbolMacros) {
+		if (!(form.car() instanceof LispSymbol operator && form.cdr() instanceof LispCons rest)) {
 			return;
 		}
-		operators.add(operator.name());
-		List<LispVal> parts = access.toList();
-		switch (operator.name()) {
-			case LispNames.VALUES -> parts.subList(1, parts.size()).forEach(inner -> storedPlace(inner, operators));
-			case LispNames.THE, LispNames.LDB, LispNames.MASK_FIELD -> {
-				if (parts.size() > 2) {
-					storedPlace(parts.get(2), operators);
+		boolean accessors = LispNames.WITH_ACCESSORS.equals(operator.name());
+		if (LispNames.DEFINE_SYMBOL_MACRO.equals(operator.name())) {
+			symbolMacro(rest, false, symbolMacros);
+		}
+		else if (accessors || LispNames.SYMBOL_MACROLET.equals(operator.name())) {
+			for (LispVal cursor = rest.car(); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (cell.car() instanceof LispCons binding) {
+					symbolMacro(binding, accessors, symbolMacros);
 				}
 			}
-			case LispNames.GETF -> {
-				if (parts.size() > 1) {
-					storedPlace(parts.get(1), operators);
+		}
+	}
+
+	/**
+	 * Adds the names of the macros a form defines.
+	 * @param form the form
+	 * @param macros receives the names
+	 */
+	public static void macros(LispCons form, Set<String> macros) {
+		if (!(form.car() instanceof LispSymbol operator && form.cdr() instanceof LispCons rest)) {
+			return;
+		}
+		if (LispNames.DEFMACRO.equals(operator.name()) && rest.car() instanceof LispSymbol name) {
+			macros.add(name.name());
+		}
+		else if (LispNames.MACROLET.equals(operator.name())) {
+			for (LispVal cursor = rest.car(); cursor instanceof LispCons cell; cursor = cell.cdr()) {
+				if (cell.car() instanceof LispCons definition && definition.car() instanceof LispSymbol name) {
+					macros.add(name.name());
 				}
 			}
-			case LispNames.AREF -> {
-				if (parts.size() != 3 && parts.size() != 4) {
-					operators.add(ANY_AREF);
-				}
-			}
-			default -> {
-			}
+		}
+	}
+
+	private static void symbolMacro(LispCons binding, boolean accessor, Map<String, List<LispVal>> symbolMacros) {
+		if (binding.car() instanceof LispSymbol name && binding.cdr() instanceof LispCons expansion) {
+			symbolMacros.computeIfAbsent(name.name(), key -> new ArrayList<>())
+				.add(accessor ? list(expansion.car(), LispNil.INSTANCE) : expansion.car());
 		}
 	}
 
@@ -414,24 +585,6 @@ public final class EvalMacroRows {
 	private static boolean isDotted(LispVal place) {
 		return place instanceof LispCons access && (!access.isProperList()
 				|| LispMacroExpander.subplaces(access).stream().anyMatch(EvalMacroRows::isDotted));
-	}
-
-	/**
-	 * Whether a form hands a storing operator a {@code (the type place)}.
-	 * @param form the form
-	 * @return whether it can store in the place
-	 */
-	public static boolean storesInDeclaredPlace(LispCons form) {
-		if (!(form.car() instanceof LispSymbol operator) || !STORING_OPERATORS.contains(operator.name())) {
-			return false;
-		}
-		for (LispVal cursor = form.cdr(); cursor instanceof LispCons cell; cursor = cell.cdr()) {
-			if (cell.car() instanceof LispCons place && place.car() instanceof LispSymbol declaring
-					&& LispNames.THE.equals(declaring.name())) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/**
@@ -492,6 +645,26 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * Whether a form headed by {@code name} assigns variables, and stores where one is a
+	 * symbol macro.
+	 * @param name a standard operator's name
+	 * @return true for an operator that assigns variables alone
+	 */
+	public static boolean assigns(String name) {
+		return ASSIGNING_OPERATORS.contains(name);
+	}
+
+	/**
+	 * Whether a form headed by {@code name} defines symbol macros
+	 * ({@link #symbolMacros}).
+	 * @param name a standard operator's name
+	 * @return true for an operator that does
+	 */
+	public static boolean definesSymbolMacros(String name) {
+		return SYMBOL_MACRO_DEFINERS.contains(name);
+	}
+
+	/**
 	 * Every operator the table holds, for a program whose forms can name anything,
 	 * {@code defun} and every {@link #loopWordWalk walk} among them. The internal names
 	 * {@code macroexpand-1} answers are not: the data of a program that expands a literal
@@ -541,9 +714,7 @@ public final class EvalMacroRows {
 		Set<String> selected = new LinkedHashSet<>();
 		Set<String> quoted = new TreeSet<>();
 		Deque<String> queue = new ArrayDeque<>();
-		Set<String> correctable = needs.restarts()
-				|| operators.stream().anyMatch(LispMacroExpander.RESTART_SYSTEM_MACROS::contains)
-						? CORRECTABLE_OPERATORS : Set.of();
+		Set<String> correctable = needs.restarts() ? CORRECTABLE_OPERATORS : Set.of();
 		boolean stores = operators.stream()
 			.anyMatch(name -> STORING_OPERATORS.contains(name) || correctable.contains(name));
 		for (String operator : operators) {

@@ -1868,7 +1868,8 @@
 (defun %eval-correct (place test signal form)
   `(let ((%eval-key ,place))
      (while (not ,test)
-       (setf ,place (%eval-store-value (lambda () ,signal)))
+       (setq %eval-key (%eval-store-value (lambda () ,signal)))
+       (setf ,place %eval-key)
        (setq %eval-key ,place))
      ,form))
 
