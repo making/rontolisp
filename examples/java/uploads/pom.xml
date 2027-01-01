@@ -19,10 +19,10 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20270101</rontolisp.version>
 		<rontolisp.mainClass>uploads.Uploads</rontolisp.mainClass>
 		<jakarta.servlet-api.version>6.1.0</jakarta.servlet-api.version>
-		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+		<servlet-httpserver.version>20270101</servlet-httpserver.version>
 	</properties>
 
 	<dependencies>

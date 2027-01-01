@@ -102,7 +102,7 @@ The prerelease
 [`0.1.0-SNAPSHOT`](https://github.com/making/rontolisp/releases/tag/0.1.0-SNAPSHOT)
 has the same files built from `develop`.
 
-Or build from source (produces `target/rontolisp-0.1.0-SNAPSHOT-exec.jar`):
+Or build from source (produces `target/rontolisp-20270101-exec.jar`):
 
 ```bash
 ./mvnw clean package

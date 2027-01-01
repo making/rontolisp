@@ -6,7 +6,7 @@
 
 	<groupId>am.ik.rontolisp</groupId>
 	<artifactId>rontolisp</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<name>rontolisp</name>
 	<description>A Common Lisp subset for JVM and WASM</description>
 

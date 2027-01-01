@@ -28,7 +28,7 @@ mvn exec:exec             # JDK
 From the repository's root:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 DEP="--java-source-dep org.slf4j:slf4j-jdk14:2.0.20 --java-source-dep commons-logging:commons-logging:1.3.6"
 APP=examples/java/logging/src/main/java/com/example/logging/App.java
 java -jar $JAR $DEP $APP                                  # interpreter

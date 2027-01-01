@@ -23,9 +23,9 @@
 
 	<properties>
 		<java.version>25</java.version>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20270101</rontolisp.version>
 		<rontolisp.mainClass>com.example.Application</rontolisp.mainClass>
-		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
+		<servlet-httpserver.version>20270101</servlet-httpserver.version>
 	</properties>
 
 	<dependencies>

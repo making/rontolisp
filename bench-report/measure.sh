@@ -70,8 +70,8 @@ if [[ -n "${RONTOLISP:-}" ]]; then
   ronto=("$RONTOLISP")
 elif [[ -x "$repo_root/target/rontolisp" ]]; then
   ronto=("$repo_root/target/rontolisp")
-elif [[ -f "$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar" ]]; then
-  ronto=(java -jar "$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar")
+elif [[ -f "$repo_root/target/rontolisp-20270101-exec.jar" ]]; then
+  ronto=(java -jar "$repo_root/target/rontolisp-20270101-exec.jar")
 fi
 
 impl_available() {

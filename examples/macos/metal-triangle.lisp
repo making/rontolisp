@@ -14,7 +14,7 @@
 ;;;;
 ;;;; Run it (macOS, on any of the three backends that carry the binding):
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/metal-triangle.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/metal-triangle.lisp
 ;;;;   rontolisp examples/macos/metal-triangle.lisp
 ;;;;   rontolisp examples/macos/metal-triangle.lisp -o Triangle.class --class-name Triangle && java Triangle
 ;;;;

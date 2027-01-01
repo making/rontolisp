@@ -24,7 +24,7 @@
 ;;;; JVM class or jar; never as WASM. It needs a display, so it is not in
 ;;;; examples.yaml.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/listener.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/listener.lisp
 ;;;;   ./target/rontolisp examples/macos/listener.lisp
 ;;;;   ./target/rontolisp examples/macos/listener.lisp -o Listener.class --class-name Listener && java Listener
 ;;;;   ./target/rontolisp examples/macos/listener.lisp -o listener.jar && java -jar listener.jar

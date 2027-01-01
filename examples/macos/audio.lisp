@@ -35,7 +35,7 @@
 ;;;; macOS only: on the interpreter, compiled to a JVM class or jar, and as a --native
 ;;;; executable on Apple silicon (offline only); never as WASM.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/audio.lisp [-- play]
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/audio.lisp [-- play]
 ;;;;   ./target/rontolisp examples/macos/audio.lisp [-- play]
 ;;;;   ./target/rontolisp examples/macos/audio.lisp -o Audio.class --class-name Audio && java Audio [play]
 ;;;;   ./target/rontolisp examples/macos/audio.lisp -o audio.jar && java -jar audio.jar [play]

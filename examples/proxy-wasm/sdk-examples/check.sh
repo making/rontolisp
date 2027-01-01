@@ -10,7 +10,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../../.." && pwd)"
 here="${FILTERS_DIR:-$here}"
-jar="$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar"
+jar="$repo_root/target/rontolisp-20270101-exec.jar"
 image="${ENVOY_IMAGE:-envoyproxy/envoy:v1.40.2}"
 port="${GATEWAY_PORT:-18080}"
 admin="${ADMIN_PORT:-19901}"

@@ -9,7 +9,7 @@
 ;;;;   wasmtime run --dir . line-numbers.wasm
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/line-numbers.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/console/line-numbers.lisp
 ;;;;   java -jar ...-exec.jar examples/console/line-numbers.lisp -o LineNumbers.class && java LineNumbers
 ;;;;   java -jar ...-exec.jar examples/console/line-numbers.lisp -o ln.wasm && wasmtime run --dir . ln.wasm
 

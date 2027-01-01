@@ -51,7 +51,7 @@ need a wasm-GC capable runtime such as [wasmtime](https://wasmtime.dev/) 50+
 (optional).
 
 The rest of the documentation uses the `rontolisp` command. If you build from
-source instead (below), substitute `java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar`
+source instead (below), substitute `java -jar target/rontolisp-20270101-exec.jar`
 for `rontolisp`.
 
 ## Download the executable JAR
@@ -76,8 +76,8 @@ Requires **Java 25+**.
 ./mvnw clean package
 ```
 
-This produces `target/rontolisp-0.1.0-SNAPSHOT-exec.jar`, an executable JAR with
-all dependencies included. Run it with `java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar`.
+This produces `target/rontolisp-20270101-exec.jar`, an executable JAR with
+all dependencies included. Run it with `java -jar target/rontolisp-20270101-exec.jar`.
 
 ### Native Image (GraalVM)
 

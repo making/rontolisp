@@ -52,7 +52,7 @@ collects the Lisp values but never the host's input buffer.
 ## Build the two modules
 
 ```bash
-JAR=../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar   # ./mvnw clean package first
+JAR=../../target/rontolisp-20270101-exec.jar   # ./mvnw clean package first
 
 java -jar $JAR count-vowels.lisp -o count_vowels.wasm           --no-gc --optimize
 java -jar $JAR count-vowels.lisp -o count_vowels_component.wasm --no-gc --component --optimize --emit-wit

@@ -19,7 +19,7 @@
 
 	<groupId>am.ik.rontolisp</groupId>
 	<artifactId>rontolisp-java-wasi-blobstore</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 	<name>rontolisp-java-wasi-blobstore</name>
 	<description>wasi:blobstore for a Java program compiled by rontolisp: Blobstore and FileBlobstore</description>
@@ -64,7 +64,7 @@
 		<dependency>
 			<groupId>am.ik.rontolisp</groupId>
 			<artifactId>rontolisp-java-wit</artifactId>
-			<version>0.1.0-SNAPSHOT</version>
+			<version>20270101</version>
 		</dependency>
 	</dependencies>
 

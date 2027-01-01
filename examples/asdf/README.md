@@ -54,7 +54,7 @@ curl -sL https://github.com/sharplispers/split-sequence/archive/refs/tags/v2.0.1
 ## Running (all four backends)
 
 From the repository root. `rontolisp` is the native binary; `java -jar
-target/rontolisp-0.1.0-SNAPSHOT-exec.jar` works identically:
+target/rontolisp-20270101-exec.jar` works identically:
 
 ```bash
 SYS=src/test/resources/split-sequence

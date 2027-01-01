@@ -5,7 +5,7 @@
 ;;;; one pass. Exact arithmetic throughout, so every slope is an exact rational.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/differentiation.scm
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/scheme/differentiation.scm
 
 (import (scheme base) (scheme write))
 

@@ -6,7 +6,7 @@
 
 	<groupId>am.ik.rontolisp.examples</groupId>
 	<artifactId>count-vowels</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 
 	<name>rontolisp count-vowels host (Endive)</name>
@@ -24,7 +24,7 @@
 		<!-- The rontolisp compiler jar used to build the modules. Build it once from the
 			 repository root with `./mvnw -q clean package -DskipTests`, or override with
 			 `-Drontolisp.jar=/path/to/rontolisp-*-exec.jar`. -->
-		<rontolisp.jar>${project.basedir}/../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar</rontolisp.jar>
+		<rontolisp.jar>${project.basedir}/../../target/rontolisp-20270101-exec.jar</rontolisp.jar>
 	</properties>
 
 	<dependencies>

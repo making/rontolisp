@@ -128,7 +128,7 @@ target, and `rontolisp:fetch` follows along — the JDK client, `wasi:http`,
 `env.fetch`. All four, from the repo root:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 W=examples/cloudflare-workers/btc-ticker/worker.lisp
 
 # 1. interpreter — a blocking server on :8080

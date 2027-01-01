@@ -25,7 +25,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT=../test/resources/am/ik/rontolisp/codegen/wasm/component/wit
-JAR=${JAR:-../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar}
+JAR=${JAR:-../../target/rontolisp-20270101-exec.jar}
 [ -f "$JAR" ] || { echo "exec jar not found: $JAR (build with ./mvnw package -DskipTests, or set \$JAR)"; exit 1; }
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

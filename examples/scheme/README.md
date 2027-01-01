@@ -15,7 +15,7 @@ the JVM, WASM and `--component`, and each is checked in [`examples.yaml`](../exa
 | [`collatz.scm`](collatz.scm) | Collatz chains memoised in a vector: named `let` and `do` loops a million iterations long, padded table output, `call/cc` to stop a search |
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 java -jar $JAR examples/scheme/queens.scm                                     # interpreter
 java -jar $JAR examples/scheme/queens.scm -o Queens.class && java Queens     # JVM
 java -jar $JAR examples/scheme/queens.scm -o queens.wasm && wasmtime run queens.wasm

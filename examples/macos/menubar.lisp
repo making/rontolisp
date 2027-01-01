@@ -12,7 +12,7 @@
 ;;;; from Lisp. macOS only, with a display; on the interpreter, the native binary and
 ;;;; compiled to a JVM class or jar; never as WASM.
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/menubar.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/menubar.lisp
 ;;;;   ./target/rontolisp examples/macos/menubar.lisp
 ;;;;   ./target/rontolisp examples/macos/menubar.lisp -o MenuBar.class --class-name MenuBar \
 ;;;;     && java MenuBar

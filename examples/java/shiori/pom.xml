@@ -18,12 +18,12 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20270101</rontolisp.version>
 		<rontolisp.mainClass>com.example.shiori.Shiori</rontolisp.mainClass>
 		<jakarta.servlet-api.version>6.1.0</jakarta.servlet-api.version>
-		<servlet-httpserver.version>0.1.0-SNAPSHOT</servlet-httpserver.version>
-		<webmvc-fn-lite.version>0.1.0-SNAPSHOT</webmvc-fn-lite.version>
-		<jdbc-postgresql.version>0.1.0-SNAPSHOT</jdbc-postgresql.version>
+		<servlet-httpserver.version>20270101</servlet-httpserver.version>
+		<webmvc-fn-lite.version>20270101</webmvc-fn-lite.version>
+		<jdbc-postgresql.version>20270101</jdbc-postgresql.version>
 		<tiny-json.version>0.5.0</tiny-json.version>
 		<jmustache.version>1.16</jmustache.version>
 		<yavi.version>0.18.1</yavi.version>

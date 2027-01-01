@@ -10,7 +10,7 @@
 ;;;;
 ;;;; Run it (macOS, on any of the three backends that carry the binding):
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/scene-model-file.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/scene-model-file.lisp
 ;;;;   rontolisp examples/macos/scene-model-file.lisp
 ;;;;   rontolisp examples/macos/scene-model-file.lisp -o Model.class --class-name Model && java Model
 ;;;;

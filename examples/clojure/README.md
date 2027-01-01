@@ -28,7 +28,7 @@ where a program runs under `clj` too, the expected output is `clj` 1.12.6's.
 The single-file programs, on the four backends:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 java -jar $JAR examples/clojure/demo.clj                                     # interpreter
 java -jar $JAR examples/clojure/demo.clj -o Demo.class && java Demo         # JVM
 java -jar $JAR examples/clojure/demo.clj -o demo.wasm && wasmtime run demo.wasm

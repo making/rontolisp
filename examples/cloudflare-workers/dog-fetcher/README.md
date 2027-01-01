@@ -164,7 +164,7 @@ and the host-driven `handle-request` export on a `--no-wasi` reactor (the
 `wasi:http/client`, `env.fetch`. All four, from the repo root:
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 W=examples/cloudflare-workers/dog-fetcher/worker.lisp
 
 # 1. interpreter — a blocking server on :8080

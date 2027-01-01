@@ -52,4 +52,4 @@ removed:     notebook/
 
 `--dir .` opens the working directory for the component. Commands say `rontolisp`, the
 native binary; with the executable JAR it is
-`java -jar ../../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar`.
+`java -jar ../../../target/rontolisp-20270101-exec.jar`.

@@ -6,7 +6,7 @@
 ;;;; it runs from anywhere and on all three backends.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/life.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/console/life.lisp
 ;;;;   java -jar ...-exec.jar examples/console/life.lisp -o life.wasm && wasmtime run life.wasm
 
 (load "life-core.lisp")

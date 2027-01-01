@@ -37,7 +37,7 @@ mvn package               # target/spin-postgres.wasm, a component
 or from the repository's root with the command line:
 
 ```bash
-java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar \
+java -jar target/rontolisp-20270101-exec.jar \
   examples/java/spin-postgres/src/main/java/com/example/notes/App.java \
   --java-source-path jdbc-spin-postgres/src/main/java:jdbc-spin-postgres/src/main/resources:rontolisp-java-wit/src/main/java:servlet-httpserver/src/main/java \
   --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \

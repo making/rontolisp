@@ -19,9 +19,9 @@
 	<properties>
 		<maven.compiler.release>25</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20270101</rontolisp.version>
 		<rontolisp.mainClass>com.example.casing.App</rontolisp.mainClass>
-		<rontolisp-java-wit.version>0.1.0-SNAPSHOT</rontolisp-java-wit.version>
+		<rontolisp-java-wit.version>20270101</rontolisp-java-wit.version>
 		<junit.version>6.0.3</junit.version>
 		<assertj.version>3.27.7</assertj.version>
 	</properties>

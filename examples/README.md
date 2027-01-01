@@ -29,7 +29,7 @@ documented here: [`size-report/`](../size-report).
 Assuming the executable JAR is built (`./mvnw clean package`):
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 ```
 
 ## Where things run

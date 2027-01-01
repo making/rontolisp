@@ -83,7 +83,7 @@ component that imports *nothing*, so there is no exnref flag and the glue has no
 dependencies:
 
 ```bash
-JAR=../../../target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=../../../target/rontolisp-20270101-exec.jar
 java -jar $JAR ../hello/worker.lisp -o worker-no-gc.wasm --no-gc --component --optimize
 npx -y @bytecodealliance/jco transpile worker-no-gc.wasm -o worker-no-gc-dist
 ```

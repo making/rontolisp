@@ -16,7 +16,7 @@ reads the rest from the source tree, `examples/java/`: `shop.catalog.Item` is
 | [`shop.report`](report) | Totals the threads share with no lock: `CopyOnWriteArrayList`, `ConcurrentHashMap.merge`, `AtomicLong`; a `Comparator` chain |
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 java -jar $JAR examples/java/shop/Main.java                                # interpreter
 java -jar $JAR examples/java/shop/Main.java -o Main.class && java Main     # JVM
 java -jar $JAR examples/java/shop/Main.java -o shop.wasm && wasmtime run shop.wasm

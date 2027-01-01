@@ -7,7 +7,7 @@
 ;;;; function body.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/console/mandelbrot.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/console/mandelbrot.lisp
 ;;;;   java -jar ...-exec.jar examples/console/mandelbrot.lisp -o Prog.class && java Prog
 ;;;;   java -jar ...-exec.jar examples/console/mandelbrot.lisp -o mandelbrot.wasm && wasmtime run mandelbrot.wasm
 

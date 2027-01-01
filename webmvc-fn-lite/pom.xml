@@ -18,7 +18,7 @@
 
 	<groupId>am.ik.spring</groupId>
 	<artifactId>webmvc-fn-lite</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 	<name>webmvc-fn-lite</name>
 	<description>A part of the functional endpoints of Spring MVC (WebMvc.fn), on the Servlet API alone</description>

@@ -16,7 +16,7 @@
 
 	<groupId>am.ik.jdbc</groupId>
 	<artifactId>jdbc-postgresql</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 	<name>jdbc-postgresql</name>
 	<description>A JDBC driver for PostgreSQL with no dependency</description>

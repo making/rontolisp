@@ -375,7 +375,7 @@ curl -fsSL -o $dir/references/deck-format.md $base/references/deck-format.md
 From the repository root, with the executable jar built (`./mvnw package`):
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 
 # interpreter
 java -jar $JAR lispresen/cli.lisp -- talk.lisp                  # writes talk.html

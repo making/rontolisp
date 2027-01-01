@@ -16,7 +16,7 @@
 
 	<groupId>am.ik.rontolisp</groupId>
 	<artifactId>rontolisp-docgen</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 	<name>rontolisp-docgen</name>
 	<description>Markdown to HTML documentation site generator for rontolisp</description>

@@ -44,7 +44,7 @@
 ;;;;
 ;;;; Run it (macOS, on any of the three backends that carry the binding):
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/metal-pagoda-garden.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/metal-pagoda-garden.lisp
 ;;;;   rontolisp examples/macos/metal-pagoda-garden.lisp
 ;;;;   rontolisp examples/macos/metal-pagoda-garden.lisp -o Garden.class --class-name Garden && java Garden
 

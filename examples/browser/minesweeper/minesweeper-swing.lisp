@@ -10,7 +10,7 @@
 ;;;; WASM backend cannot lower a java object) -- and needs a display. Run it from
 ;;;; anywhere; the load and the require resolve relative to this file (the
 ;;;; compile path inlines them):
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/browser/minesweeper/minesweeper-swing.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/browser/minesweeper/minesweeper-swing.lisp
 ;;;;   java -jar ...-exec.jar examples/browser/minesweeper/minesweeper-swing.lisp -o Minesweeper.class && java Minesweeper
 ;;;;
 ;;;; Left-click opens a cell, right-click flags it, and any click after the game

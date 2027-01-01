@@ -22,7 +22,7 @@
 ;;;;
 ;;;; Run it (macOS, on any of the three backends that carry the binding):
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/metal-cube.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/metal-cube.lisp
 ;;;;   rontolisp examples/macos/metal-cube.lisp
 ;;;;   rontolisp examples/macos/metal-cube.lisp -o Cube.class --class-name Cube && java Cube
 

@@ -8,7 +8,7 @@
 ;;;; reflection, so it also runs in the `rontolisp` native binary, which `java:`
 ;;;; cannot do:
 ;;;;
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/macos/life-macos.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/macos/life-macos.lisp
 ;;;;   ./target/rontolisp examples/macos/life-macos.lisp
 ;;;;   java -jar ...-exec.jar examples/macos/life-macos.lisp -o Life.class --class-name Life && java Life
 ;;;;

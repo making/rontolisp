@@ -47,7 +47,7 @@ if [[ -n "${RONTOLISP:-}" ]]; then
 elif [[ -x "$repo_root/target/rontolisp" ]]; then
   ronto=("$repo_root/target/rontolisp")
 else
-  jar="$repo_root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar"
+  jar="$repo_root/target/rontolisp-20270101-exec.jar"
   if [[ ! -f "$jar" ]]; then
     echo "No rontolisp binary or jar found." >&2
     echo "Build one from the repo root:" >&2

@@ -18,7 +18,7 @@
 
 	<groupId>am.ik.rontolisp</groupId>
 	<artifactId>rontolisp-java-wit</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>20270101</version>
 	<packaging>jar</packaging>
 	<name>rontolisp-java-wit</name>
 	<description>What a Java program compiled by rontolisp names of rontolisp's: @WitImport and @WitExport</description>

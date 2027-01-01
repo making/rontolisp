@@ -10,7 +10,7 @@ identically on the interpreter, the JVM, WASM and `--component`, and each is che
 | [`targets.star`](targets.star) | A build graph: targets as dicts, the build order and the targets a change rebuilds, with comprehensions, default and named arguments, `sorted`, `max(key = ...)`, `%` and `format` |
 
 ```bash
-JAR=target/rontolisp-0.1.0-SNAPSHOT-exec.jar
+JAR=target/rontolisp-20270101-exec.jar
 java -jar $JAR examples/starlark/targets.star                                    # interpreter
 java -jar $JAR examples/starlark/targets.star -o Targets.class && java Targets   # JVM
 java -jar $JAR examples/starlark/targets.star -o targets.wasm && wasmtime run targets.wasm

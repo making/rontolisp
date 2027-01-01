@@ -17,9 +17,9 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<rontolisp.version>0.1.0-SNAPSHOT</rontolisp.version>
+		<rontolisp.version>20270101</rontolisp.version>
 		<rontolisp.mainClass>jdbc.Notes</rontolisp.mainClass>
-		<jdbc-postgresql.version>0.1.0-SNAPSHOT</jdbc-postgresql.version>
+		<jdbc-postgresql.version>20270101</jdbc-postgresql.version>
 	</properties>
 
 	<dependencies>

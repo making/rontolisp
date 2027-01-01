@@ -5,7 +5,7 @@
 ;;;; stay distinct under rotation and reflection, and draws the first for n = 8.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/queens.scm
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/scheme/queens.scm
 
 (import (scheme base) (scheme write))
 

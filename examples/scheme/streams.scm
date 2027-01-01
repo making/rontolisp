@@ -9,7 +9,7 @@
 ;;;; this file has no (import ...): an import list would hide them.
 ;;;;
 ;;;; Run:
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/scheme/streams.scm
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/scheme/streams.scm
 
 ;; seed, (step seed), (step (step seed)), ...
 (define (unfold seed step) (cons-stream seed (unfold (step seed) step)))

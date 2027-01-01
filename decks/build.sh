@@ -11,7 +11,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-jar=${RONTOLISP_JAR:-$root/target/rontolisp-0.1.0-SNAPSHOT-exec.jar}
+jar=${RONTOLISP_JAR:-$root/target/rontolisp-20270101-exec.jar}
 
 if [[ ! -f $jar ]]; then
   echo "decks/build.sh: no jar at $jar (run ./mvnw package or set RONTOLISP_JAR)" >&2

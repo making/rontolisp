@@ -415,7 +415,7 @@ void main() throws IOException, InterruptedException {
 rontolisp \\
   HelloServlet.java \\
   --component -o hello-servlet.wasm \\
-  --java-source-dep am.ik.servlet:servlet-httpserver:0.1.0-SNAPSHOT \\
+  --java-source-dep am.ik.servlet:servlet-httpserver:20270101 \\
   --java-snapshots
         ") (code " wasmtime serve hello-servlet.wasm")
        (p "Clackで実現していたデプロイ方式が全てJavaソースでも活用できる!!") (p "JDK HTTP Serverが抽象化境界")

@@ -11,7 +11,7 @@
 ;;;;
 ;;;; Run from anywhere (the load and the require resolve relative to this file;
 ;;;; the compile path inlines them):
-;;;;   java -jar target/rontolisp-0.1.0-SNAPSHOT-exec.jar examples/jvm/life-gui.lisp
+;;;;   java -jar target/rontolisp-20270101-exec.jar examples/jvm/life-gui.lisp
 ;;;;   java -jar ...-exec.jar examples/jvm/life-gui.lisp -o Life.class && java Life
 
 (load "../console/life-core.lisp")
