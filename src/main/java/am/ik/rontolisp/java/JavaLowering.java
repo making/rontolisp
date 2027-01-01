@@ -12756,7 +12756,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (isVolatile(field)) {
 					// the object, then the value, then the store alone ordered
 					List<LispVal> held = new ArrayList<>();
-					LispVal target = stabilized(Objects.requireNonNull(object), true, held);
+					LispVal target = Objects.requireNonNull(object);
+					if (!isSimple(target) || !isSimple(value) && !this.resumable.stays(target, List.of(value))) {
+						LispSymbol temporary = temporary();
+						held.add(list(temporary, target));
+						target = temporary;
+					}
 					LispVal stored = stabilized(value, true, held);
 					return bound(held, ordered(call("setf", list(JavaNames.accessor(field), target), stored)));
 				}

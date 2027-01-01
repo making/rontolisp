@@ -1846,6 +1846,7 @@ cases:
     source: |
       class PlacesBox {
           int v;
+          volatile int seen;
           int[] cells = new int[3];
           PlacesBox next;
       }
@@ -1900,6 +1901,11 @@ cases:
               calls = 0;
               objects[calls] = "n" + index() + calls;
               System.out.println(Arrays.toString(held) + Arrays.toString(cells) + at + Arrays.toString(objects));
+              PlacesBox first = shared;
+              PlacesBox here = first;
+              shared.seen = (shared = new PlacesBox()).v + 3;
+              here.seen += (here = shared).v + 4;
+              System.out.println(first.seen + " " + shared.seen);
           }
       }
     expected: |
@@ -1907,6 +1913,7 @@ cases:
       8 -400 18 16 18 11
       10 aab 4 8 44
       [4, 1, 1][9, 9]1[n01, b]
+      7 0
   # throw signals one condition type holding the object; the catch clauses are one
   # handler-case clause testing its class, each with its own parameter, signalling again
   # when none takes it; finally is unwind-protect.

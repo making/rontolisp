@@ -12272,7 +12272,10 @@ all wait is refused by name with the status 1, never gone on from.**
   enters" below.
 - **`volatile` is an access under one lock** (`%java-volatile`), and the atomics' methods are
   `synchronized`: the JVM backend's globals and slots are plain fields a JIT may read once for
-  a loop, and a lock is what the pipeline has to order two accesses.
+  a loop, and a lock is what the pipeline has to order two accesses. Only the access is inside,
+  so a store binds its value ahead of the lock, and the object ahead of the value where the value
+  can assign the variable it is read of (`shared.seen = (shared = new Box()).v`, every backend;
+  java-spec `a-compound-assignment-evaluates-its-place-once`).
 - **Static initialization in a program that starts threads is the class's own**
   (`%java-init-busy`): a thread asking for a class another initializes waits, the initializing
   one goes on, an initializer that throws still ends the class; on wasm the wait is a
