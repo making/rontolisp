@@ -8,7 +8,8 @@ package am.ik.rontolisp;
  * tail, a lambda's tail and under a multiple-value consumer, and a methoded reader stays
  * a {@code setf} place. A prelude function ({@code class-name}) is a built-in too, and so
  * are a form a compile folds ({@code documentation}) and the writer of a place
- * ({@code (setf documentation)}), which {@code setf} calls.
+ * ({@code (setf documentation)}), which {@code setf} calls and a macro that updates the
+ * place calls with what the methoded reader answered.
  */
 public final class MethodedBuiltinFixture {
 
@@ -49,12 +50,14 @@ public final class MethodedBuiltinFixture {
 			(print (list (documentation *mb-box* t) (mb-early-doc *mb-box* 'type) (mb-early-doc 'mb-box 'type)
 			             (documentation 'mb-box 'type) (funcall #'documentation *mb-box* 'function)
 			             (funcall (lambda (x) (documentation x 'variable)) *mb-box*)))
+			(print (list (push 1 (documentation *mb-box* t)) (shiftf (documentation *mb-box* t) 1)
+			             (incf (getf (documentation *mb-box* 50) 49))))
 			""";
 
 	/** What {@link #PROGRAM} prints, one value per line. */
 	public static final String EXPECTED = String.join("\n", "(42 43 3 4)", "(44 44 44)", "((44) (44))",
 			"((7 0.5) (7 0.5) (7 0.5))", "(2 45 (NIL NIL))", "(46 MB-BOX)",
 			"((47 :A) (47 :B) \"d\" (48 \"e\" FUNCTION) MB-CRATE MB-CRATE)",
-			"((49 T) (49 TYPE) NIL NIL (49 FUNCTION) (49 VARIABLE))");
+			"((49 T) (49 TYPE) NIL NIL (49 FUNCTION) (49 VARIABLE))", "((48 (1 49 T) T) (49 T) 51)");
 
 }
