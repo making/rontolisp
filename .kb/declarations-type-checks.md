@@ -429,7 +429,7 @@ with a required parameter is no type. ci-spec `typep-resolves-user-deftype`.
 
 ## A `deftype` below the top level
 **The compile paths resolve a type when they compile, wherever its `deftype` stands**; the form answers
-`nil` where it stood.
+its name where it stood, as every definer does (nil under `--no-gc`, where no value is a name).
 
 - A literal one (an empty lambda list and a quoted specifier,
   `NestedClassDefinitions.literalTypeExpansion`, which `expandDeftype` reads too) is HOISTED ahead of

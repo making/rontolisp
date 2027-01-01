@@ -51580,13 +51580,10 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (deftype name lambda-list body)} to {@code nil}: a parsed no-op like
-	 * {@code declaim}. The type name is NOT registered anywhere, so this only supports
-	 * the common library shape where the defined type appears in (equally no-op)
-	 * {@code declaim} declarations; using it in {@code check-type}/ {@code typecase}
-	 * still fails naming the unsupported specifier.
+	 * Expands a {@code (deftype name lambda-list body)} below the top level to its value,
+	 * the name: what it defines was registered before the program is compiled.
 	 * @param cons the deftype expression
-	 * @return nil, or the signal of a standard type's name
+	 * @return the quoted name, or the signal of a standard type's name
 	 */
 	public static LispVal expandDeftype(LispCons cons) {
 		LispVal refused = standardTypeRefusal(cons);
@@ -51598,14 +51595,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Like {@link #expandDeftype(LispCons)}, but additionally registers the type name in
-	 * the class registry so it resolves as a type specifier in
-	 * {@code typep}/{@code typecase} and in declaration-driven array emission, where the
-	 * form itself tells its expansion ({@link #deftypeExpansion}). Anything else stays an
-	 * unresolved specifier, exactly as before.
+	 * Registers the type a top-level {@code deftype} defines in the class registry, so it
+	 * resolves as a type specifier in {@code typep}/{@code typecase} and in
+	 * declaration-driven array emission, where the form itself tells its expansion
+	 * ({@link #deftypeExpansion}). Anything else stays an unresolved specifier.
 	 * @param cons the deftype expression
 	 * @param closRegistry mutated: the deftype expansion is registered
-	 * @return nil, or the signal of a standard type's name
+	 * @return nil, the value no one reads, or the signal of a standard type's name
 	 */
 	public static LispVal expandDeftype(LispCons cons, ClosRegistry closRegistry) {
 		LispVal refused = standardTypeRefusal(cons);

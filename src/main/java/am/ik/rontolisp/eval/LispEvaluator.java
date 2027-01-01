@@ -19400,7 +19400,7 @@ public final class LispEvaluator {
 			return eval(refused, env);
 		}
 		defineDeftype(cons, env);
-		return LispNil.INSTANCE;
+		return cons.cdr() instanceof LispCons parts ? parts.car() : LispNil.INSTANCE;
 	}
 
 	private void defineDeftype(LispCons cons, Environment env) {

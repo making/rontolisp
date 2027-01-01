@@ -565,9 +565,9 @@ final class NestedClassDefinitions {
 		}
 		if (isTypeDefinition(definition)) {
 			// What a type is, is known at compile time: the definition registers it,
-			// and it answers nil where it stood, as a top-level one does.
+			// and only its value is left where it stood.
 			this.hoisted.add(definition);
-			return LispNil.INSTANCE;
+			return used ? quotedName(definition, definition.toList().get(1)) : LispNil.INSTANCE;
 		}
 		List<LispVal> forms = new ArrayList<>();
 		LispCons closed = replacingLaterForms(definition, new LaterForms() {
@@ -602,11 +602,15 @@ final class NestedClassDefinitions {
 			forms.add(listOf(MARKER, List.of(new LispInteger(id))));
 		}
 		if (used) {
-			LispVal quoted = SourceProvenance.inherit(definition, (LispCons) listOf(LispNames.QUOTE, List.of(name)));
+			LispVal quoted = quotedName(definition, name);
 			forms.add(LispNames.DEFCLASS.equals(((LispSymbol) definition.car()).name())
 					? listOf(LispNames.FIND_CLASS, List.of(quoted)) : quoted);
 		}
 		return forms.isEmpty() ? LispNil.INSTANCE : forms.size() == 1 ? forms.get(0) : listOf(LispNames.PROGN, forms);
+	}
+
+	private static LispVal quotedName(LispCons definition, LispVal name) {
+		return SourceProvenance.inherit(definition, (LispCons) listOf(LispNames.QUOTE, List.of(name)));
 	}
 
 	/** The call of a new cell, which {@code forms} set to the function. */

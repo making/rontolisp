@@ -81,9 +81,11 @@ A condition is a CLOS-subset instance ([instance-syntax.md](instance-syntax.md))
   `arithmetic-error`, `program-error`, `parse-error` (so `reader-error`), `package-error`,
   `file-error` and the two `cell-error` leaves -- because that pair is how a BUILT-IN error carries
   its message. A report-less user subclass prints it: `#<MY-PE :FORMAT-CONTROL NIL
-  :FORMAT-ARGUMENTS NIL :POS 1>`. Second ancestors on seeds (lite multiple parents): `reader-error`
+  :FORMAT-ARGUMENTS NIL :POS 1>`. Second superclasses of seeds (`SECOND_SUPERCLASSES`): `reader-error`
   -> `stream-error` (CLHS 9.1.2), `simple-type-error` / `simple-error` / `simple-warning` ->
-  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure).
+  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure), in the precedence
+  list too, where CLHS has them: a method on `simple-condition` runs ahead of one on `error`. ci-spec
+  `standard-type-names-answer-literal-and-computed`.
 - **Trap**: a seeded class's hand-built factory instance (`newEndOfFileCondition`,
   `newReaderErrorCondition`) must mirror its seed's slot order exactly; the report partition groups
   by slot position, so a drift reads the wrong slots silently instead of failing.

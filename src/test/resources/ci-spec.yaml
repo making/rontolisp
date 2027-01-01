@@ -17396,6 +17396,12 @@ cases:
       (defmethod ci-stn-kind ((x logical-pathname)) :logical)
       (defmethod ci-stn-kind ((x restart)) :restart)
       (defmethod ci-stn-kind ((x t)) :other)
+      (defgeneric ci-stn-order (c) (:method-combination list))
+      (defmacro ci-stn-in-order (&rest types)
+        `(progn ,@(mapcar (lambda (type) `(defmethod ci-stn-order list ((c ,type)) ',type)) types)))
+      (ci-stn-in-order condition serious-condition error warning simple-condition type-error parse-error stream-error)
+      (print (mapcar (lambda (type) (ci-stn-order (make-condition type)))
+                     '(simple-error simple-type-error simple-warning reader-error)))
       (print (list (mapcar #'class-name (mapcar #'find-class '(logical-pathname restart structure-class)))
                    (class-name (class-of (find-class 'structure-class)))
                    (ci-stn-kind (make-random-state)) (ci-stn-kind #p"/x") (ci-stn-kind (list 1))
@@ -17426,6 +17432,7 @@ cases:
       (T T NIL T T "a 1")
       (:ARITHMETIC :ARITHMETIC :ARITHMETIC :ARITHMETIC :SERIOUS NIL)
       :OTHER
+      ((SIMPLE-CONDITION ERROR SERIOUS-CONDITION CONDITION) (SIMPLE-CONDITION TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION) (SIMPLE-CONDITION WARNING CONDITION) (PARSE-ERROR STREAM-ERROR ERROR SERIOUS-CONDITION CONDITION))
       ((LOGICAL-PATHNAME RESTART STRUCTURE-CLASS) STANDARD-CLASS :RANDOM-STATE :OTHER :OTHER (T :RESTART))
       ((T T) (T T) (T T))
       NIL
@@ -39138,8 +39145,8 @@ cases:
       (print (typep 4 'my-even)) (print (typep 3 'my-even))
       (print (typep '((a . 1)) 'my-alist)) (print (typep '(a b) 'my-alist))
       (print (typep 7 'my-int)) (print (typep 'x 'my-int))
-      ;; A deftype below the top level defines its type as it runs.
-      (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
+      ;; A deftype below the top level defines its type as it runs and answers the name.
+      (defun my-define-small () (deftype my-small () '(integer 0 9)))
       (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
       ;; Its expander is a function of the scopes around the definition.
       (defmacro my-test (type) `(list (typep 3 ',type) (typep 7 ',type)))
@@ -39177,7 +39184,7 @@ cases:
       NIL
       T
       NIL
-      (:DEFINED T NIL)
+      (MY-SMALL T NIL)
       ((T NIL) (T NIL) (T NIL) (T NIL))
       (1 (T NIL) (T T))
       ((T NIL) (T NIL) (T T) (T NIL))
