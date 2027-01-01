@@ -554,8 +554,8 @@ class WasmLispCompilerTest {
 		// rontolisp:tcp-connect in its defun bodies; on Preview 1 those calls
 		// compile to call-time errors -- the same policy as direct tcp use -- so a
 		// program that never reaches a socket still builds.
-		String program = "(print (usocket:socket-stream 1))";
-		assertThat(compile(program)).isNotEmpty();
+		assertThat(compile("(print (usocket:socket-stream 1))")).isNotEmpty();
+		assertThat(compile("(usocket:socket-server \"127.0.0.1\" 0 'usocket:echo-tcp-handler)")).isNotEmpty();
 	}
 
 	@Test

@@ -18135,6 +18135,16 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
+	void componentUsocketServerServesInTheCallingThread() throws Exception {
+		// The interpreter's and the JVM's servers (ThreadTest, JvmThreadTest), and the
+		// refusals of the two options that need a thread.
+		am.ik.rontolisp.UsocketServerFixture client = am.ik.rontolisp.UsocketServerFixture.start();
+		assertThat(compileAndRun(client.program(), true, "tcp=y", "inherit-network=y"))
+			.isEqualTo(am.ik.rontolisp.UsocketServerFixture.WASM_EXPECTED);
+		assertThat(client.transcript()).isEqualTo(am.ik.rontolisp.UsocketServerFixture.EXPECTED_TRANSCRIPT);
+	}
+
+	@Test
 	void componentAsyncStdinReadDoesNotStallTheInstance() throws Exception {
 		// The stdin migration's promotion goal: a pending stdin read in an async body
 		// suspends the task, so a concurrent timer fires while the pipe is still empty.

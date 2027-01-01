@@ -70,6 +70,13 @@ non-function first argument still spawns on both and fails at the join. Pinned b
   the throwable on the joining thread before rethrowing it (the `_await` pattern). Join
   `Thread.join`s after the value settles, so `thread-alive-p` answers nil deterministically.
   `destroy-thread` is `Thread.interrupt` — a request, not a kill.
+- **`destroy-thread` ends a wait on a socket by closing it, on both**: a connect, an accept, a read, a
+  write, TLS included, each failing with `Closed by interrupt`, also where the interrupt came before the
+  wait. The JDK does it for a virtual thread, which the JVM output's are; the interpreter's are platform
+  threads (`--stack`), so `SocketSupport.interrupt` does (not for a `%tcp-socket`, which only the Java
+  library makes). `stopThreads` ends one the same way; the other interrupts (nREPL's, swank's, JUnit's)
+  leave an interpreter's socket wait alone, since their thread may go on with the socket. Pinned by
+  `UsocketServerFixture` and `LispEvaluatorTest#tlsListenEchoRoundTripOnLoopback`.
 - `:thread-support` is in `Features.INTERPRETER`/`Features.JVM`, not WASM; declared statically
   because an upstream `.asd` push reaches only that file's own conditionals
   (`.kb/reader-features.md`). Consumer: `clack:clackup` (`.kb/clack.md`). Pinned by ci-spec
@@ -113,9 +120,9 @@ of the evaluator's stack size; `[interpreter-stack.md](interpreter-stack.md)`). 
 runner holding the evaluator for one whole program in process has no process to end, so the evaluator keeps
 the threads the program started (`make-thread`, an async body: `AsyncRuntime`'s `starting` hook records one
 before it starts, its body's end forgets it) and `LispEvaluator.stopThreads` ends them: each stops at its
-next call or loop step (`interrupt`; a sleep, a wait or a `mutex-acquire` wakes) by `LispExitSignal`,
-so it runs no cleanup, as a process's end runs none. No thread starts afterwards (a `simple-error`). It
-answers the threads, which a caller may join.
+next call or loop step (`interrupt`; a sleep, a wait, a `mutex-acquire` or a socket's wait ends) by
+`LispExitSignal`, so it runs no cleanup, as a process's end runs none. No thread starts afterwards (a
+`simple-error`). It answers the threads, which a caller may join.
 - **Called by** `RontoLispCli.interpret` when the program did not run off its end (a quit, an uncaught
   condition: `main` ends the process) and at a Java entry's end, whose lowering has waited for its threads
   that are no daemons and its servers (`%java-thread-finish`, `%java-http-wait`); `JavaSpecE2eTest`'s

@@ -22,17 +22,16 @@ body and closes it afterwards. `with-client-socket` connects (passing
       (read-line server)))) ; => "ping"
 ```
 
-On the interpreter and the JVM the expansion wraps the body in
+The expansion wraps the body in
 [`unwind-protect`](../special-forms/unwind-protect.md), so the socket is
 closed on **every** exit -- normal return, an error signaled inside the body,
-or a `return`/`return-from` (usocket proper's semantics). This holds on the WASM
-component backend too since the exception-handling support landed (such a
-program compiles in EH mode). Like `rontolisp:with-arena`, these are built-in
-macro expansions, so they cannot be passed to `funcall`/`apply`.
+or a `return`/`return-from` (usocket proper's semantics). Like
+`rontolisp:with-arena`, these are built-in macro expansions, so they cannot be
+passed to `funcall`/`apply`.
 
 ## Backend support
 
-- **Interpreter**, **JVM** and **WASM component**: wherever the underlying
-  socket functions work (the expansion is shared by all backends; the WASM
-  variant closes on normal exit only, see above).
+- **Interpreter**, **JVM**, **WASM component** and **native executable**
+  (`--native`): wherever the underlying socket functions work (the expansion is
+  shared by all backends).
 - **Browser playground**: not supported.

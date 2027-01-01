@@ -623,7 +623,7 @@ class LoadInlinerTest {
 		List<LispVal> result = am.ik.rontolisp.eval.UsocketLibrary.process(inline("""
 				(asdf:load-system "usocket")
 				(print (usocket:socket-stream 42))
-				""", Map.of()));
+				""", Map.of()), Features.INTERPRETER);
 		assertThat(countUsocketSocketConnectDefuns(result)).isEqualTo(1);
 	}
 

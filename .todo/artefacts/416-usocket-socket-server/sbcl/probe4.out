@@ -1,0 +1,185 @@
+This is SBCL 2.2.9.debian, an implementation of ANSI Common Lisp.
+More information about SBCL is available at <http://www.sbcl.org/>.
+
+SBCL is free software, provided as is, with absolutely no warranty.
+It is mostly in the public domain; some portions are provided under
+BSD-style licenses.  See the CREDITS and COPYING files in the
+distribution for more information.
+--- port in use
+(USOCKET:SOCKET-SERVER "127.0.0.1" (USOCKET:GET-LOCAL-PORT *BUSY*) #'IDENTITY
+                       NIL :IN-NEW-THREAD T)
+  => SIGNAL USOCKET:ADDRESS-IN-USE-ERROR [USOCKET:ADDRESS-IN-USE-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:ADDRESS-IN-USE-ERROR was signalled.
+(USOCKET:SOCKET-SERVER "127.0.0.1" (USOCKET:GET-LOCAL-PORT *BUSY*) #'IDENTITY
+                       NIL)
+  => SIGNAL USOCKET:ADDRESS-IN-USE-ERROR [USOCKET:ADDRESS-IN-USE-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:ADDRESS-IN-USE-ERROR was signalled.
+(= *THREADS-BEFORE* (LENGTH (BT2:ALL-THREADS)))
+  => (T)
+--- protocol
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'IDENTITY NIL :PROTOCOL :FOO)
+  => SIGNAL SB-KERNEL:CASE-FAILURE [SB-KERNEL:CASE-FAILURE TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: :FOO fell through ECASE expression.
+                                                                                                                                       Wanted one of (:STREAM
+                                                                                                                                                      :DATAGRAM).
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'IDENTITY NIL :PROTOCOL NIL)
+  => SIGNAL SB-KERNEL:CASE-FAILURE [SB-KERNEL:CASE-FAILURE TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: NIL fell through ECASE expression.
+                                                                                                                                       Wanted one of (:STREAM
+                                                                                                                                                      :DATAGRAM).
+--- hosts
+host NIL
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ; 
+; compilation unit aborted
+;   caught 1 fatal ERROR condition
+((#(0 0 0 0)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+host "localhost"
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ((#(127 0 0 1)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+host #(127 0 0 1)
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ((#(127 0 0 1)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+host 2130706433
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ((#(127 0 0 1)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+host #(0 0 0 0)
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ((#(0 0 0 0)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+host "0.0.0.0"
+(WITH-SERVER (PORT HOST 0 #'TH NIL :IN-NEW-THREAD T)
+  (LIST (USOCKET:GET-LOCAL-ADDRESS SO) (ASK PORT "x")))
+  => ((#(0 0 0 0)
+       "(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (4)) (INTEGER 0 4611686018427387903)"))
+--- element type
+(WITH-SERVER (PORT "127.0.0.1" 0 #'BH NIL :IN-NEW-THREAD T :ELEMENT-TYPE
+              '(UNSIGNED-BYTE 8))
+  (USOCKET:WITH-CLIENT-SOCKET (S ST "127.0.0.1" PORT :ELEMENT-TYPE
+                               '(UNSIGNED-BYTE 8))
+    (WRITE-BYTE 64 ST)
+    (FORCE-OUTPUT ST)
+    (LIST (READ-BYTE ST) (READ-BYTE ST) (READ-BYTE ST NIL :EOF))))
+  => ((65 7 :EOF))
+--- default handler
+(WITH-SERVER (PORT "127.0.0.1" 0 'USOCKET:DEFAULT-TCP-HANDLER NIL
+              :IN-NEW-THREAD T)
+  (USOCKET:WITH-CLIENT-SOCKET (S ST "127.0.0.1" PORT)
+    (LIST (READ-LINE ST NIL :EOF) (READ-LINE ST NIL :EOF))))
+  => (("Hello world!" :EOF))
+--- echo handler
+(WITH-SERVER (PORT "127.0.0.1" 0 'USOCKET:ECHO-TCP-HANDLER NIL :IN-NEW-THREAD T
+              :MULTI-THREADING T)
+  (USOCKET:WITH-CLIENT-SOCKET (S ST "127.0.0.1" PORT)
+    (FORMAT ST "one~%two~%")
+    (FORCE-OUTPUT ST)
+    (LIST (READ-LINE ST NIL :EOF) (READ-LINE ST NIL :EOF))))
+  => (("one" "two"))
+--- undefined function
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0 'NO-SUCH-HANDLER NIL :IN-NEW-THREAD T)
+  => (#<BT2:THREAD "USOCKET Server" {1001669B03}>
+      #<USOCKET:STREAM-SERVER-USOCKET {1001669A63}>)
+(PROGN (ASK (USOCKET:GET-LOCAL-PORT SO) "x"))
+  =>   [unhandled in "USOCKET Server": The function COMMON-LISP-USER::NO-SUCH-HANDLER is undefined.]
+((:CLIENT-ERROR SB-INT:SIMPLE-STREAM-ERROR))
+(BT2:THREAD-ALIVE-P TH)
+  => (NIL)
+(BT2:JOIN-THREAD TH)
+  => SIGNAL BT2:ABNORMAL-EXIT [BT2:ABNORMAL-EXIT BT2:BORDEAUX-THREADS-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Thread exited with condition: The
+                                                                                                                                                                           function
+                                                                                                                                                                           COMMON-LISP-USER::NO-SUCH-HANDLER
+                                                                                                                                                                           is
+                                                                                                                                                                           undefined.
+--- arguments nil/list, reuse nil, name
+(WITH-SERVER (PORT "127.0.0.1" 0 (LAMBDA (S &REST R) (FORMAT S "~S~%" R))
+              '(1 "b" :C) :IN-NEW-THREAD T :REUSE-ADDRESS NIL :NAME "my server")
+  (LIST (BT2:THREAD-NAME TH) (ASK PORT "x")))
+  => (("my server" "(1 \"b\" :C)"))
+--- a handler's values / stream still open
+(WITH-SERVER (PORT "127.0.0.1" 0 (LAMBDA (S) (SETF *KEPT* S) (VALUES 1 2)) NIL
+              :IN-NEW-THREAD T)
+  (ASK PORT "x")
+  (SLEEP 0.2)
+  (OPEN-STREAM-P *KEPT*))
+  => (NIL)
+--- multi-threading in this thread
+(CATCH 'STOP
+  (USOCKET:SOCKET-SERVER "127.0.0.1" 0
+                         (LAMBDA (S)
+                           (LET ((L (READ-LINE S)))
+                             (PUSH (BT2:THREAD-NAME (BT2:CURRENT-THREAD))
+                                   *HTHREADS*)
+                             (FORMAT S "~A~%" L)
+                             (FORCE-OUTPUT S)
+                             (WHEN (EQUAL L "stop")
+                               (USOCKET:SOCKET-CLOSE USOCKET::*SERVER*))))
+                         NIL :MULTI-THREADING T))
+  => SIGNAL USOCKET:BAD-FILE-DESCRIPTOR-ERROR [USOCKET:BAD-FILE-DESCRIPTOR-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:BAD-FILE-DESCRIPTOR-ERROR was signalled.
+(BT2:JOIN-THREAD *CL*)
+  => (("one" "stop" "x"))
+*HTHREADS*
+  => (("USOCKET Client" "USOCKET Client" "USOCKET Client"))
+--- a handler closes the listener, this thread
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0
+                       (LAMBDA (S)
+                         (LET ((L (READ-LINE S)))
+                           (FORMAT S "~A~%" L)
+                           (FORCE-OUTPUT S)
+                           (WHEN (EQUAL L "stop")
+                             (USOCKET:SOCKET-CLOSE USOCKET::*SERVER*))))
+                       NIL)
+  => SIGNAL USOCKET:BAD-FILE-DESCRIPTOR-ERROR [USOCKET:BAD-FILE-DESCRIPTOR-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:BAD-FILE-DESCRIPTOR-ERROR was signalled.
+(BT2:JOIN-THREAD *CL*)
+  => (("one" "stop" USOCKET:CONNECTION-REFUSED-ERROR))
+--- arity
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0)
+  => 
+; file: sbcl/probe4.lisp
+; in: P (USOCKET:SOCKET-SERVER "127.0.0.1" 0)
+;     (USOCKET:SOCKET-SERVER "127.0.0.1" 0)
+; 
+; caught STYLE-WARNING:
+;   The function USOCKET:SOCKET-SERVER is called with two arguments, but wants at least three.
+; 
+; compilation unit finished
+;   caught 1 STYLE-WARNING condition
+SIGNAL SB-INT:SIMPLE-PROGRAM-ERROR [SB-INT:SIMPLE-PROGRAM-ERROR SIMPLE-CONDITION PROGRAM-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: invalid number of arguments: 2
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'IDENTITY NIL :NO-SUCH-KEY 1)
+  => 
+; file: sbcl/probe4.lisp
+; in:
+;      P (USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'IDENTITY NIL :NO-SUCH-KEY 1)
+;     (USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'IDENTITY NIL :NO-SUCH-KEY 1)
+; 
+; caught STYLE-WARNING:
+;   :NO-SUCH-KEY is not a known argument keyword.
+; 
+; compilation unit finished
+;   caught 1 STYLE-WARNING condition
+SIGNAL UNKNOWN-KEYWORD-ARGUMENT [UNKNOWN-KEYWORD-ARGUMENT PROGRAM-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Unknown &KEY argument: :NO-SUCH-KEY
+(DOCUMENTATION 'USOCKET:SOCKET-SERVER 'FUNCTION)
+  => ("Create a simple TCP or UDP socket server.
+
+`host' and `port' name the local interface and port the server will listen on.
+`function' is the handler function. It must take at least one argument: a stream
+for a TCP server, or a buffer for a UDP server. For the UDP server, the handler
+must also return a buffer.
+`arguments' is a list of additional arguments to pass to the handler function,
+after the first.
+If `in-new-thread' is true, the server will be spawned on a new thread and this
+function will return immediately. Otherwise, this function will run
+indefinitely. `name' specifies the name of the thread.
+`protocol' can be :stream for a TCP server (the default) or :datagram for a UDP server.
+For UDP servers:
+`timeout' specifies a read timeout, 1 second by default.
+`max-buffer-size' specifies the maximum size a UDP packet can take up, `+max-datagram-packet-size+' by default.
+For TCP servers:
+`element-type' specifies the stream's element type.
+If `reuse-address' is true, wildcard hosts and more specific hosts can share a port.
+If `multi-threading' is true, each connection will be launched in a new thread,
+allowing the server to handle multiple connections in parallel.")
