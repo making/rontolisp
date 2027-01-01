@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.ImplementationNames;
-import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -22,7 +21,6 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
-import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.WrittenPlaces;
@@ -73,7 +71,7 @@ public final class RedefinedDefuns {
 	public static Set<String> names(SymbolCensus program) {
 		List<LispVal> writing = program.formsHolding(0, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
 				LispNames.FMAKUNBOUND, LispNames.COMPILE);
-		Set<String> traced = tracedNames(program);
+		Set<String> traced = TracedFunctions.names(program);
 		if (writing.isEmpty() && traced.isEmpty()) {
 			return new LinkedHashSet<>();
 		}
@@ -93,28 +91,6 @@ public final class RedefinedDefuns {
 		written.addAll(retired);
 		written.addAll(traced);
 		return written;
-	}
-
-	/**
-	 * The names the {@code trace} forms of a program hold, each of which has a wrapper
-	 * for its function while it is traced.
-	 */
-	private static Set<String> tracedNames(SymbolCensus program) {
-		Set<String> names = new LinkedHashSet<>();
-		for (LispVal form : program.formsHolding(0, LispNames.TRACE)) {
-			CallSiteWalk.anyCall(form, (call, head) -> {
-				if (LispNames.TRACE.equals(head.unqualifiedName())) {
-					for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
-						String name = functionName(cell.car());
-						if (name != null) {
-							names.add(name);
-						}
-					}
-				}
-				return false;
-			});
-		}
-		return names;
 	}
 
 	/**
@@ -213,6 +189,7 @@ public final class RedefinedDefuns {
 		Map<String, String> generics = new LinkedHashMap<>();
 		dispatchers.forEach((generic, dispatcher) -> generics.put(dispatcher, generic));
 		Set<String> forwarders = LispMacroExpander.symbolFunctionForwarderNames(program);
+		Set<String> traced = names.isEmpty() ? names : TracedFunctions.names(SymbolCensus.of(program));
 		Map<String, Integer> moved = new LinkedHashMap<>();
 		List<LispVal> rewritten = new ArrayList<>(program.size());
 		Restores restores = new Restores(rewritten);
@@ -225,7 +202,7 @@ public final class RedefinedDefuns {
 			String name = topLevelDefunName(form);
 			if (name != null && names.contains(name) && !forwarders.contains(name)) {
 				NestedDefunRedefinition.renameAndInstall((LispCons) form, name, moved.merge(name, 1, Integer::sum),
-						rewritten, metaobjectsMade && metaobjects.test(name));
+						rewritten, metaobjectsMade && metaobjects.test(name), traced.contains(name));
 				changed = true;
 			}
 			else if (name != null && celled.contains(name)) {
@@ -237,8 +214,8 @@ public final class RedefinedDefuns {
 			else if (LispMacroExpander.genericDefinedAgainName(form) instanceof String generic) {
 				boolean metaobject = metaobjectsMade && metaobjects.test(generic);
 				if (moved.containsKey(generic)) {
-					rewritten
-						.add(NestedDefunRedefinition.install((LispCons) form, generic, moved.get(generic), metaobject));
+					rewritten.add(NestedDefunRedefinition.install((LispCons) form, generic, moved.get(generic),
+							metaobject, traced.contains(generic)));
 				}
 				else if (celled.contains(dispatchers.getOrDefault(generic, generic))) {
 					restores.defined(generic, metaobject);
@@ -519,13 +496,13 @@ public final class RedefinedDefuns {
 
 	private static @Nullable String literalName(LispVal arg) {
 		return arg instanceof LispCons quote && quote.car() instanceof LispSymbol head && LispNames.isQuote(head)
-				&& quote.cdr() instanceof LispCons datum ? functionName(datum.car()) : null;
+				&& quote.cdr() instanceof LispCons datum ? TracedFunctions.functionName(datum.car()) : null;
 	}
 
 	private static @Nullable String topLevelDefunName(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol head
 				&& LispNames.DEFUN.equals(head.unqualifiedName()) && cons.cdr() instanceof LispCons nameCell
-				&& nameCell.cdr() instanceof LispCons ? functionName(nameCell.car()) : null;
+				&& nameCell.cdr() instanceof LispCons ? TracedFunctions.functionName(nameCell.car()) : null;
 	}
 
 	/**
@@ -540,18 +517,10 @@ public final class RedefinedDefuns {
 				&& cons.cdr() instanceof LispCons nameCell) {
 			String op = head.unqualifiedName();
 			if (LispNames.DEFGENERIC.equals(op) || LispNames.DEFMETHOD.equals(op)) {
-				return functionName(nameCell.car());
+				return TracedFunctions.functionName(nameCell.car());
 			}
 		}
 		return null;
-	}
-
-	private static @Nullable String functionName(LispVal name) {
-		if (name instanceof LispSymbol symbol) {
-			return symbol.name();
-		}
-		LispSymbol place = LambdaLists.setfFunctionPlaceName(name);
-		return place == null ? null : LispMacroExpander.setfFunctionName(place.name());
 	}
 
 	/** The package-stripped member of a possibly qualified name. */

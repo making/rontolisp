@@ -2570,7 +2570,7 @@ final class WasmExprCompiler {
 				// (compiler/NestedDefunNamespace) installs the lambda there.
 				UncaughtReport.NestedDefun nested = UncaughtReport.nestedDefun(lowered);
 				WasmExprCompiler.compileExpr(nested != null && ctx.fenvForwarders.contains(nested.name())
-						? NestedDefunNamespace.install(nested) : lowered, ctx);
+						? NestedDefunNamespace.install(nested, ctx.functions) : lowered, ctx);
 			}
 			case LispNames.DEFSTRUCT ->
 				// Top-level defstructs are spliced into defuns before Pass 1; one

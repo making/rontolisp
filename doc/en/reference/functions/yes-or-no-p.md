@@ -2,11 +2,11 @@
 
 `(yes-or-no-p &optional format-control &rest format-arguments)`
 
-Asks a yes/no question and returns `t` or `nil`. The optional
-[`format`](../macros/format.md) control and its arguments are printed first,
-followed by `" (yes or no) "`; then one line is read from standard input. A line
-starting with `y`/`Y` answers `t`, one starting with `n`/`N` answers `nil`, and
-anything else re-asks. End of input answers `nil`.
+Asks a yes/no question and returns `t` or `nil`. On a fresh line of `*query-io*` the
+optional [`format`](../macros/format.md) control and its arguments are printed, then
+`"(yes or no) "`; then one line is read there. `yes` answers `t` and `no` answers `nil`,
+in either case; anything else, a single letter included, asks again. End of input
+answers `nil`. [`y-or-n-p`](y-or-n-p.md) takes the letter.
 
 ```console
 (yes-or-no-p "Delete ~A?" "old.sql")
