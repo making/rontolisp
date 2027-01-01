@@ -22,6 +22,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.AsdfExports;
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.DispatchChain;
 import am.ik.rontolisp.LambdaLists;
@@ -1317,6 +1318,18 @@ public final class LispEvaluator {
 			symbol.evaluatorNote(notes[special ? 1 : 0]);
 		}
 		return special;
+	}
+
+	/**
+	 * Whether a name is a constant or special variable's, which no symbol macro can have.
+	 * @param name the name
+	 * @return whether it is a standard constant, a keyword, or proclaimed special or
+	 * constant
+	 */
+	boolean isGlobalVariable(LispVal name) {
+		return name instanceof LispSymbol symbol
+				? symbol.isKeyword() || ClConstants.isSpelling(symbol.name()) || isSpecial(symbol)
+				: name instanceof LispTrue || name instanceof LispNil;
 	}
 
 	/**

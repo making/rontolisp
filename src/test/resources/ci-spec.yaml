@@ -19035,6 +19035,17 @@ cases:
         (print (let ((n 1))
                  (defgeneric ci-sm-generic (a &optional b) (:method ((a integer) &optional (b ci-sm-k)) (list a b ci-sm-j)))
                  (ci-sm-generic n))))
+      ;; The name of a constant or of a special variable, one the body declares special
+      ;; included, is refused (CLHS symbol-macrolet), by with-slots as well.
+      (print (mapcar (lambda (form) (handler-case (eval form) (program-error () :refused)))
+                     '((symbol-macrolet ((ci-sm-j 1) (pi 3)) pi)
+                       (symbol-macrolet ((*ci-sm-c* 3)) *ci-sm-c*)
+                       (symbol-macrolet ((ci-sm-k 3)) (declare (special ci-sm-k)) ci-sm-k)
+                       (with-slots ((*ci-sm-c* ci-sm-auto-commit)) *ci-sm-c* 1)
+                       (symbol-macrolet ((ci-sm-k 3)) (let ((*ci-sm-c* ci-sm-k)) *ci-sm-c*)))))
+      (print (list (handler-case (symbol-macrolet ((:ci-sm-k 2)) :ci-sm-k) (program-error () :refused))
+                   (handler-case (symbol-macrolet ((ci-sm-k 2)) (declare (special ci-sm-k)) 3) (program-error () :refused))
+                   (handler-case (with-accessors ((*ci-sm-c* car)) (list 1) *ci-sm-c*) (program-error () :refused))))
     expected: |
       (1 42)
       2
@@ -19047,6 +19058,8 @@ cases:
       (1 5 6 5)
       (5 5 5)
       (1 5 6)
+      (:REFUSED :REFUSED :REFUSED :REFUSED 3)
+      (:REFUSED :REFUSED :REFUSED)
   # A macro with a user setf expander is that expander's place (CLHS 5.1.2.7: the
   # expander before the macro), also as what a symbol macro names -- anaphora's slet,
   # whose IT is an internal-symbol-macrolet place. incf, push and pop read such a place
