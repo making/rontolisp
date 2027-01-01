@@ -1247,7 +1247,7 @@ final class CompileFrontend {
 		loaded = am.ik.rontolisp.compiler.DocumentationPass.expand(loaded, programHead);
 		List<LispVal> expanded = UserMacroExpander.expand(ObjcLibrary.withMacros(loaded), programHead, features,
 				consumed -> macros[0] = consumed, options.carriesConsumedDefinitions());
-		expanded = ImplementationNameRead.read(expanded);
+		expanded = UsocketLibrary.expandMappedConditions(ImplementationNameRead.read(expanded));
 		if (wasm && noWasi && !noGc) {
 			// A module without WASI opens no file: what the body of a with-open-file
 			// alone

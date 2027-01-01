@@ -15969,7 +15969,6 @@ public final class LispMacroExpander {
 			case LispNames.USOCKET_WITH_SOCKET_LISTENER ->
 				List.of(USOCKET_SOCKET_LISTEN_QUALIFIED, USOCKET_SOCKET_CLOSE_QUALIFIED);
 			case LispNames.USOCKET_GUARD -> List.of(USOCKET_RESIGNAL_QUALIFIED);
-			case LispNames.USOCKET_WITH_MAPPED_CONDITIONS -> List.of(USOCKET_MAP_CONDITION_QUALIFIED);
 			default -> List.of();
 		};
 	}

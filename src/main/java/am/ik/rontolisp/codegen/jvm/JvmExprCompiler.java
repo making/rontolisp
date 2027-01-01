@@ -923,10 +923,6 @@ final class JvmExprCompiler {
 						compileExpr(LispMacroExpander.expandUsocketWithSocketListener(cons), ctx, className);
 						return;
 					}
-					case LispNames.USOCKET_WITH_MAPPED_CONDITIONS -> {
-						compileExpr(LispMacroExpander.expandUsocketWithMappedConditions(cons), ctx, className);
-						return;
-					}
 					case LispNames.USOCKET_GUARD -> {
 						compileExpr(LispMacroExpander.expandUsocketGuard(cons, true), ctx, className);
 						return;

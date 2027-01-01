@@ -728,7 +728,9 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
   on); a program that connects carries it anyway (a bare `tcp-connect`: 190,976).
 - The four `with-*` macros that bind a socket are backend-parameterized expansions: `unwind-protect`
   under `ctx.ehMode` on WASM, which their presence turns on. `with-mapped-conditions` is a
-  `handler-bind` of `%usock-map-condition` on every backend (hunchentoot and toot spell it).
+  `handler-bind` of `%usock-map-condition` (hunchentoot and toot spell it), expanded as soon as the
+  program's own macros are (`UsocketLibrary.expandMappedConditions`): expanded in a backend, it came
+  after the scans that ask whether the program binds a handler.
 - Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
   an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before
   `PackageResolver`.

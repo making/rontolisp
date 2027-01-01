@@ -1241,10 +1241,6 @@ final class WasmExprCompiler {
 						compileExpr(LispMacroExpander.expandUsocketWithSocketListener(cons, ctx.ehMode), ctx);
 						return;
 					}
-					case LispNames.USOCKET_WITH_MAPPED_CONDITIONS -> {
-						compileExpr(LispMacroExpander.expandUsocketWithMappedConditions(cons), ctx);
-						return;
-					}
 					case LispNames.USOCKET_GUARD -> {
 						compileExpr(LispMacroExpander.expandUsocketGuard(cons, ctx.ehMode), ctx);
 						return;
