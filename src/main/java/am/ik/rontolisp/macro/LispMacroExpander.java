@@ -16936,6 +16936,9 @@ public final class LispMacroExpander {
 		if (args.tailError() != null) {
 			return args.tailError();
 		}
+		if (!byteOnly && declaredByteVector(args.seq())) {
+			return expandReadSequence(cons, true, characterStreams, boundsCheck);
+		}
 		LispSymbol seq = new LispSymbol("__rseq_seq");
 		LispSymbol st = new LispSymbol("__rseq_st");
 		LispSymbol i = new LispSymbol("__rseq_i");
@@ -17080,6 +17083,9 @@ public final class LispMacroExpander {
 		SequenceArgs args = parseSequenceArgs(cons, LispNames.WRITE_SEQUENCE);
 		if (args.tailError() != null) {
 			return args.tailError();
+		}
+		if (!byteOnly && declaredByteVector(args.seq())) {
+			return expandWriteSequence(cons, true, characterStreams, boundsCheck);
 		}
 		LispSymbol seq = new LispSymbol("__wseq_seq");
 		LispSymbol st = new LispSymbol("__wseq_st");
@@ -24552,6 +24558,26 @@ public final class LispMacroExpander {
 		}
 		return new SequenceArgs(parts.get(1), parts.get(2), start == null ? new LispInteger(0) : start,
 				end == null ? LispNil.INSTANCE : end, tailError);
+	}
+
+	/**
+	 * Whether the sequence of a {@code read-sequence} / {@code write-sequence} call is a
+	 * {@code the} that says it is a vector of bytes,
+	 * {@code (the (simple-array (unsigned-byte 8) (*)) bytes)}: no character is in it, so
+	 * the call needs the byte arm alone, as one {@code compiler.SequenceIoNarrowing}
+	 * proves does.
+	 */
+	private static boolean declaredByteVector(LispVal form) {
+		if (!(form instanceof LispCons the) || !(the.car() instanceof LispSymbol head)
+				|| !LispNames.THE.equals(plainTypeName(head)) || the.properLength() != 3
+				|| !(the.toList().get(1) instanceof LispCons type) || type.properLength() != 3
+				|| !(type.car() instanceof LispSymbol family) || !(type.toList().get(1) instanceof LispCons element)
+				|| !(element.car() instanceof LispSymbol integer)
+				|| !(type.toList().get(2) instanceof LispCons dimensions) || dimensions.properLength() != 1) {
+			return false;
+		}
+		return Set.of("SIMPLE-ARRAY", "ARRAY").contains(plainTypeName(family))
+				&& Set.of("UNSIGNED-BYTE", "SIGNED-BYTE").contains(plainTypeName(integer));
 	}
 
 	/**
