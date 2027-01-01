@@ -70,12 +70,18 @@ LOCAL, not the operand stack: landing pads run with the caught `exnref` beneath 
   `(%hc-depth-dec)` cleanup (`internalOnly`) is excluded.
 
 ## `handler-case`'s `:no-error` clause is a multiple-value consumer
-The variable list binds the protected form's full VALUES list, nil-padded and surplus dropped, as
-`multiple-value-bind` does; the protected form goes through `spillEscapingMvProducers`.
-- The backends' binder takes REQUIRED-ONLY variables. SBCL lowers `:no-error` through
-  `multiple-value-call`, which requires exact arity; rontolisp nil-pads plain variables -- a
-  deliberate divergence, the same `multiple-value-bind` makes. The compiled `_eval` applies a function
-  (`%eval-handler-case`), exact as SBCL: `(eval '(handler-case 1 (:no-error (x y) 1)))` is a `program-error` there.
+The clause is a function of the protected form's VALUES: a count that is not its variables' is the
+`program-error` of a call, `Function expects 1 argument, got 2`, on all four and in the compiled `_eval`, which
+applies one (`%eval-handler-case`).
+- The backends' binder takes REQUIRED-ONLY variables, behind a count of the channel's snapshot (`valueCountCheck`): on
+  wasm `_arity_chk`, which counts a spread call's list and is there where a program names `:no-error`, on the JVM
+  `length`. Nothing is left of it where the form answers one value for sure. Preview 1, raw / gzip -9 (2027-01-01): a
+  program of little more than `(handler-case (floor 13 5) ... (:no-error (q r) ...))` +727 / +421,
+  `examples/console/error-handling.lisp` +159 / +102, without the clause nothing. In place with `length`: +2,014 / +991
+  and +129 / +78; with a loop: +927 / +383 and +97 / +81, once per clause. `list-length` is a library function no
+  pass splices for a form the codegen makes.
+- **Trap: the protected form is no tail of what is around the `handler-case`** (`settleHandlerCase`). A lambda's tail
+  cleared a `dolist`'s result form there: `(lambda () (handler-case (dolist (x l (floor 9 2))) (:no-error (q r) ...)))`.
 - **Any other lambda list** (`&optional`/`&rest`/`&key`/`&aux`; ANSI `handler-case.29`) is rewritten
   after CLHS's own expansion, `(block B (apply #'(lambda ll . body) (handler-case
   (multiple-value-list form) (type (v) decls (return-from B (progn . forms)))...)))`

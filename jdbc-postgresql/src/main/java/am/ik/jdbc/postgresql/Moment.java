@@ -16,7 +16,9 @@ import org.jspecify.annotations.Nullable;
  * A date, a time or both as the server writes them in the ISO style (PostgreSQL
  * documentation, "Date/Time Output"): {@code 1997-12-17}, {@code 07:37:16.123456},
  * {@code 1997-12-17 07:37:16-08}, a year before 1 with {@code BC} after it, an offset of
- * hours, hours and minutes or hours, minutes and seconds.
+ * hours, hours and minutes or hours, minutes and seconds. What is later than every other
+ * ({@code infinity}) and earlier ({@code -infinity}) are the last and the first date of
+ * {@code java.time}, the end of a day ({@code 24:00:00}) its last time.
  */
 final class Moment {
 
@@ -37,10 +39,13 @@ final class Moment {
 
 	/**
 	 * Reads the server's text.
-	 * @throws DateTimeException for a text that is no date and no time, {@code infinity}
-	 * included
+	 * @throws DateTimeException for a text that is no date and no time
 	 */
 	static Moment parse(String text) {
+		if (text.endsWith("infinity")) {
+			return text.charAt(0) == '-' ? new Moment(LocalDate.MIN, LocalTime.MIN, null)
+					: new Moment(LocalDate.MAX, LocalTime.MAX, null);
+		}
 		int length = text.length();
 		boolean before = text.endsWith(" BC");
 		if (before) {
@@ -81,7 +86,7 @@ final class Moment {
 					nanos *= 10;
 				}
 			}
-			time = LocalTime.of(hour, minute, second, nanos);
+			time = hour == 24 ? LocalTime.MAX : LocalTime.of(hour, minute, second, nanos);
 			if (at < length) {
 				int sign = text.charAt(at) == '-' ? -1 : 1;
 				int hours = number(text, at + 1, at + 3);
@@ -111,6 +116,16 @@ final class Moment {
 		return value;
 	}
 
+	// The milliseconds of a Date and a Timestamp that are infinity, and minus infinity.
+	private static final long LAST = 9223372036825200000L;
+
+	private static final long FIRST = -9223372036832400000L;
+
+	/** The milliseconds of a moment that is infinity, 0 for any other. */
+	long endless() {
+		return this.date == LocalDate.MAX ? LAST : this.date == LocalDate.MIN ? FIRST : 0;
+	}
+
 	/** The date and time on the wall, midnight for a date alone. */
 	LocalDateTime local() {
 		if (this.date == null) {
@@ -130,6 +145,9 @@ final class Moment {
 	OffsetDateTime instant() {
 		if (this.date == null) {
 			throw new DateTimeException("a time alone has no date");
+		}
+		if (endless() != 0) {
+			return endless() > 0 ? OffsetDateTime.MAX : OffsetDateTime.MIN;
 		}
 		LocalDateTime local = this.date.atTime(this.time != null ? this.time : LocalTime.MIDNIGHT);
 		return this.offset != null ? local.atOffset(this.offset)
@@ -189,8 +207,15 @@ final class Moment {
 		return two(two(text, date.getMonthValue()).append('-'), date.getDayOfMonth());
 	}
 
+	// The end of a text with a date; the last and the first date are infinity whole.
 	private static StringBuilder era(StringBuilder text, LocalDate date) {
-		return date.getYear() > 0 ? text : text.append(" BC");
+		String endless = date.equals(LocalDate.MAX) ? text(LAST) : date.equals(LocalDate.MIN) ? text(FIRST) : null;
+		return endless != null ? new StringBuilder(endless) : date.getYear() > 0 ? text : text.append(" BC");
+	}
+
+	/** Infinity as the server reads it, null for the milliseconds of any other moment. */
+	static @Nullable String text(long millis) {
+		return millis == LAST ? "infinity" : millis == FIRST ? "-infinity" : null;
 	}
 
 	private static StringBuilder time(StringBuilder text, LocalTime time) {

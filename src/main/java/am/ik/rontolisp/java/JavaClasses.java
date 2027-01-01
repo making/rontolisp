@@ -1769,7 +1769,7 @@ final class JavaClasses {
 			throw error(unit.source(), written.pos(),
 					"incompatible types: " + type.simpleName() + " cannot be converted to Annotation");
 		}
-		accessible(type, unit, written.pos());
+		accessible(type, name, unit, written.pos());
 	}
 
 	/**
@@ -1958,7 +1958,7 @@ final class JavaClasses {
 			throw error(unit.source(), at, dependency != null ? dependency
 					: "cannot find symbol: class " + typeName.substring(typeName.lastIndexOf('.') + 1));
 		}
-		accessible(type, unit, at);
+		accessible(type, typeName, unit, at);
 		if (imported.onDemand()) {
 			unit.staticOnDemand().add(type);
 			return;
@@ -2035,9 +2035,12 @@ final class JavaClasses {
 
 	/**
 	 * Refuses a class of the program that is not {@code public} where it is named from
-	 * another package, as a compiler does.
+	 * another package, as a compiler does; a class around a member type only where the
+	 * name goes through it: {@code Widget.Options} is reached where {@code Widget}
+	 * inherits the public {@code Options} of a class that is not.
+	 * @param name the name as written
 	 */
-	void accessible(JavaClass type, Unit from, int pos) {
+	void accessible(JavaClass type, String name, Unit from, int pos) {
 		if (this.proxies.wrote(from.source().file()) || this.mocks.wrote(from.source().file())) {
 			// a proxy class names its interfaces' types as a JVM links them, by no access
 			return;
@@ -2046,10 +2049,17 @@ final class JavaClasses {
 			// a class file names a class as a JVM links it: by the class's own access
 			return;
 		}
+		int dot = name.indexOf('.');
+		Import imported = from.imports().get(dot < 0 ? name : name.substring(0, dot));
+		List<String> through = List
+			.of((imported == null ? name : imported.name() + (dot < 0 ? "" : name.substring(dot))).split("\\."));
 		for (JavaClass around = type; around != null && !around.isLocal; around = around.outer) {
 			if (around.intrinsic || around.source == null || around.source.library()
 					|| java.util.Objects.equals(packageOf(around), from.packageName())) {
 				return;
+			}
+			if (around != type && !through.contains(around.simpleName())) {
+				continue;
 			}
 			ClassDeclaration declaration = around.declaration;
 			java.util.Set<String> modifiers = declaration == null ? Set.of("public") : declaration.modifiers();
@@ -3478,7 +3488,7 @@ final class JavaClasses {
 	private JavaClass required(String name, int pos, @Nullable JavaClass context, Unit unit) {
 		JavaClass found = find(name, context, unit, pos);
 		if (found != null) {
-			accessible(found, unit, pos);
+			accessible(found, name, unit, pos);
 			used(found);
 			return found;
 		}

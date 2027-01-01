@@ -77,12 +77,12 @@ abstract class UnsupportedResultSet implements ResultSet {
 	}
 
 	@Override
-	public Array getArray(String a) throws SQLException {
+	public @Nullable Array getArray(String a) throws SQLException {
 		throw Failures.unsupported("ResultSet.getArray");
 	}
 
 	@Override
-	public Array getArray(int a) throws SQLException {
+	public @Nullable Array getArray(int a) throws SQLException {
 		throw Failures.unsupported("ResultSet.getArray");
 	}
 

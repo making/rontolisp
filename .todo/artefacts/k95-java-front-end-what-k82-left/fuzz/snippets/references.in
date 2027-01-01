@@ -1,0 +1,66 @@
+    record Pair<A, B>(A a, B b) { static <A, B> Pair<A, B> of(A a, B b) { return new Pair<>(a, b); } <C> Pair<A, C> second(Function<? super B, ? extends C> f) { return new Pair<>(a, f.apply(b)); } A left() { return a; } static <T> T pick(Pair<? extends T, ? extends T> p) { return p.a() == null ? p.b() : p.a(); } }
+    static class Box<T> { final T v; Box(T v) { this.v = v; } T get() { return v; } <R> Box<R> map(Function<? super T, ? extends R> f) { return new Box<>(f.apply(v)); } boolean same(Box<?> o) { return Objects.equals(v, o.v); } static <T> Box<T> of(T t) { return new Box<>(t); } @Override public String toString() { return "B" + v; } static int cmp(Box<? extends Comparable<?>> a, Box<? extends Comparable<?>> b) { return a.toString().compareTo(b.toString()); } }
+    static String fmt(Object... os) { return Arrays.toString(os); } static int sum(int... is) { return IntStream.of(is).sum(); } static <T extends Comparable<T>> T top(T a, T b) { return a.compareTo(b) >= 0 ? a : b; }
+    static class Base { String hi(String s) { return "b" + s; } String nm() { return "base"; } } static class Kid extends Base { String hi(String s) { Function<String, String> f = super::hi; return "k" + f.andThen(this::wrap).apply(s); } String wrap(String s) { return "<" + s + ">"; } String nm() { Supplier<String> s = super::nm; return s.get() + "kid"; } }
+====
+=> Stream.of(Pair.of(1, "a"), Pair.of(2, "b")).map(Pair::b).toList() + "" + Stream.of(Pair.of(1, "a")).map(Pair::left).mapToInt(Integer::intValue).sum()
+--
+=> Stream.of(3, 1, 2).map(Box::new).sorted(Comparator.comparing(Box::get)).map(Box::toString).collect(Collectors.joining(","))
+--
+=> Stream.of(3, 1, 2).map(Box::new).map(b -> b.map(x -> x * 2)).map(Box::get).reduce(Integer::max).get()
+--
+=> Stream.of("b", "a").map(Box::of).sorted(Box::cmp).toList()
+--
+=> Stream.of(1, 2).collect(Collectors.toMap(Function.identity(), Box::new)).values().stream().map(Box::get).mapToInt(Integer::intValue).sum()
+--
+    static <T, R> List<R> all@@(Collection<? extends T> c, Function<? super T, ? extends R> f) { return c.stream().<R>map(f::apply).toList(); }
+=> all@@(List.of(1, 2), Box::new) + "" + all@@(List.of("a", "bb"), String::length) + all@@(List.of(1), String::valueOf) + all@@(List.of(1, 2), Integer::toBinaryString) + all@@(List.of("x"), Pair.of(1, 2)::equals)
+--
+=> new Kid().hi("x") + new Kid().nm()
+--
+    static Object go@@() { Function<Object[], String> f = Hr1::fmt; Function<Object, String> g = Hr1::fmt; BiFunction<Integer, Integer, String> h = Hr1::fmt; Supplier<String> z = Hr1::fmt; IntBinaryOperator s = Hr1::sum; IntUnaryOperator t = Hr1::sum; return f.apply(new Object[] { 1, 2 }) + g.apply("q") + h.apply(3, 4) + z.get() + s.applyAsInt(1, 2) + t.applyAsInt(9); }
+=> go@@()
+--
+    static Object go@@() { IntFunction<int[]> a = int[]::new; Function<Integer, String[][]> b = String[][]::new; UnaryOperator<int[]> c = int[]::clone; int[] x = { 1 }; int[] y = c.apply(x); y[0] = 5; return a.apply(3).length + b.apply(2).length + x[0] + "" + Arrays.stream(new String[] { "a" }).toArray(String[]::new).length + Stream.of(1, 2).toArray(Integer[]::new)[1]; }
+=> go@@()
+--
+    static Object go@@() { BinaryOperator<Integer> m = Hr1::top; BinaryOperator<String> s = Hr1::<String>top; Comparator<String> c = String::compareToIgnoreCase; BiPredicate<String, String> p = String::equalsIgnoreCase; ToIntFunction<String> l = String::length; ToIntBiFunction<String, String> i = String::indexOf; return m.apply(1, 2) + s.apply("a", "b") + c.compare("A", "b") + p.test("a", "A") + l.applyAsInt("abc") + i.applyAsInt("abc", "c"); }
+=> go@@()
+--
+    static Object go@@() { Map<String, List<Integer>> m = new TreeMap<>(); BiConsumer<String, Integer> add = (k, v) -> m.computeIfAbsent(k, x -> new ArrayList<>()).add(v); add.accept("a", 1); add.andThen((k, v) -> m.get(k).add(v * 10)).accept("a", 2); Consumer<Integer> c = m.get("a")::add; c.accept(7); List.of(8, 9).forEach(m.get("a")::add); return m; }
+=> go@@()
+--
+    static Object go@@() { Supplier<List<String>> s = ArrayList::new; Function<Collection<String>, List<String>> c = ArrayList::new; Function<Integer, List<String>> n = ArrayList::new; var l = s.get(); l.add("a"); var k = c.apply(l); k.add("b"); return l + "" + k + n.apply(5); }
+=> go@@()
+--
+    static <T> Predicate<T> not@@(Predicate<? super T> p) { return p.negate()::test; }
+=> Stream.of("", "a").filter(not@@(String::isEmpty)).toList() + "" + Stream.of("", "b").filter(Predicate.not(String::isEmpty)).count() + Stream.of(1, null).filter(Objects::nonNull).toList()
+--
+    static <K, V> Comparator<Map.Entry<K, V>> by@@(Comparator<? super V> c) { return Comparator.comparing(Map.Entry::getValue, c); }
+=> Map.of("a", 2, "b", 1).entrySet().stream().sorted(by@@(Comparator.naturalOrder())).map(Map.Entry::getKey).toList() + "" + Map.of("a", 2, "b", 1).entrySet().stream().sorted(by@@(Comparator.<Integer>reverseOrder())).map(Map.Entry::getKey).toList()
+--
+=> Map.of("a", 2, "b", 1).entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).map(Map.Entry::getKey).reduce("", String::concat) + Map.of("a", 2, "b", 1).entrySet().stream().min(Comparator.comparing(Map.Entry::getValue)).map(Map.Entry::getKey).get()
+--
+    static class Cnt@@ { int n; void inc() { n++; } void add(int k) { n += k; } int get() { return n; } Cnt@@ self() { return this; } static Cnt@@ make() { return new Cnt@@(); } }
+    static Object go@@() { var c = new Cnt@@(); Runnable r = c::inc; r.run(); IntConsumer a = c::add; IntStream.range(0, 4).forEach(a); IntStream.range(0, 4).forEach(c.self()::add); Supplier<Cnt@@> m = Cnt@@::make; Consumer<Cnt@@> i = Cnt@@::inc; var d = m.get(); i.andThen(Cnt@@::inc).accept(d); ToIntFunction<Cnt@@> g = Cnt@@::get; return c.n + g.applyAsInt(d); }
+=> go@@()
+--
+    static Object go@@() { var s = new StringBuilder(); List.of(1, 2).forEach(s::append); Stream.of("a", "b").forEach(s::append); "xy".chars().forEach(s::append); "xy".chars().mapToObj(c -> (char) c).forEach(s::append); Optional.of(1.5).ifPresent(s::append); s.append(List.of('a', 'b').stream().map(Character::toUpperCase).map(String::valueOf).collect(Collectors.joining())); return s; }
+=> go@@()
+--
+    static <A, B, C> Function<A, C> o@@(Function<? super B, ? extends C> f, Function<? super A, ? extends B> g) { return g.<C>andThen(f)::apply; }
+=> o@@(Integer::toHexString, String::length).apply("x".repeat(20)) + o@@(Box::new, String::trim).apply(" t ") + o@@((String s) -> s.chars(), String::toUpperCase).apply("ab").sum()
+--
+    static <T> Optional<T> find@@(Collection<T> c, Predicate<? super T> p) { for (T t : c) if (p.test(t)) return Optional.of(t); return Optional.empty(); }
+=> find@@(List.of("a", "bb"), "bb"::equals).map(String::length) + "" + find@@(Set.of(4), Integer.valueOf(4)::equals) + find@@(List.of("a", "b"), List.of("b")::contains) + find@@(List.of("ab"), "xab"::endsWith)
+--
+=> Stream.of(Optional.of(1), Optional.<Integer>empty()).flatMap(Optional::stream).map(Integer::doubleValue).map(Math::sqrt).map(Double::intValue).toList() + "" + DoubleStream.of(1, 4).map(Math::sqrt).sum() + IntStream.of(3, 4).mapToObj(Integer::toString).collect(Collectors.toList()) + Stream.of("1", "2").mapToInt(Integer::parseInt).boxed().collect(Collectors.summingInt(Integer::intValue))
+--
+    static Object go@@() { Function<String, Integer> p = Integer::parseInt; Function<String, Integer> v = Integer::valueOf; BiFunction<String, Integer, Integer> r = Integer::parseInt; Function<Integer, Function<Integer, Integer>> adder = x -> y -> Integer.sum(x, y); Callable<String> c = "abc"::toUpperCase; try { return p.apply("7") + v.apply("8") + r.apply("11", 2) + adder.apply(1).apply(2) + c.call(); } catch (Exception e) { return e; } }
+=> go@@()
+--
+    static Object go@@() { String s = null; try { Supplier<Integer> l = s::length; return "no"; } catch (NullPointerException e) { } Function<String, Integer> f = String::length; try { f.apply(null); return "no"; } catch (NullPointerException e) { return "npe"; } }
+=> go@@()
+--
+    enum Op@@ { ADD(Integer::sum), MUL((a, b) -> a * b), MAX(Math::max), FST(Op@@::first); final IntBinaryOperator f; Op@@(IntBinaryOperator f) { this.f = f; } static int first(int a, int b) { return a; } int ap(int a, int b) { return f.applyAsInt(a, b); } }
+=> Arrays.stream(Op@@.values()).map(o -> o.name() + o.ap(3, 4)).toList() + "" + Stream.of("ADD", "MUL").map(Op@@::valueOf).map(Enum::ordinal).toList() + Arrays.stream(Op@@.values()).map(Enum::name).map(String::toLowerCase).filter(s -> s.startsWith("m")).toList()

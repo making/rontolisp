@@ -236,10 +236,11 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   `cannot find symbol` there), one of the library where used, so a program holds only the library
   classes it uses; a static import is checked where written (`cannot find symbol: static m`,
   `cannot find symbol: class C`), and an unqualified call no class around has a method of takes
-  every single-static import of the name together. `import p.Outer.Inner` is the member type under
-  the longest prefix that is a class (`JavaClasses.canonical`). Trap: a file's member classes are
-  declared before its imports are looked for, else a record component of the imported type is
-  `cannot find symbol: class Inner` where a body, lowered later, finds it. Pin:
+  every single-static import of the name together, but one another of them it can call hides
+  (JLS 8.4.8.2; `unhidden`, after the access filter: JDK probe). `import p.Outer.Inner` is the
+  member type under the longest prefix that is a class (`JavaClasses.canonical`). Trap: a file's
+  member classes are declared before its imports are looked for, else a record component of the
+  imported type is `cannot find symbol: class Inner` where a body, lowered later, finds it. Pin:
   `JavaLoweringTest#aProgramOfSeveralFilesIsReadFromItsSourceTree`.
 - **Access across packages** (`JavaLowering.checkAccess`), on the program's classes only: a
   non-`public` class from another package, a member with no modifier and a `protected` one from
@@ -247,6 +248,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   (`X is not public in p; cannot be accessed from outside package`,
   `m() has protected access in C`). Not checked: the receiver rule of a `protected` instance
   member, a `protected` constructor reached by `new` from a subclass (`deviations.md`).
+  A member type is checked on the classes the written name goes through (`JavaClasses.accessible`):
+  a `public` one of a class not `public` is reached as its `public` subclass's (`Square.Corner`).
+  **A method of package access is overridden from another package through one between them that
+  overrides it in its own** (JLS 8.4.8.1; `takesOver`), and not otherwise.
   **A method the call cannot reach is no candidate where another of its name is**
   (`accessible`, JLS 15.12.2.1; a constructor's: `reachable`), in a library's code too: a
   private `told(String)` of the class above took a call meant for a public `told(Object)`
@@ -257,7 +262,7 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   access from another package; so a simple name means the class further out or imported, as
   javac reads it. Not asked of the subset's own library, whose classes trust each other.
   Pinned with the candidates: java-spec `a-program-of-several-files-finds-its-classes-by-package`
-  (`Under`, `Below`).
+  (`Under`, `Below`; `Tiny`, `Apart`, `Corner`, `told`).
 
 ## A library from the source path (2026-11-19, k24)
 
@@ -5687,13 +5692,21 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   the same (below). Rejected: a `let` per binding nested into the condition (the else
   branch is duplicated or needs a block).
 - **What patterns cover** (`JavaPatterns.covers`): a sealed type when every type it permits
-  is, a record when its record patterns cover its components together; a switch
+  is, a record when its record patterns cover its components together, a component of type `T`
+  when a pattern `T v` does (java-spec `a-pattern-names-a-parameterized-class-..`, `count`); a switch
   expression, and a statement with a pattern or `null`, must cover. A `null` component may
   be left out (JLS 14.11.1.1), so an expression ends in `%java-no-match`, and such a statement
   too unless its cases take those values as well (`takesAll`). A guard that is constantly true
   is none. A `null` is the case naming it wherever that stands (`namesNullAfter`), and over a
   box the selector stays the box where a case is a pattern or `null`. Pinned: java-spec
   `a-pattern-binds-where-its-test-holds`.
+  - **A permitted class the type arguments leave out is no case to cover** (`JavaTypes.excludes`, JLS
+    14.11.1.1): a `Typed<Integer>` is no `Bool implements Typed<Boolean>`. Probed on a JDK (`fuzz/covers.py`,
+    `Accepts.java`): a class with no type parameter is asked whether a cast to it is one (a `T` may be an
+    `Integer`, a `T extends CharSequence` not), a generic one whether its parameters can be found (a `T` is no
+    `Integer`, `Same<A> implements Q<A, A>` no `Q<?, String>`, each within its bounds). Only for what must be
+    covered: an unchecked cast makes such a value all the same, a `MatchException` (`takesAll` counts it).
+    Pinned: `Typed` of the case named above.
   - Rejected: the last case taken with no test where the cases take every value (2026-12-31).
     Shiori -254 B, YAVI's Booking -92 at `size`, but rest-controller's Worker +157 raw / +73
     `gzip -9` and spring-boot-webmvc's +490 / +1,070: a constant nobody hands on is told by its
@@ -6096,7 +6109,9 @@ first error is all that is reported.
 - **Erased, and typed through** (`JavaTypes.memberType`): only the conversions reach the
   forms (a `T` that is `Integer` unboxes where an `int` is wanted); a method's name has its
   erasure. A pattern naming a generic class with no argument takes what the static type
-  settles (`JavaTypes.refine`).
+  settles (`JavaTypes.refine`), a wildcard of it where the class hands its own parameter on: a
+  `Collection<? extends T>` is a `List<? extends T>` (`held` in java-spec
+  `a-pattern-names-a-parameterized-class-..`).
 - **An override through a type parameter is ONE dispatch entry, no bridge** (`signatureIn`).
   Rejected: bridge functions (a function more per override and a call more; the cast a
   bridge adds, failing on a polluted heap, is stated in `deviations.md`).
@@ -6227,6 +6242,33 @@ upper, else OPEN.
   and alone it is `cannot be applied to given types` (`Inference` in the corpus, `which`). Each value given is checked against the target (`conflict`): `List<OPEN>` does
   not hide a `new ArrayList<Integer>()` beside it for a `List<String>`. An array's element
   type is not captured (`lowerBound`).
+- **What an expression a member is taken of, an array indexed or what a loop goes through left
+  open is its bound** (`standalone`, JLS 15.12.2.6): nothing else says it. Left open it fitted every
+  overload (`println(s.map(x -> cast(x)).toList().get(0))` was `reference to println is ambiguous`).
+  **Not in a library's code**, where it stays open: a lambda whose body throws where it runs (a class the
+  subset lacks) says nothing of its value, and `HttpHeaders.setAcceptLanguageAsLocales` (`List<Object>` for
+  a `List<LanguageRange>`) stopped spring-boot-webmvc, which no row of the size corpus and no smaller
+  Worker showed (pinned: java-spec `a-library-s-code-naming-what-the-subset-lacks-..`, `marks`); and a cast
+  of a value left open is not tested, where a JDK tests one in that Worker (`(StackTracePrinter) new
+  Instantiator<>(..).instantiate(name)`: a predicate, a name and the test).
+- **A parameter all that is known of is that it is under a captured `? super T` is unsettled**
+  (`Inference.isLoose`), itself or through others: `collect(toMap(key, Function.identity(), ..))` with
+  a `Function<? super T, K> key` waits for the stream's `T`; fixed there, its value was a
+  `Map<K, ? super T>`.
+- **Parameters tied to each other share one open variable**, and one exact as another is what that one
+  is found to be (`solution`, `resolved`, `lowerBound`'s `tied`): the state and the element of
+  `Gatherer.ofSequential(State::new, Integrator.ofGreedy((state, element, downstream) -> ..))`.
+- **A lambda that gives a lambda tells the call what the inner one does** (`curried(x -> y -> x + y)`, a
+  parser's `p.flatMap(x -> s -> ..)`): a body, or a `return`, that needs its target waits with the call's own
+  `Inference` (`loweredLambda`, `returning`), as an argument does. Nothing is known where a wildcard type is
+  wanted of it, so a generic call among them is tried with none first (`found`). Pinned: java-spec
+  `a-type-argument-is-found-..` (`applied`).
+- **An argument that waited is wanted as what its parameter is under**, not as an argument before it was
+  (`Inference.wanted`): the second `new Late<>(() -> 2.5)` of a `List.of` for a `List<? extends Late<? extends
+  Number>>` (`summed`).
+- **Several candidates of the arity and an argument that waits for another argument**: the one
+  candidate the call resolves with alone is meant (`alone`). Last in `settled`, so only a call refused
+  otherwise pays. Pinned: java-spec `a-gatherer-is-a-stage-..` (`inferred`).
 - **What the collectors needed**, found by probes of
   `collect(groupingBy(.., mapping(.., toList())))` (`Gathered` in the corpus): an argument
   lowered late captured as one lowered early (`deferred`); under captures of one
@@ -6245,7 +6287,9 @@ upper, else OPEN.
   The expression a lambda gives there has the same target (`found`: `() -> new
   TreeSet<>(comparing(s -> s.length()))`), and both come after an argument that waits and says
   what the bound names (`boundUnfound`: `groupingBy(f, TreeMap::new, toCollection(..))`).
-  Pinned: java-spec `a-collector-gathers-..` (`own()`: `held`, `sorted`).
+  Pinned: java-spec `a-collector-gathers-..` (`own()`: `held`, `sorted`). With nothing still to come,
+  a bound naming one parameter found is enough (`foundBound(.., true)`): `groupingBy(x -> cast(x),
+  TreeMap::new, counting())` keeps the `Long`.
 - **A creation with `<>` compares its constructors with the class's type parameters among
   each one's own** (JLS 15.9.3; `resolve`'s most specific, `inferred`):
   `new HttpEntity<>(HttpHeaders.EMPTY)` picks `HttpEntity(HttpHeaders)` over
@@ -6327,7 +6371,11 @@ four backends, whatever stores it holds.** Checked by generated programs (`fuzz/
 `expressions.py` (typed expressions with stores, statements, switches, lambdas, every value printed) and
 `arms.py` (switches and conditionals of mixed arms, alone and in each context), run by `Four.java` under a
 JDK and on the legs asked for. 300 programs of the first and 80 of the second differ nowhere. **Run them
-after a change to the lowering of an expression, a store, a switch or an overload.**
+after a change to the lowering of an expression, a store, a switch or an overload.** After one to inference or
+to the choice among overloads: `functions.py`, `streams.py`, `gather.py` (collectors and gatherers of the
+program's own), `results.py`, `inside.py` and `layers.py` (its generic types used, in their bodies, over
+packages); to access, imports, overriding or initialization: `packages.py`; to the numbers, `java.time` or
+reflection: `numbers.py`, `dates.py`, `reflect.py`.
 
 - **A store used as a value is read back** (`Place.store`, `elementRead`): the backends answer an `%aset` as
   the array holds it, so `int x = a[0] = -1` and `--a[i] < 0` met 4294967295, `flags[i] = false` a true
@@ -12205,10 +12253,14 @@ all wait is refused by name with the status 1, never gone on from.**
   read with no lock: a state is a moment's. Pinned by the corpus's `Turns` (`blocked 2`: a
   thread polls another's state while holding the monitor that one enters).
 - **Pinned by** `java-spec.yaml`'s `standalone:` thread cases (so that the corpus program
-  starts no thread and keeps the thread-free lowering),
+  starts no thread and keeps the thread-free lowering: one `Gatherers.mapConcurrent` in it,
+  2027-01-01, made its wasm 5.5 MB instead of 2.6 and two of its cases answer differently),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns` (the two wasm
   legs), `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the host's forms,
   then the resumable ones) and `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
+- **Two wrong answers left in a resumable body** (wasm, 2027-01-01, r40): a `return` leaving a
+  `try` through a `close()` that throws closes its resources twice; `i + (i = late(6))`, `late`
+  suspending, reads the first `i` after the second is stored, and so does a field a call is made on.
 - **A member's function called reflectively runs where it awaits** (2026-12-16, o32): the
   `funcall` of `AccessibleObject.use0`, `write0`, `Constructor.make0`, `make1` reaches the
   member functions the lowering wrote (`%v`, `%a`; `%a` or none for a maker; `%bv`, `%ba`

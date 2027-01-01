@@ -1,0 +1,56 @@
+//// Sw1
+import java.util.*;
+import java.util.function.*;
+public class Sw1 {
+    sealed interface Result<T, X> permits Ok, Err { }
+    record Ok<T, X>(T value) implements Result<T, X> { }
+    record Err<T, X>(X error) implements Result<T, X> { }
+    record Pair<A, B>(A a, B b) { }
+    //<<0
+    static <T, X> String t0(Result<T, X> r) { return switch (r) { case Ok<T, X>(T v) -> "ok" + v; case Err<T, X>(X e) -> "err" + e; }; }
+    //>>0
+    //<<1
+    static <T, X> String t1(Result<T, X> r) { switch (r) { case Ok<T, X>(T v) -> { return "ok" + v; } case Err<T, X> e -> { return "err" + e.error(); } } }
+    //>>1
+    //<<2
+    static <T extends Number, X> int t2(Result<T, X> r) { return switch (r) { case Ok<T, X>(T v) -> v.intValue(); case Err<T, X>(X e) -> e.hashCode(); }; }
+    //>>2
+    //<<3
+    static <T, X> String t3(Result<T, X> r) { return switch (r) { case Ok<T, X>(Object v) -> "ok" + v; case Err<T, X>(var e) -> "err" + e; }; }
+    //>>3
+    //<<4
+    static String t4(Result<String, Integer> r) { return switch (r) { case Ok<String, Integer>(String v) -> "ok" + v.length(); case Err<String, Integer>(Integer e) -> "err" + e; }; }
+    //>>4
+    //<<5
+    static String t5(Result<String, Integer> r) { return switch (r) { case Ok(String v) -> "ok" + v.length(); case Err(Integer e) -> "err" + e; }; }
+    //>>5
+    //<<6
+    static <T> String t6(Pair<T, List<T>> r) { return switch (r) { case Pair<T, List<T>>(T a, List<T> b) -> "" + a + b.size(); }; }
+    //>>6
+    //<<7
+    static <T> String t7(Pair<Result<T, String>, Result<T, String>> r) { return switch (r) { case Pair<Result<T, String>, Result<T, String>>(Ok<T, String>(T a), Ok<T, String>(T b)) -> "both" + a + b; case Pair<Result<T, String>, Result<T, String>>(Err<T, String>(String a), var b) -> a + b; case Pair<Result<T, String>, Result<T, String>>(var a, Err<T, String>(String b)) -> a + b; }; }
+    //>>7
+    //<<8
+    static <T, X> T t8(Result<T, X> r, Function<X, T> f) { return switch (r) { case Ok<T, X>(T v) -> v; case Err<T, X>(X e) -> f.apply(e); }; }
+    //>>8
+    //<<9
+    static <T, X> Object t9(Result<T, X> r) { if (r instanceof Ok<T, X>(T v)) return v; if (r instanceof Err<T, X>(X e) && e != null) return e; return "none"; }
+    //>>9
+    //<<10
+    static <T, X> String t10(List<Result<T, X>> l) { String s = ""; for (Result<T, X> x : l) { switch (x) { case Ok<T, X>(T v) -> s += v; case Err<T, X> e -> { return "err" + e; } } } return s; }
+    //>>10
+    public static void main(String[] args) {
+        Result<Integer, String> a = new Ok<>(3), b = new Err<>("bad");
+        System.out.println(t0(a) + t0(b)); //==0
+        System.out.println(t1(a) + t1(b)); //==1
+        System.out.println(t2(a) + t2(b)); //==2
+        System.out.println(t3(a) + t3(b)); //==3
+        System.out.println(t4(new Ok<>("abc")) + t4(new Err<>(4))); //==4
+        System.out.println(t5(new Ok<>("abc")) + t5(new Err<>(4))); //==5
+        System.out.println(t6(new Pair<>(1, List.of(2, 3)))); //==6
+        System.out.println(t7(new Pair<>(new Ok<>(1), new Ok<>(2))) + t7(new Pair<>(new Err<>("x"), new Ok<>(2))) + t7(new Pair<>(new Ok<>(1), new Err<>("y")))); //==7
+        System.out.println(t8(a, String::length) + t8(b, String::length)); //==8
+        System.out.println(t9(a) + "" + t9(b)); //==9
+        System.out.println(t10(List.of(a, a)) + t10(List.of(a, b))); //==10
+    }
+}

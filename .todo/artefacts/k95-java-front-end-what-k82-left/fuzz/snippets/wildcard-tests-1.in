@@ -1,0 +1,38 @@
+    sealed interface Ei<L, R> { } record Le<L, R>(L v) implements Ei<L, R> { } record Ri<L, R>(R v) implements Ei<L, R> { }
+    static class Base<T> { T t; Base(T t) { this.t = t; } } static class Sub<T> extends Base<T> { Sub(T t) { super(t); } } static class Two<T, U> extends Base<T> { U u; Two(T t, U u) { super(t); this.u = u; } }
+====
+    static <L, R> Object f@@(Ei<? extends L, ? extends R> e) { return e instanceof Le<? extends L, ? extends R>(var l) ? l : e instanceof Ri<? extends L, ? extends R>(var r) ? r : null; }
+=> f@@(new Le<>(1)) + "" + f@@(new Ri<>("x"))
+--
+    static <L, R> Object f@@(Ei<? extends L, ? extends R> e) { return e instanceof Le<? extends L, ? extends R> l ? l.v() : e; }
+=> f@@(new Le<>(1)) + "" + f@@(new Ri<>("x"))
+--
+    static <L, R> Object f@@(Ei<? extends L, ? extends R> e) { return switch (e) { case Le<? extends L, ? extends R>(L l) -> l; case Ri<? extends L, ? extends R>(R r) -> r; }; }
+=> f@@(new Le<>(1)) + "" + f@@(new Ri<>("x"))
+--
+    static <L, R> Object f@@(Ei<? extends L, ? extends R> e) { return switch (e) { case Le<? extends L, ? extends R> l -> l.v(); case Ri<? extends L, ? extends R> r -> r.v(); }; }
+=> f@@(new Le<>(1)) + "" + f@@(new Ri<>("x"))
+--
+    static Object f@@(Base<? extends Number> b) { if (b instanceof Sub<? extends Number> s) return "sub" + s.t.intValue(); return b.t.intValue(); }
+=> f@@(new Sub<>(1.5)) + "" + f@@(new Base<>(2))
+--
+    static Object f@@(Base<? super Integer> b) { if (b instanceof Sub<? super Integer> s) { s.t = 5; return "sub" + s.t; } return b.t; }
+=> f@@(new Sub<Number>(1.5)) + "" + f@@(new Base<Object>("o"))
+--
+    static Object f@@(Base<?> b) { return b instanceof Sub<?> s ? "s" + s.t : b instanceof Two<?, ?> t ? "t" + t.u : "b"; }
+=> f@@(new Sub<>(1)) + f@@(new Two<>(1, 2)) + f@@(new Base<>(3))
+--
+    static Object f@@(Base<? extends List<? extends Number>> b) { Sub<? extends List<? extends Number>> s = (Sub<? extends List<? extends Number>>) b; return s.t.get(0).intValue(); }
+=> f@@(new Sub<>(List.of(1.5)))
+--
+    static Object f@@(Collection<? extends CharSequence> c) { if (c instanceof List<? extends CharSequence> l) return l.get(0).length(); return c instanceof Set<? extends CharSequence> s && !s.isEmpty(); }
+=> f@@(List.of("abc")) + "" + f@@(Set.of("a")) + f@@(new ArrayDeque<String>())
+--
+    static Object f@@(Map<String, ? extends Number> m) { return m instanceof TreeMap<String, ? extends Number> t ? t.firstEntry().getValue().intValue() : m instanceof SortedMap<String, ?> s ? s.size() : -1; }
+=> f@@(new TreeMap<>(Map.of("a", 1.5))) + "" + f@@(Map.of())
+--
+    static <T> Object f@@(Iterable<? extends T> i) { if (i instanceof Collection<? extends T> c) return c.size(); int n = 0; for (T t : i) n += 10; return n; }
+=> f@@(List.of(1)) + "" + f@@((Iterable<Integer>) () -> List.of(1, 2).iterator())
+--
+    static <T extends Comparable<? super T>> Object f@@(Collection<? extends T> c) { if (c instanceof SortedSet<? extends T> s && s.comparator() == null) return s.last(); return Collections.max(c); }
+=> f@@(new TreeSet<>(List.of(1, 3))) + "" + f@@(List.of("a", "b"))

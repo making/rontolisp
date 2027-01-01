@@ -10,3 +10,10 @@
       (list (null r) (restart-name r)))
   (retry () nil)) ; => (NIL RETRY)
 ```
+
+[`princ`](princ.md) はリスタートの `:report` を、なければその名前を書き、[`prin1`](prin1.md) は `#<RESTART NAME>` を書きます。型は `restart` ですが、`type-of` は `cons` を返します。
+
+```lisp
+(restart-case (format nil "~a, ~s" (find-restart 'retry) (find-restart 'retry))
+  (retry () :report "Try again" nil)) ; => "Try again, #<RESTART RETRY>"
+```

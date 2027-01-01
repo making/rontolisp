@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import am.ik.rontolisp.java.JavaType.ArrayType;
 import am.ik.rontolisp.java.JavaType.ClassType;
@@ -856,9 +857,11 @@ final class JavaTypes implements JavaClasses.Relations {
 
 	/**
 	 * The type a value of a static type has when it is an instance of a class: the class
-	 * with the arguments the static type settles, a wildcard for each it does not. What a
-	 * pattern naming a parameterized class with no argument binds, and what a sealed
-	 * type's permitted class is under one of its parameterizations.
+	 * with the arguments the static type settles -- a wildcard of it where the class
+	 * hands its own parameter on: a {@code Collection<? extends T>} that is a
+	 * {@code List} is a {@code List<? extends T>} --, {@code ?} for each it does not.
+	 * What a pattern naming a parameterized class with no argument binds, and what a
+	 * sealed type's permitted class is under one of its parameterizations.
 	 */
 	ClassType refine(JavaClass declaration, JavaType from) {
 		List<TypeParameter> parameters = declaration.allTypeParameters();
@@ -867,7 +870,12 @@ final class JavaTypes implements JavaClasses.Relations {
 		}
 		ClassType self = declaration.self();
 		Inference inference = new Inference(parameters);
-		JavaType source = from instanceof Variable variable ? site(variable) : from;
+		Map<TypeParameter, JavaType> wildcards = new HashMap<>();
+		// a variable's bound as it is written: each capture of it would be another type
+		JavaType source = from;
+		while (source instanceof Variable variable) {
+			source = variable.parameter().bounds.isEmpty() ? this.object : variable.parameter().bounds.get(0);
+		}
 		if (source instanceof ClassType named && !named.arguments().isEmpty()) {
 			ClassType above = asSuper(self, named.declaration());
 			if (above != null && above.arguments().size() == named.arguments().size()) {
@@ -875,15 +883,112 @@ final class JavaTypes implements JavaClasses.Relations {
 					if (!(named.arguments().get(i) instanceof Wildcard)) {
 						inference.same(above.arguments().get(i), named.arguments().get(i));
 					}
+					else if (above.arguments().get(i) instanceof Variable handed) {
+						wildcards.putIfAbsent(handed.parameter(), named.arguments().get(i));
+					}
 				}
 			}
 		}
 		List<JavaType> arguments = new ArrayList<>();
 		for (TypeParameter parameter : parameters) {
 			JavaType found = inference.resolved(parameter);
-			arguments.add(found != null ? found : new Wildcard(null, null));
+			arguments.add(found != null ? found : wildcards.getOrDefault(parameter, new Wildcard(null, null)));
 		}
 		return new ClassType(declaration, List.copyOf(arguments));
+	}
+
+	/**
+	 * Whether no value of a type is of a class under it, by the type arguments (JLS
+	 * 14.11.1.1): with {@code BoolLiteral implements Expr<Boolean>}, none of an
+	 * {@code Expr<Integer>} is a {@code BoolLiteral}.
+	 */
+	boolean excludes(ClassType type, JavaClass declaration) {
+		ClassType above = asSuper(declaration.self(), type.declaration());
+		if (above == null || above.arguments().size() != type.arguments().size()) {
+			return false;
+		}
+		Set<TypeParameter> own = new HashSet<>(declaration.allTypeParameters());
+		Map<TypeParameter, JavaType> found = new HashMap<>();
+		for (int i = 0; i < above.arguments().size(); i++) {
+			if (!hands(above.arguments().get(i), type.arguments().get(i), own, found)) {
+				return true;
+			}
+		}
+		for (Map.Entry<TypeParameter, JavaType> entry : found.entrySet()) {
+			for (JavaType bound : entry.getKey().bounds) {
+				JavaType given = entry.getValue();
+				JavaType known = substitute(bound, found);
+				if (given instanceof Wildcard ? distinct(given, new Wildcard(bound, null))
+						: !mentions(known, own) && !isSubtype(given, known)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether what a class hands its superclass can be a type argument, its own
+	 * parameters being any types, each one type: {@code Same<A>} implementing
+	 * {@code Q<A, A>} is no {@code Q<String, Integer>}.
+	 * @param found what the parameters are then
+	 */
+	private boolean hands(JavaType handed, JavaType argument, Set<TypeParameter> own,
+			Map<TypeParameter, JavaType> found) {
+		if (handed instanceof Variable variable && own.contains(variable.parameter())) {
+			JavaType before = found.putIfAbsent(variable.parameter(), argument);
+			return before == null || (before instanceof Wildcard && argument instanceof Wildcard
+					? !distinct(before, argument) : before.equals(argument));
+		}
+		if (mentions(handed, own) && !(argument instanceof Wildcard)) {
+			if (handed instanceof ArrayType array) {
+				return argument instanceof ArrayType given && hands(array.element(), given.element(), own, found);
+			}
+			return handed instanceof ClassType named && argument instanceof ClassType given
+					&& named.declaration() == given.declaration()
+					&& named.arguments().size() == given.arguments().size()
+					&& IntStream.range(0, named.arguments().size())
+						.allMatch(i -> hands(named.arguments().get(i), given.arguments().get(i), own, found));
+		}
+		if (!own.isEmpty() && argument instanceof Variable) {
+			// inferred: only a class with no parameter is asked whether a cast is one
+			return handed.equals(argument);
+		}
+		return !distinct(handed, argument) && (!(argument instanceof Wildcard || argument instanceof Variable)
+				|| isSubtype(erased(handed), erased(argument)));
+	}
+
+	/** Whether two type arguments are provably distinct (JLS 4.5.1). */
+	private boolean distinct(JavaType a, JavaType b) {
+		if (!(a instanceof Wildcard || a instanceof Variable || b instanceof Wildcard || b instanceof Variable)) {
+			if (a instanceof ClassType left && b instanceof ClassType right) {
+				return left.declaration() != right.declaration() || distinctArguments(left, right);
+			}
+			return !(a instanceof ArrayType left && b instanceof ArrayType right) ? !a.equals(b)
+					: distinct(left.element(), right.element());
+		}
+		if (isAbove(a, b) || isAbove(b, a)) {
+			return true;
+		}
+		JavaType left = a instanceof Wildcard wildcard && wildcard.upper() != null ? wildcard.upper() : a;
+		JavaType right = b instanceof Wildcard wildcard && wildcard.upper() != null ? wildcard.upper() : b;
+		boolean under = isSubtype(erased(left), erased(right));
+		if (!under && !isSubtype(erased(right), erased(left))) {
+			return true;
+		}
+		return (under ? left : right) instanceof ClassType narrow && (under ? right : left) instanceof ClassType wide
+				&& asSuper(narrow, wide.declaration()) instanceof ClassType above && distinctArguments(above, wide);
+	}
+
+	/** Whether a {@code ? super T} is no type another argument can be. */
+	private boolean isAbove(JavaType a, JavaType b) {
+		return a instanceof Wildcard wildcard && wildcard.lower() != null
+				&& !isSubtype(erased(wildcard.lower()), erased(b));
+	}
+
+	private boolean distinctArguments(ClassType left, ClassType right) {
+		return IntStream.range(0, Math.min(left.arguments().size(), right.arguments().size()))
+			.anyMatch(i -> distinct(left.arguments().get(i), right.arguments().get(i)));
 	}
 
 	// ---- inference
@@ -991,9 +1096,11 @@ final class JavaTypes implements JavaClasses.Relations {
 				for (int i = 0; i < wanted.arguments().size(); i++) {
 					JavaType given = above.arguments().get(i);
 					JavaType at = wanted.arguments().get(i);
-					boolean under = at instanceof Wildcard wildcard && wildcard.upper() != null && isOpen(given)
-							&& tied.containsKey(((Variable) given).parameter());
-					argument(at, isOpen(given) && !under ? given : substitute(given, tied));
+					JavaType known = isOpen(given) ? tied.get(((Variable) given).parameter()) : null;
+					// the variable may be what stands here itself
+					boolean other = known != null && (at instanceof Wildcard wildcard ? wildcard.upper() != null
+							: isVariable(at) && !known.equals(at));
+					argument(at, isOpen(given) && !other ? given : substitute(given, tied));
 				}
 			}
 			else if (formal instanceof ArrayType wanted && actual instanceof ArrayType given
@@ -1009,6 +1116,10 @@ final class JavaTypes implements JavaClasses.Relations {
 		private void tie(JavaType formal, JavaType given, Map<TypeParameter, JavaType> tied) {
 			if (isVariable(formal) && isOpen(given)) {
 				tied.putIfAbsent(((Variable) given).parameter(), formal);
+				if (((Variable) given).parameter().lower != null) {
+					// at least the type it found
+					same(formal, given);
+				}
 			}
 			else if (formal instanceof Wildcard wildcard && wildcard.lower() != null && isVariable(wildcard.lower())
 					&& isOpen(given)) {
@@ -1068,7 +1179,7 @@ final class JavaTypes implements JavaClasses.Relations {
 				}
 				return;
 			}
-			if (given instanceof Wildcard) {
+			if (given instanceof Wildcard || (isVariable(formal) && given.equals(formal))) {
 				return;
 			}
 			if (formal instanceof Variable variable && this.variables.contains(variable.parameter())) {
@@ -1190,6 +1301,15 @@ final class JavaTypes implements JavaClasses.Relations {
 		 * {@code null} where no such bound names only parameters found.
 		 */
 		@Nullable JavaType foundBound(TypeParameter parameter) {
+			return foundBound(parameter, false);
+		}
+
+		/**
+		 * {@link #foundBound(TypeParameter)}.
+		 * @param partly whether a bound naming one parameter found is enough, the others
+		 * left open in it: nothing is still to come to say what they are
+		 */
+		@Nullable JavaType foundBound(TypeParameter parameter, boolean partly) {
 			Map<TypeParameter, JavaType> found = null;
 			for (JavaType bound : bounds(parameter)) {
 				if (bound instanceof ClassType && mentions(bound, this.variables)) {
@@ -1198,9 +1318,33 @@ final class JavaTypes implements JavaClasses.Relations {
 					if (!mentions(known, this.variables)) {
 						return known;
 					}
+					if (partly && mentions(bound, found.keySet())) {
+						Map<TypeParameter, JavaType> open = new HashMap<>(found);
+						for (TypeParameter other : this.variables) {
+							open.computeIfAbsent(other, key -> open(key, Map.of(), null));
+						}
+						return substitute(bound, open);
+					}
 				}
 			}
 			return null;
+		}
+
+		/**
+		 * The type an argument that waited is wanted as: for a parameter of the call
+		 * itself the type it is wanted under, not what an argument before it was --
+		 * {@code List.of(new Task<>(() -> 1), new Task<>(() -> 2))} given for a
+		 * {@code List<? extends Task<? extends Number>>}.
+		 */
+		JavaType wanted(JavaType formal) {
+			if (formal instanceof Variable variable && isVariable(formal)
+					&& !this.exact.containsKey(variable.parameter()) && this.lower.containsKey(variable.parameter())) {
+				List<JavaType> upper = this.upper.getOrDefault(variable.parameter(), List.of());
+				if (upper.size() == 1 && !mentions(upper.get(0), this.variables)) {
+					return upper.get(0);
+				}
+			}
+			return substitute(formal, solution(true));
 		}
 
 		private boolean unsettled;
@@ -1211,17 +1355,51 @@ final class JavaTypes implements JavaClasses.Relations {
 			this.unsettled = true;
 		}
 
+		/** Notes what a lambda, its body about to be lowered, takes. */
+		void taken(List<JavaType> types) {
+			for (TypeParameter parameter : this.variables) {
+				this.unsettled |= types.stream().anyMatch(type -> mentions(type, Set.of(parameter)))
+						&& isLoose(parameter, new HashSet<>());
+			}
+		}
+
 		/**
-		 * Whether a type was settled on that names a parameter nothing was said of: a
-		 * lambda took it for an {@code Object}, or the value made for {@code C extends
-		 * Collection<T>} holds a {@code T} not found. What the call is given to may say.
+		 * Whether all that is known of a parameter is that it is under what a
+		 * {@code ? super T} takes, itself or through another: {@code T} and {@code U} of
+		 * {@code toMap(key, Function.identity(), ..)} given a
+		 * {@code Function<? super T, K>}.
+		 */
+		private boolean isLoose(TypeParameter parameter, Set<TypeParameter> asked) {
+			if (!asked.add(parameter)) {
+				return false;
+			}
+			JavaType exact = this.exact.get(parameter);
+			if (exact != null) {
+				return this.variables.stream()
+					.anyMatch(other -> mentions(exact, Set.of(other)) && isLoose(other, asked));
+			}
+			List<JavaType> lower = this.lower.get(parameter);
+			if (lower != null) {
+				return lower.stream()
+					.allMatch(type -> isVariable(type) && isLoose(((Variable) type).parameter(), asked));
+			}
+			List<JavaType> upper = this.upper.get(parameter);
+			return upper != null && upper.stream()
+				.allMatch(type -> type instanceof Variable capture && capture.parameter().lower != null);
+		}
+
+		/**
+		 * Whether a type was settled on that names a parameter nothing was said of, or no
+		 * more than what it is under: a lambda took it for an {@code Object}, or the
+		 * value made for {@code C extends Collection<T>} holds a {@code T} not found.
+		 * What the call is given to may say.
 		 */
 		boolean unsettled() {
 			if (this.unsettled) {
 				return true;
 			}
 			for (TypeParameter parameter : this.variables) {
-				if (isFree(parameter)) {
+				if (isFree(parameter) || isLoose(parameter, new HashSet<>())) {
 					Set<TypeParameter> only = Set.of(parameter);
 					for (TypeParameter other : this.variables) {
 						if (!isFree(other) && other.bounds.stream().anyMatch(bound -> mentions(bound, only))) {
@@ -1286,7 +1464,8 @@ final class JavaTypes implements JavaClasses.Relations {
 			asked.add(parameter);
 			JavaType exact = this.exact.get(parameter);
 			if (exact != null) {
-				return isVariable(exact) ? null : exact;
+				return !isVariable(exact) ? exact : asked.contains(((Variable) exact).parameter()) ? null
+						: resolved(((Variable) exact).parameter(), asked);
 			}
 			List<JavaType> lower = this.lower.get(parameter);
 			if (lower != null) {
@@ -1371,18 +1550,21 @@ final class JavaTypes implements JavaClasses.Relations {
 			if (open) {
 				for (TypeParameter parameter : this.variables) {
 					JavaType type = found.get(parameter);
-					if (type == null) {
-						// at least another parameter nothing was said of: that one, as K
+					if (type == null || flexible && isLoose(parameter, new HashSet<>())) {
+						// with no value given, what it is under (an accessor taking ?
+						// super X) leaves it any type to the outer call. Another
+						// parameter nothing was said of, or at least one: that one, as K
 						// is T in groupingBy(Function.identity(), counting())
 						List<JavaType> given = this.lower.getOrDefault(parameter, List.of());
-						JavaType shared = given.size() == 1 && given.get(0) instanceof Variable least
-								&& isVariable(least) ? found.get(least.parameter()) : null;
+						JavaType known = this.exact.containsKey(parameter) ? this.exact.get(parameter)
+								: given.size() == 1 ? given.get(0) : null;
+						JavaType shared = known instanceof Variable other && isVariable(other)
+								? found.get(other.parameter()) : null;
 						found.put(parameter,
 								shared != null && isOpen(shared) ? shared : open(parameter, withSite(found), null));
 					}
 					else if (flexible && !this.exact.containsKey(parameter) && !isOpen(type)) {
-						// above the values given; with none, what it is under (an
-						// accessor taking ? super X) leaves it any type to the outer call
+						// above the values given
 						found.put(parameter,
 								open(parameter, withSite(found), this.lower.containsKey(parameter) ? type : null));
 					}
