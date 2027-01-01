@@ -26,6 +26,7 @@ import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.TerminalDesignators;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -8212,7 +8213,8 @@ public final class LispPreludeLibrary {
 					used = known;
 				}
 				else {
-					used = spelled.spells(defined) || referencedBySurfaceForm(name, spelled);
+					used = spelled.spells(defined) && (!COMMON_WORDS.contains(name) || usedAsFunction(name, spelled))
+							|| referencedBySurfaceForm(name, spelled);
 					usedByProgram.put(name, used);
 				}
 				for (String pulled : referenced) {
@@ -8406,18 +8408,29 @@ public final class LispPreludeLibrary {
 				.walkedAny("accessor-" + accessor, forms -> methodedNames(forms, canonical).contains(entry), accessor);
 		}
 		// %trace-list: the trace/untrace macro expansions call the helpers, inside the
-		// expression compilers, after this pass.
+		// expression compilers, after this pass. A call alone: java.lisp has a parameter
+		// of that name, and every Java program with it.
 		if (LispNames.TRACE_LIST_INTERNAL.equals(entry) || LispNames.TRACE_ORIGINAL_INTERNAL.equals(entry)
 				|| LispNames.TRACE_WRAPPER_INTERNAL.equals(entry) || LispNames.TRACE_REMEMBER_INTERNAL.equals(entry)
 				|| LispNames.TRACE_FORGET_INTERNAL.equals(entry) || LispNames.TRACE_UNTREACE_ALL_INTERNAL.equals(entry)
 				|| LispNames.TRACE_FIND_INTERNAL.equals(entry) || LispNames.TRACE_INDENT_INTERNAL.equals(entry)
 				|| LispNames.TRACED_FUNCTIONS_VAR.equals(entry) || LispNames.TRACE_DEPTH_VAR.equals(entry)) {
-			return spelled.spellsAny(LispNames.TRACE, LispNames.UNTRACE);
+			return spelled.walkedAny("trace",
+					forms -> anyCall(forms,
+							(call, head) -> matches(head.name(), LispNames.TRACE, canonical)
+									|| matches(head.name(), LispNames.UNTRACE, canonical)),
+					LispNames.TRACE, LispNames.UNTRACE);
 		}
 		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
-		// expression compilers, after this pass.
+		// expression compilers, after this pass, for a specifier it cannot read; the
+		// wrapper of proclaim as a function value hands it one.
 		if (LispNames.PROCLAIM_CHECK_INTERNAL.equals(entry)) {
-			return spelled.spells(LispNames.PROCLAIM);
+			return spelled.walkedAny("proclaim-check",
+					forms -> anyCall(forms,
+							(call, head) -> matches(head.name(), LispNames.PROCLAIM, canonical)
+									? !(LispMacroExpander.expandProclaim(call) instanceof LispNil)
+									: namesFunction(call, head, LispNames.PROCLAIM, canonical)),
+					LispNames.PROCLAIM);
 		}
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.
@@ -9917,6 +9930,46 @@ public final class LispPreludeLibrary {
 			return 1;
 		}
 		return size == 4 && matches(head, LispNames.MAP, canonical) ? 2 : -1;
+	}
+
+	/**
+	 * The entries whose name a program likely gives a variable or a slot: one that only
+	 * does so carries no definition for it.
+	 */
+	private static final java.util.Set<String> COMMON_WORDS = java.util.Set.of(LispNames.ROOM);
+
+	/** Whether the program calls the function, or names it as a value or in data. */
+	private static boolean usedAsFunction(String name, Spellings spelled) {
+		return spelled.walkedAny("function-" + name,
+				forms -> anyCall(forms, (call, head) -> matches(head.name(), name, spelled.canonical)
+						|| namesFunction(call, head, name, spelled.canonical)),
+				name);
+	}
+
+	/** Whether a {@code function} or {@code quote} form names the function. */
+	private static boolean namesFunction(LispCons form, LispSymbol head, String name, boolean canonical) {
+		return (LispNames.isQuote(head) || LispNames.FUNCTION.equals(head.unqualifiedName()))
+				&& spells(form.cdr(), name, canonical);
+	}
+
+	private static boolean spells(LispVal datum, String name, boolean canonical) {
+		while (datum instanceof LispCons cons) {
+			if (spells(cons.car(), name, canonical)) {
+				return true;
+			}
+			datum = cons.cdr();
+		}
+		return datum instanceof LispSymbol symbol && matches(symbol.name(), name, canonical);
+	}
+
+	/** Whether a form in a code position of the program passes the test. */
+	private static boolean anyCall(List<LispVal> program, java.util.function.BiPredicate<LispCons, LispSymbol> test) {
+		for (LispVal form : program) {
+			if (CallSiteWalk.anyCall(form, test)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

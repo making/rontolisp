@@ -50219,6 +50219,10 @@ public final class LispMacroExpander {
 				listToCons(List.of(condition, fallback)), guarded));
 	}
 
+	private static boolean calls(LispVal form, String operator) {
+		return CallSiteWalk.anyCall(form, (call, head) -> operator.equals(head.name()));
+	}
+
 	private static boolean isSignalTextDefun(LispVal form) {
 		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && LispNames.DEFUN.equals(op.name())
 				&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
@@ -52658,18 +52662,28 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (proclaim specifier)} to the runtime declaration check behind
-	 * {@code nil}: {@code (progn (%proclaim-check specifier) nil)}. Any other argument
-	 * count keeps the evaluated no-op.
+	 * Expands {@code (proclaim specifier)} to {@code nil}, behind the run-time check that
+	 * the specifier is a proper list, {@code (progn (%proclaim-check specifier) nil)},
+	 * where it is not a quoted one: the passes that ask what a form can run or name read
+	 * the bare {@code nil}. Any other argument count keeps the evaluated no-op.
 	 * @param cons the proclaim expression
-	 * @return nil, behind the check
+	 * @return nil, behind the check of a computed or malformed specifier
 	 */
 	public static LispVal expandProclaim(LispCons cons) {
 		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispNil) {
+			if (isQuotedProperList(args.car())) {
+				return LispNil.INSTANCE;
+			}
 			return makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.PROCLAIM_CHECK_INTERNAL), args.car())),
 					LispNil.INSTANCE));
 		}
 		return afterOperands(cons, LispNil.INSTANCE);
+	}
+
+	private static boolean isQuotedProperList(LispVal form) {
+		return form instanceof LispCons quote && quote.car() instanceof LispSymbol op && LispNames.isQuote(op)
+				&& quote.cdr() instanceof LispCons datum && datum.cdr() instanceof LispNil
+				&& (datum.car() instanceof LispNil || datum.car() instanceof LispCons list && list.isProperList());
 	}
 
 	// The value of a call decided at expansion time, behind the call's computed operands:
@@ -66592,7 +66606,8 @@ public final class LispMacroExpander {
 			boolean escapeReader = LispNames.PRINT_ESCAPE_VAR.equals(name);
 			// time's report is written to *trace-output*, spelled by its expansion after
 			// this scan.
-			boolean timeOutput = LispNames.TRACE_OUTPUT_VAR.equals(name) && mentioned.contains(LispNames.TIME);
+			boolean timeOutput = LispNames.TRACE_OUTPUT_VAR.equals(name) && mentioned.contains(LispNames.TIME)
+					&& SymbolCensus.of(program).anyHolding(form -> calls(form, LispNames.TIME), LispNames.TIME);
 			if (mentioned.contains(name) || timeOutput
 					|| (escapeReader && mentioned.contains(LispNames.PRINT_OBJECT))) {
 				printerVars.add(name);

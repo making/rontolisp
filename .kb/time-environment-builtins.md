@@ -157,9 +157,15 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
 
 ## Introspection helpers and `time`'s stream (2027-01-01)
 - `time` writes its `; Elapsed real time: N ms` line to `*trace-output*` (ANSI time.1-.8;
-  before it wrote to standard output). A compiled program naming `time` gets the standard
+  before it wrote to standard output). A compiled program that calls `time` gets the standard
   variable `*trace-output*` declared by `injectMvSpillGlobal` (it starts holding `t`), and
   `StartupBuiltins.VARIABLES` lists it so the startup image reads the module's own.
+- **A word as common as `trace`, `time` or `room` selects nothing by being mentioned**: only a
+  call does (`CallSiteWalk.anyCall`), or for a function the name as a function value. `java.lisp`
+  has a parameter named `trace`, and by the mention every Java program carried the trace
+  runtime: java-http +3,220 bytes (+2,502 gzip), hello-servlet +7,608 (+6,369). Pinned by
+  `LispPreludeLibraryTest#bareClNamesStillSelectTheirPreludeEntry` and
+  `RedefinedDefunsTest#aLiteralWriteNamesTheDefinition`.
 - `room` prints one line (`Room: dynamic memory statistics are not available.`) on
   `*standard-output*` and answers nil; its optional argument is accepted and ignored.
 - `file-author` answers nil on every backend (a string needs a host the WASI targets have
@@ -168,10 +174,10 @@ EVERY component. Accepted cost: the host timer puts the module in async (therefo
   form), prints a placeholder line and answers nil: the compile paths hold no code at run
   time.
 - `yes-or-no-p` is `y-or-n-p`'s line reader with the prompt `" (yes or no) "`.
-- `proclaim` evaluates its declaration and checks it is a proper list (`%proclaim-check`,
-  prelude, selected by the surface name): a dotted specifier is a `simple-error` on all
-  four backends (`proclaim.error.3`-`.11`). Its `special` proclamation still reaches
-  compile-time collection; a computed one declares nothing.
+- `proclaim` of a quoted proper list is nil on the compile paths and the checked form only
+  where the specifier is computed or malformed (`expandProclaim`, `%proclaim-check`): a dotted
+  specifier is a `simple-error` on all four backends (`proclaim.error.3`-`.11`). Its `special`
+  proclamation still reaches compile-time collection; a computed one declares nothing.
 - `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
   `ImplementationNames`, which is for `%` names outside that set).
 - ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
