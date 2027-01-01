@@ -11887,15 +11887,15 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
     | hello-servlet's Worker, size | 120,458 / 65,993 | 118,381 / 64,868 |
     | hello-mvcfn-spring's Worker | 412,741 / 283,086 | 410,970 / 282,323 |
     | rest-controller's Worker | 1,129,573 / 696,939 | 1,127,649 / 695,920 |
-    | spring-boot-webmvc's Worker | 2,499,510 / 1,578,400 | 2,496,632 / 1,577,455 |
+    | spring-boot-webmvc's Worker | 2,499,510 / 1,578,400 | 2,471,705 / 1,568,714 |
     | spring-di, size | 851,248 / 503,231 | 847,282 / 501,706 |
     | spring-di, default level | 1,830,487 / 732,240 | 1,825,673 / 730,929 |
 
     Of the 442 rows of the examples at the default level and at `size` 273 are smaller, 169 the same
     size, none larger (-332,887 B raw, -138,081 gzipped, Common Lisp's among them: a Lisp module
     loses the tests and the records alone, zlib's 79,076 -> 78,063 by default).
-    spring-boot-webmvc's row is without the stream's going, which moved hello-mvcfn-spring's by
-    +9 B and rest-controller's by -26.
+    Of spring-boot-webmvc's 27,805 B some 24,900 are its literals', read from an array now
+    ([wasm-gc-strings.md](wasm-gc-strings.md), "The array is weighed against the table").
 - **The run time's errors are the library's classes at every place a program can see one**
   (probed against a JDK 25 on four backends): a JDK's lines but the two stated messages;
   java-spec `a-lisp-error-reaches-the-catch-of-the-exception-it-is`.

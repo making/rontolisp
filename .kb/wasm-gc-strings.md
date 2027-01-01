@@ -181,7 +181,8 @@ global"). Measured first on the module edited as text, as the item asked: 1.67 -
     estimate is off by 132 B (root mean square), 444 with the index alone, 316 with each literal counted once;
     it never took the array wrongly, and kept the table in five that lose 33 B at most. Ordering both modules'
     indices to weigh them decides as the one-byte index does in all 232 decisions of the corpus. Turned: 6 of
-    the examples' 181 (-1,617 B), 19 of the corpus's 232 (-12,491 B, gzip -3,551), each smaller.
+    the examples' 181 (-1,617 B), 19 of the corpus's 232 (-12,491 B, gzip -3,551), each smaller, and
+    spring-boot-webmvc's Worker (11,472 reads; the table had been kept for 650 B), 2,496,632 -> 2,471,705 B.
   - A literal whose global something else writes keeps the global, stored from the array; one that
     overlaps the literal in front of it is built as before.
   - **A literal tells its own length** (2026-12-31, `WasmLiteralArray.Shape`): a text is framed in double quotes, so of
