@@ -129,6 +129,12 @@ public abstract class TimeZone implements Serializable, Cloneable {
 
     private static native ZoneId zone0(String name);
 
+    /** The id java.time names the zone by: the region's a three-letter one stands for. */
+    String namedBy() {
+        String region = id.length() == 3 ? shortId(id) : null;
+        return region != null ? region : id;
+    }
+
     public boolean hasSameRules(TimeZone other) {
         return other != null && getRawOffset() == other.getRawOffset() && useDaylightTime() == other.useDaylightTime();
     }

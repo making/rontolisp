@@ -705,6 +705,13 @@ final class JavaClasses {
 	final Set<JavaEmitter.Formatted> formatted = java.util.EnumSet.noneOf(JavaEmitter.Formatted.class);
 
 	/**
+	 * Whether one of those formats can be given a {@code Calendar}: by the type of an
+	 * argument or, in the program's own source, by one a {@code Calendar} can be passed
+	 * as.
+	 */
+	boolean calendarFormatted;
+
+	/**
 	 * Whether the program asks an object of any class for its text elsewhere than where a
 	 * format does.
 	 */

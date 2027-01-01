@@ -38433,6 +38433,11 @@ standalone:
           }
 
           static void times() {
+              // a Calendar is read in its own zone: in daylight saving time, and before 1582
+              Calendar summer = new GregorianCalendar(TimeZone.getTimeZone("Europe/Paris"), Locale.US);
+              summer.setTimeInMillis(1719871199999L);
+              Calendar julian = new GregorianCalendar(TimeZone.getTimeZone("GMT-03:30"), Locale.US);
+              julian.setTimeInMillis(-12219292800001L);
               Object[] values = {LocalDate.of(2024, 2, 29), LocalTime.of(13, 5, 9, 123456789),
                       LocalDateTime.of(2024, 2, 29, 0, 5, 9, 7000),
                       ZonedDateTime.of(2024, 7, 1, 23, 59, 59, 999999999, ZoneId.of("Europe/Paris")),
@@ -38442,7 +38447,7 @@ standalone:
                       OffsetDateTime.of(-5, 3, 1, 1, 2, 3, 0, ZoneOffset.ofHoursMinutes(-3, -30)),
                       OffsetTime.of(1, 2, 3, 4, ZoneOffset.ofHours(-8)), Instant.ofEpochSecond(1234567890L, 5),
                       Year.of(-12), YearMonth.of(12345, 12), MonthDay.of(2, 29), DayOfWeek.MONDAY, Month.MAY,
-                      LocalDate.of(-12345, 3, 4), 1234567890123L, new Date(-1), 5, null};
+                      LocalDate.of(-12345, 3, 4), 1234567890123L, new Date(-1), summer, julian, 5, null};
               String letters = "HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc";
               for (Object value : values) {
                   StringBuilder line = new StringBuilder(value == null ? "null" : value.getClass().getSimpleName());
@@ -38462,9 +38467,9 @@ standalone:
               // one's zone names; null's are English. A Formattable is handed a Formatter of it
               ZonedDateTime london = ZonedDateTime.of(2026, 9, 3, 9, 5, 6, 0, ZoneId.of("Europe/London"));
               for (Locale l : new Locale[] {Locale.ROOT, Locale.ENGLISH, Locale.US, Locale.UK, Locale.CANADA, null}) {
-                  System.out.println(l + ": " + String.format(l, "%1$tB %1$tb %1$Th %1$tA %1$ta %1$tp %1$Tp|%1$tr|%1$Tc|%2$tp %2$tZ %3$tZ %4$tZ %5$tZ", london,
+                  System.out.println(l + ": " + String.format(l, "%1$tB %1$tb %1$Th %1$tA %1$ta %1$tp %1$Tp|%1$tr|%1$Tc|%2$tp %2$tZ %3$tZ %4$tZ %5$tZ|%6$tc", london,
                           paris, paris.toOffsetDateTime(), paris.withZoneSameInstant(ZoneId.of("America/Chicago")),
-                          paris.withZoneSameInstant(ZoneId.of("America/Caracas"))));
+                          paris.withZoneSameInstant(ZoneId.of("America/Caracas")), summer));
               }
               System.out.printf(Locale.UK, "%tb %tZ|", london, london);
               System.out.format(Locale.ROOT, "%tb %tZ|", london, london);
@@ -38651,15 +38656,17 @@ standalone:
       LocalDate !H !I !k !l !M !S !L !N !p !z !Z !s !Q March Mar Mar Thursday Thu 123 12346 46 063 03 04 4 !H !H !I 03/04/46 -12345-03-04 !H
       Long 123 123000000 1234567890 1234567890123
       Date 999 999000000 0 -1
+      GregorianCalendar 23 11 23 11 59 59 999 999000000 pm +0200 CEST 1719871199 1719871199999 July Jul Jul Monday Mon 20 2024 24 183 07 01 1 23:59 23:59:59 11:59:59 PM 07/01/24 2024-07-01 Mon Jul 01 23:59:59 CEST 2024
+      GregorianCalendar 20 08 20 8 29 59 999 999000000 pm -0330 GMT-03:30 -12219292800 -12219292800001 October Oct Oct Thursday Thu 15 1582 82 277 10 04 4 20:29 20:29:59 08:29:59 PM 10/04/82 1582-10-04 Thu Oct 04 20:29:59 GMT-03:30 1582
       Integer !H !I !k !l !M !S !L !N !p !z !Z !s !Q !B !b !h !A !a !C !Y !y !j !m !d !e !R !T !r !D !F !c
       null null null null null null null null null null null null null null null null null null null null null null null null null null null null null null null null
       JULY MON JUL 01 23:59:59 CEST 2024 PM 11:59:59 PM|2024-07-01  |      MONDAY|2024-183
-      : Sep Sep SEP Thu Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 GMT+01:00 2026|pm GMT+02:00 +02:00 GMT-05:00 GMT-04:00
-      en: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00
-      en_US: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00
-      en_GB: September Sept SEPT Thursday Thu am AM|09:05:06 AM|THU SEPT 03 09:05:06 BST 2026|pm CEST +02:00 GMT-05:00 GMT-04:00
-      en_CA: September Sep SEP Thursday Thu a.m. A.M.|09:05:06 A.M.|THU SEP 03 09:05:06 BST 2026|p.m. CEST +02:00 CDT VET
-      null: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00
+      : Sep Sep SEP Thu Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 GMT+01:00 2026|pm GMT+02:00 +02:00 GMT-05:00 GMT-04:00|Mon Jul 01 23:59:59 GMT+02:00 2024
+      en: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00|Mon Jul 01 23:59:59 CEST 2024
+      en_US: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00|Mon Jul 01 23:59:59 CEST 2024
+      en_GB: September Sept SEPT Thursday Thu am AM|09:05:06 AM|THU SEPT 03 09:05:06 BST 2026|pm CEST +02:00 GMT-05:00 GMT-04:00|Mon Jul 01 23:59:59 CEST 2024
+      en_CA: September Sep SEP Thursday Thu a.m. A.M.|09:05:06 A.M.|THU SEP 03 09:05:06 BST 2026|p.m. CEST +02:00 CDT VET|Mon Jul 01 23:59:59 CEST 2024
+      null: September Sep SEP Thursday Thu am AM|09:05:06 AM|THU SEP 03 09:05:06 BST 2026|pm CEST +02:00 CDT GMT-04:00|Mon Jul 01 23:59:59 CEST 2024
       Sept BST|Sep GMT+01:00|Sept|a.m.|Sep|(1, 2)@en_US 09:05:06 A.M.|Thu|Thu Sept 03 09:05:06 BST 2026|(1, 2)@en_GB|Sept Sep
       b {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} db1d0c20
       B {FormatFlagsConversionMismatchException=244, MissingFormatArgumentException=12, MissingFormatWidthException=28, written=12} ff282c20
@@ -53592,6 +53599,20 @@ standalone:
               System.out.println(String.format("%tF %<tT.%<tL %<tN %<tz %<tZ %<ts %<tQ|%tc %<tj %<TA|%tD %<Tr|%tY %<tB|%-12tF|", -1L, (Long) 1_798_761_599_999L, date, noMillis, -62_167_219_200_001L));
               // the fields of a Date the program changes between the texts are read in order
               System.out.println(String.format("%tF %s %1$tF %<td %s %1$tF", date, new Told(date), new Told(date)) + " " + date.getTime());
+              // a Calendar is read in its own zone, of a lenient copy: what the program set
+              // stays as it was
+              GregorianCalendar calendar = new GregorianCalendar(TimeZone.getTimeZone("America/New_York"), Locale.US);
+              for (long at : new long[] {1_783_000_000_123L, -12_219_292_800_001L}) {
+                  calendar.setTimeInMillis(at);
+                  System.out.println(String.format("%tF %<tT.%<tL %<tN %<tz %<tZ %<ts %<tQ|%tc %<tj %<TA|%-12tF|", calendar, calendar, calendar));
+              }
+              calendar.setLenient(false);
+              calendar.clear();
+              calendar.set(2026, Calendar.FEBRUARY, 31);
+              String past = String.format("%tF", calendar);
+              calendar.set(Calendar.MONTH, Calendar.MARCH);
+              Calendar none = null;
+              System.out.println(past + String.format(" %tF %tc|%<6tY", calendar, none));
               System.out.printf("%tF %tF%n", day(1), day(0));
               for (int i = 0; i < 3; i++) {
                   System.out.printf(i == 0 ? "%tF|%s%n" : i == 1 ? "%TB|%s%n" : "%s|%tD%n", day(i + 1), day(i * 4 % 8));
@@ -53687,6 +53708,9 @@ standalone:
       Wed Dec 31 04:32:03 UTC 1969 UTC|Wed Dec 31 05:32:03 GMT 1969|Wed Dec 31 05:32:03 GMT+01:00 1969
       1970-01-01 08:59:59.999 999000000 +0900 GMT+09:00 0 -1|Fri Jan 01 08:59:59 GMT+09:00 2027 001 FRIDAY|01/01/70 08:59:59 AM|null null|0001-01-03  |
       1970-01-01 told 1970-01-02 02 told 1970-01-03 172799999
+      2026-07-02 09:46:40.123 123000000 -0400 EDT 1783000000 1783000000123|Thu Jul 02 09:46:40 EDT 2026 183 THURSDAY|2026-07-02  |
+      1582-10-04 18:59:59.999 999000000 -0500 EST -12219292800 -12219292800001|Thu Oct 04 18:59:59 EST 1582 277 THURSDAY|1582-10-04  |
+      2026-03-03 2026-03-31 null|  null
       <1><0>2026-02-01 null
       <1><0>2026-02-01|null
       <2><4>FEBRUARY|2026-02-04

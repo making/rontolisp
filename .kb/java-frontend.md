@@ -7179,9 +7179,22 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   refuses of each class of `java.time` was asked by a program of ours. A composite (`R T r D F c`) is
   its letters, a width pads the whole. A `long`'s and a `Date`'s fields are read once
   (`rontolisp.internal.Dates.fields`), a `Date`'s at each text where the program's own code runs
-  between two. Words of a locale not read as English, and a `Temporal`, an `Object` or a `Calendar`,
+  between two. Words of a locale not read as English, and a `Temporal` or an `Object`,
   are the walk's. `%tZ` of `UT`, and of an offset behind `UTC` or `UT`, is `GMT` as a JDK's, walked
   too; a piece in a program that makes no region holds no formatter for it (`Conversions.regions`).
+- **A `Calendar` is read in its own zone, of a clone made lenient** (`Calendar.formatted`, the walk's
+  and the pieces'): the one given keeps its pending fields and its strictness. Its zone is named by its
+  id in the time `DST_OFFSET` says (`Calendar.zoneNamed`), not by the region's rules, which name 110 of
+  16,912 dates of the regions otherwise (`America/Vancouver` in winter); a custom id names itself, an
+  id with no name (`SimpleTimeZone`, a zone of the program's) the zone's raw offset, in daylight saving
+  time with `getDSTSavings()`. Every letter, in a width and in capitals, of dates before 1582 and before
+  year 1, a `null` and a calendar of the program's own (455 lines) is a JDK 25's; a zone 100 hours or
+  more from UTC, a JDK's `GMT+:0:00`, is `GMT+100:00`. The walk reads one only where the program makes
+  one and a format can be given it (`formatsCalendar`): an argument of its type, or in the program's own
+  source one it can be passed as. A dependency's format of an `Object` refuses it, as the Spring Boot
+  Worker, whose Jackson and logback make calendars, held the branch for nothing (14 forms, 7 KB of IR).
+  No member of `Conversions` names `Calendar` in its type: read with `Conversions`, it had
+  rest-controller's classes in another order.
 - **A walked `%t` holds that formatter in every program that writes a zone.** Asked there too,
   `Conversions.regions()` (by its class's name: a question of the library's is answered of the class
   named, or of the current one, so not in a nested class) takes `%tF` of an `Object` from 61,061 to

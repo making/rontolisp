@@ -8881,6 +8881,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * @param computed whether the control is no constant
 	 */
 	private Set<JavaEmitter.Formatted> formatted(Typed arguments, boolean computed) {
+		formatsCalendar(arguments);
 		JavaEmitter.Elements elements = this.spread.get(arguments.form()) == null ? elementsRead(arguments) : null;
 		if (elements != null) {
 			return elements.kinds();
@@ -8902,6 +8903,25 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		return kinds;
+	}
+
+	/**
+	 * Notes a format the run time walks that can be given a {@code Calendar}
+	 * ({@link JavaClasses#calendarFormatted}). A library the program uses formats values
+	 * of any class in many places and makes a {@code Calendar} in others: one no type
+	 * tells is refused there, as the walk would read it in every Spring Boot application.
+	 */
+	private void formatsCalendar(Typed arguments) {
+		List<Typed> given = this.spread.get(arguments.form());
+		boolean own = this.unit.source().program();
+		if (!this.classes.calendarFormatted && (given == null ? own
+				: given.stream()
+					.map(Typed::type)
+					.anyMatch(type -> own && holdsBoxes(type)
+							|| type instanceof ClassType named && named.declaration().isUnder(CALENDAR)))) {
+			this.classes.calendarFormatted = true;
+			this.classes.changed();
+		}
 	}
 
 	/**
@@ -8952,6 +8972,12 @@ final class JavaLowering implements JavaEmitter.Context {
 	public boolean formats(JavaEmitter.Formatted kind) {
 		return asked("formats " + kind, () -> this.classes.session || this.classes.formatted.contains(kind)
 				|| (this.classes.unseenFormat && kind != JavaEmitter.Formatted.MILLIS));
+	}
+
+	@Override
+	public boolean formatsCalendars() {
+		return asked("formatsCalendars", () -> this.classes.session || this.classes.calendarFormatted)
+				&& makesUnder(CALENDAR);
 	}
 
 	@Override
@@ -16283,6 +16309,8 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final LispSymbol CLASS_MODIFIERS = new LispSymbol("%class-modifiers");
 
 	private static final String MODULE = "java.lang.Module";
+
+	private static final String CALENDAR = "java.util.Calendar";
 
 	private static final String METHOD = "java.lang.reflect.Method";
 

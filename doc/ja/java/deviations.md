@@ -401,7 +401,8 @@ JDK と同じくそのテキストを追記しています。変換ごとに書�
 示すことがあります。JDK はフラグを JDK 自身の順序に並べ、添字をその後に置いて示します。幅は
 テキストのコードポイントを数えます。JDK は UTF-16 の単位を数えます。変換した引数はパディングを含めて
 1 つのテキストとして追記します。JDK はパディングを 1 文字ずつ追記します。`long` と `Date` の `%tZ` と `%tc` は、
-`Date.toString()` と同じ方法でゾーンを書きます。デフォルトのロケールは、プログラムが設定する
+`Date.toString()` と同じ方法でゾーンを書きます。プログラムが使うライブラリだけが `Object` として書式に渡す
+`Calendar` は `IllegalFormatConversionException` になります。デフォルトのロケールは、プログラムが設定する
 まで `Locale.US` です。ロケールなしの `String.format` に渡した `Formattable` が自分自身を書き込む `Formatter` のロケールもこれです
 （[それ以外のロケール](#a-locale-of-any-language)）。
 

@@ -410,7 +410,8 @@ its specifier as the control writes it, where a JDK writes the flags in an order
 and an index after them. A width counts the
 code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
 one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
-name the zone as `Date.toString()` does. The default locale is `Locale.US` until the program
+name the zone as `Date.toString()` does. A `Calendar` that only a library the program uses formats, as
+an `Object`, is an `IllegalFormatConversionException`. The default locale is `Locale.US` until the program
 sets another, and it is the locale of the `Formatter` a `Formattable` given to
 `String.format` without a locale writes itself into
 ([any other locale](#a-locale-of-any-language)).
