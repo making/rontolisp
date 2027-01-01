@@ -408,7 +408,7 @@ final class ClojureDataReaders {
 				LispVal quoted = ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), cell);
 				root = ClojureLowerUtil.list(ClojureLowerUtil.sym("cond"),
 						ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("fboundp"), quoted),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), cell)),
+								ClojureRoots.rootOf(ctx, cell)),
 						ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"), quoted), cell),
 						ClojureLowerUtil.list(ClojureLowering.TRUE_CONST, unbound));
 			}

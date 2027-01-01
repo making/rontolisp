@@ -565,7 +565,7 @@ final class JvmExprCompiler {
 		if (nested != null) {
 			ctx.lambdaReportNames.put(nested.lambda(), nested.name());
 			if (ctx.fenvForwarders.contains(nested.name())) {
-				lowered = NestedDefunNamespace.install(nested);
+				lowered = NestedDefunNamespace.install(nested, ctx.functions);
 			}
 		}
 		compileExpr(lowered, ctx, className);

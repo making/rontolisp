@@ -2032,121 +2032,117 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (trace name...)}: each literal function name is wrapped through
-	 * {@code %trace-one} (a {@code symbol} or {@code (setf name)}; anything else warns
-	 * and is skipped, as SBCL does), and the answer is the list of names traced by this
-	 * call. {@code (trace)} answers the list of currently traced names.
+	 * Expands {@code (trace name...)} into a {@code %trace-on} call for each name, whose
+	 * lists of the names it traced make the value, and {@code (trace)} into the list of
+	 * the names traced.
 	 * @param cons the trace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandTrace(LispCons cons) {
-		if (cons.cdr() instanceof LispNil) {
-			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
-		}
-		List<LispVal> results = new ArrayList<>();
-		LispVal arg = cons.cdr();
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name == null) {
-				results.add(listToCons(List.of(new LispSymbol(LispNames.PROGN),
-						listToCons(List.of(new LispSymbol(LispNames.WARN),
-								new LispString("~S is not a valid function name, not tracing."), quoteOf(cell.car()))),
-						LispNil.INSTANCE)));
-			}
-			else {
-				results.add(traceOneForm(name));
-			}
-			arg = cell.cdr();
-		}
-		return listToCons(
-				List.of(new LispSymbol(LispNames.REMOVE), LispNil.INSTANCE, prepend(LispNames.LIST, results)));
+		return expandTrace(cons, name -> false);
 	}
 
 	/**
-	 * Expands {@code (untrace)} (restore every traced function, answer t) and
-	 * {@code (untrace name...)} (restore each literal name when it is traced, answer t).
+	 * {@link #expandTrace(LispCons)} where the program's own macros are known: a macro
+	 * has no function to trace.
+	 * @param cons the trace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandTrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_LIST_INTERNAL)));
+		}
+		List<LispVal> traced = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				traced.add(refusedTrace(cell.car()));
+				continue;
+			}
+			LispVal read = LispNil.INSTANCE;
+			if (!PackageRegistry.isStandardOperatorName(key.name()) && !macros.test(key.name())) {
+				read = makeIf(fboundpOf(key), listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quoteOf(key))),
+						LispNil.INSTANCE);
+			}
+			traced.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_ON_INTERNAL), quoteOf(cell.car()),
+					quoteOf(key), listToCons(List.of(new LispSymbol(LispNames.LAMBDA), LispNil.INSTANCE, read)))));
+		}
+		return traced.size() == 1 ? traced.get(0) : prepend(LispNames.APPEND, traced);
+	}
+
+	/**
+	 * Expands {@code (untrace name...)} into a {@code %trace-off} call for each name, and
+	 * {@code (untrace)} into the call that ends every trace; the value is t.
 	 * @param cons the untrace expression
 	 * @return the expansion
 	 */
 	public static LispVal expandUntrace(LispCons cons) {
-		List<LispVal> body = new ArrayList<>();
-		body.add(new LispSymbol(LispNames.PROGN));
-		LispVal arg = cons.cdr();
-		if (arg instanceof LispNil) {
-			body.add(listToCons(List.of(new LispSymbol(LispNames.TRACE_UNTREACE_ALL_INTERNAL))));
-			return listToCons(body);
+		return expandUntrace(cons, name -> false);
+	}
+
+	/**
+	 * {@link #expandUntrace(LispCons)} where the program's own macros are known.
+	 * @param cons the untrace expression
+	 * @param macros whether a name is one of the program's macros
+	 * @return the expansion
+	 */
+	public static LispVal expandUntrace(LispCons cons, java.util.function.Predicate<String> macros) {
+		if (cons.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.TRACE_OFF_ALL_INTERNAL)));
 		}
-		while (arg instanceof LispCons cell) {
-			LispVal name = traceFunctionName(cell.car());
-			if (name != null) {
-				LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-				LispVal original = listToCons(
-						List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quoteOf(name)));
-				LispVal restore = makeIf(original,
-						makeProgn(List.of(listToCons(List.of(new LispSymbol(LispNames.SETF),
-								listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey)), original)),
-								listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quoteOf(name))))),
-						LispNil.INSTANCE);
-				body.add(restore);
+		List<LispVal> forms = new ArrayList<>();
+		for (LispVal rest = cons.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			LispSymbol key = tracedKey(cell.car());
+			if (key == null) {
+				forms.add(refusedTrace(cell.car()));
+				continue;
 			}
-			arg = cell.cdr();
+			LispVal defined = PackageRegistry.isStandardOperatorName(key.name()) || macros.test(key.name())
+					? LispNil.INSTANCE : fboundpOf(key);
+			forms.add(listToCons(
+					List.of(new LispSymbol(LispNames.TRACE_OFF_INTERNAL), quoteOf(cell.car()), quoteOf(key), defined)));
 		}
-		body.add(LispTrue.INSTANCE);
-		return listToCons(body);
+		forms.add(LispTrue.INSTANCE);
+		return makeProgn(forms);
 	}
 
-	/** The literal function name data of a trace argument: a symbol or (setf symbol). */
-	private static @Nullable LispVal traceFunctionName(LispVal arg) {
-		if (arg instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * Whether an argument of a {@code trace} or {@code untrace} call names no function:
+	 * it is no function name, or a special operator.
+	 * @param call the call
+	 * @return whether the expansion warns of one
+	 */
+	public static boolean tracesNoFunction(LispCons call) {
+		for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+			if (tracedKey(cell.car()) == null) {
+				return true;
+			}
 		}
-		LispSymbol place = LambdaLists.setfFunctionPlaceName(arg);
-		if (place != null) {
-			return listToCons(List.of(new LispSymbol(LispNames.SETF), place));
-		}
-		return null;
+		return false;
 	}
 
-	/** The symbol the function namespace stores {@code name} under. */
-	private static LispVal functionStorageSymbol(LispVal name) {
-		if (name instanceof LispSymbol sym) {
-			return sym;
+	/**
+	 * The symbol the function namespace has an argument of {@code trace} under: the name
+	 * itself, or the writer of a {@code (setf name)} list. Null for a special operator
+	 * and for what is no function name.
+	 */
+	private static @Nullable LispSymbol tracedKey(LispVal name) {
+		if (name instanceof LispSymbol symbol) {
+			return PackageRegistry.ansiSpecialOperatorNames().contains(symbol.name()) ? null : symbol;
 		}
 		LispSymbol place = LambdaLists.setfFunctionPlaceName(name);
-		return new LispSymbol(place == null ? "" : setfFunctionName(place.name()));
+		return place == null ? null : new LispSymbol(setfFunctionName(place.name()));
 	}
 
-	/** The {@code %trace-one} call of one literal function name. */
-	private static LispVal traceOneForm(LispVal name) {
-		LispVal quotedName = quoteOf(name);
-		LispVal quotedKey = quoteOf(functionStorageSymbol(name));
-		LispVal previousCall = listToCons(List.of(new LispSymbol(LispNames.TRACE_ORIGINAL_INTERNAL), quotedName));
-		LispSymbol previousVar = new LispSymbol("%tr_prev");
-		LispVal symbolFunctionPlace = listToCons(List.of(new LispSymbol(LispNames.SYMBOL_FUNCTION), quotedKey));
-		// A traced name is untraced first: the saved definition is the one to wrap.
-		LispVal restorePrevious = makeProgn(List.of(
-				listToCons(List.of(new LispSymbol(LispNames.WARN),
-						new LispString("~S is already TRACE'd, untracing it first."), quotedName)),
-				listToCons(List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, previousVar)),
-				listToCons(List.of(new LispSymbol(LispNames.TRACE_FORGET_INTERNAL), quotedName)), previousVar));
-		LispVal current = makeIf(listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quotedKey)),
-				listToCons(List.of(new LispSymbol(LispNames.FDEFINITION), quotedKey)), LispNil.INSTANCE);
-		LispVal original = makeIf(previousVar, restorePrevious, current);
-		LispVal wrapper = listToCons(
-				List.of(new LispSymbol(LispNames.TRACE_WRAPPER_INTERNAL), quotedName, new LispSymbol("%tr_orig")));
-		LispVal install = makeLet("%tr_w", wrapper,
-				makeProgn(List.of(
-						listToCons(
-								List.of(new LispSymbol(LispNames.SETF), symbolFunctionPlace, new LispSymbol("%tr_w"))),
-						listToCons(List.of(new LispSymbol(LispNames.TRACE_REMEMBER_INTERNAL), quotedName, quotedKey,
-								new LispSymbol("%tr_orig"))),
-						quotedName)));
-		LispVal missing = listToCons(List.of(
-				new LispSymbol(LispNames.PROGN), makeIf(previousVar, LispNil.INSTANCE, listToCons(List
-					.of(new LispSymbol(LispNames.WARN), new LispString("~S is undefined, not tracing."), quotedName))),
-				LispNil.INSTANCE));
-		return makeLet("%tr_prev", previousCall,
-				makeLet("%tr_orig", original, makeIf(new LispSymbol("%tr_orig"), install, missing)));
+	/** The call that warns of an argument {@link #tracedKey} has no symbol for. */
+	private static LispVal refusedTrace(LispVal name) {
+		return listToCons(List.of(new LispSymbol(LispNames.TRACE_REFUSE_INTERNAL), quoteOf(name),
+				name instanceof LispSymbol ? LispTrue.INSTANCE : LispNil.INSTANCE));
+	}
+
+	private static LispVal fboundpOf(LispSymbol key) {
+		return listToCons(List.of(new LispSymbol(LispNames.FBOUNDP), quoteOf(key)));
 	}
 
 	/** {@code (head items...)} built from a Java list. */

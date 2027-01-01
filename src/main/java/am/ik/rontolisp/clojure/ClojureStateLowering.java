@@ -2489,7 +2489,7 @@ final class ClojureStateLowering {
 			ctx.dynamicVars.add(key);
 		}
 		boolean redef = ctx.redefinable(key, nameDatum);
-		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || redef,
+		ClojureDispatchLowering.recordClassDispatchFn(ctx, key, dynamic || ctx.replaced(key, nameDatum),
 				items.size() == 3 ? items.get(2) : null);
 		if (ClojureLowerUtil.yieldsFun(value) && !redef) {
 			ctx.globalDirectFuns.add(key);
@@ -2514,7 +2514,9 @@ final class ClojureStateLowering {
 			// the compile-time boundp fold -- the init's assignment poisons the
 			// name -- like the loaded flag's plain-variable test.
 			LispVal store = varStore(ctx, var, value, key);
-			LispVal guarded = ClojureLowerUtil.list(ClojureLowerUtil.sym("unless"), boundTest(ctx, key, var), store);
+			List<LispVal> body = new ArrayList<>(List.of(boundTest(ctx, key, var), store));
+			body.addAll(ClojureDispatchLowering.recordRoot(ctx, key));
+			LispVal guarded = ClojureLowerUtil.cons(ClojureLowerUtil.sym("unless"), body);
 			ctx.defonceStores.put(guarded, store);
 			return guarded;
 		}
@@ -2528,6 +2530,12 @@ final class ClojureStateLowering {
 					: varStore(ctx, var, value, key);
 		}
 		LispVal store = set;
+		List<LispVal> recorded = ClojureDispatchLowering.recordRoot(ctx, key);
+		if (!recorded.isEmpty()) {
+			List<LispVal> answered = new ArrayList<>(List.of(set));
+			answered.addAll(recorded);
+			set = ClojureLowerUtil.cons(ClojureLowerUtil.sym("prog1"), answered);
+		}
 		if (echo != null) {
 			set = ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"), set, echo.get());
 		}

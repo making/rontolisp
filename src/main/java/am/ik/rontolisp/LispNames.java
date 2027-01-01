@@ -6881,20 +6881,19 @@ public final class LispNames {
 
 	/**
 	 * The {@code y-or-n-p} built-in function: prints the (optional) {@code format}
-	 * control + arguments followed by {@code " (y or n) "} and reads one line from
-	 * standard input, answering {@code t} for a line starting with {@code y}/{@code Y}
-	 * and {@code nil} for one starting with {@code n}/{@code N}, re-asking otherwise.
-	 * Prelude Lisp over {@code read-line}, so every backend behaves identically. Lite
-	 * deviation: CL's {@code y-or-n-p} reads single CHARACTERS without echo where this
-	 * reads a line, and end-of-input answers {@code nil} instead of signalling (a
-	 * non-interactive backend has no way to ask again).
+	 * control + arguments followed by {@code "(y or n) "} and reads one line, both on
+	 * {@code *query-io*}, answering {@code t} for a line starting with
+	 * {@code y}/{@code Y} and {@code nil} for one starting with {@code n}/{@code N},
+	 * re-asking otherwise. Prelude Lisp over {@code read-line}, so every backend behaves
+	 * identically. Lite deviation: CL's {@code y-or-n-p} reads single CHARACTERS without
+	 * echo where this reads a line, and end-of-input answers {@code nil} instead of
+	 * signalling (a non-interactive backend has no way to ask again).
 	 */
 	public static final String Y_OR_N_P = "Y-OR-N-P";
 
 	/**
-	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p}'s line reader,
-	 * requiring a line starting with {@code yes}/{@code YES} or {@code no}/{@code NO}.
-	 * Prelude Lisp over {@code read-line}.
+	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p} for an answer that is
+	 * the whole word {@code yes} or {@code no}. Prelude Lisp over {@code read-line}.
 	 */
 	public static final String YES_OR_NO_P = "YES-OR-NO-P";
 
@@ -6922,38 +6921,43 @@ public final class LispNames {
 	/** The {@code untrace} CL macro. */
 	public static final String UNTRACE = "UNTRACE";
 
-	/**
-	 * The {@code %trace-list} prelude entry: the trace table, the wrapper maker and the
-	 * install/restore helpers the {@code trace} and {@code untrace} expansions call.
-	 * Selected when a program spells either macro.
-	 */
+	/** {@code %trace-on}: what {@code (trace name)} does for one name. Prelude Lisp. */
+	public static final String TRACE_ON_INTERNAL = "%TRACE-ON";
+
+	/** {@code %trace-off}: what {@code (untrace name)} does for one name. */
+	public static final String TRACE_OFF_INTERNAL = "%TRACE-OFF";
+
+	/** {@code %trace-off-all}: {@code (untrace)}. */
+	public static final String TRACE_OFF_ALL_INTERNAL = "%TRACE-OFF-ALL";
+
+	/** {@code %trace-list}: {@code (trace)}, the names traced, oldest first. */
 	public static final String TRACE_LIST_INTERNAL = "%TRACE-LIST";
 
-	/** {@code %trace-original}: the saved definition of a traced name, or nil. */
-	public static final String TRACE_ORIGINAL_INTERNAL = "%TRACE-ORIGINAL";
+	/** {@code %trace-refuse}: the warning about what cannot be traced. */
+	public static final String TRACE_REFUSE_INTERNAL = "%TRACE-REFUSE";
 
-	/** {@code %trace-wrapper}: the trace-printing wrapper around a function. */
-	public static final String TRACE_WRAPPER_INTERNAL = "%TRACE-WRAPPER";
+	/** {@code %trace-end}: takes an entry and its wrapper away. */
+	public static final String TRACE_END_INTERNAL = "%TRACE-END";
 
-	/** {@code %trace-remember}: record a traced name in the trace table. */
-	public static final String TRACE_REMEMBER_INTERNAL = "%TRACE-REMEMBER";
+	/** {@code %trace-line}: the start of a line of the trace, up to what it is about. */
+	public static final String TRACE_LINE_INTERNAL = "%TRACE-LINE";
 
-	/** {@code %trace-forget}: drop a name from the trace table. */
-	public static final String TRACE_FORGET_INTERNAL = "%TRACE-FORGET";
+	/**
+	 * {@code %trace-defined}: {@code %set-symbol-function} for a definition form, which a
+	 * traced name keeps its wrapper across.
+	 */
+	public static final String TRACE_DEFINED_INTERNAL = "%TRACE-DEFINED";
 
-	/** {@code %trace-untrace-all}: restore every traced name. */
-	public static final String TRACE_UNTREACE_ALL_INTERNAL = "%TRACE-UNTRACE-ALL";
-
-	/** {@code %trace-find}: the trace table entry of a name. */
-	public static final String TRACE_FIND_INTERNAL = "%TRACE-FIND";
-
-	/** {@code %trace-indent}: the leading spaces of a trace line at a depth. */
-	public static final String TRACE_INDENT_INTERNAL = "%TRACE-INDENT";
-
-	/** {@code %traced-functions%}: the trace table (display name, key, original). */
+	/**
+	 * {@code %traced-functions%}: the trace table, a list of
+	 * {@code (key name reader wrapper . function)}, oldest first.
+	 */
 	public static final String TRACED_FUNCTIONS_VAR = "%TRACED-FUNCTIONS%";
 
-	/** {@code %trace-depth%}: the dynamic nesting depth of traced calls. */
+	/**
+	 * {@code %trace-depth%}: how many traced calls the running one is inside of, nil
+	 * while the trace itself prints.
+	 */
 	public static final String TRACE_DEPTH_VAR = "%TRACE-DEPTH%";
 
 	/**
@@ -12248,6 +12252,9 @@ public final class LispNames {
 	 * there.
 	 */
 	public static final String GF_INSTALLED_P_INTERNAL = "%GF-INSTALLED-P";
+
+	/** The generic-function protocol's reader of a generic's metaobject, or nil. */
+	public static final String GF_METAOBJECT_INTERNAL = "%GF-METAOBJECT";
 
 	/** The generic-function protocol's table of its metaobjects, by generic. */
 	public static final String GF_METAOBJECTS_VAR = "%GF-METAOBJECTS%";

@@ -92,6 +92,7 @@ import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.StreamDesignators;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.clojure.Clojure;
+import am.ik.rontolisp.clojure.ClojureRoots;
 import am.ik.rontolisp.clojure.ClojureRunTime;
 import am.ik.rontolisp.clojure.ClojureTopLevel;
 import am.ik.rontolisp.reader.Features;
@@ -341,6 +342,12 @@ public final class LispEvaluator {
 	 * ({@link #setClojureRunTime}); null where none runs.
 	 */
 	private @Nullable ClojureRunTime clojureRunTime;
+
+	/**
+	 * The vars whose setter the lowering recorded, by key, and how much it had lowered
+	 * then ({@link #askClojureRoot}).
+	 */
+	private final Map<String, Integer> clojureRootsAsked = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
 	 * How many threads an interrupt is pending for ({@link #interrupt}), read at every
@@ -10077,6 +10084,8 @@ public final class LispEvaluator {
 		for (LispVal form : ClojureLibrary.forms()) {
 			evalResolved(form);
 		}
+		ClojureRootCells.install(this, this::askClojureRoot, (cell, function) -> {
+		});
 		if (this.clojureRunTime != null) {
 			installClojureRunTime();
 		}
@@ -10103,6 +10112,23 @@ public final class LispEvaluator {
 	private void installClojureRunTime() {
 		this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
 				new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
+		this.clojureRootsAsked.clear();
+	}
+
+	/**
+	 * Has the lowering record the setter of a var whose root is about to be stored
+	 * ({@link ClojureRoots#SETTABLE_VERB}), unless nothing lowered since it last did.
+	 */
+	private void askClojureRoot(LispString key) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			return;
+		}
+		int lowered = runTime.lowered();
+		if (!Integer.valueOf(lowered).equals(this.clojureRootsAsked.get(key.value()))) {
+			lowerClojureAtRunTime(ClojureRoots.SETTABLE_VERB, List.of(key));
+			this.clojureRootsAsked.put(key.value(), lowered);
+		}
 	}
 
 	/**
@@ -10112,15 +10138,21 @@ public final class LispEvaluator {
 	 * {@code Compiler$CompilerException} with the lowering's words.
 	 */
 	private LispVal lowerClojureAtRunTime(LispVal verbValue, LispVal argsValue) {
-		ClojureRunTime runTime = this.clojureRunTime;
-		if (runTime == null || !(verbValue instanceof LispString verb)) {
-			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		if (!(verbValue instanceof LispString verb)) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + " takes a verb's name, not " + verbValue.print());
 		}
 		LispVal prepared = applyGlobal(RUN_TIME_ARGUMENTS, List.of(verbValue, argsValue));
-		List<LispVal> args = prepared instanceof LispCons cons ? cons.toList() : List.of();
+		return lowerClojureAtRunTime(verb.value(), prepared instanceof LispCons cons ? cons.toList() : List.of());
+	}
+
+	private LispVal lowerClojureAtRunTime(String verb, List<LispVal> args) {
+		ClojureRunTime runTime = this.clojureRunTime;
+		if (runTime == null) {
+			throw new LispEvalException(LOWER_AT_RUN_TIME + ": no lowering runs here");
+		}
 		List<ClojureTopLevel> lowered;
 		try {
-			lowered = runTime.lower(verb.value(), args, currentClojureNamespace(), new ClojureRunTime.Host() {
+			lowered = runTime.lower(verb, args, currentClojureNamespace(), new ClojureRunTime.Host() {
 				@Override
 				public @Nullable List<LispVal> metasOf(List<LispVal> values) {
 					return clojureMetasOf(values);
@@ -10347,6 +10379,15 @@ public final class LispEvaluator {
 			}
 			return eval(valueForm);
 		});
+	}
+
+	/**
+	 * The name a symbol of a form not yet evaluated has in the global environment.
+	 * @param symbol the symbol
+	 * @return the name
+	 */
+	String globalName(LispSymbol symbol) {
+		return ((LispSymbol) this.packageResolver.resolve(symbol)).name();
 	}
 
 	/**
@@ -13269,9 +13310,9 @@ public final class LispEvaluator {
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
 			case LispNames.TRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandTrace(call, this::isUserMacro));
 			case LispNames.UNTRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandUntrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandUntrace(call, this::isUserMacro));
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -14517,10 +14558,49 @@ public final class LispEvaluator {
 		// report may name it (ConditionTrace): a library's function never does.
 		boolean sourced = LispTrees.anyCons(blockForm, form -> form instanceof LocatedCons);
 		body.add(blockForm);
-		this.globalEnv.defineFunction(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body),
-				env, funcName, sourced, readPackageOf(env)));
+		bindDefinition(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body), env, funcName,
+				sourced, readPackageOf(env)));
 		recordDefinition(funcName, source, parts);
 		return singleValue(nameForm);
+	}
+
+	/**
+	 * Gives a name the function a definition form made: what its wrapper calls while the
+	 * name is traced, as {@code %trace-defined} does on the compile paths.
+	 * @param name the defined name
+	 * @param function its function
+	 */
+	private void bindDefinition(String name, LispVal function) {
+		LispCons traced = tracedFunction(name);
+		if (traced != null) {
+			traced.setCdr(function);
+		}
+		else {
+			this.globalEnv.defineFunction(name, function);
+		}
+	}
+
+	/** The function of a name's definition: behind the wrapper of a traced name. */
+	private @Nullable LispVal definedFunction(String name) {
+		LispCons traced = tracedFunction(name);
+		return traced != null ? traced.cdr() : this.globalEnv.lookupFunctionOrNull(name);
+	}
+
+	/**
+	 * The {@code (wrapper . function)} of a name's entry in the trace table
+	 * ({@link LispNames#TRACED_FUNCTIONS_VAR}), where the wrapper is the name's function.
+	 */
+	private @Nullable LispCons tracedFunction(String name) {
+		LispVal entries = this.globalEnv.lookupOrNull(LispNames.TRACED_FUNCTIONS_VAR);
+		for (; entries instanceof LispCons rest; entries = rest.cdr()) {
+			if (rest.car() instanceof LispCons entry && entry.car() instanceof LispSymbol key
+					&& key.name().equals(name)) {
+				return entry.cdr() instanceof LispCons named && named.cdr() instanceof LispCons read
+						&& read.cdr() instanceof LispCons cell
+						&& cell.car() == this.globalEnv.lookupFunctionOrNull(name) ? cell : null;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -14933,11 +15013,11 @@ public final class LispEvaluator {
 	 */
 	private void regenerateDispatcher(String genericName, Environment env) {
 		LispVal dispatcher = this.genericDispatchers.get(genericName);
-		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
-		if (dispatcher == null || current == dispatcher) {
+		if (dispatcher == null || definedFunction(genericName) == dispatcher) {
 			defineDispatcher(genericName, env);
 			return;
 		}
+		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
 		this.globalEnv.defineFunction(genericName, dispatcher);
 		defineDispatcher(genericName, env);
 		if (current == null) {
@@ -15181,7 +15261,7 @@ public final class LispEvaluator {
 		defineNoApplicableMethodSignal(env);
 		boolean producerWasMethoded = this.methodedProducerDispatch.containsKey(genericName);
 		String fallback = builtinDefaultMethodFor(genericName);
-		LispVal previous = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal previous = definedFunction(genericName);
 		// The dispatcher is a defun whose lambda list is the dispatch's: the generic
 		// keeps
 		// the one its definition wrote.
@@ -15198,7 +15278,7 @@ public final class LispEvaluator {
 			// The name answers its generic function METAOBJECT (the generic-function
 			// protocol bound it): the metaobject stays the name's function and calls the
 			// new dispatcher.
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			int staticSlot = metaobject.layout().slotNames().indexOf("%STATIC");
 			if (dispatcher != null && staticSlot >= 0) {
 				metaobject.setSlot(staticSlot, dispatcher);
@@ -15206,18 +15286,18 @@ public final class LispEvaluator {
 					metaobject.setSlot(metaobject.cellCount() + LispLayout.FUNCALLABLE_CELL, dispatcher);
 					this.metaobjectDispatchers.put(metaobject, dispatcher);
 				}
-				this.globalEnv.defineFunction(genericName, metaobject);
+				bindDefinition(genericName, metaobject);
 			}
 		}
 		forgetEffectiveMethods();
 		installGrayOwnableDefault(genericName);
-		LispVal installed = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal installed = definedFunction(genericName);
 		if (installed != null) {
 			this.genericDispatchers.put(genericName, installed);
 		}
 		String alias = this.methodedProducerDispatch.get(genericName);
 		if (alias != null) {
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			if (dispatcher != null) {
 				this.globalEnv.defineFunction(alias, dispatcher);
 			}
@@ -17963,13 +18043,12 @@ public final class LispEvaluator {
 	LispVal functionValue(String name, String genericKey) {
 		if (this.closRegistry.findNormalizedGeneric(genericKey) != null) {
 			LispVal dispatcher = this.genericDispatchers.get(name);
-			if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
-				// Its metaobject calls the current dispatcher, and is what find-method
-				// and
-				// remove-method take.
-				return metaobject;
-			}
 			if (dispatcher == null || dispatcher == this.globalEnv.lookupFunctionOrNull(name)) {
+				if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
+					// Its metaobject calls the current dispatcher, and is what
+					// find-method and remove-method take.
+					return metaobject;
+				}
 				return this.genericFunctionValues.computeIfAbsent(name, generic -> new LispFunction(generic, args -> {
 					LispVal current = this.genericDispatchers.get(generic);
 					return apply(current != null ? current : resolveFunction(generic), args, this.globalEnv);
@@ -19145,7 +19224,8 @@ public final class LispEvaluator {
 			// The run-time half of the experimental Clojure front end (clojure.lisp)
 			// loads the same way on the first resolution of a rontolisp::%clojure-
 			// helper, which only a lowered Clojure program names.
-			if (!this.clojureLibraryLoaded && ClojureLibrary.isClojureFunction(name)) {
+			if (!this.clojureLibraryLoaded
+					&& (ClojureLibrary.isClojureFunction(name) || ClojureRoots.isRootFunction(name))) {
 				loadClojureLibrary();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
