@@ -426,7 +426,7 @@ the same call**, decided where it is detected.
   or ratio; a double past the int range clamps and is refused as outside the string (the page),
   since the oracle's exact classes would bring the carriers and `princ-to-string` into the
   helper. Pins: clojure-spec `subs-and-substring-truncate-a-double-or-ratio-bound`,
-  `subs-and-substring-refuse-a-truncated-bound-outside-the-string`, `ClojureStringBoundE2eTest`
+  `subs-and-substring-refuse-a-truncated-bound-outside-the-string`, `ClojureLoneProgramE2eTest`
   (a program reading no class, all four backends),
   `ClojureLoweringTest#aStringBoundIsTruncatedAtRunTimeUnlessItIsALiteralInteger`.
 - **A bound that is no number is refused by the refusal family's alias, not by
@@ -3283,6 +3283,18 @@ function replacement.
   through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
   class walk (measured 2026-12-24: a list answered `:default` beside an `ISeq` method).
+- **A class in a dispatch value has two spellings**: the tag `class` answers inside the dispatch
+  function, which a row's class spelling is stored under, and the class value any other expression
+  answers. The dispatcher reads a whole class value as its tag; one in a vector, or in a computed
+  method key, meets the other spelling in `isa?`. The class-chain walk reads both sides as keys;
+  where no chain is walked, `C%H-ISA?` does so only if the two can meet
+  (`ClojureLowering.meetsClassValues`: a computed method key, or a kind's class in a row's vector
+  while the dispatch function is no `fn` of `class` calls), for 32 B of wasm. Measured 2027-01-02:
+  before, the vector of a function made outside the `defmulti` answered the default on all four
+  backends and a computed key on wasm alone (naming a class makes the host's walk run elsewhere).
+  Pins: clojure-spec `a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells`,
+  `ClojureLoneProgramE2eTest` (the corpus walks chains),
+  `ClojureLoweringTest#defmultiIsATablePlusADispatcherDefun`.
 - The six introspection verbs (`methods`, `get-method`, `remove-method`, `prefer-method`,
   `prefers`, `remove-all-methods`; answers: `doc/en/clojure/deviations.md`) take a `defmulti`
   name. A computed multimethod and the six as values read the run-time registry

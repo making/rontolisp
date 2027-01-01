@@ -277,7 +277,7 @@ final class ClojureHierarchyLowering {
 			runtime.addAll(rows);
 		}
 		else {
-			runtime.add(isaDefun(false, false));
+			runtime.add(basicIsaDefun(ctx));
 			runtime.addAll(readerDefuns(false, false, false));
 		}
 		runtime.add(hdefun("C%H-EMPTY", List.of(),
@@ -427,10 +427,21 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
-	 * {@link #isaDefun(boolean, boolean)}, with {@code designators} reading a class
-	 * value, on either side, as its key first ({@link #classKeyBinding}).
+	 * {@code c%h-isa?} where no class is walked: a class value, on either side, reads as
+	 * its kind's tag first where the program can hand the search both
+	 * ({@link ClojureLowering#meetsClassValues}).
 	 */
-	private static LispVal isaDefun(boolean classes, boolean host, boolean designators) {
+	static LispVal basicIsaDefun(ClojureLowering ctx) {
+		return isaDefun(false, false, ctx.meetsClassValues());
+	}
+
+	/**
+	 * {@link #isaDefun(boolean, boolean)}, with {@code values} reading a class value, on
+	 * either side, as its key first: the key the class rows are read by with
+	 * {@code classes} ({@link #classKeyBinding}), else its kind's tag
+	 * ({@link ClojureDispatchLowering#DISPATCH_KIND}).
+	 */
+	private static LispVal isaDefun(boolean classes, boolean host, boolean values) {
 		LispSymbol h = new LispSymbol("h");
 		LispSymbol child = new LispSymbol("child");
 		LispSymbol parent = new LispSymbol("parent");
@@ -449,10 +460,16 @@ final class ClojureHierarchyLowering {
 						hfn("C%H-MEM?", parent,
 								hfn("C%H-SET-LIST", hfn("C%H-GET-SET", hfn("GETHASH", hkey("ancestors"), h), child))),
 						ClojureLowering.TRUE_CONST, interfaceArm)));
-		if (designators) {
-			body = hlet(List.of(classKeyBinding(child), classKeyBinding(parent)), body);
+		if (values) {
+			body = hlet(classes ? List.of(classKeyBinding(child), classKeyBinding(parent))
+					: List.of(kindBinding(child), kindBinding(parent)), body);
 		}
 		return hdefun("C%H-ISA?", List.of(h, child, parent), body);
+	}
+
+	/** The {@code let} pair rebinding an argument to its kind's tag if a class value. */
+	private static LispVal kindBinding(LispSymbol argument) {
+		return ClojureLowerUtil.list(argument, hfn(ClojureDispatchLowering.DISPATCH_KIND, argument));
 	}
 
 	/**

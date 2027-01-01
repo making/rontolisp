@@ -427,6 +427,7 @@ final class ClojureValueMethodLowering {
 	private static LispVal multiFnMember(ClojureLowering ctx, String method) {
 		LispSymbol recv = ctx.localSym(RECV);
 		boolean getMethod = method.equals("getMethod");
+		ctx.anyClassValueVector |= getMethod;
 		List<LispVal> args = getMethod ? List.of(ctx.localSym(argName(0))) : List.of();
 		LispVal registered = ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), recv,
 				new LispSymbol(ClojureDispatchLowering.MULTI_REGISTRY));
