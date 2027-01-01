@@ -46,7 +46,7 @@ final class Target_AsyncRuntime {
 	}
 
 	@Substitute
-	static LispThread spawnThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting) {
+	static LispThread spawnThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting, long stackBytes) {
 		// no threads in the browser worker: the body runs synchronously to completion
 		// and an already-settled handle is returned (the async-run precedent above).
 		// No thread starts, so STARTING is told none.
@@ -58,6 +58,11 @@ final class Target_AsyncRuntime {
 			result.completeExceptionally(ex);
 		}
 		return new LispThread(Thread.currentThread(), result, name);
+	}
+
+	@Substitute
+	static LispThread spawnVirtualThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting) {
+		return spawnThread(body, name, starting, 0L);
 	}
 
 	@Substitute

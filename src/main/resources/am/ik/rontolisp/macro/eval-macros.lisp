@@ -2989,6 +2989,22 @@
 
 (defun %eval-row-%definition (args env) (cadr (car args)))
 
+(defun %eval-row-%check-type (args env)
+  `(check-type ,(car args) ,(cadr (cadr args)) ,@(cdddr args)))
+
+(defun %eval-row-%assert (args env)
+  `(assert ,(car args) ,(cdr (cadr args)) ,@(cddr args)))
+
+(defun %eval-row-%ccase (args env)
+  `(ccase ,(car args) ,@(%eval-walked-keys (cdr args))))
+
+(defun %eval-row-%ctypecase (args env)
+  `(ctypecase ,(car args) ,@(%eval-walked-keys (cdr args))))
+
+(defun %eval-walked-keys (args)
+  (mapcar (lambda (clause) (cons (car clause) (cddr clause)))
+          (%eval-walked-clauses args)))
+
 ;; (name form option...) of each 'name form option... of ARGS, an option a keyword and
 ;; its form.
 (defun %eval-walked-names (args)
@@ -3159,10 +3175,10 @@
      (multiple-value-prog1 ,(car args) (%eval-report-time %eval-start))))
 
 (defun %eval-report-time (start)
-  (princ "; Elapsed real time: ")
-  (princ (- (get-internal-real-time) start))
-  (princ " ms")
-  (terpri))
+  (princ "; Elapsed real time: " *trace-output*)
+  (princ (- (get-internal-real-time) start) *trace-output*)
+  (princ " ms" *trace-output*)
+  (terpri *trace-output*))
 
 (defun %eval-row-with-hash-table-iterator (args env)
   `(let ((%eval-entries (%eval-hash-entries ,(cadr (car args)))))

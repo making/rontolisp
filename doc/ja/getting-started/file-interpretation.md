@@ -71,6 +71,11 @@ Lisp 呼び出しはそれぞれインタプリタのフレームを保持する
 rontolisp --stack 64 deep.lisp
 ```
 
+インタープリターでプログラムが開始したスレッドにも同じ大きさのスタックが与えられます。
+Java プログラムの `Thread`、プール、`CompletableFuture`、Lisp の `make-thread`、Clojure の
+`future` や `agent` が対象です。Java の仮想スレッドには指定できず、ホストのままです
+（[Java 言語との差異](../java/deviations.md#threads)）。
+
 スタックより深いプログラムは `error: stack overflow (--stack <MiB> raises the limit)` を
 出力し、終了ステータス 1 で停止します。対処はこのオプションを使うか、再帰を反復による形に
 書き換えるかのどちらかです。REPL では同じオーバーフローが報告され、それまでの定義を保ったまま

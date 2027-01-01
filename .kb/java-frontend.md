@@ -12156,6 +12156,15 @@ all wait is refused by name with the status 1, never gone on from.**
   logs the same last line on its first request, then traps (glue answers 500, node exit 0;
   no process exit status).
 
+- **Interpreter threads** (2027-01-01): a Java program's platform threads (its `Thread`,
+  pools, `CompletableFuture`) are daemon platform threads of `--stack` (`LispEvaluator.setStackBytes`,
+  default 16 MiB); `Thread.ofVirtual`/`startVirtualThread` keep the host's virtual thread
+  (1,266 calls of an ordinary method against a JDK's 18,047). The interpreter lowering of
+  `Thread.start0` reads `Thread.virtual` (`JavaBoundary.interpreter`, `libraryField`) and picks
+  `%java-thread-start` or `%java-thread-start-virtual`; JVM/wasm lowering and java.lisp reading
+  are unchanged (`JavaLibrary` has separate `HOST`/`HOST_JVM` variants). An overflow is reported
+  as `java.lang.StackOverflowError` at the Java boundary ([interpreter-stack.md](interpreter-stack.md),
+  "Threads a program starts").
 - **Where it sits.** `Thread` is Java source over `native` members, `java.lisp`'s "threads"
   section in three variants under the same names: the host's threads (`#-rontolisp-wasm`;
   `interrupt` a flag and a notify, no host interrupt), one stack with the program's own loop

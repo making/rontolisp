@@ -69,15 +69,26 @@ public final class WasmBoxedReads {
 	 * What a made function does: the struct read and the field's sign extension, or for a
 	 * read that leaves, the struct read and whether the value was none.
 	 */
-	private record Key(int struct, int extend, boolean leaves) {
+	record Key(int struct, int extend, boolean leaves) {
+
+		/** The bits of the signed field a number past which the read traps on. */
+		int width() {
+			for (int i = 0; i < EXTENDS.length; i++) {
+				if (EXTENDS[i] == this.extend) {
+					return Byte.SIZE << i;
+				}
+			}
+			return Long.SIZE;
+		}
+
 	}
 
 	/**
-	 * One site: the defined function holding it, the byte span replaced, where its first
-	 * instruction ends, the trap's local (-1 where the site has no trap), the label a
-	 * read that leaves branches to (-1 where it traps instead).
+	 * One site: its last instruction, where that and its first one end, the trap's local
+	 * (-1 where the site has no trap), the label a read that leaves branches to (-1 where
+	 * it traps instead).
 	 */
-	private record Site(int defined, int start, int end, int headEnd, int trapLocal, int leave, Key key) {
+	record Site(int last, int end, int headEnd, int trapLocal, int leave, Key key) {
 	}
 
 	private record Scan(List<Site> sites, int[] trapReads) {
@@ -107,7 +118,7 @@ public final class WasmBoxedReads {
 		int bodyCount = entries.size();
 		Object[] scanned = new Object[bodyCount];
 		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> scanned[d] = WasmBodyRefusal
-			.attempt(new Scan(List.of(), new int[0]), () -> scan(d, WasmCodeModel.decode(entries.get(d), types))));
+			.attempt(new Scan(List.of(), new int[0]), () -> scan(WasmCodeModel.decode(entries.get(d), types))));
 		// The two blocks' types, then what a site saves: its span less the blocks, the
 		// branch, the i31 arm and the call.
 		FuncType reads = new FuncType(List.of(ValType.abstractRef(0x6D)), List.of(ValType.I64));
@@ -239,7 +250,7 @@ public final class WasmBoxedReads {
 	}
 
 	// The sites of one body, and how often each local is read in it.
-	private static Scan scan(int defined, WasmCodeModel.Body body) {
+	private static Scan scan(WasmCodeModel.Body body) {
 		List<Instr> code = body.code();
 		List<Site> sites = new ArrayList<>();
 		int locals = 0;
@@ -254,63 +265,76 @@ public final class WasmBoxedReads {
 				reads[(int) in.a]++;
 			}
 		}
-		for (int i = 0; i + 11 < code.size(); i++) {
-			Instr get = code.get(i);
-			Instr branch = code.get(i + 2);
-			if (get.op != Instruction.GET_LOCAL && get.op != Instruction.TEE_LOCAL
-					|| !gc(code.get(i + 1), Instruction.REF_TEST, I31) || branch.op != Instruction.IF
-					|| branch.blockType == null || !branch.blockType.params().isEmpty()
-					|| branch.blockType.results().size() != 1 || branch.blockType.results().get(0).code() != 0x7E
-					|| branch.elseIndex != i + 7 || !reads(code.get(i + 3), get)
-					|| !gc(code.get(i + 4), Instruction.REF_CAST, I31) || !gc(code.get(i + 5), Instruction.I31_GET_S)
-					|| code.get(i + 6).op != I64_EXTEND_I32_S || !reads(code.get(i + 8), get)) {
-				continue;
+		for (int i = 0; i < code.size(); i++) {
+			@Nullable Site site = site(code, i);
+			if (site != null) {
+				sites.add(site);
+				i = site.last();
 			}
-			Instr cast = code.get(i + 9);
-			Instr field = code.get(i + 10);
-			if (gc(cast, Instruction.REF_TEST) && cast.a >= 0) {
-				// The read that leaves: the struct tested, the branch, the struct read.
-				if (branch.match != i + 15 || field.op != Instruction.I32_EQZ
-						|| code.get(i + 11).op != Instruction.BR_IF || code.get(i + 11).a < 1
-						|| !reads(code.get(i + 12), get) || !gc(code.get(i + 13), Instruction.REF_CAST)
-						|| code.get(i + 13).a != cast.a || !gc(code.get(i + 14), Instruction.STRUCT_GET)
-						|| code.get(i + 14).a != cast.a || code.get(i + 14).b != 0) {
-					continue;
-				}
-				sites.add(new Site(defined, get.start, code.get(i + 15).end, get.end, -1, (int) code.get(i + 11).a,
-						new Key((int) cast.a, 0, true)));
-				i += 15;
-				continue;
-			}
-			if (cast.op != GC || cast.sub != Instruction.REF_CAST || cast.a < 0 || field.op != GC
-					|| field.sub != Instruction.STRUCT_GET || field.a != cast.a || field.b != 0) {
-				continue;
-			}
-			int end = branch.match;
-			int extend = 0;
-			int trapLocal = -1;
-			if (end == i + 19) {
-				Instr tee = code.get(i + 11);
-				Instr trap = code.get(i + 15);
-				if (tee.op != Instruction.TEE_LOCAL || !isExtend(code.get(i + 12).op)
-						|| code.get(i + 13).op != Instruction.GET_LOCAL || code.get(i + 13).a != tee.a
-						|| code.get(i + 14).op != I64_NE || trap.op != Instruction.IF || trap.blockType == null
-						|| !trap.blockType.params().isEmpty() || !trap.blockType.results().isEmpty()
-						|| trap.elseIndex >= 0 || trap.match != i + 17 || code.get(i + 16).op != Instruction.UNREACHABLE
-						|| code.get(i + 18).op != Instruction.GET_LOCAL || code.get(i + 18).a != tee.a) {
-					continue;
-				}
-				extend = code.get(i + 12).op;
-				trapLocal = (int) tee.a;
-			}
-			else if (end != i + 11) {
-				continue;
-			}
-			sites.add(new Site(defined, get.start, code.get(end).end, get.end, trapLocal, -1,
-					new Key((int) cast.a, extend, false)));
-			i = end;
 		}
 		return new Scan(sites, reads);
+	}
+
+	/**
+	 * The read that begins at an instruction.
+	 * @param code a body's instructions
+	 * @param i the one that has the value in a local
+	 * @return the site, or {@code null} where none begins
+	 */
+	static @Nullable Site site(List<Instr> code, int i) {
+		if (i + 11 >= code.size()) {
+			return null;
+		}
+		Instr get = code.get(i);
+		Instr branch = code.get(i + 2);
+		if (get.op != Instruction.GET_LOCAL && get.op != Instruction.TEE_LOCAL
+				|| !gc(code.get(i + 1), Instruction.REF_TEST, I31) || branch.op != Instruction.IF
+				|| branch.blockType == null || !branch.blockType.params().isEmpty()
+				|| branch.blockType.results().size() != 1 || branch.blockType.results().get(0).code() != 0x7E
+				|| branch.elseIndex != i + 7 || !reads(code.get(i + 3), get)
+				|| !gc(code.get(i + 4), Instruction.REF_CAST, I31) || !gc(code.get(i + 5), Instruction.I31_GET_S)
+				|| code.get(i + 6).op != I64_EXTEND_I32_S || !reads(code.get(i + 8), get)) {
+			return null;
+		}
+		Instr cast = code.get(i + 9);
+		Instr field = code.get(i + 10);
+		if (gc(cast, Instruction.REF_TEST) && cast.a >= 0) {
+			// The read that leaves: the struct tested, the branch, the struct read.
+			if (branch.match != i + 15 || field.op != Instruction.I32_EQZ || code.get(i + 11).op != Instruction.BR_IF
+					|| code.get(i + 11).a < 1 || !reads(code.get(i + 12), get)
+					|| !gc(code.get(i + 13), Instruction.REF_CAST) || code.get(i + 13).a != cast.a
+					|| !gc(code.get(i + 14), Instruction.STRUCT_GET) || code.get(i + 14).a != cast.a
+					|| code.get(i + 14).b != 0) {
+				return null;
+			}
+			return new Site(i + 15, code.get(i + 15).end, get.end, -1, (int) code.get(i + 11).a,
+					new Key((int) cast.a, 0, true));
+		}
+		if (cast.op != GC || cast.sub != Instruction.REF_CAST || cast.a < 0 || field.op != GC
+				|| field.sub != Instruction.STRUCT_GET || field.a != cast.a || field.b != 0) {
+			return null;
+		}
+		int end = branch.match;
+		int extend = 0;
+		int trapLocal = -1;
+		if (end == i + 19) {
+			Instr tee = code.get(i + 11);
+			Instr trap = code.get(i + 15);
+			if (tee.op != Instruction.TEE_LOCAL || !isExtend(code.get(i + 12).op)
+					|| code.get(i + 13).op != Instruction.GET_LOCAL || code.get(i + 13).a != tee.a
+					|| code.get(i + 14).op != I64_NE || trap.op != Instruction.IF || trap.blockType == null
+					|| !trap.blockType.params().isEmpty() || !trap.blockType.results().isEmpty() || trap.elseIndex >= 0
+					|| trap.match != i + 17 || code.get(i + 16).op != Instruction.UNREACHABLE
+					|| code.get(i + 18).op != Instruction.GET_LOCAL || code.get(i + 18).a != tee.a) {
+				return null;
+			}
+			extend = code.get(i + 12).op;
+			trapLocal = (int) tee.a;
+		}
+		else if (end != i + 11) {
+			return null;
+		}
+		return new Site(end, code.get(end).end, get.end, trapLocal, -1, new Key((int) cast.a, extend, false));
 	}
 
 	/**

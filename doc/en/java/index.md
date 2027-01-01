@@ -994,11 +994,15 @@ void main() throws InterruptedException {
 4000 after worker-3
 ```
 
-On the interpreter and the JVM a thread is a virtual thread of the host, and threads run
-in parallel. A `.wasm` has one stack, and its threads take turns on it: a thread runs until
-it waits, sleeps, yields or ends, and goes on from there at a later turn. A program whose
-threads share what they share under a monitor, a `volatile` field or an atomic prints the
-same on every backend; what the turns change for any other is in
+On the interpreter and the JVM, threads run in parallel. On the interpreter a thread a
+program starts -- `new Thread`, a pool's or a `CompletableFuture`'s -- is a platform thread
+given the program's stack size (`--stack`, 16 MiB by default), as in a JDK; a virtual
+thread (`Thread.ofVirtual`, `startVirtualThread`) is the host's virtual thread, which
+takes no stack size ([Deviations](deviations.md#threads)). On the JVM a thread is a virtual
+thread of the host. A `.wasm` has one stack, and its threads take turns on it: a thread
+runs until it waits, sleeps, yields or ends, and goes on from there at a later turn. A
+program whose threads share what they share under a monitor, a `volatile` field or an
+atomic prints the same on every backend; what the turns change for any other is in
 [Deviations](deviations.md#threads).
 
 **Run** on these pages, and the playground, run a program that starts threads as such a

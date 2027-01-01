@@ -155,6 +155,40 @@ The component arm must stay a FORCING defun: `await` is legal only at top level 
 `BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS` — ungated it would put `(sleep x)` into
 EVERY component. Accepted cost: the host timer puts the module in async (therefore EH) mode.
 
+## Introspection helpers and `time`'s stream (2027-01-01)
+- `time` writes its `; Elapsed real time: N ms` line to `*trace-output*` (ANSI time.1-.8;
+  before it wrote to standard output). A compiled program naming `time` gets the standard
+  variable `*trace-output*` declared by `injectMvSpillGlobal` (it starts holding `t`), and
+  `StartupBuiltins.VARIABLES` lists it so the startup image reads the module's own.
+- `room` prints one line (`Room: dynamic memory statistics are not available.`) on
+  `*standard-output*` and answers nil; its optional argument is accepted and ignored.
+- `file-author` answers nil on every backend (a string needs a host the WASI targets have
+  not); a wild pathspec signals `file-error`.
+- `disassemble` checks a function designator (function, symbol, `(setf name)` or `lambda`
+  form), prints a placeholder line and answers nil: the compile paths hold no code at run
+  time.
+- `yes-or-no-p` is `y-or-n-p`'s line reader with the prompt `" (yes or no) "`.
+- `proclaim` evaluates its declaration and checks it is a proper list (`%proclaim-check`,
+  prelude, selected by the surface name): a dotted specifier is a `simple-error` on all
+  four backends (`proclaim.error.3`-`.11`). Its `special` proclamation still reaches
+  compile-time collection; a computed one declares nothing.
+- `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
+  `ImplementationNames`, which is for `%` names outside that set).
+- `documentation` reads the docstring table `%docstrings%` (`%documentation-lookup`,
+  `%documentation-store`, `%documentation-init`, three `StartupBuiltins.SAME` built-ins with
+  `InternalCallShapes` rows): the compile paths prepend the program's own docstrings collected
+  by `compiler/DocumentationPass` (defun/defmacro/defgeneric `'function`,
+  defvar/defparameter/defconstant `'variable`, defclass/define-condition/deftype `'type`,
+  defstruct `'type` and `'structure`; a docstring needs a form after it) when the program
+  spells `documentation` or can build that name at run time; the interpreter records the same
+  entries as it evaluates the definitions. Function objects as `name` and other doc-types
+  answer nil (ANSI documentation tests unchanged; `JvmLispCompilerTest`'s
+  `aStatementPositionLiteralLeavesNoTraceInTheClass` now expects doc-f's kept docstring).
+- ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
+  remaining: `apropos-list.4`-`.7` need a keyword-package member table, `trace.14`, and the
+  out-of-scope interactives), `eval-and-compile` 307/318 (proclaim 9 rows; `macro-function.1`-`.3`
+  now list only `step`), `files` 87/87 (file-author 11 rows).
+
 ## Environment-enquiry family (CLHS 25.1.5)
 **All nine are CONSTANTS, and only `machine-type` differs between backends.**
 `LispPreludeLibrary` defuns, so `#'software-type` is first-class. `lisp-implementation-type` =

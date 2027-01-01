@@ -1,0 +1,319 @@
+== procedures
+   PROCEDURE_CAT name, PROCEDURE_SCHEM name, PROCEDURE_NAME name, ?column? text, ?column? text, ?column? text, REMARKS text, PROCEDURE_TYPE int4, SPECIFIC_NAME text
+   postgres | shop | clean | null | null | null | null | 2 | clean_16921
+   postgres | shop | fill | null | null | null | null | 2 | fill_16920
+   2 rows
+== procedure columns
+   PROCEDURE_CAT varchar, PROCEDURE_SCHEM varchar, PROCEDURE_NAME varchar, COLUMN_NAME varchar, COLUMN_TYPE int2, DATA_TYPE int2, TYPE_NAME varchar, PRECISION int4, LENGTH int4, SCALE int2, RADIX int2, NULLABLE int2, REMARKS varchar, COLUMN_DEF varchar, SQL_DATA_TYPE int4, SQL_DATETIME_SUB int4, CHAR_OCTET_LENGTH int4, ORDINAL_POSITION int4, IS_NULLABLE varchar, SPECIFIC_NAME varchar
+   postgres | shop | clean | returnValue | 5 | 1111 | void | null | null | null | null | 2 | null | null | null | null | null | 0 |  | clean_16921
+   postgres | shop | fill | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | fill_16920
+   postgres | shop | fill | done | 2 | -7 | bool | null | null | null | null | 2 | null | null | null | null | null | 2 |  | fill_16920
+   postgres | shop | items | id | 3 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | code | 3 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | price | 3 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | made | 3 | 93 | timestamptz | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | maker | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | maker_16919
+   postgres | shop | maker | x | 2 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | maker_16919
+   postgres | shop | maker | y | 1 | 12 | "shop"."mood" | null | null | null | null | 2 | null | null | null | null | null | 2 |  | maker_16919
+   postgres | shop | many | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | many_16918
+   postgres | shop | many | n | 1 | 2003 | _int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | many_16918
+   postgres | shop | nothing | returnValue | 5 | 1111 | void | null | null | null | null | 2 | null | null | null | null | null | 0 |  | nothing_16917
+   postgres | shop | nothing | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | nothing_16917
+   postgres | shop | nothing | $2 | 1 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 2 |  | nothing_16917
+   postgres | shop | pairs | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | pairs_16916
+   postgres | shop | pairs | a | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 2 |  | pairs_16916
+   postgres | shop | pairs | b | 5 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 3 |  | pairs_16916
+   postgres | shop | total | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | total_16922
+   postgres | shop | total | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | total_16922
+   postgres | shop | twice | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | twice_16913
+   postgres | shop | twice | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | twice_16913
+   postgres | shop | twice | n | 1 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 1 |  | twice_16914
+   postgres | shop | twice | doubled | 4 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 2 |  | twice_16914
+   postgres | shop | twice | halved | 4 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 3 |  | twice_16914
+   25 rows
+== procedure columns d%
+   PROCEDURE_CAT varchar, PROCEDURE_SCHEM varchar, PROCEDURE_NAME varchar, COLUMN_NAME varchar, COLUMN_TYPE int2, DATA_TYPE int2, TYPE_NAME varchar, PRECISION int4, LENGTH int4, SCALE int2, RADIX int2, NULLABLE int2, REMARKS varchar, COLUMN_DEF varchar, SQL_DATA_TYPE int4, SQL_DATETIME_SUB int4, CHAR_OCTET_LENGTH int4, ORDINAL_POSITION int4, IS_NULLABLE varchar, SPECIFIC_NAME varchar
+   postgres | shop | clean | returnValue | 5 | 1111 | void | null | null | null | null | 2 | null | null | null | null | null | 0 |  | clean_16921
+   postgres | shop | fill | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | fill_16920
+   postgres | shop | fill | done | 2 | -7 | bool | null | null | null | null | 2 | null | null | null | null | null | 2 |  | fill_16920
+   postgres | shop | items | id | 3 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | code | 3 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | price | 3 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | items | made | 3 | 93 | timestamptz | null | null | null | null | 2 | null | null | null | null | null | 0 |  | items_16915
+   postgres | shop | maker | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | maker_16919
+   postgres | shop | maker | x | 2 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | maker_16919
+   postgres | shop | maker | y | 1 | 12 | "shop"."mood" | null | null | null | null | 2 | null | null | null | null | null | 2 |  | maker_16919
+   postgres | shop | many | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | many_16918
+   postgres | shop | many | n | 1 | 2003 | _int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | many_16918
+   postgres | shop | nothing | returnValue | 5 | 1111 | void | null | null | null | null | 2 | null | null | null | null | null | 0 |  | nothing_16917
+   postgres | shop | nothing | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | nothing_16917
+   postgres | shop | nothing | $2 | 1 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 2 |  | nothing_16917
+   postgres | shop | pairs | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | pairs_16916
+   postgres | shop | pairs | a | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 2 |  | pairs_16916
+   postgres | shop | pairs | b | 5 | 12 | text | null | null | null | null | 2 | null | null | null | null | null | 3 |  | pairs_16916
+   postgres | shop | total | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | total_16922
+   postgres | shop | total | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | total_16922
+   postgres | shop | twice | returnValue | 5 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 0 |  | twice_16913
+   postgres | shop | twice | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | null | null | null | 1 |  | twice_16913
+   postgres | shop | twice | n | 1 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 1 |  | twice_16914
+   postgres | shop | twice | doubled | 4 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 2 |  | twice_16914
+   postgres | shop | twice | halved | 4 | 2 | numeric | null | null | null | null | 2 | null | null | null | null | null | 3 |  | twice_16914
+   25 rows
+== functions
+   FUNCTION_CAT name, FUNCTION_SCHEM name, FUNCTION_NAME name, REMARKS text, FUNCTION_TYPE int4, SPECIFIC_NAME text
+   postgres | shop | items | null | 2 | items_16915
+   postgres | shop | maker | null | 1 | maker_16919
+   postgres | shop | many | null | 1 | many_16918
+   postgres | shop | nothing | null | 1 | nothing_16917
+   postgres | shop | pairs | null | 2 | pairs_16916
+   postgres | shop | twice | twice as much | 1 | twice_16913
+   postgres | shop | twice | null | 1 | twice_16914
+   7 rows
+== function columns
+   FUNCTION_CAT varchar, FUNCTION_SCHEM varchar, FUNCTION_NAME varchar, COLUMN_NAME varchar, COLUMN_TYPE int2, DATA_TYPE int2, TYPE_NAME varchar, PRECISION int2, LENGTH int4, SCALE int2, RADIX int2, NULLABLE int2, REMARKS varchar, CHAR_OCTET_LENGTH int4, ORDINAL_POSITION int4, IS_NULLABLE varchar, SPECIFIC_NAME varchar
+   postgres | shop | clean | returnValue | 4 | 1111 | void | null | null | null | null | 2 | null | null | 0 |  | clean_16921
+   postgres | shop | fill | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | fill_16920
+   postgres | shop | fill | done | 2 | -7 | bool | null | null | null | null | 2 | null | null | 2 |  | fill_16920
+   postgres | shop | items | id | 5 | 4 | int4 | null | null | null | null | 2 | null | null | 0 |  | items_16915
+   postgres | shop | items | code | 5 | 12 | text | null | null | null | null | 2 | null | null | 0 |  | items_16915
+   postgres | shop | items | price | 5 | 2 | numeric | null | null | null | null | 2 | null | null | 0 |  | items_16915
+   postgres | shop | items | made | 5 | 93 | timestamptz | null | null | null | null | 2 | null | null | 0 |  | items_16915
+   postgres | shop | maker | returnValue | 4 | 4 | int4 | null | null | null | null | 2 | null | null | 0 |  | maker_16919
+   postgres | shop | maker | x | 2 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | maker_16919
+   postgres | shop | maker | y | 1 | 12 | "shop"."mood" | null | null | null | null | 2 | null | null | 2 |  | maker_16919
+   postgres | shop | many | returnValue | 4 | 4 | int4 | null | null | null | null | 2 | null | null | 0 |  | many_16918
+   postgres | shop | many | n | 1 | 2003 | _int4 | null | null | null | null | 2 | null | null | 1 |  | many_16918
+   postgres | shop | nothing | returnValue | 4 | 1111 | void | null | null | null | null | 2 | null | null | 0 |  | nothing_16917
+   postgres | shop | nothing | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | nothing_16917
+   postgres | shop | nothing | $2 | 1 | 12 | text | null | null | null | null | 2 | null | null | 2 |  | nothing_16917
+   postgres | shop | pairs | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | pairs_16916
+   postgres | shop | pairs | a | 4 | 4 | int4 | null | null | null | null | 2 | null | null | 2 |  | pairs_16916
+   postgres | shop | pairs | b | 4 | 12 | text | null | null | null | null | 2 | null | null | 3 |  | pairs_16916
+   postgres | shop | total | returnValue | 4 | 4 | int4 | null | null | null | null | 2 | null | null | 0 |  | total_16922
+   postgres | shop | total | $1 | 1 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | total_16922
+   postgres | shop | twice | returnValue | 4 | 4 | int4 | null | null | null | null | 2 | null | null | 0 |  | twice_16913
+   postgres | shop | twice | n | 1 | 4 | int4 | null | null | null | null | 2 | null | null | 1 |  | twice_16913
+   postgres | shop | twice | n | 1 | 2 | numeric | null | null | null | null | 2 | null | null | 1 |  | twice_16914
+   postgres | shop | twice | doubled | 3 | 2 | numeric | null | null | null | null | 2 | null | null | 2 |  | twice_16914
+   postgres | shop | twice | halved | 3 | 2 | numeric | null | null | null | null | 2 | null | null | 3 |  | twice_16914
+   25 rows
+== table privileges
+   TABLE_CAT varchar, TABLE_SCHEM varchar, TABLE_NAME varchar, GRANTOR varchar, GRANTEE varchar, PRIVILEGE varchar, IS_GRANTABLE varchar
+   postgres | shop | cheap | postgres | postgres | DELETE | YES
+   postgres | shop | cheap | postgres | postgres | INSERT | YES
+   postgres | shop | cheap | postgres | postgres | REFERENCES | YES
+   postgres | shop | cheap | postgres | postgres | SELECT | YES
+   postgres | shop | cheap | postgres | postgres | TRIGGER | YES
+   postgres | shop | cheap | postgres | postgres | TRUNCATE | YES
+   postgres | shop | cheap | postgres | postgres | UPDATE | YES
+   postgres | shop | item | postgres | postgres | DELETE | YES
+   postgres | shop | item | postgres | clerk | INSERT | NO
+   postgres | shop | item | postgres | postgres | INSERT | YES
+   postgres | shop | item | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | postgres | clerk | SELECT | NO
+   postgres | shop | item | postgres | PUBLIC | SELECT | NO
+   postgres | shop | item | postgres | postgres | SELECT | YES
+   postgres | shop | item | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | postgres | postgres | UPDATE | YES
+   postgres | shop | line | postgres | postgres | DELETE | YES
+   postgres | shop | line | postgres | postgres | INSERT | YES
+   postgres | shop | line | postgres | postgres | REFERENCES | YES
+   postgres | shop | line | postgres | postgres | SELECT | YES
+   postgres | shop | line | postgres | postgres | TRIGGER | YES
+   postgres | shop | line | postgres | postgres | TRUNCATE | YES
+   postgres | shop | line | postgres | postgres | UPDATE | YES
+   postgres | shop | plain | postgres | postgres | DELETE | YES
+   postgres | shop | plain | postgres | postgres | INSERT | YES
+   postgres | shop | plain | postgres | postgres | REFERENCES | YES
+   postgres | shop | plain | postgres | postgres | SELECT | YES
+   postgres | shop | plain | postgres | postgres | TRIGGER | YES
+   postgres | shop | plain | postgres | postgres | TRUNCATE | YES
+   postgres | shop | plain | postgres | postgres | UPDATE | YES
+   postgres | shop | uniq | postgres | postgres | DELETE | YES
+   postgres | shop | uniq | postgres | postgres | INSERT | YES
+   postgres | shop | uniq | postgres | postgres | REFERENCES | YES
+   postgres | shop | uniq | postgres | postgres | SELECT | YES
+   postgres | shop | uniq | postgres | postgres | TRIGGER | YES
+   postgres | shop | uniq | postgres | postgres | TRUNCATE | YES
+   postgres | shop | uniq | postgres | postgres | UPDATE | YES
+   39 rows
+== table privileges item
+   TABLE_CAT varchar, TABLE_SCHEM varchar, TABLE_NAME varchar, GRANTOR varchar, GRANTEE varchar, PRIVILEGE varchar, IS_GRANTABLE varchar
+   postgres | shop | item | postgres | postgres | DELETE | YES
+   postgres | shop | item | postgres | clerk | INSERT | NO
+   postgres | shop | item | postgres | postgres | INSERT | YES
+   postgres | shop | item | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | postgres | clerk | SELECT | NO
+   postgres | shop | item | postgres | PUBLIC | SELECT | NO
+   postgres | shop | item | postgres | postgres | SELECT | YES
+   postgres | shop | item | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | postgres | postgres | UPDATE | YES
+   11 rows
+== column privileges
+   TABLE_CAT varchar, TABLE_SCHEM varchar, TABLE_NAME varchar, COLUMN_NAME varchar, GRANTOR varchar, GRANTEE varchar, PRIVILEGE varchar, IS_GRANTABLE varchar
+   postgres | shop | item | code | postgres | postgres | DELETE | YES
+   postgres | shop | item | code | postgres | postgres | INSERT | YES
+   postgres | shop | item | code | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | code | postgres | postgres | SELECT | YES
+   postgres | shop | item | code | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | code | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | code | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | code | postgres | postgres | UPDATE | YES
+   postgres | shop | item | id | postgres | postgres | DELETE | YES
+   postgres | shop | item | id | postgres | postgres | INSERT | YES
+   postgres | shop | item | id | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | id | postgres | postgres | SELECT | YES
+   postgres | shop | item | id | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | id | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | id | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | id | postgres | postgres | UPDATE | YES
+   postgres | shop | item | made | postgres | postgres | DELETE | YES
+   postgres | shop | item | made | postgres | postgres | INSERT | YES
+   postgres | shop | item | made | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | made | postgres | postgres | SELECT | YES
+   postgres | shop | item | made | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | made | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | made | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | made | postgres | postgres | UPDATE | YES
+   postgres | shop | item | price | postgres | postgres | DELETE | YES
+   postgres | shop | item | price | postgres | clerk | INSERT | NO
+   postgres | shop | item | price | postgres | postgres | INSERT | YES
+   postgres | shop | item | price | postgres | postgres | REFERENCES | YES
+   postgres | shop | item | price | postgres | clerk | SELECT | NO
+   postgres | shop | item | price | postgres | PUBLIC | SELECT | NO
+   postgres | shop | item | price | postgres | postgres | SELECT | YES
+   postgres | shop | item | price | postgres | postgres | TRIGGER | YES
+   postgres | shop | item | price | postgres | postgres | TRUNCATE | YES
+   postgres | shop | item | price | postgres | postgres | UNKNOWN | YES
+   postgres | shop | item | price | postgres | clerk | UPDATE | YES
+   35 rows
+== best row item transaction
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   1 | id | 4 | int4 | 10 | null | 0 | 1
+   1 rows
+== best row line session
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   2 | item | 4 | int4 | 10 | null | 0 | 1
+   2 | place | 4 | int4 | 10 | null | 0 | 1
+   2 rows
+== best row line temporary
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   0 | item | 4 | int4 | 10 | null | 0 | 1
+   0 | place | 4 | int4 | 10 | null | 0 | 1
+   2 rows
+== best row plain
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   0 rows
+== best row uniq
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   0 rows
+== best row none
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   0 rows
+== version item
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   null | ctid | 1111 | tid | null | null | null | 2
+   1 rows
+== version none
+   SCOPE int2, COLUMN_NAME varchar, DATA_TYPE int2, TYPE_NAME varchar, COLUMN_SIZE int4, BUFFER_LENGTH int4, DECIMAL_DIGITS int2, PSEUDO_COLUMN int2
+   null | ctid | 1111 | tid | null | null | null | 2
+   1 rows
+== udts
+   TYPE_CAT name, TYPE_SCHEM name, TYPE_NAME name, CLASS_NAME text, DATA_TYPE int4, REMARKS text, BASE_TYPE int4
+   postgres | shop | code | null | 2001 | null | 12
+   postgres | shop | cheap | null | 2002 | null | null
+   postgres | shop | item | null | 2002 | null | null
+   postgres | shop | line | null | 2002 | null | null
+   postgres | shop | pair | null | 2002 | a pair | null
+   postgres | shop | plain | null | 2002 | null | null
+   postgres | shop | uniq | null | 2002 | null | null
+   7 rows
+== udts struct
+   TYPE_CAT name, TYPE_SCHEM name, TYPE_NAME name, CLASS_NAME text, DATA_TYPE int4, REMARKS text, BASE_TYPE int4
+   postgres | shop | cheap | null | 2002 | null | null
+   postgres | shop | item | null | 2002 | null | null
+   postgres | shop | line | null | 2002 | null | null
+   postgres | shop | pair | null | 2002 | a pair | null
+   postgres | shop | plain | null | 2002 | null | null
+   postgres | shop | uniq | null | 2002 | null | null
+   6 rows
+== udts distinct c%
+   TYPE_CAT name, TYPE_SCHEM name, TYPE_NAME name, CLASS_NAME text, DATA_TYPE int4, REMARKS text, BASE_TYPE int4
+   postgres | information_schema | cardinal_number | null | 2001 | null | 4
+   postgres | information_schema | character_data | null | 2001 | null | 12
+   postgres | shop | code | null | 2001 | null | 12
+   3 rows
+== super types
+   REFUSED 0A000 Method org.postgresql.jdbc.PgDatabaseMetaData.getSuperTypes(String,String,String) is not yet implemented.
+== super tables
+   REFUSED 0A000 Method org.postgresql.jdbc.PgDatabaseMetaData.getSuperTables(String,String,String,String) is not yet implemented.
+== attributes
+   REFUSED 0A000 Method org.postgresql.jdbc.PgDatabaseMetaData.getAttributes(String,String,String,String) is not yet implemented.
+== pseudo columns
+   REFUSED 0A000 Method org.postgresql.jdbc.PgDatabaseMetaData.getPseudoColumns(String, String, String, String) is not yet implemented.
+== types
+   TYPE_NAME varchar, DATA_TYPE int2, PRECISION int4, LITERAL_PREFIX varchar, LITERAL_SUFFIX varchar, CREATE_PARAMS varchar, NULLABLE int2, CASE_SENSITIVE bool, SEARCHABLE int2, UNSIGNED_ATTRIBUTE bool, FIXED_PREC_SCALE bool, AUTO_INCREMENT bool, LOCAL_TYPE_NAME varchar, MINIMUM_SCALE int2, MAXIMUM_SCALE int2, SQL_DATA_TYPE int4, SQL_DATETIME_SUB int4, NUM_PREC_RADIX int4
+   bool | -7 | 0 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   bit | -7 | 83886080 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   int8 | -5 | 0 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 0 | null | null | 10
+   bigserial | -5 | 0 | null | null | null | 1 | f | 3 | f | f | t | null | 0 | 0 | null | null | 10
+   oid | -5 | 0 | null | null | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   bytea | -2 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   char | 1 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   bpchar | 1 | 10485760 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   numeric | 2 | 1000 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 1000 | null | null | 10
+   int4 | 4 | 0 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 0 | null | null | 10
+   serial | 4 | 0 | null | null | null | 1 | f | 3 | f | f | t | null | 0 | 0 | null | null | 10
+   int2 | 5 | 0 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 0 | null | null | 10
+   smallserial | 5 | 0 | null | null | null | 1 | f | 3 | f | f | t | null | 0 | 0 | null | null | 10
+   float4 | 7 | 0 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 0 | null | null | 10
+   float8 | 8 | 0 | null | null | null | 1 | f | 3 | f | f | f | null | 0 | 0 | null | null | 10
+   money | 8 | 0 | null | null | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   name | 12 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   text | 12 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   varchar | 12 | 10485760 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   mood | 12 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   date | 91 | 0 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   time | 92 | 6 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   timetz | 92 | 6 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   timestamp | 93 | 6 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   timestamptz | 93 | 6 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   int2vector | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regproc | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   tid | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   xid | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   cid | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   oidvector | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   json | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   pg_node_tree | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   pg_ndistinct | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   pg_dependencies | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   pg_mcv_list | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   pg_ddl_command | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   xid8 | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   point | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   lseg | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   path | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   box | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   polygon | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   unknown | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   circle | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   macaddr | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   inet | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   cidr | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   macaddr8 | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   aclitem | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   interval | 1111 | 6 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   varbit | 1111 | 83886080 | ' | ' | null | 1 | f | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regprocedure | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regoper | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regoperator | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regclass | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regcollation | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   regtype | 1111 | 0 | ' | ' | null | 1 | t | 3 | t | f | f | null | 0 | 0 | null | null | 10
+   ..
+   420 rows

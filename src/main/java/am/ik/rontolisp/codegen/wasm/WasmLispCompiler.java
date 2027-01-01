@@ -4839,13 +4839,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// (apply #'f list) sites live in bodies not yet compiled, and an INJECTED
 		// wrapper can add one after this point -- so it asks only whether the program
 		// mentions apply at all; a module that turns out to have no guarded site pays
-		// one unreferenced function. Where a thrown program-error has no representation
+		// one unreferenced function. A handler-case's :no-error clause counts its values
+		// through it too. Where a thrown program-error has no representation
 		// or no catcher (outside EH mode behind a handler landing pad) the guard traps
 		// instead, as a dispatcher's no-match arm does there -- a wrong count is never
 		// a silent bind (WasmRuntimeBuilder.buildArityChkBody). The SPREAD dispatcher of
 		// a module that has none of these needs no slot: it is built after pass 2.
 		this.emitsArityChk = usesApplyRuntime || programUsesSymbol(program, LispNames.APPLY) || bundlesWideDefuns
-				|| bundlesWideLambdas;
+				|| bundlesWideLambdas || programUsesSymbol(program, ":NO-ERROR");
 		// Whether this module carries _funcref (see emitsFuncref): decided here for
 		// the same reason, over the same pre-pass program the registry gate reads.
 		this.emitsFuncref = settled.runtimeFunctionBox.get() || usesEval;
@@ -12889,11 +12890,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
 		// as the branch"): in front of the merge, which gives such a local other values.
 		copied = pass(copied, am.ik.wasm.WasmNullBranches::rewrite);
+		int @Nullable [] remap = composed(kept, res.funcRemap());
 		if (prefersSize) {
 			copied = pass(copied, am.ik.wasm.WasmBracketedCalls::outline);
 		}
 		else {
-			// At the speed levels a trusted integer read keeps its i31 arm where it
+			// At the speed levels an integer a body has as a number and another reads as
+			// one is handed on as the number: an argument, an answer, a local's value
+			// (.kb/wasm-unboxed-locals.md, "An integer handed on as a number"). In front
+			// of the outline, whose sites it takes away and makes.
+			int numbers = finished(FUNC_INT_NEW + importShift, remap);
+			copied = pass(copied, m -> am.ik.wasm.WasmRawIntegers.rewrite(m, numbers));
+			// Then a trusted integer read keeps its i31 arm where it
 			// stands and calls one function a struct and width for a boxed integer, a
 			// value a call made (.kb/wasm-int-fusion.md, "The size level: the smaller
 			// emission of each site"): over the shaken module, whose sites are the
@@ -12923,7 +12931,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
-		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = pass(shaken, m -> am.ik.wasm.WasmLiteralTable.rewrite(m,

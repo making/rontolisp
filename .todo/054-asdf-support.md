@@ -41,14 +41,8 @@ component/dependency order ourselves, drive the existing `load` machinery.
 
 The next frontier. Most of the language gaps have since closed; what is left:
 
-- Condition system + `unwind-protect` -- **mostly DONE**. `.todo/039`'s
-  engineering plan moved to todo-116, whose Phases 1-3 landed (commit
-  `a8b957b`): `unwind-protect`, `define-condition` + condition objects, and
-  `handler-case` / `ignore-errors` on the interpreter, the JVM and wasm-GC.
-  Mechanics: `.kb/error-handling.md`. Only Phase 4 (`handler-bind` /
-  `restart-case`) is open, deferred and gated on Postmodern proper -- the
-  verbatim cl-postgres needs no restarts. `.todo/039` remains as the
-  API-surface catalog.
+- Condition system + `unwind-protect`, handlers and restarts included -- **DONE**
+  (`.kb/error-handling.md`).
 - Pathname layer (`merge-pathnames`, `probe-file`, `*load-pathname*`) -- the
   one wholly-unstarted item; none of the three exists in `LispNames`.
 - Readtables (h53) -- open.

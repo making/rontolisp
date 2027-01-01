@@ -37,4 +37,24 @@ public final class RestartAssociationFixture {
 	/** What {@link #FORM} answers. */
 	public static final String EXPECTED = "((T NIL) (T NIL) (T NIL) 1)";
 
+	/**
+	 * Restarts asked for by their name alone: a program that gets hold of none keeps no
+	 * more of one than its name and what invokes it. SBCL words the {@code control-error}
+	 * of one that is not active its own way.
+	 */
+	public static final String BY_NAME = """
+			(flet ((tried (f) (handler-case (funcall f) (control-error (c) (princ-to-string c)))))
+			  (list (tried (lambda () (invoke-restart 'none 1))) (tried #'muffle-warning)
+			        (continue) (use-value 1) (store-value 2)
+			        (restart-case (use-value 1) (skip () nil) (use-value (v) (list :used v)))
+			        (restart-case (store-value 1 nil) (skip () nil) (store-value (v) (list :stored v)))
+			        (restart-case (invoke-restart 'skip 1 2) (skip (&rest v) v) (continue () nil))
+			        (restart-case (continue) (skip () nil) (continue () :continued))
+			        (restart-bind ((skip (lambda (v) (list :bound v)))) (invoke-restart 'skip 3))
+			        (handler-bind ((warning #'muffle-warning)) (warn "w"))))""";
+
+	/** What {@link #BY_NAME} answers. */
+	public static final String BY_NAME_EXPECTED = "(\"No active restart: NONE\" \"No active restart: MUFFLE-WARNING\""
+			+ " NIL NIL NIL (:USED 1) (:STORED 1) (1 2) :CONTINUED (:BOUND 3) NIL)";
+
 }

@@ -233,6 +233,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; (class . message); any other error is a RuntimeException of its text. A thrown
 ;; object's own condition is no entry: it IS the object. JavaLowering.RAISED and
 ;; FORMAT_RAISED list the classes this answers; JavaLoweringTest holds them together.
+#-rontolisp-interpreter
 (defun rontolisp::%java-exception-of (condition)
   (let ((text (rontolisp::%java-raised-text condition)))
     (if (null text) (setq text (rontolisp::%java-host-text condition)))
@@ -244,6 +245,21 @@ Caused by: " (%substring line 27 (length line)))
               (cons text nil)))
         (cons "java.lang.RuntimeException"
               (rontolisp::%java-condition-text condition)))))
+
+#+rontolisp-interpreter
+(defun rontolisp::%java-exception-of (condition)
+  (if (rontolisp::%overflow-condition-p condition)
+      (cons "java.lang.StackOverflowError" nil)
+      (let ((text (rontolisp::%java-raised-text condition)))
+        (if (null text) (setq text (rontolisp::%java-host-text condition)))
+        (if text
+            (let ((colon (search ": " text)))
+              (if colon
+                  (cons (%substring text 0 colon)
+                        (%substring text (+ colon 2) (length text)))
+                  (cons text nil)))
+            (cons "java.lang.RuntimeException"
+                  (rontolisp::%java-condition-text condition))))))
 
 (defun rontolisp::%java-condition-text (condition)
   (%normalize-string (princ-to-string condition)))
@@ -4066,6 +4082,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The line a thread that left a condition uncaught writes after its name: what
 ;; rontolisp::%java-uncaught-thrown-line answers of it for the thread the program started on.
+#-rontolisp-interpreter
 (defun rontolisp::%java-thrown-text (condition)
   (if (typep condition 'rontolisp::%java-throwable)
       (funcall (rontolisp::%java-throwable-describe condition)
@@ -4077,6 +4094,21 @@ Caused by: " (%substring line 27 (length line)))
                (%string-concat "java.lang.RuntimeException: "
                                (simple-condition-format-control condition)))
               (t "java.lang.RuntimeException")))))
+
+#+rontolisp-interpreter
+(defun rontolisp::%java-thrown-text (condition)
+  (cond
+   ((rontolisp::%overflow-condition-p condition) "java.lang.StackOverflowError")
+   ((typep condition 'rontolisp::%java-throwable)
+    (funcall (rontolisp::%java-throwable-describe condition)
+             (rontolisp::%java-throwable-object condition)))
+   (t (let ((text (rontolisp::%java-raised-text condition)))
+        (if (null text) (setq text (rontolisp::%java-host-text condition)))
+        (cond (text text)
+              ((typep condition 'simple-error)
+               (%string-concat "java.lang.RuntimeException: "
+                               (simple-condition-format-control condition)))
+              (t "java.lang.RuntimeException"))))))
 
 (defvar rontolisp::%java-monitors nil)
 
@@ -4293,6 +4325,34 @@ Caused by: " (%substring line 27 (length line)))
             (setq rontolisp::%java-threads
                   (cons handle rontolisp::%java-threads))
             ;; a program that goes on starting threads keeps the live ones only
+            (if (> (length rontolisp::%java-threads)
+                   rontolisp::%java-threads-kept)
+                (progn
+                  (setq rontolisp::%java-threads
+                        (remove-if-not (function rontolisp:thread-alive-p)
+                                       rontolisp::%java-threads))
+                  (setq rontolisp::%java-threads-kept
+                        (+ 64 (* 2 (length rontolisp::%java-threads))))))))))
+  nil)
+
+;; A Java program's virtual thread (Thread.ofVirtual, startVirtualThread): a virtual
+;; thread of the host cannot be given a stack size, so it keeps the small one the host
+;; gives it ({@code .kb/interpreter-stack.md}).
+#+rontolisp-interpreter
+(defun rontolisp::%java-thread-start-virtual (carrier daemon body)
+  (if (null rontolisp::%java-shared)
+      (progn
+        (setq rontolisp::%java-main (rontolisp::%java-self))
+        (setq rontolisp::%java-shared
+              (function rontolisp::%java-among-threads))))
+  (rontolisp:with-mutex (rontolisp::%java-guard)
+    (let ((handle
+           (rontolisp::%make-virtual-thread body
+            (list (cons 'rontolisp::%java-carrier carrier)))))
+      (if (not daemon)
+          (progn
+            (setq rontolisp::%java-threads
+                  (cons handle rontolisp::%java-threads))
             (if (> (length rontolisp::%java-threads)
                    rontolisp::%java-threads-kept)
                 (progn

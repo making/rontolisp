@@ -44,6 +44,8 @@ public final class JavaHostBoundary implements JavaBoundary {
 
 	private final boolean oneThread;
 
+	private final boolean interpreter;
+
 	private final boolean overlapped;
 
 	private final boolean prefersSizeOverSpeed;
@@ -108,6 +110,30 @@ public final class JavaHostBoundary implements JavaBoundary {
 	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
 			boolean hostLogs, boolean oneThread, boolean overlapped, boolean prefersSizeOverSpeed,
 			boolean commandServes, boolean reportsLocations, @Nullable String entry) {
+		this(loader, hostImports, component, reactor, hostLogs, oneThread, overlapped, prefersSizeOverSpeed,
+				commandServes, reportsLocations, entry, false);
+	}
+
+	/**
+	 * A boundary reading through a loader, for a target with its level's choices, on the
+	 * interpreter or on a compiled target.
+	 * @param loader where the WIT is read from, or {@code null} for none
+	 * @param hostImports whether the target is a WASM backend
+	 * @param component whether that backend's output is a component
+	 * @param reactor whether that output is a reactor
+	 * @param hostLogs whether the build hands the program's log records to its host's log
+	 * @param oneThread whether the module runs the program on one thread
+	 * @param overlapped whether the host's calls of the module overlap
+	 * @param prefersSizeOverSpeed whether the level prefers size over speed
+	 * @param commandServes whether a program run as a command can take a request
+	 * @param reportsLocations whether an uncaught exception is reported with where it was
+	 * raised
+	 * @param entry the file the program starts at, or {@code null} for none
+	 * @param interpreter whether the interpreter evaluates the program
+	 */
+	public JavaHostBoundary(@Nullable SourceLoader loader, boolean hostImports, boolean component, boolean reactor,
+			boolean hostLogs, boolean oneThread, boolean overlapped, boolean prefersSizeOverSpeed,
+			boolean commandServes, boolean reportsLocations, @Nullable String entry, boolean interpreter) {
 		this.loader = loader;
 		this.hostImports = hostImports;
 		this.component = component;
@@ -119,6 +145,7 @@ public final class JavaHostBoundary implements JavaBoundary {
 		this.commandServes = commandServes;
 		this.reportsLocations = reportsLocations;
 		this.entry = entry;
+		this.interpreter = interpreter;
 	}
 
 	/**
@@ -168,6 +195,11 @@ public final class JavaHostBoundary implements JavaBoundary {
 	@Override
 	public boolean hostLogs() {
 		return this.hostLogs;
+	}
+
+	@Override
+	public boolean interpreter() {
+		return this.interpreter;
 	}
 
 	@Override

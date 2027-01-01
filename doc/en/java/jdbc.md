@@ -57,12 +57,17 @@ above about 305 KB. A plain Preview 1 module has no network: the connection ends
 
 The driver logs in by `trust`, `password`, `md5` and SCRAM-SHA-256; runs statements,
 prepared statements and batches; reads values as the `java.lang`, `java.math`, `java.sql`
-and `java.time` classes; keeps transactions and savepoints; answers what the server
+and `java.time` classes, an array as a `java.sql.Array`; keeps transactions and savepoints; answers what the server
 refuses as the `SQLException` class of its SQLSTATE; answers `DatabaseMetaData`'s questions
 of the tables, columns, keys and indexes; and is a `DataSource` (`PostgresDataSource`) for a
 pool given a class name. What it has and what it refuses (`CallableStatement`, COPY,
-arrays, updatable result sets) is in its
+updatable result sets) is in its
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md).
+
+A query's rows are read with it. For a large result, `setFetchSize(n)` inside a transaction
+(`setAutoCommit(false)`) has a result set that moves forward only read `n` rows at a time,
+so the program holds `n` of them and the first comes early: 300,000 rows of 120 bytes pass
+through a component in the heap the program has without them.
 
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
 is a longer program -- the server's address from `DATABASE_URL`, rows read into a record, an
@@ -169,8 +174,8 @@ each with a `SQLFeatureNotSupportedException`:
 
 The catalog (`getTables`, `getColumns`, the keys and the indexes) answers what
 `jdbc-postgresql` answers. A prepared statement is described before it runs (a query's
-columns, every statement's parameters), and an array of `int4`, `int8`, `numeric` or
-`text` is read by `getArray`; `createArrayOf` and `setArray` take any element type.
+columns, every statement's parameters). The host reads an array of `int4`, `int8`,
+`numeric` or `text`, of one dimension; `createArrayOf` and `setArray` take any element type.
 
 A query's rows are handed over together. With `setFetchSize(n)` (`n > 0`) on a statement
 whose result sets move forward only, they are read in pieces of at most `n` as the host

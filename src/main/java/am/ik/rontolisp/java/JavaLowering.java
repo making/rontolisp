@@ -420,6 +420,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	static final List<String> INITIALIZATION_RAISED = List.of("java.lang.ExceptionInInitializerError",
 			"java.lang.NoClassDefFoundError");
 
+	/**
+	 * The error an overflow the interpreter's landing caught stands for at the Java
+	 * boundary ({@code .kb/interpreter-stack.md}); its object is made by the interpreter
+	 * lowering only.
+	 */
+	static final String STACK_OVERFLOW_ERROR = "java.lang.StackOverflowError";
+
 	/** The classes and interfaces above a box, a {@code String} or a {@code Date}. */
 	private static final Set<String> BOX_HOLDERS = Set.of("java.lang.Object", "java.lang.Number",
 			"java.lang.Comparable", "java.io.Serializable", "java.lang.Cloneable", "java.lang.constant.Constable",
@@ -5369,6 +5376,10 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				arms.add(list(call("equal", call("car", entry), string(name)), raisedObject(name, call("cdr", entry))));
 			}
+			if (this.classes.wit.boundary.interpreter()) {
+				arms.add(list(call("equal", call("car", entry), string(STACK_OVERFLOW_ERROR)),
+						raisedObject(STACK_OVERFLOW_ERROR, call("cdr", entry))));
+			}
 			if (causes) {
 				forms.add(list(cl("defun"), LISP_ERROR, list(condition),
 						list(LISP_EXCEPTION, runtimeCall("exception-of", condition))));
@@ -9184,6 +9195,23 @@ final class JavaLowering implements JavaEmitter.Context {
 	@Override
 	public boolean oneThread() {
 		return this.classes.wit.boundary.oneThread();
+	}
+
+	@Override
+	public boolean interpreter() {
+		return this.classes.wit.boundary.interpreter();
+	}
+
+	@Override
+	public LispVal libraryField(String className, String fieldName, LispVal object) {
+		JavaClass owner = this.classes.library(className);
+		for (Field field : owner.fields) {
+			if (!field.isStatic && field.name.equals(fieldName)) {
+				uses(owner);
+				return fieldRead(field, object, 0, null, false).form();
+			}
+		}
+		throw new IllegalStateException(className + " has no instance field " + fieldName);
 	}
 
 	@Override

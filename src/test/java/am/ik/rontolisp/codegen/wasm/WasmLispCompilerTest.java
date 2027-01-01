@@ -1225,6 +1225,26 @@ class WasmLispCompilerTest {
 					- compile(handedOn.formatted("%1$s %1$s".formatted(number))).length)
 				.isLessThanOrEqualTo(6);
 		}
+		// What a call hands to a function that computes with it, and what the function
+		// answers, are the numbers (.kb/wasm-unboxed-locals.md, "An integer handed on as
+		// a number"): 12 bytes a call, 53 with a box made and read each way (2027-01-01).
+		String called = """
+				(defun mixed (h n)
+				  (declare (type (signed-byte 64) h) (type (signed-byte 32) n))
+				  (if (= n 0)
+				      (%%mask-signed-field 64 (* h h))
+				      (mixed (%%mask-signed-field 64 (+ (* h 31) n)) (%%mask-signed-field 32 (- n 1)))))
+				(defun steps (s)
+				  (declare (type (signed-byte 64) s))%s
+				  s)
+				(dotimes (i 3) (print (steps i)))
+				""";
+		String call = """
+
+				(setq s (%mask-signed-field 64
+				          (+ s (the (signed-byte 64) (mixed (%mask-signed-field 64 (* s 7)) 5)))))""";
+		assertThat(compile(called.formatted(call.repeat(4))).length - compile(called.formatted(call.repeat(3))).length)
+			.isLessThanOrEqualTo(14);
 		// A function whose head declares (optimize (speed 0)) declines the speed trades
 		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
 		// them, where the declaration changes nothing.

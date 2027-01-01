@@ -56429,6 +56429,60 @@ standalone:
       Results:
 
       Tests run: 21, Failures: 3, Errors: 3, Skipped: 0
+  # A thread a program starts runs on the stack its targets give all threads: deep
+  # enough for the recursion a JDK's thread holds (4000 calls of an ordinary method on
+  # every leg, the interpreter's platform threads sized by --stack, .kb/interpreter-stack.md).
+  - name: threads-started-use-the-stack-the-program-was-given
+    file: ThreadStack.java
+    source: |
+      import java.util.concurrent.Callable;
+      import java.util.concurrent.CompletableFuture;
+      import java.util.concurrent.ExecutorService;
+      import java.util.concurrent.Executors;
+      import java.util.concurrent.ForkJoinPool;
+      import java.util.concurrent.LinkedBlockingQueue;
+      import java.util.concurrent.ScheduledExecutorService;
+      import java.util.concurrent.ThreadFactory;
+      import java.util.concurrent.ThreadPoolExecutor;
+      import java.util.concurrent.TimeUnit;
+
+      public class ThreadStack {
+          static int depth(int n) {
+              return n == 0 ? 0 : 1 + depth(n - 1);
+          }
+
+          public static void main(String[] args) throws Exception {
+              Thread t = new Thread(() -> System.out.println("t " + depth(4000)), "worker");
+              t.start();
+              t.join();
+              ExecutorService fixed = Executors.newFixedThreadPool(1);
+              System.out.println("f " + fixed.submit(() -> depth(4000)).get());
+              fixed.shutdownNow();
+              ExecutorService cached = Executors.newCachedThreadPool();
+              System.out.println("c " + cached.submit(() -> depth(4000)).get());
+              cached.shutdownNow();
+              ScheduledExecutorService sched = Executors.newScheduledThreadPool(1);
+              System.out.println("s " + sched.schedule(() -> depth(4000), 0, TimeUnit.MILLISECONDS).get());
+              sched.shutdownNow();
+              ThreadFactory named = r -> new Thread(r, "custom");
+              ExecutorService custom = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
+                      new LinkedBlockingQueue<Runnable>(), named);
+              System.out.println("u " + custom.submit(() -> depth(4000)).get());
+              custom.shutdownNow();
+              ForkJoinPool fjp = new ForkJoinPool();
+              System.out.println("j " + fjp.submit((Callable<Integer>) () -> depth(4000)).get());
+              fjp.shutdownNow();
+              System.out.println("a " + CompletableFuture.supplyAsync(() -> depth(4000)).get());
+          }
+      }
+    stdout: |
+      t 4000
+      f 4000
+      c 4000
+      s 4000
+      u 4000
+      j 4000
+      a 4000
 refused:
   scaffold: |
     class Refused {

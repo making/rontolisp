@@ -126,6 +126,33 @@ public final class WasmValuesOnce {
 	}
 
 	/**
+	 * The type of the object the body of a function makes that boxes a number, in an
+	 * {@code i31} where it fits one:
+	 * {@code if (result eqref) (n + 2^30 <u 2^31) i32.wrap_i64; ref.i31 else struct.new end}.
+	 * @param entry a code section entry
+	 * @param types the module's types
+	 * @return the type, -1 for another body
+	 */
+	static int box(byte[] entry, TypeSection types) {
+		ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
+		new WasmWriter(out).write(0)
+			.write(Instruction.GET_LOCAL, 0, Instruction.I64_CONST)
+			.writeSignedLeb128(1L << 30)
+			.write(Instruction.I64_ADD, Instruction.I64_CONST)
+			.writeSignedLeb128(1L << 31)
+			.write(Instruction.I64_LT_U, Instruction.IF, Type.EQ, Instruction.GET_LOCAL, 0)
+			.write(Instruction.I32_WRAP_I64, GC, Instruction.I31_REF_NEW, Instruction.ELSE)
+			.write(Instruction.GET_LOCAL, 0, GC, Instruction.STRUCT_NEW);
+		int[] at = { out.size() };
+		if (entry.length <= at[0] || Arrays.mismatch(entry, out.toByteArray()) != at[0]) {
+			return -1;
+		}
+		int box = WasmSections.readU(entry, at);
+		return entry.length == at[0] + 2 && types.types().get(box) instanceof StructType object
+				&& object.fields().equals(List.of(new FieldType(ValType.I64, false))) ? box : -1;
+	}
+
+	/**
 	 * Computes once what every body the code model reads computes again.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
 	 * @param boxer the function {@code (i64) -> eqref} that boxes a number, an
@@ -240,7 +267,7 @@ public final class WasmValuesOnce {
 			int[] effects = new int[functionTypes.length];
 			Arrays.fill(effects, STORES);
 			int[] thrown = effects.clone();
-			int box = boxer < imported ? -1 : box(entries.get(boxer - imported), types);
+			int box = boxer < imported ? -1 : WasmValuesOnce.box(entries.get(boxer - imported), types);
 			int[] readers = new int[functionTypes.length];
 			for (int d = 0; box >= 0 && d < bodies; d++) {
 				readers[imported + d] = WasmBoxedReads.width(entries.get(d), box);
@@ -268,28 +295,6 @@ public final class WasmValuesOnce {
 				}
 			}
 			return of;
-		}
-
-		// The type of the object the body of a function makes that boxes a number, in an
-		// i31 where it fits one: if (result eqref) (n + 2^30 <u 2^31) i32.wrap_i64;
-		// ref.i31 else struct.new end. -1 for another body.
-		private static int box(byte[] entry, TypeSection types) {
-			ByteArrayOutputStream out = new UnsynchronizedByteArrayOutputStream();
-			new WasmWriter(out).write(0)
-				.write(Instruction.GET_LOCAL, 0, Instruction.I64_CONST)
-				.writeSignedLeb128(1L << 30)
-				.write(Instruction.I64_ADD, Instruction.I64_CONST)
-				.writeSignedLeb128(1L << 31)
-				.write(Instruction.I64_LT_U, Instruction.IF, Type.EQ, Instruction.GET_LOCAL, 0)
-				.write(Instruction.I32_WRAP_I64, GC, Instruction.I31_REF_NEW, Instruction.ELSE)
-				.write(Instruction.GET_LOCAL, 0, GC, Instruction.STRUCT_NEW);
-			int[] at = { out.size() };
-			if (entry.length <= at[0] || Arrays.mismatch(entry, out.toByteArray()) != at[0]) {
-				return -1;
-			}
-			int box = WasmSections.readU(entry, at);
-			return entry.length == at[0] + 2 && types.types().get(box) instanceof StructType object
-					&& object.fields().equals(List.of(new FieldType(ValType.I64, false))) ? box : -1;
 		}
 
 		private static int most(int effect, Set<Integer> callees, int[] effects) {

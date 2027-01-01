@@ -41,6 +41,9 @@ class PostgresStatement extends UnsupportedStatement {
 
 	private int fetchSize;
 
+	// How the rows are read in pieces, null where they are read with their result.
+	@Nullable Pieces pieces;
+
 	private int timeoutSeconds;
 
 	private boolean closeOnCompletion;
@@ -121,6 +124,9 @@ class PostgresStatement extends UnsupportedStatement {
 		}
 		textual();
 		Session session = begin();
+		if (this.pieces != null && keyColumns == null && this.pieces.takes(sql)) {
+			return this.pieces.run(sql, new int[0], new String[0]);
+		}
 		Sql written = null;
 		Sql answering = null;
 		if (keyColumns != null) {
@@ -188,6 +194,11 @@ class PostgresStatement extends UnsupportedStatement {
 			}
 		}
 		return !this.results.isEmpty() && this.results.get(0).columns != null;
+	}
+
+	/** Makes a result set of a run the one of its first result. */
+	final void rows(PostgresResultSet rows) {
+		this.resultSet = rows;
 	}
 
 	final ResultSet rows() throws SQLException {
@@ -442,7 +453,11 @@ class PostgresStatement extends UnsupportedStatement {
 		return this.fetchSize;
 	}
 
-	/** A hint: every row is read with its result whatever is asked for. */
+	/**
+	 * The most rows to hold of a result: inside a transaction, those of a result set that
+	 * moves forward only are read from the server so many at a time. Everywhere else, and
+	 * with 0, all rows are read with their result.
+	 */
 	@Override
 	public void setFetchSize(int rows) throws SQLException {
 		open();
@@ -450,6 +465,7 @@ class PostgresStatement extends UnsupportedStatement {
 			throw new SQLException("The rows to fetch cannot be negative: " + rows, "22023");
 		}
 		this.fetchSize = rows;
+		this.pieces = rows > 0 && this.resultSetType == ResultSet.TYPE_FORWARD_ONLY ? new Pieces(this) : null;
 	}
 
 	@Override

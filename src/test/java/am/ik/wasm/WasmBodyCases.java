@@ -30,16 +30,17 @@ final class WasmBodyCases {
 	private static final Map<String, Integer> OPCODES = Map.ofEntries(Map.entry("unreachable", 0x00),
 			Map.entry("block", 0x02), Map.entry("loop", 0x03), Map.entry("if", 0x04), Map.entry("else", 0x05),
 			Map.entry("throw", 0x08), Map.entry("end", 0x0B), Map.entry("br_if", 0x0D), Map.entry("br", 0x0C),
-			Map.entry("return", 0x0F), Map.entry("call", 0x10), Map.entry("drop", 0x1A), Map.entry("try_table", 0x1F),
-			Map.entry("local.get", 0x20), Map.entry("local.set", 0x21), Map.entry("local.tee", 0x22),
-			Map.entry("global.get", 0x23), Map.entry("i32.const", 0x41), Map.entry("i64.const", 0x42),
-			Map.entry("i32.eq", 0x46), Map.entry("i64.eq", 0x51), Map.entry("i64.ne", 0x52),
-			Map.entry("i64.lt_u", 0x54), Map.entry("i32.add", 0x6A), Map.entry("i32.div_s", 0x6D),
-			Map.entry("i64.add", 0x7C), Map.entry("i64.shl", 0x86), Map.entry("i64.shr_s", 0x87),
-			Map.entry("i32.wrap_i64", 0xA7), Map.entry("i64.extend_i32_s", 0xAC), Map.entry("i64.extend32_s", 0xC4),
-			Map.entry("ref.null", 0xD0), Map.entry("ref.is_null", 0xD1), Map.entry("struct.new", 0xFB00),
-			Map.entry("struct.get", 0xFB02), Map.entry("struct.set", 0xFB05), Map.entry("array.new_fixed", 0xFB08),
-			Map.entry("array.get", 0xFB0B), Map.entry("array.set", 0xFB0E), Map.entry("ref.cast", 0xFB16),
+			Map.entry("return", 0x0F), Map.entry("call", 0x10), Map.entry("return_call", 0x12), Map.entry("drop", 0x1A),
+			Map.entry("try_table", 0x1F), Map.entry("local.get", 0x20), Map.entry("local.set", 0x21),
+			Map.entry("local.tee", 0x22), Map.entry("global.get", 0x23), Map.entry("global.set", 0x24),
+			Map.entry("i32.const", 0x41), Map.entry("i64.const", 0x42), Map.entry("i32.eq", 0x46),
+			Map.entry("i64.eq", 0x51), Map.entry("i64.ne", 0x52), Map.entry("i64.lt_u", 0x54),
+			Map.entry("i32.add", 0x6A), Map.entry("i32.div_s", 0x6D), Map.entry("i64.add", 0x7C),
+			Map.entry("i64.shl", 0x86), Map.entry("i64.shr_s", 0x87), Map.entry("i32.wrap_i64", 0xA7),
+			Map.entry("i64.extend_i32_s", 0xAC), Map.entry("i64.extend32_s", 0xC4), Map.entry("ref.null", 0xD0),
+			Map.entry("ref.is_null", 0xD1), Map.entry("struct.new", 0xFB00), Map.entry("struct.get", 0xFB02),
+			Map.entry("struct.set", 0xFB05), Map.entry("array.new_fixed", 0xFB08), Map.entry("array.get", 0xFB0B),
+			Map.entry("array.set", 0xFB0E), Map.entry("ref.test", 0xFB14), Map.entry("ref.cast", 0xFB16),
 			Map.entry("br_on_cast_fail", 0xFB19), Map.entry("ref.i31", 0xFB1C), Map.entry("i31.get_s", 0xFB1D));
 
 	/**
@@ -62,7 +63,7 @@ final class WasmBodyCases {
 				+ "; end";
 	}
 
-	private static String box(int local) {
+	static String box(int local) {
 		String number = "local.get " + local;
 		return number + "; i64.const 33; i64.shl; i64.const 33; i64.shr_s; " + number + "; i64.eq; if eqref; " + number
 				+ "; i32.wrap_i64; ref.i31; else; " + number + "; call 0; end";
@@ -199,7 +200,7 @@ final class WasmBodyCases {
 			.toList();
 	}
 
-	private static ValType type(String name) {
+	static ValType type(String name) {
 		boolean nullable = name.endsWith("?");
 		return switch (name) {
 			case "i32" -> ValType.I32;
@@ -209,7 +210,7 @@ final class WasmBodyCases {
 		};
 	}
 
-	private static String name(ValType type) {
+	static String name(ValType type) {
 		if (!type.isRef()) {
 			return type.isI32() ? "i32" : "i64";
 		}
@@ -228,7 +229,7 @@ final class WasmBodyCases {
 		return heap == WasmCodeModel.HEAP_I31 ? "i31" : heap == WasmCodeModel.HEAP_EQ ? "eqref" : "" + heap;
 	}
 
-	private static byte[] entry(String text) {
+	static byte[] entry(String text) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		List<ValType> locals = new ArrayList<>();
 		if (text.startsWith("(local ")) {
@@ -242,7 +243,7 @@ final class WasmBodyCases {
 		return out.toByteArray();
 	}
 
-	private static byte[] code(String text) {
+	static byte[] code(String text) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		for (String instruction : spelled(text)) {
 			String[] parts = instruction.split(" ");
@@ -268,7 +269,7 @@ final class WasmBodyCases {
 					}
 				}
 				case "i32.const", "i64.const" -> new WasmWriter(out).writeSignedLeb128(Long.parseLong(parts[1]));
-				case "ref.null", "ref.cast" -> WasmSections.writeS(out, heap(parts[1]));
+				case "ref.null", "ref.test", "ref.cast" -> WasmSections.writeS(out, heap(parts[1]));
 				case "br_on_cast_fail" -> {
 					// from an eqref to a reference that is not null
 					out.write(1);
@@ -317,11 +318,11 @@ final class WasmBodyCases {
 				}
 				case "i32.const" -> " " + in.a;
 				case "i64.const" -> " " + signed(entry, in.start + 1);
-				case "ref.null", "ref.cast" -> " " + heap((int) in.a);
+				case "ref.null", "ref.test", "ref.cast" -> " " + heap((int) in.a);
 				case "br_on_cast_fail" -> " " + in.a + " " + heap(Objects.requireNonNull(in.cast).to());
 				case "struct.get", "struct.set", "array.new_fixed" -> " " + in.a + " " + in.b;
-				case "br", "br_if", "call", "throw", "local.get", "local.set", "local.tee", "global.get", "struct.new",
-						"array.get", "array.set" ->
+				case "br", "br_if", "call", "return_call", "throw", "local.get", "local.set", "local.tee", "global.get",
+						"global.set", "struct.new", "array.get", "array.set" ->
 					" " + in.a;
 				default -> "";
 			});
@@ -375,7 +376,7 @@ final class WasmBodyCases {
 		}
 	}
 
-	private static String run(boolean succeeds, String... command) throws Exception {
+	static String run(boolean succeeds, String... command) throws Exception {
 		Process process = new ProcessBuilder(command).redirectErrorStream(true)
 			.redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")))
 			.start();
@@ -384,7 +385,7 @@ final class WasmBodyCases {
 		return output;
 	}
 
-	private static boolean onPath(String command) {
+	static boolean onPath(String command) {
 		return Stream.of(Objects.requireNonNullElse(System.getenv("PATH"), "").split(File.pathSeparator))
 			.anyMatch(dir -> Files.isExecutable(Path.of(dir, command)));
 	}

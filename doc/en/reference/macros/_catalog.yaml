@@ -18,6 +18,8 @@ categories:
       - { slug: multiple-value-prog1, name: multiple-value-prog1 }
       - { slug: prog2, name: prog2 }
       - { slug: time, name: time }
+      - { slug: trace, name: trace }
+      - { slug: untrace, name: untrace }
       - { slug: psetq, name: psetq }
       - { slug: psetf, name: psetf }
       - { slug: typecase, name: typecase }

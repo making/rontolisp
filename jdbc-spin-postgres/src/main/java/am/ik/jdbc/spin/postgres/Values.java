@@ -3,6 +3,7 @@ package am.ik.jdbc.spin.postgres;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.sql.Array;
 import java.sql.Date;
 import java.sql.SQLException;
 import java.sql.Time;
@@ -18,7 +19,6 @@ import java.time.OffsetTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -90,8 +90,12 @@ final class Values {
 			case Postgres.DbDataType.Datetime() -> Types.TIMESTAMP;
 			case Postgres.DbDataType.Timestamp() -> Types.TIMESTAMP;
 			case Postgres.DbDataType.Decimal() -> Types.NUMERIC;
-			case Postgres.DbDataType.Other(String name) -> name.equals("name") ? Types.VARCHAR
-					: name.equals("char") ? Types.CHAR : name.equals("xml") ? Types.SQLXML : Types.OTHER;
+			case Postgres.DbDataType.ArrayInt32() -> Types.ARRAY;
+			case Postgres.DbDataType.ArrayInt64() -> Types.ARRAY;
+			case Postgres.DbDataType.ArrayDecimal() -> Types.ARRAY;
+			case Postgres.DbDataType.ArrayStr() -> Types.ARRAY;
+			case Postgres.DbDataType.Other(String name) -> name.equals("name") ? Types.VARCHAR : name.equals("char")
+					? Types.CHAR : name.equals("xml") ? Types.SQLXML : name.startsWith("_") ? Types.ARRAY : Types.OTHER;
 			default -> Types.OTHER;
 		};
 	}
@@ -113,7 +117,7 @@ final class Values {
 			case Postgres.DbDataType.Timestamp() -> "java.sql.Timestamp";
 			case Postgres.DbDataType.Uuid() -> "java.util.UUID";
 			case Postgres.DbDataType.Decimal() -> "java.math.BigDecimal";
-			default -> "java.lang.String";
+			default -> jdbc(type) == Types.ARRAY ? "java.sql.Array" : "java.lang.String";
 		};
 	}
 
@@ -138,7 +142,8 @@ final class Values {
 			case "time", "timetz" -> Types.TIME;
 			case "timestamp", "timestamptz" -> Types.TIMESTAMP;
 			case "xml" -> Types.SQLXML;
-			default -> Types.OTHER;
+			// The server names an array type so, after its elements' type.
+			default -> type.startsWith("_") ? Types.ARRAY : Types.OTHER;
 		};
 	}
 
@@ -156,7 +161,7 @@ final class Values {
 			case "time", "timetz" -> "java.sql.Time";
 			case "timestamp", "timestamptz" -> "java.sql.Timestamp";
 			case "uuid" -> "java.util.UUID";
-			default -> "java.lang.String";
+			default -> type.startsWith("_") ? "java.sql.Array" : "java.lang.String";
 		};
 	}
 
@@ -198,10 +203,6 @@ final class Values {
 			case Postgres.DbValue.RangeDecimal(Postgres.RangeDecimals range) -> range(
 					range.lower().map(Postgres.BoundDecimal::value), range.lower().map(Postgres.BoundDecimal::kind),
 					range.upper().map(Postgres.BoundDecimal::value), range.upper().map(Postgres.BoundDecimal::kind));
-			case Postgres.DbValue.ArrayInt32(List<Optional<Integer>> elements) -> array(elements, false);
-			case Postgres.DbValue.ArrayInt64(List<Optional<Long>> elements) -> array(elements, false);
-			case Postgres.DbValue.ArrayDecimal(List<Optional<String>> elements) -> array(elements, false);
-			case Postgres.DbValue.ArrayStr(List<Optional<String>> elements) -> array(elements, true);
 			case Postgres.DbValue.Interval(Postgres.Interval interval) -> interval(interval);
 			case Postgres.DbValue.DbNull() -> throw new IllegalStateException("NULL has no text");
 			// The host hands over the octets the server sent, in the binary form of
@@ -215,6 +216,7 @@ final class Values {
 						+ ": cast the column in the statement (x::text), or take the server's octets with getBytes",
 						"0A000");
 			}
+			default -> String.valueOf(SpinPostgresArray.read(value));
 		};
 	}
 
@@ -307,19 +309,19 @@ final class Values {
 
 	// An array of one dimension: an element in double quotes where it is empty, the
 	// word NULL, or holds a brace, a comma, a quote, a backslash or white space.
-	private static <T> String array(List<Optional<T>> elements, boolean texts) {
+	static String array(@Nullable Object[] elements) {
 		StringBuilder text = new StringBuilder("{");
-		for (int i = 0; i < elements.size(); i++) {
+		for (int i = 0; i < elements.length; i++) {
 			if (i > 0) {
 				text.append(',');
 			}
-			Optional<T> element = elements.get(i);
-			if (element.isEmpty()) {
+			Object element = elements[i];
+			if (element == null) {
 				text.append("NULL");
 				continue;
 			}
-			String value = String.valueOf(element.get());
-			if (!texts || !quoted(value)) {
+			String value = SpinPostgresPreparedStatement.text(element);
+			if (!quoted(value)) {
 				text.append(value);
 				continue;
 			}
@@ -665,7 +667,10 @@ final class Values {
 			case Postgres.DbValue.Timestamp(long seconds) -> timestamp(value, type);
 			case Postgres.DbValue.Uuid(String text) -> as(UUID.class, value, type);
 			case Postgres.DbValue.Decimal(String text) -> decimal(value, type);
-			default -> text(value, type);
+			default -> {
+				Array array = SpinPostgresArray.read(value);
+				yield array != null ? array : text(value, type);
+			}
 		};
 	}
 

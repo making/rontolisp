@@ -1092,6 +1092,17 @@ initial attribute`）。ファイルとコピーのビットはホストの既�
 
 ## スレッド
 
+**インタープリターでは、仮想スレッドはホストのスタックのままです。** プログラムが開始した
+スレッド（`new Thread`、プールや `CompletableFuture` のスレッド）は、プログラムのスタック
+サイズ（`--stack`、既定 16 MiB）を持つプラットフォームスレッドであり、JDK のスレッドが
+保持できる深さの再帰が JDK と同じように動きます。仮想スレッド（`Thread.ofVirtual`、
+`startVirtualThread`）にはスタックサイズを指定できないため、通常の再帰メソッドの呼び出しを
+1,266 回までしか保持できませんでした（JDK の仮想スレッドは 18,047 回、2027-01-01 実測）。
+スレッドが捕捉しなかったスタックオーバーフローは、標準エラーに
+`Exception in thread "<name>" java.lang.StackOverflowError`（フレームなし）を書き出し、その
+スレッドだけを終了します。future の `get` は原因が `StackOverflowError` の
+`ExecutionException` を投げ、`exceptionally` や uncaught ハンドラーもその例外を受け取ります。
+
 **`.wasm` のスレッドは、交代しながら 1 つずつ実行されます。** `.wasm` にはスタックが 1 本しか
 ないため、スレッドは待機するまで実行を続け、待機したときに、実行できる別のスレッドへ交代
 します。待機するのは、`wait`、`join`、`sleep`、`yield` を呼んだときと、別のスレッドが保持
