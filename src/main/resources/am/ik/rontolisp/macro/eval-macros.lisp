@@ -1931,9 +1931,8 @@
   `(let ((%eval-item ,(car args)))
      ,(%eval-update-place (cadr args)
                           (lambda (read write)
-                            `(if (member %eval-item ,read ,@(cddr args))
-                                 ,read
-                                 ,(funcall write `(cons %eval-item ,read))))
+                            (funcall write
+                                     `(adjoin %eval-item ,read ,@(cddr args))))
                           env)))
 
 (defun %eval-row-remf (args env)

@@ -10154,6 +10154,26 @@ cases:
           (print (list a b (symbol-name 'ci-slit))))
         (print (ci-slit)))
       (ci-string-literal-write)
+      ;; A macro's store through the place's setf expansion reaches the variable too. A
+      ;; literal a call answers has none: the store signals, whatever operator makes it.
+      (define-modify-macro ci-slit-up () char-upcase)
+      (defmacro ci-slit-put (place value)
+        (multiple-value-bind (temps vals stores store) (get-setf-expansion place)
+          `(let* (,@(mapcar #'list temps vals) (,(car stores) ,value)) ,store)))
+      (defmacro ci-slit-signals (&rest forms)
+        `(list ,@(mapcar (lambda (form)
+                           `(let ((l (list (ci-slit)))) (handler-case ,form (error () (list :signals (car l))))))
+                         forms)))
+      (print (let ((a (ci-slit)) (b (ci-slit)) (c (list (copy-seq "abc"))))
+               (ci-slit-put (char a 0) #\Z)
+               (ci-slit-up (schar b 1))
+               (rotatef (char (car c) 0) (char (car c) 2))
+               (ci-slit-put (schar (car c) 1) #\Y)
+               (list a b c (ci-slit))))
+      (print (ci-slit-signals (setf (char (car l) 0) #\Z) (rotatef (char (car l) 0) (schar (car l) 1))
+                              (shiftf (schar (car l) 0) #\Z) (psetf (char (car l) 0) #\Z)))
+      (print (ci-slit-signals (setf (values (char (car l) 0)) #\Z) (ci-slit-up (char (car l) 0))
+                              (ci-slit-put (char (car l) 0) #\Z)))
     expected: |
       (T T)
       "Zbc"
@@ -10170,6 +10190,9 @@ cases:
       ("ZYc" "ZYc")
       ("CI+sLIT" "CI+sLIT" "CI-SLIT")
       "abc"
+      ("Zbc" "aBc" ("cYa") "abc")
+      ((:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc"))
+      ((:SIGNALS "abc") (:SIGNALS "abc") (:SIGNALS "abc"))
   # The BULK destructive writes into the same literal. replace / fill / the
   # (setf (subseq ...)) that lowers to replace are FUNCTION calls, so unlike
   # (setf (char a i) c) above there is no place to rebind: the write lands on a fresh copy
@@ -17876,7 +17899,7 @@ cases:
                       ((setf ci-cell) (v x) (declare (ignore x)) (setf (car ci-store) v)))
                  (incf (ci-cell 0) 10)
                  (push 7 (ci-cell 0))
-                 (ci-cell 0))))
+                 (list (shiftf (ci-cell 0) 8) (psetf (ci-cell 0) (list 9 (ci-cell 0))) (ci-cell 0)))))
       (print (labels (((setf ci-cell) (v x) (if (> x 0) (setf (ci-cell (- x 1)) (+ v 1)) v))) (setf (ci-cell 3) 1)))
       (print (flet (((setf ci-cell) (v) (return-from ci-cell (list :early v)) :late)) (setf (ci-cell) 1)))
       (print (flet (((setf ci-cell) (v) (list :outer v)))
@@ -17994,7 +18017,7 @@ cases:
       ((2 1) (4 3))
       (:ARG :VAL 1 2 :CALL)
       (1 2)
-      (7 . 11)
+      ((7 . 11) NIL (9 8))
       4
       (:EARLY 1)
       (:OUTER (:INNER 1))
@@ -25658,7 +25681,8 @@ cases:
                             (setf (getf (car (progn (incf n) p)) 'k (incf d)) 9)
                             (list n d p)))))
       ;; A define-modify-macro macro's call the same, its place's subforms evaluated once,
-      ;; over a place of the program's own and a macro call as over a standard one, and in eval.
+      ;; over a place of the program's own, a macro call and a symbol macro as over a
+      ;; standard one, and in eval.
       (define-modify-macro ci-order-modify (&optional (d 1) &rest more) list)
       (defvar *ci-order-cell* (list 1 2))
       (defun ci-order-cell (i) (nth i *ci-order-cell*))
@@ -25670,6 +25694,7 @@ cases:
                  (ci-order-modify (getf p (n 4 'a)))
                  (ci-order-modify (ci-order-cell (n 5 0)) (n 6 :a))
                  (ci-order-modify (ci-order-place (n 7 1)) (n 8 :a))
+                 (symbol-macrolet ((place (car (n 9 l)))) (ci-order-modify place (n 10 :c)))
                  (list (ci-order-modify x (setf x 1) (setf x 2)) l p *ci-order-cell* (reverse log)))))
       (print (list (eval '(let ((x 0)) (ci-order-modify x (setf x 1)) x))
                    (eval '(let ((n 0) (l (list 0 5)))
@@ -25701,6 +25726,29 @@ cases:
         (psetf (aref s i) (incf i) (aref s (incf i)) i)
         (flet ((next () (incf i))) (rotatef (aref s i) (aref s (next))))
         (progn (setq *ci-order-at* 0) (incf (aref s *ci-order-at*) (ci-order-at 2))))
+      ;; A place of a function or a slot's accessor is read once, and a pushnew of an item
+      ;; that is there leaves it: each form's answer and its reads, then what the places hold.
+      (defvar *ci-order-read* 0)
+      (defvar *ci-order-lists* (list (list 1 2 3) (list :a 1)))
+      (defun ci-order-list (i) (incf *ci-order-read*) (nth i *ci-order-lists*))
+      (defun (setf ci-order-list) (v i) (setf (nth i *ci-order-lists*) v))
+      (defclass ci-order-box () ((items :initform (list 1 :b 2) :accessor ci-order-items)))
+      (defmethod ci-order-items :after ((b ci-order-box)) (incf *ci-order-read*))
+      (defmacro ci-order-reads (&rest forms)
+        `(list ,@(mapcar (lambda (form) `(let ((*ci-order-read* 0)) (list ,form *ci-order-read*))) forms)))
+      (print (append (ci-order-reads (pop (ci-order-list 0))
+                                     (pushnew 6 (ci-order-list 0))
+                                     (pushnew 2 (ci-order-list 0) :test #'=)
+                                     (setf (getf (ci-order-list 1) :c) 3)
+                                     (setf (getf (ci-order-list 1) :a) 4)
+                                     (eval (list 'pushnew 7 '(ci-order-list 0))))
+                     *ci-order-lists*))
+      (print (let ((b (make-instance 'ci-order-box)))
+               (append (ci-order-reads (pop (ci-order-items b))
+                                       (setf (getf (ci-order-items b) :c) 3)
+                                       (pushnew :b (ci-order-items b))
+                                       (pushnew 7 (ci-order-items b) :key #'identity))
+                       (list (slot-value b 'items)))))
       ;; A string literal is written by a copy the variable is given, once in a form.
       (setf (ci-order-cell 0) #\k)
       (print (let ((a "abc") (b "abc") (c "abc") (d "abc") (cell (list #\z)) (i 0))
@@ -25813,7 +25861,7 @@ cases:
       (2 1 0)
       (2 2 0 0 8 (8 5) T (C 4) 5 5 (1 2 3 4))
       ((2 2) (1 1 ((A 1 K 9))))
-      ((2 1 2) ((0 :A :B) 5) (A (1 1)) ((1 :A) (2 :A)) (1 2 3 4 5 6 7 8))
+      ((2 1 2) (((0 :A :B) :C) 5) (A (1 1)) ((1 :A) (2 :A)) (1 2 3 4 5 6 7 8 9 10))
       ((1 1) (((0 3) 5) 3) 2)
       (11 0 #(11 (2) NIL 4) #(7))
       ((0 . 1) 0 #((0 . 1) (2) NIL 4) #(7))
@@ -25827,6 +25875,8 @@ cases:
       (NIL 2 #(1 (2) 2 4) #(1 (2) 2 4))
       (NIL 1 #((2) 1 NIL 4) #((2) 1 NIL 4))
       (3 0 #(3 (2) NIL 4) #(3 (2) NIL 4))
+      ((1 1) ((6 2 3) 1) ((6 2 3) 1) (3 1) (4 1) ((7 6 2 3) 1) (7 6 2 3) (:C 3 :A 4))
+      ((1 1) (3 1) ((:C 3 :B 2) 1) ((7 :C 3 :B 2) 1) (7 :C 3 :B 2))
       ("zba" "bca" "xyz" "aBc" #\z (#\a))
       ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
       ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
@@ -45595,6 +45645,7 @@ standalone:
       (defmethod length ((x lre-c)) 42)
       (defmethod list ((x lre-c) &rest more) (declare (ignore more)) :listed)
       (defmethod + ((x lre-c) &rest more) (declare (ignore more)) :added)
+      (defmethod documentation ((x lre-c) type) (list :documented type))
       (defvar *lre* (make-instance 'lre-c))
       (print (eval '(close *lre*)))
       (print (eval '(close *lre* :abort t)))
@@ -45610,6 +45661,8 @@ standalone:
       (print (eval '(+ *lre* 1)))
       (print (eval '(+ 1 2 3)))
       (print (eval '(- 3)))
+      (print (list (eval '(documentation *lre* 'type)) (eval (list 'documentation ''lre-c ''type))
+                   (funcall (intern "DOCUMENTATION") *lre* t)))
       (print (eval '(with-open-stream (s *lre*) (length s))))
       (print (eval '(with-open-stream (s (make-string-input-stream "x")) (read-char s))))
       (print (eval '(with-open-file (o "lre.txt" :direction :output :if-exists :supersede) (write-string "ok" o))))
@@ -45638,6 +45691,7 @@ standalone:
       :ADDED
       6
       -3
+      ((:DOCUMENTED TYPE) NIL (:DOCUMENTED T))
       42
       #\x
       "ok"

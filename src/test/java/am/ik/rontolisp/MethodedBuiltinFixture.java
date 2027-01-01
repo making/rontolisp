@@ -7,7 +7,8 @@ package am.ik.rontolisp;
  * for an instance and the built-in for everything else, in a direct call, a function's
  * tail, a lambda's tail and under a multiple-value consumer, and a methoded reader stays
  * a {@code setf} place. A prelude function ({@code class-name}) is a built-in too, and so
- * is the writer of a place ({@code (setf documentation)}), which {@code setf} calls.
+ * are a form a compile folds ({@code documentation}) and the writer of a place
+ * ({@code (setf documentation)}), which {@code setf} calls.
  */
 public final class MethodedBuiltinFixture {
 
@@ -25,6 +26,8 @@ public final class MethodedBuiltinFixture {
 			(defmethod class-name ((b mb-box)) 46)
 			(defun mb-early-name (b name) (setf (class-name b) name))
 			(defmethod (setf class-name) (name (b mb-box)) (list 47 name))
+			(defun mb-early-doc (x type) (documentation x type))
+			(defmethod documentation ((b mb-box) type) (list 49 type))
 			(defmethod (setf documentation) (text (b mb-box) type) (list 48 text type))
 			(defun mb-floor (x) (floor x))
 			(defun mb-put (h k v) (setf (gethash k h) v))
@@ -43,11 +46,15 @@ public final class MethodedBuiltinFixture {
 			             (setf (documentation *mb-box* 'function) "c" (documentation 'car 'function) "d")
 			             (setf (documentation *mb-box* 'function) "e")
 			             (mb-early-name (find-class 'mb-box) 'mb-crate) (class-name (find-class 'mb-box))))
+			(print (list (documentation *mb-box* t) (mb-early-doc *mb-box* 'type) (mb-early-doc 'mb-box 'type)
+			             (documentation 'mb-box 'type) (funcall #'documentation *mb-box* 'function)
+			             (funcall (lambda (x) (documentation x 'variable)) *mb-box*)))
 			""";
 
 	/** What {@link #PROGRAM} prints, one value per line. */
 	public static final String EXPECTED = String.join("\n", "(42 43 3 4)", "(44 44 44)", "((44) (44))",
 			"((7 0.5) (7 0.5) (7 0.5))", "(2 45 (NIL NIL))", "(46 MB-BOX)",
-			"((47 :A) (47 :B) \"d\" (48 \"e\" FUNCTION) MB-CRATE MB-CRATE)");
+			"((47 :A) (47 :B) \"d\" (48 \"e\" FUNCTION) MB-CRATE MB-CRATE)",
+			"((49 T) (49 TYPE) NIL NIL (49 FUNCTION) (49 VARIABLE))");
 
 }

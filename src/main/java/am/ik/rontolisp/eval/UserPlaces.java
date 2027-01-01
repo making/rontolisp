@@ -103,13 +103,16 @@ final class UserPlaces {
 	/**
 	 * Whether a place has the setf expansion of a call: temporaries for the arguments and
 	 * a {@code setf} of the call over them ({@code LispPreludeLibrary}'s
-	 * {@code get-setf-expansion}). A user place has its expander's, and one that stores
-	 * into a place inside it has that place's.
+	 * {@code get-setf-expansion}). A user place has its expander's, one that stores into
+	 * a place inside it has that place's, and a character of a string has
+	 * {@link #ofBuiltinPlace}'s: a literal is changed in a copy, which has to reach the
+	 * variable.
 	 * @param place the place
 	 * @return whether it has
 	 */
 	boolean expandsAsCall(LispVal place) {
-		return !isUserPlace(place) && !(place instanceof LispCons cons && !LispMacroExpander.subplaces(cons).isEmpty());
+		return !isUserPlace(place) && !(place instanceof LispCons cons && (!LispMacroExpander.subplaces(cons).isEmpty()
+				|| cons.car() instanceof LispSymbol head && LispMacroExpander.isCharacterPlace(head.name())));
 	}
 
 	/**
@@ -427,19 +430,22 @@ final class UserPlaces {
 	 */
 	private SetfExpansion ofBuiltinPlace(LispSymbol head, List<LispVal> parts) {
 		Subforms subforms = new Subforms(null);
-		List<LispVal> written = new ArrayList<>();
-		written.add(head);
+		List<LispVal> read = new ArrayList<>(List.of(head));
+		List<LispVal> written = new ArrayList<>(List.of(head));
 		for (int i = 1; i < parts.size(); i++) {
 			LispVal argument = parts.get(i);
+			LispSymbol variable = i == 1 && LispMacroExpander.isStringPlace(head.name()) ? variable(argument) : null;
 			// A store into a string literal goes to a copy the variable is given: the
 			// temporary holds that one, whatever the variable is assigned behind it.
-			written.add(i == 1 && LispMacroExpander.isStringPlace(head.name())
-					&& variable(argument) instanceof LispSymbol variable
-							? subforms.bound(LispMacroExpander.ownString(variable)) : subforms.read(argument));
+			LispVal subform = variable != null ? subforms.bound(LispMacroExpander.ownString(variable))
+					: subforms.read(argument);
+			read.add(subform);
+			// A temporary is no variable to give it to: the store signals.
+			written.add(i == 1 && variable == null && LispMacroExpander.isCharacterPlace(head.name())
+					? call(LispNames.PROGN, subform) : subform);
 		}
 		LispSymbol store = this.evaluator.freshSetfTemp("new");
-		LispVal place = list(written);
-		return subforms.expansion(store, call(LispNames.SETF, place, store), place);
+		return subforms.expansion(store, call(LispNames.SETF, list(written), store), list(read));
 	}
 
 	/** The variable a form names, by a symbol macro too, or null for any other form. */
