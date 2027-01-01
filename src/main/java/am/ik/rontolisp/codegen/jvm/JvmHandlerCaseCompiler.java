@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.ReaderSymbols;
@@ -513,21 +514,34 @@ final class JvmHandlerCaseCompiler {
 	}
 
 	/**
+	 * The check that the {@code :no-error} clause is given a value for each of its
+	 * variables and no more.
+	 */
+	private static LispVal valueCountCheck(LispSymbol snapshot, int variables) {
+		LispVal count = form(new LispSymbol(LispNames.LENGTH), LispMacroExpander.allValues(LispNil.INSTANCE, snapshot));
+		String text = ClosRegistry.arityMessage(variables, false, 0);
+		LispVal message = form(new LispSymbol(LispNames.STRING_CONCAT),
+				new LispString(text.substring(0, text.length() - 1)),
+				form(new LispSymbol(LispNames.PRIN1_TO_STRING_RAW), count));
+		return form(new LispSymbol(LispNames.IF),
+				form(new LispSymbol(LispNames.EQL), count, new LispInteger(variables)), LispNil.INSTANCE,
+				form(new LispSymbol(LispNames.PROGRAM_ERROR_INTERNAL), message));
+	}
+
+	/**
 	 * Compiles a {@code :no-error} clause body -- {@code (:no-error ([var...]) body...)}
-	 * -- binding each variable to the protected form's VALUES, the same shape
-	 * {@code multiple-value-bind} uses (.kb/multiple-values.md, "handler-case's :no-error
-	 * clause is a multiple-value consumer"). The variable list here is the required-only
-	 * shape: {@code &optional}/{@code &rest}/{@code &key} are not accepted.
+	 * -- as a function of the protected form's VALUES, each variable taking one
+	 * (.kb/multiple-values.md, "handler-case's :no-error clause is a multiple-value
+	 * consumer"). The variable list here is the required-only shape:
+	 * {@code &optional}/{@code &rest}/{@code &key} are not accepted.
 	 *
 	 * <p>
 	 * The primary value is already in {@code valueSlot} (the protected form's result),
 	 * and the {@code %mv-spill} channel carries the secondary values (a list, or nil when
 	 * the program never publishes). The spill global exists only when the program uses a
 	 * multiple-value operator ({@link LispMacroExpander#injectMvSpillGlobal}); when it
-	 * does not, no spill was ever published, so we initialize the local to nil and every
-	 * extra variable binds to nil. Either way the consumer reads {@code (nth i spill)},
-	 * which is well-defined on nil (returns nil) -- so a missing value is nil and a
-	 * surplus value (beyond the variable count) is simply not read, never observed.
+	 * does not, no spill was ever published, so we initialize the local to nil, which is
+	 * one value. Any count but the variables' signals ({@link #valueCountCheck}).
 	 *
 	 * <p>
 	 * The spill global is cleared after the snapshot so the clause body runs on a clean
@@ -560,6 +574,8 @@ final class JvmHandlerCaseCompiler {
 		ctx.boxedVars = new java.util.HashSet<>(savedBoxedVars);
 		ctx.locals.put(spillVarName, spillSlot);
 		try {
+			JvmExprCompiler.compileExpr(valueCountCheck(new LispSymbol(spillVarName), varVals.size()), ctx, className);
+			ctx.body.pop();
 			for (int i = 0; i < varVals.size(); i++) {
 				LispVal varVal = varVals.get(i);
 				if (!(varVal instanceof LispSymbol sym)) {

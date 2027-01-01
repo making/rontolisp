@@ -644,7 +644,7 @@ public final class LispMacroExpander {
 					|| !(clauseCons.cdr() instanceof LispCons)) {
 				return null;
 			}
-			if (clauseCons.car() instanceof LispSymbol head && ":NO-ERROR".equals(head.name())) {
+			if (isNoErrorClause(clauseCons)) {
 				noError = clauseCons;
 			}
 		}
@@ -680,6 +680,11 @@ public final class LispMacroExpander {
 	}
 
 	private static final String NO_ERROR_BLOCK = "__hc_no_error";
+
+	private static boolean isNoErrorClause(LispVal clause) {
+		return clause instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& ":NO-ERROR".equals(head.name());
+	}
 
 	// A lambda list of plain variables: no lambda-list keyword, no (var init) entry.
 	private static boolean isRequiredOnly(LispVal lambdaList) {
@@ -32711,7 +32716,7 @@ public final class LispMacroExpander {
 				// A malformed clause is the backends' error to raise, not this scan's.
 				return true;
 			}
-			if (clause.car() instanceof LispSymbol head && ":NO-ERROR".equals(head.name())) {
+			if (isNoErrorClause(clause)) {
 				// :no-error binds the protected form's VALUES, never a condition.
 				continue;
 			}
@@ -58600,7 +58605,7 @@ public final class LispMacroExpander {
 	 * @param rest the snapshot temporary
 	 * @return the list form
 	 */
-	private static LispVal allValues(LispVal primary, LispSymbol rest) {
+	public static LispVal allValues(LispVal primary, LispSymbol rest) {
 		return makeIf(mvCall(LispNames.EQ_GENERAL, rest, MV_ZERO_VALUES), LispNil.INSTANCE,
 				mvCall(LispNames.CONS, primary, rest));
 	}
@@ -59589,7 +59594,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * A {@code handler-case} answers its protected form or a clause body: both are tails,
-	 * and a bodyless clause answers nil.
+	 * and a bodyless clause answers nil. With a {@code :no-error} clause the protected
+	 * form's values are that clause's, which settles the form as it reads them.
 	 */
 	private static SettledTail settleHandlerCase(LispCons original, List<LispVal> parts, TailMode mode,
 			boolean restartMode) {
@@ -59597,9 +59603,12 @@ public final class LispMacroExpander {
 			return new SettledTail(original, false);
 		}
 		List<LispVal> out = new java.util.ArrayList<>(parts);
-		SettledTail protectedForm = settleTail(parts.get(1), mode, restartMode);
-		out.set(1, protectedForm.form());
-		boolean single = protectedForm.single();
+		boolean single = true;
+		if (parts.stream().skip(2).noneMatch(LispMacroExpander::isNoErrorClause)) {
+			SettledTail protectedForm = settleTail(parts.get(1), mode, restartMode);
+			out.set(1, protectedForm.form());
+			single = protectedForm.single();
+		}
 		for (int i = 2; i < parts.size(); i++) {
 			if (!(parts.get(i) instanceof LispCons clause) || !clause.isProperList()) {
 				continue;

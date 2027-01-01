@@ -20570,23 +20570,24 @@ public final class LispEvaluator {
 		if (noErrorClause != null) {
 			List<LispVal> clauseParts = clauseBoundByLet(noErrorClause.toList());
 			Environment clauseEnv = new Environment(env);
-			// Bind the protected form's full value list to the :no-error variable list,
-			// missing values as nil and surplus values dropped -- the same shape
-			// multiple-value-bind uses (.kb/multiple-values.md, "handler-case's :no-error
-			// clause is
-			// a multiple-value consumer"). The variable list here is the
-			// required-only shape: any other lambda list was rewritten before
+			// The clause is a function of the protected form's values: each variable
+			// takes
+			// one, and there are no others. The variable list here is the required-only
+			// shape: any other lambda list was rewritten before
 			// (LispMacroExpander.expandNoErrorLambdaList).
-			if (clauseParts.get(1) instanceof LispCons varList) {
-				List<LispVal> varVals = varList.toList();
-				for (int i = 0; i < varVals.size(); i++) {
-					LispVal varVal = varVals.get(i);
-					if (!(varVal instanceof LispSymbol sym)) {
-						throw new LispEvalException(
-								LispNames.HANDLER_CASE + " :no-error variable must be a symbol: " + varVal.print());
-					}
-					clauseEnv.define(sym.name(), i < allValues.size() ? allValues.get(i) : LispNil.INSTANCE);
+			List<LispVal> varVals = clauseParts.get(1) instanceof LispCons varList ? varList.toList() : List.of();
+			for (LispVal varVal : varVals) {
+				if (!(varVal instanceof LispSymbol)) {
+					throw new LispEvalException(
+							LispNames.HANDLER_CASE + " :no-error variable must be a symbol: " + varVal.print());
 				}
+			}
+			if (varVals.size() != allValues.size()) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						ClosRegistry.arityMessage(varVals.size(), false, allValues.size()));
+			}
+			for (int i = 0; i < varVals.size(); i++) {
+				clauseEnv.define(((LispSymbol) varVals.get(i)).name(), allValues.get(i));
 			}
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 2; i < clauseParts.size(); i++) {

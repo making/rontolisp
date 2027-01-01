@@ -789,9 +789,8 @@ with its text, on both backends** (2026-09-26). Pinned by ci-spec
   - **What names a function**: `_eval`'s `function` and `%eval-setf-name` take `(setf nil)` and `(setf t)` as names, undefined
     unless a local function binds them (`%eval-local-key`), and a string as none. The lookup of a name reads a string as it does
     a symbol (one type on both backends), so where it misses it asks `%eval-function-named` which it was.
-  - Of 692 malformed forms, 44 differ among the backends (2026-12-29): 32 definers `_eval` does not have, 11 keywords in the
-    lambda list of its `lambda`, and a `:no-error` clause of more variables than values
-    ([multiple-values.md](multiple-values.md)).
+  - Of 692 malformed forms, 43 differ among the backends (2026-12-29; a `:no-error` clause of more variables than values was
+    the 44th to 2027-01-01): 32 definers `_eval` does not have and 11 keywords in the lambda list of its `lambda`.
   - Size of the names, lambda lists and declarations, wasm raw / gzip -9 (2026-12-29): `(print (eval (read)))` 676,349 /
     234,943 -> 677,457 / 234,928, ci-spec `eval-defun-then-call` 177,666 / 58,083 -> 176,896 / 57,801; the Workers and
     spring-di are the same bytes. `%eval-shaped` takes the predicate's answer: handing it the predicate (`#'`) costs more.

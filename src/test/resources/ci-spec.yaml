@@ -21536,29 +21536,37 @@ cases:
       (1 4 9 NIL)
       :GOOD
       (7 8)
-  # :no-error binds the protected form's full VALUES -- a (values ...) tail, a
-  # values-list and a producing call (gethash) all spread. Missing values are
-  # nil, surplus values are dropped, as in multiple-value-bind.
+  # :no-error is a function of the protected form's VALUES -- a (values ...) tail, a
+  # values-list, a producing call (gethash), a loop's result form -- and a count that is
+  # not its variables' is the program-error of a call.
   - name: handler-case-no-error-multiple-values
-    sbcl: 'deviation: :no-error nil-pads and drops values as multiple-value-bind (.kb/multiple-values.md)'
     source: |
       (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2 3 4) (:no-error (a b) (list a b))))
-      (print (handler-case (values) (:no-error (a) (list :none a))))
+      (print (handler-case (values) (:no-error () :none)))
       (print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))
       (let ((h (make-hash-table))) (setf (gethash 'k h) 99)
         (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))
-      ;; Inside a lambda every variable is the clause's own, none captured.
+      ;; Inside a lambda every variable is the clause's own, none captured, and the
+      ;; lambda's tail is the clause, not the form.
       (print (funcall (lambda () (handler-case (values 1 2 3) (:no-error (a b c) (list c b a))))))
+      (print (funcall (lambda () (handler-case (dolist (i '(1 2) (floor 9 2)) i) (:no-error (q r) (list q r))))))
+      (defun ci-ne-floored (x) (floor x 5))
+      (print (mapcar (lambda (ci-ne-run)
+                       (handler-case (funcall ci-ne-run) (program-error () :program-error)))
+                     (list (lambda () (handler-case (ci-ne-floored 12) (:no-error (q) q)))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error (q r) (list q r))))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error (q r s) (list q r s))))
+                           (lambda () (handler-case (ci-ne-floored 12) (:no-error () :none)))
+                           (lambda () (handler-case (values (ci-ne-floored 12)) (:no-error (q) q)))
+                           (lambda () (handler-case (values) (:no-error (a) (list :none a)))))))
     expected: |
       (1 2 3)
-      (1 2 NIL)
-      (1 2)
-      (:NONE NIL)
+      :NONE
       (1 2 3)
       (99 T)
       (3 2 1)
+      (4 1)
+      (:PROGRAM-ERROR (2 2) :PROGRAM-ERROR :PROGRAM-ERROR 2 :PROGRAM-ERROR)
   # CLHS 9.1.4.1: signal returns nil when no applicable handler transfers
   # control, and a handler-case whose clauses do not match the condition is not
   # an applicable handler -- it declines, the forms after the signal run, and
@@ -37828,20 +37836,6 @@ cases:
       1
       (1 2)
       (HC-CAPTURE :GLOBAL)
-  - name: handler-case-no-error-clause-receives-all-values
-    sbcl: 'deviation: :no-error pads missing values and drops extras (.kb/multiple-values.md)'
-    source: |
-      (print (handler-case (values 1 2 3) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2) (:no-error (a b c) (list a b c))))
-      (print (handler-case (values 1 2 3 4) (:no-error (a b) (list a b))))
-      (print (handler-case (values-list (list 1 2 3)) (:no-error (a b c) (list a b c))))
-      (let ((h (make-hash-table))) (setf (gethash 'k h) 99) (print (handler-case (gethash 'k h) (:no-error (a b) (list a b)))))
-    expected: |
-      (1 2 3)
-      (1 2 NIL)
-      (1 2)
-      (1 2 3)
-      (99 T)
   - name: restart-case-returns-the-values-of-its-form-or-clause
     source: |
       (print (restart-case (+ 1 2) (retry () :retried)))
