@@ -20114,8 +20114,9 @@ public final class LispEvaluator {
 	 * into the place, which is why that place must be a VARIABLE. This is the
 	 * interpreter's half of the same rule, so all four backends agree -- and it carries
 	 * the same limit, an alias taken before the write still sees the literal's content
-	 * ({@code .kb/string-write-runtime.md}). Every other string is still written in
-	 * place, which is what a {@code make-string} buffer needs.
+	 * ({@code .kb/string-write-runtime.md}). A variable the index or the character's form
+	 * assigned no longer holds the literal, and keeps what it was given. Every other
+	 * string is still written in place, which is what a {@code make-string} buffer needs.
 	 * @param cons the %schar-set call
 	 * @param env the lexical environment
 	 * @return the character written
@@ -20128,8 +20129,11 @@ public final class LispEvaluator {
 		LispVal target = eval(parts.get(1), env);
 		LispVal index = eval(parts.get(2), env);
 		LispVal character = eval(parts.get(3), env);
-		Consumer<LispString> rebind = parts.get(1) instanceof LispSymbol place
-				? rebuilt -> assignVariable(place.name(), rebuilt, env) : null;
+		Consumer<LispString> rebind = parts.get(1) instanceof LispSymbol place ? rebuilt -> {
+			if (eval(place, env) == target) {
+				assignVariable(place.name(), rebuilt, env);
+			}
+		} : null;
 		// The place head names the store a wrong-type string or subscript reports under.
 		return singleValue(Environment.scharSet(List.of(target, index, character), rebind,
 				LispMacroExpander.scharSetOperator(cons)));

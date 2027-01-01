@@ -67,9 +67,19 @@ all four -- at compile time on the three compile paths, at run time in the inter
   rebind hook only when the place subform is a SYMBOL. `Environment.scharSet` owns the rule: bounds
   first, then the literal branch (`LispString.withCharAt` through the hook, else throw), then the
   in-place write. `%schar-set` as a first-class value has no hook and refuses a literal.
+- **The variable is given the copy only while it holds the literal that was read**: an index or a value
+  that assigned it wins, on all four.
+- **Where the string has to be read ahead of what assigns its variable, the temporary holds
+  `(if (stringp v) (setq v (%str-fresh v)) v)`** (`LispMacroExpander.ownString`, for `rotatef`, `shiftf`,
+  `psetf`, `(setf (values ...))`, `%modify` and the program's setf expanders): variable and temporary then
+  name one mutable string, so every later store is in place. So `%str-fresh` answers a mutable string itself
+  on the interpreter too.
 - **Limits, not silent**: the place must be a VARIABLE, and an alias taken before the FIRST write
   keeps the literal (`(let* ((s "abc") (a s)) (setf (schar s 0) #\Z) (list s a))` is
   `("Zbc" "abc")` on all four, 2026-11-25).
+- **Silent** (2027-01-01): `rotatef`, `shiftf`, `psetf`, `(setf (values ...))` and a `define-modify-macro` macro lose
+  the write where a call answers the literal (`(rotatef (char (car l) 0) (char (car l) 1))`; `setf` signals), and a
+  form the compiled `eval` runs loses every write into one (`%eval-store-char`).
 
 ### The BULK writes
 **Invariant: a DESTRUCTIVE BULK operation whose target is a string literal -- `replace`, `fill`,
@@ -130,9 +140,10 @@ PROGRAM-WRITTEN `(map 'string ...)` and `(coerce seq 'string)`, `uiop:getenv`, t
   `'string` designator), computed identically by both compilers and copied into async chunk
   contexts by `WasmAsyncEmit`. On the JVM it also joined `programUsesAnyArrayOp`.
 - `%str-fresh` is the Lisp-level spelling of the wrap (`PureBuiltinFolder`'s fresh-string constants,
-  the JVM's and the inline `coerce` build arm); the interpreter binds it as a copy. `concatenateWrapper` used to need it
-  over its `%string-concat` reduce and does NOT any more: its string arm sizes the result once and
-  fills it, and `make-string` already answers a mutable buffer (`.kb/string-accumulate-cost.md`).
+  the JVM's and the inline `coerce` build arm); the interpreter binds it as a copy of a constant.
+  `concatenateWrapper` used to need it over its `%string-concat` reduce and does NOT any more: its string
+  arm sizes the result once and fills it, and `make-string` already answers a mutable buffer
+  (`.kb/string-accumulate-cost.md`).
 - **`(coerce x 'string)` over a STRING answers the ARGUMENT** (CLHS; `%seq-string` depends on it),
   so only the BUILD arm answers a fresh one: `%seq-to-fresh-string`
   ([seq-conversion-runtime.md](seq-conversion-runtime.md)).

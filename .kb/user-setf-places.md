@@ -29,8 +29,8 @@ program with no expander never gets there (`definesSetfExpander`).
   `(multiple-value-list (setf (two l) (values 7 8)))` was `(7)` there and `(7 8)` compiled.
 - `get-setf-expansion`: an evaluator puts `placeAwareSetfExpansion` over the prelude's function; the walk folds
   a quoted place, since a compiled program has the prelude's alone.
-- A store into a string literal writes the copy back to the variable, so the first argument of `aref`, `char`,
-  `schar`, `elt` and `row-major-aref` stays a variable (`STRING_PLACES`) unless the form assigns it.
+- A standard place beside a user's: every subform in a temporary, the variable of a string place through `ownString`
+  ([string-write-runtime.md](string-write-runtime.md)).
 - **`uiop:appendf` and `uiop:latest-timestamp-f` are `%modify` calls** (`LispMacroExpander.uiopModification`): a
   user place and a local `(setf name)` are theirs as they are `incf`'s, a call subform of the place runs once. The
   walk lowers them; the backends' `expandUiopMacro` does in a program the walk skips (one with no macro).
