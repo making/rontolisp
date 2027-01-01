@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import am.ik.rontolisp.testsupport.OwnHandlerStacksPrograms;
+import am.ik.rontolisp.UsocketServerFixture;
 import am.ik.rontolisp.testsupport.SocketTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -351,6 +352,15 @@ class JvmThreadTest {
 	void socketHostFailuresReadAsTheInterpretersDo() throws Exception {
 		assertThat(compileAndRun(am.ik.rontolisp.HandleOperandFixture.HOST_FAILURE_PROGRAM, "HostFailureProg"))
 			.isEqualTo(am.ik.rontolisp.HandleOperandFixture.HOST_FAILURE_EXPECTED);
+	}
+
+	@SocketTest
+	void aUsocketServerServesInTheCallingThreadAndInThreadsOfItsOwn() throws Exception {
+		UsocketServerFixture client = UsocketServerFixture.start();
+		assertThat(compileAndRun(client.program(), "UsocketServerProg")).isEqualTo(UsocketServerFixture.EXPECTED);
+		assertThat(client.transcript()).isEqualTo(UsocketServerFixture.EXPECTED_TRANSCRIPT);
+		assertThat(compileAndRun(UsocketServerFixture.THREADS_PROGRAM, "UsocketServerThreadsProg"))
+			.isEqualTo(UsocketServerFixture.THREADS_EXPECTED);
 	}
 
 }

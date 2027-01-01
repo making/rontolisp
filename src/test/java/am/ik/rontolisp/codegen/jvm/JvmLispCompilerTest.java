@@ -11819,24 +11819,6 @@ class JvmLispCompilerTest {
 	}
 
 	@SocketTest
-	void compileAndRunUsocketEchoOverLoopback() throws Exception {
-		// The Postmodern (cl-postgres) shape on the compiled backend: socket-connect
-		// with :element-type, socket-stream, stream I/O, socket-close.
-		assertThat(compileAndRun("""
-				(let* ((listener (usocket:socket-listen "127.0.0.1" usocket:*auto-port*))
-				       (port (usocket:get-local-port listener))
-				       (client (usocket:socket-connect "127.0.0.1" port :element-type '(unsigned-byte 8))))
-				  (write-line "hello" (usocket:socket-stream client))
-				  (let* ((server (usocket:socket-accept listener))
-				         (line (read-line (usocket:socket-stream server))))
-				    (usocket:socket-close server)
-				    (usocket:socket-close client)
-				    (usocket:socket-close listener)
-				    (print line)))
-				""")).isEqualTo("\"hello\"");
-	}
-
-	@SocketTest
 	void compileAndRunUsocketAddressAccessors() throws Exception {
 		// The wildcard listener only listens: a connection to 127.0.0.1:P would go to
 		// another test's 127.0.0.1:P listener before this one (.kb/tcp-sockets.md,
@@ -11871,8 +11853,9 @@ class JvmLispCompilerTest {
 	@SocketTest
 	void compileAndRunUsocketWithMacrosEchoOverLoopback() throws Exception {
 		assertThat(compileAndRun("""
-				(usocket:with-socket-listener (listener "127.0.0.1" 0)
-				  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener))
+				(usocket:with-socket-listener (listener "127.0.0.1" usocket:*auto-port*)
+				  (usocket:with-client-socket (client stream "127.0.0.1" (usocket:get-local-port listener)
+				                               :element-type '(unsigned-byte 8))
 				    (write-line "ping" stream)
 				    (usocket:with-connected-socket (server (usocket:socket-accept listener))
 				      (print (read-line server)))))

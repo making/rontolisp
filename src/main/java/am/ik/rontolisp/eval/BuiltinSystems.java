@@ -33,6 +33,8 @@ public final class BuiltinSystems {
 	// (system names are a separate namespace from the upcase-canonical package names).
 	private static final Map<String, Function<Features, List<LispVal>>> SYSTEMS = Map.ofEntries(
 			Map.entry("usocket", (Function<Features, List<LispVal>>) features -> UsocketLibrary.forms()),
+			// Its dependencies: the server comes with its own names (UsocketLibrary).
+			Map.entry("usocket-server", features -> List.of()),
 			Map.entry("closer-mop", features -> ShimLibraries.forms("closer-mop", features)),
 			Map.entry("flexi-streams", features -> ShimLibraries.forms("flexi-streams", features)),
 			Map.entry("float-features", features -> ShimLibraries.forms("float-features", features)),
@@ -77,15 +79,16 @@ public final class BuiltinSystems {
 			Map.entry(LispNames.OBJC_PKG.toLowerCase(java.util.Locale.ROOT), features -> List.of()));
 
 	/**
-	 * The {@code :depends-on} edges BETWEEN built-in systems. Only one exists: the
-	 * flexi-streams shim's in-memory octet streams are real Gray streams, so rontolisp's
-	 * Gray protocol has to be defined before its {@code defclass} runs -- and
-	 * {@code trivial-gray-streams} is what splices the protocol (see
-	 * {@link ShimLibraries#forms}). Real flexi-streams declares exactly this dependency
-	 * in its own {@code .asd}, for the same reason.
+	 * The {@code :depends-on} edges BETWEEN built-in systems. The flexi-streams shim's
+	 * in-memory octet streams are real Gray streams, so rontolisp's Gray protocol has to
+	 * be defined before its {@code defclass} runs -- and {@code trivial-gray-streams} is
+	 * what splices the protocol (see {@link ShimLibraries#forms}). Real flexi-streams
+	 * declares exactly this dependency in its own {@code .asd}, for the same reason.
+	 * {@code usocket-server} serves over {@code usocket} in threads of
+	 * {@code bordeaux-threads}, its {@code .asd}'s two.
 	 */
 	private static final Map<String, List<String>> DEPENDENCIES = Map.of("flexi-streams",
-			List.of("trivial-gray-streams"));
+			List.of("trivial-gray-streams"), "usocket-server", List.of("usocket", "bordeaux-threads"));
 
 	/**
 	 * The features a built-in system ANNOUNCES to whatever names it in

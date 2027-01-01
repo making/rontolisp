@@ -9764,6 +9764,25 @@ public final class LispNames {
 	public static final String USOCKET_HOST_OR_IP = "HOST-OR-IP";
 
 	/**
+	 * {@code usocket:socket-server}: a TCP server calling a handler with each
+	 * connection's stream ({@code usocket-server.lisp}). Named as a constant for
+	 * {@code UsocketLibrary}'s dedup guard, as {@link #USOCKET_SOCKET_CONNECT} is.
+	 */
+	public static final String USOCKET_SOCKET_SERVER = "SOCKET-SERVER";
+
+	/** {@code usocket:*remote-host*}: the octets of a handler's peer. */
+	public static final String USOCKET_REMOTE_HOST = "*REMOTE-HOST*";
+
+	/** {@code usocket:*remote-port*}: the port of a handler's peer. */
+	public static final String USOCKET_REMOTE_PORT = "*REMOTE-PORT*";
+
+	/** {@code usocket:default-tcp-handler stream}: upstream's greeting handler. */
+	public static final String USOCKET_DEFAULT_TCP_HANDLER = "DEFAULT-TCP-HANDLER";
+
+	/** {@code usocket:echo-tcp-handler stream}: upstream's line echo handler. */
+	public static final String USOCKET_ECHO_TCP_HANDLER = "ECHO-TCP-HANDLER";
+
+	/**
 	 * The {@code usocket::%usock-guard} internal form: wraps a socket-operation body so
 	 * an underlying failure is re-signaled as a typed {@code usocket:socket-error}. A
 	 * {@code handler-case} wrap on the interpreter and the JVM; a plain pass-through on

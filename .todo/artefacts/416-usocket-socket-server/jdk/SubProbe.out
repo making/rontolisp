@@ -1,0 +1,40 @@
+== plain
+  accept/limit threw java.net.SocketTimeoutException: Accept timed out
+  accept/closed while waiting threw java.net.SocketException: Socket closed
+  accept/closed before threw java.net.SocketException: Socket is closed
+  accepted port ok=true local ok=true 127.0.0.1 127.0.0.1 connected=true bound=true nodelay=false linger=-1 keepalive=false rcv=65536 snd=2097152
+== subclass
+  accept/limit threw java.net.SocketTimeoutException: Accept timed out
+  accept/closed while waiting threw java.net.SocketException: Socket closed
+  accept/closed before threw java.net.SocketException: Socket closed
+  accepted port ok=true local ok=true 127.0.0.1 127.0.0.1 connected=true bound=true nodelay=false linger=-1 keepalive=false rcv=65536 snd=2097152
+== connect by constructor
+  refused threw java.net.ConnectException: Connection refused
+  port 0 threw java.net.ConnectException: Connection refused
+  port 70000 threw java.lang.IllegalArgumentException: port out of range:70000
+  port -1 threw java.lang.IllegalArgumentException: port out of range:-1
+  unknown name threw java.net.UnknownHostException: no-such-host.invalid
+  empty name threw java.net.ConnectException: Connection refused
+  bad address threw java.net.UnknownHostException: 999.1.1.1
+  space threw java.net.UnknownHostException: a b
+  connected localhost/127.0.0.1 nodelay=false rcv=65536 snd=2097152 reuse=false
+== connect by address
+  refused threw java.net.ConnectException: Connection refused
+  port 0 threw java.net.ConnectException: Connection refused
+  port 70000 threw java.lang.IllegalArgumentException: port out of range:70000
+  port -1 threw java.lang.IllegalArgumentException: port out of range:-1
+  unknown name threw java.net.UnknownHostException: no-such-host.invalid
+  empty name threw java.net.ConnectException: Connection refused
+  bad address threw java.net.UnknownHostException: 999.1.1.1
+  space threw java.net.UnknownHostException: a b
+  connected localhost/127.0.0.1 nodelay=false rcv=65536 snd=2097152 reuse=false
+== connect by name
+  refused threw java.net.ConnectException: Connection refused
+  port 0 threw java.net.ConnectException: Connection refused
+  port 70000 threw java.lang.IllegalArgumentException: port out of range:70000
+  port -1 threw java.lang.IllegalArgumentException: port out of range:-1
+  unknown name threw java.net.UnknownHostException: no-such-host.invalid
+  empty name threw java.net.ConnectException: Connection refused
+  bad address threw java.net.UnknownHostException: 999.1.1.1
+  space threw java.net.UnknownHostException: a b
+  connected localhost/127.0.0.1 nodelay=false rcv=65536 snd=2097152 reuse=false
