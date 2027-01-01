@@ -1197,9 +1197,10 @@ and no `structure-object`/`standard-object` enumeration.
   `%close-raw` in `LispMacroExpander.markingClose` (the first close sets `STREAM_CLOSED_CELL`, a later
   one answers t and touches nothing; the `*error-output*` value is never marked -- a standard stream
   outlives a close, ci-spec `error-output-designator`), and `open-stream-p` reads it
-  (`expandOpenStreamPOnValue`, a synonym resolved to its target VALUE first). The interpreter and the
-  JVM answer from their table. Every read, write and flush refuses a closed stream off the same answer
-  (`.kb/error-handling.md`, "A closed stream and a stream of the wrong direction"). Pinned by
+  (`expandOpenStreamPOnValue`, a synonym resolved to its target VALUE first). A socket's close is a
+  library's (`%io-close`), which owes the same mark ([tcp-sockets.md](tcp-sockets.md)). The interpreter
+  and the JVM answer from their table. Every read, write and flush refuses a closed stream off the same
+  answer (`.kb/error-handling.md`, "A closed stream and a stream of the wrong direction"). Pinned by
   `WasmLispCompilerIntegrationTest#openStreamPAnswersNilAfterCloseOnPreview1` /
   `#componentOpenStreamPAnswersNilAfterClose` (both splices included) and the two ci-spec
   cases above.

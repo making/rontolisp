@@ -9,7 +9,12 @@ package am.ik.rontolisp;
  * byte of three more, after which {@code listen} and a read with no wait answer the two
  * the socket's buffer holds and the host no longer does, then {@code read-sequence} of an
  * octet vector filled across the host's chunks up to the peer's close (a short read),
- * then the end.
+ * then the end. Then what is left once the sockets are closed: a close of a synonym
+ * stream closes no socket, one in another task does, and every operator refuses the
+ * socket and the listener alike -- a stream operator with the {@code stream-error} of a
+ * closed stream ({@code .kb/error-handling.md}, "A closed stream and a stream of the
+ * wrong direction"), a {@code tcp-*} one with its {@code expects a ... handle}. An
+ * operator that answers anything else is printed by its name.
  */
 public final class TcpReadSomeFixture {
 
@@ -18,6 +23,8 @@ public final class TcpReadSomeFixture {
 
 	/** The loopback exchange. */
 	public static final String PROGRAM = """
+			(defvar *closable* nil)
+			(rontolisp:async-defun close-elsewhere (stream) (close stream))
 			(let* ((listener (rontolisp:tcp-listen 0 "127.0.0.1"))
 			       (client (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port listener)))
 			       (server (rontolisp:tcp-accept listener))
@@ -40,11 +47,48 @@ public final class TcpReadSomeFixture {
 			    (dotimes (i 20000) (unless (= (aref octets (+ i 3)) (aref sent i)) (setq same nil)))
 			    (print (list filled same)))
 			  (print (rontolisp::%tcp-read-some server octets 0 4 t))
-			  (close server)
-			  (close listener))
+			  (setq *closable* server)
+			  (print (list (close (make-synonym-stream '*closable*)) (open-stream-p server)))
+			  (rontolisp:await (close-elsewhere server))
+			  (close listener)
+			  (print (handler-case (read-line server) (stream-error (c) (princ-to-string c))))
+			  (dolist (probe (list (cons 'read-line (lambda () (read-line server nil :eof)))
+			                       (cons 'read-char (lambda () (read-char server)))
+			                       (cons 'peek-char (lambda () (peek-char nil server nil :eof)))
+			                       (cons 'read-byte (lambda () (read-byte server nil :eof)))
+			                       (cons 'read-sequence (lambda () (read-sequence octets server)))
+			                       (cons 'listen (lambda () (listen server)))
+			                       (cons 'write-line (lambda () (write-line "x" server)))
+			                       (cons 'write-string (lambda () (write-string "x" server)))
+			                       (cons 'write-byte (lambda () (write-byte 65 server)))
+			                       (cons 'write-sequence (lambda () (write-sequence octets server)))
+			                       (cons 'fresh-line (lambda () (fresh-line server)))
+			                       (cons 'force-output (lambda () (force-output server)))
+			                       (cons 'function-value (lambda () (funcall #'read-line server)))))
+			    (let ((answer (handler-case (list (funcall (cdr probe)))
+			                    (stream-error (c)
+			                      (if (eq (stream-error-stream c) server) (princ-to-string c) :another))
+			                    (error (c) (list :error (princ-to-string c))))))
+			      (unless (equal answer "#<STREAM> is closed") (print (list (car probe) answer)))))
+			  (dolist (probe (list (lambda () (rontolisp:tcp-local-port server))
+			                       (lambda () (rontolisp:tcp-local-address listener))
+			                       (lambda () (rontolisp:tcp-peer-port server))
+			                       (lambda () (rontolisp:tcp-peer-address server))
+			                       (lambda () (rontolisp:tcp-set-timeout server 50))
+			                       (lambda () (rontolisp:tcp-accept listener))
+			                       (lambda () (rontolisp::%tcp-read-some server octets 0 4 t))
+			                       (lambda () (listen listener))))
+			    (print (handler-case (list (funcall probe)) (error (c) (princ-to-string c)))))
+			  (print (list (open-stream-p server) (open-stream-p listener) (close server) (close listener))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
-	public static final String EXPECTED = String.join("\n", "65", "0", "(4 0 7 14)", "(7 T 2 14 21)", "(20003 T)", "0");
+	public static final String EXPECTED = String.join("\n", "65", "0", "(4 0 7 14)", "(7 T 2 14 21)", "(20003 T)", "0",
+			"(T T)", "\"#<STREAM> is closed\"", "\"TCP-LOCAL-PORT expects a socket or listener handle\"",
+			"\"TCP-LOCAL-ADDRESS expects a socket or listener handle\"",
+			"\"TCP-PEER-PORT expects a connected socket handle\"",
+			"\"TCP-PEER-ADDRESS expects a connected socket handle\"",
+			"\"TCP-SET-TIMEOUT expects a socket or listener handle\"", "\"TCP-ACCEPT expects a listener handle\"",
+			"\"%TCP-READ-SOME expects a connected socket handle\"", "\"#<STREAM> is closed\"", "(NIL NIL T T)");
 
 }
