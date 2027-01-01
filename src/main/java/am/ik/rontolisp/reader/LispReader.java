@@ -738,17 +738,47 @@ public final class LispReader {
 			List<LispVal> items = new ArrayList<>();
 			while (true) {
 				this.buffer.clear();
-				switch (this.lexer.tokenizeNextDatum(this.buffer, delimiter)) {
-					case STOPPED -> {
-						this.lexer.seek(this.lexer.position() + Character.charCount(delimiter));
-						return items;
-					}
-					case END -> throw new LispReadException(
-							"Unexpected end of input, expected " + Character.toString(delimiter),
-							SourceLocation.at(this.reader.file, this.lexer.position(), this.reader.input), true);
-					case DATUM -> items.add(readBuffered());
+				if (endsList(this.lexer.tokenizeNextDatum(this.buffer, delimiter), delimiter)) {
+					return items;
 				}
+				items.add(readBuffered());
 			}
+		}
+
+		/**
+		 * Skips the next datum, as a read under a true {@code *read-suppress*} does (CLHS
+		 * 2.2): nothing of it is built or evaluated.
+		 * @param syntax the syntax to read with, or {@code null} for the standard one
+		 * @return whether there was one before the text ended
+		 */
+		public boolean skip(@Nullable ReadSyntax syntax) {
+			this.lexer.setSyntax(syntax);
+			return this.lexer.skipNextDatum(-1) == LispLexer.Next.DATUM;
+		}
+
+		/**
+		 * Skips what {@link #nextDelimited} reads.
+		 * @param syntax the syntax to read with, or {@code null} for the standard one
+		 * @param delimiter the character that ends the list
+		 */
+		public void skipDelimited(@Nullable ReadSyntax syntax, int delimiter) {
+			this.lexer.setSyntax(syntax);
+			while (!endsList(this.lexer.skipNextDatum(delimiter), delimiter)) {
+				// the next one
+			}
+		}
+
+		// Whether the scan for a list's next datum stood at its delimiter, now passed.
+		private boolean endsList(LispLexer.Next next, int delimiter) {
+			if (next == LispLexer.Next.END) {
+				throw new LispReadException("Unexpected end of input, expected " + Character.toString(delimiter),
+						SourceLocation.at(this.reader.file, this.lexer.position(), this.reader.input), true);
+			}
+			if (next == LispLexer.Next.STOPPED) {
+				this.lexer.seek(this.lexer.position() + Character.charCount(delimiter));
+				return true;
+			}
+			return false;
 		}
 
 		private LispVal readBuffered() {
@@ -803,6 +833,7 @@ public final class LispReader {
 	// One top-level datum: the reader labels are scoped to it (CLHS 2.4.8.15).
 	private LispVal readTopLevel() {
 		this.labels.clear();
+		this.templateLabels.clear();
 		return readExpr();
 	}
 
@@ -1634,6 +1665,13 @@ public final class LispReader {
 	 */
 	private boolean rawNeedsFullProcessing;
 
+	/**
+	 * Set by {@link #readRawTemplate} when the template refers to a label of a datum
+	 * around it: that datum is a constant of the template, which only the run-time
+	 * expansion keeps whole.
+	 */
+	private boolean rawHoldsOuterLabel;
+
 	private LispVal readBackquote() {
 		if (this.atRunTime) {
 			boolean around = this.inTemplate;
@@ -1652,12 +1690,27 @@ public final class LispReader {
 		// inside one (in a vector literal) must not clear what that one saw.
 		int save = this.pos;
 		boolean enclosing = this.rawNeedsFullProcessing;
+		boolean around = this.inTemplate;
+		java.util.Set<String> labelsAround = java.util.Set.copyOf(this.labels.keySet());
 		this.rawNeedsFullProcessing = false;
+		this.rawHoldsOuterLabel = false;
+		this.inTemplate = true;
 		try {
 			LispVal raw = readRawTemplate();
 			if (this.rawNeedsFullProcessing) {
 				if (mentions(raw, LispNames.READ_TIME_FEATURE)) {
 					throw err("a #+/#- guard computed by #. is not supported inside a nested backquote template");
+				}
+				if (this.rawHoldsOuterLabel) {
+					this.pos = save;
+					this.labels.keySet().retainAll(labelsAround);
+					this.atRunTime = true;
+					try {
+						return readBackquote();
+					}
+					finally {
+						this.atRunTime = false;
+					}
 				}
 				return bqCompletelyProcess(raw);
 			}
@@ -1670,6 +1723,7 @@ public final class LispReader {
 		}
 		finally {
 			this.rawNeedsFullProcessing = enclosing;
+			this.inTemplate = around;
 		}
 	}
 
@@ -2022,8 +2076,11 @@ public final class LispReader {
 			case Token.LabelRef ref -> {
 				this.rawNeedsFullProcessing = true;
 				LispVal datum = readExpr();
-				return this.atRunTime && this.inTemplate && !this.templateLabels.contains(ref.label())
-						? list2(BQ_CONSTANT, datum) : datum;
+				if (!this.inTemplate || this.templateLabels.contains(ref.label())) {
+					return datum;
+				}
+				this.rawHoldsOuterLabel = true;
+				return list2(BQ_CONSTANT, datum);
 			}
 			// `#(a ,b) is `,(apply #'vector `(a ,b)) (CLHS 2.4.6.1), which needs the full
 			// processing; a vector holding no comma is constant data like an atom.

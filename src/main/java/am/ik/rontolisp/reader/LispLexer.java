@@ -103,6 +103,9 @@ public final class LispLexer {
 	 */
 	private int standardOffset = -1;
 
+	/** The offset of a character read as {@code #}, or -1. */
+	private int sharpOffset = -1;
+
 	/** The standard macro character whose function reads at {@link #standardOffset}. */
 	private int standardAs;
 
@@ -395,6 +398,31 @@ public final class LispLexer {
 		return tokens.size() > start ? Next.DATUM : Next.END;
 	}
 
+	/**
+	 * Skips ONE datum as a read under a true {@code *read-suppress*} does (CLHS 2.2),
+	 * stopping where {@link #tokenizeNextDatum} stops.
+	 * @param stopAt a character that ends the scan when it stands where a datum would
+	 * start, or -1
+	 * @return how the scan ended
+	 */
+	Next skipNextDatum(int stopAt) {
+		while (true) {
+			skipInterTokenSpace();
+			if (this.pos >= this.input.length()) {
+				return Next.END;
+			}
+			if (stopAt >= 0 && this.input.codePointAt(this.pos) == stopAt) {
+				return Next.STOPPED;
+			}
+			if (standardCharAt(this.pos) == ')') {
+				throw err("Unexpected ')'");
+			}
+			if (skipDatumOrConditional()) {
+				return Next.DATUM;
+			}
+		}
+	}
+
 	// Follows the backquote depth across one token of the datum being read (CLHS 2.4.6):
 	// a backquote adds one and a comma takes one away, each for the datum after it,
 	// which ends at an atom -- or at the ')' bringing the list depth back to where the
@@ -440,6 +468,14 @@ public final class LispLexer {
 			if (this.syntax != null && lexSyntaxEntry(tokens)) {
 				return;
 			}
+			lexAs(tokens, c);
+		}
+	}
+
+	// The unit at the scan by the standard syntax of c: the character there, or the # a
+	// dispatch character reads as.
+	private void lexAs(List<LocatedToken> tokens, char c) {
+		{
 			// Whitespace, comments and feature conditionals produce no token; consuming
 			// them here lets every token branch below start at a real token start.
 			if (Character.isWhitespace(c)) {
@@ -869,8 +905,17 @@ public final class LispLexer {
 		switch (entry) {
 			case ReadSyntax.Whitespace ignored -> this.pos = after;
 			case ReadSyntax.Constituent ignored -> add(tokens, readSymbol(), start);
-			case ReadSyntax.Call call ->
-				callReaderMacro(tokens, rs, call.function(), start, after, List.of(new am.ik.rontolisp.LispChar(c)));
+			case ReadSyntax.Escape ignored -> add(tokens, readSymbol(), start);
+			case ReadSyntax.Call call -> {
+				if (readsAsSharp(call, after)) {
+					this.sharpOffset = start;
+					lexAs(tokens, '#');
+				}
+				else {
+					callReaderMacro(tokens, rs, call.function(), start, after,
+							List.of(new am.ik.rontolisp.LispChar(c)));
+				}
+			}
 			case ReadSyntax.Standard standard -> lexStandard(tokens, standard.as(), c, start, after);
 			case ReadSyntax.Sharp sharp -> {
 				int sub = after;
@@ -898,6 +943,20 @@ public final class LispLexer {
 			}
 		}
 		return true;
+	}
+
+	// Whether a dispatch character whose sub-character stands at `after`, behind any
+	// decimal argument, reads as # does there.
+	private boolean readsAsSharp(ReadSyntax.Call call, int after) {
+		if (call.sharpSubs().isEmpty() || after != this.pos + 1) {
+			return false;
+		}
+		int sub = after;
+		while (sub < this.input.length() && isDigit(this.input.charAt(sub))) {
+			sub++;
+		}
+		return sub < this.input.length()
+				&& call.sharpSubs().contains(Character.toUpperCase(this.input.codePointAt(sub)));
 	}
 
 	// The character c at `start` read by the standard function of `as`.
@@ -985,7 +1044,7 @@ public final class LispLexer {
 		int start = this.pos;
 		int end = start;
 		while (end < this.input.length() && isSymbolChar(this.input.charAt(end))) {
-			if (this.input.charAt(end) == '\\' || this.input.charAt(end) == '|') {
+			if (isEscape(this.input.charAt(end), false) || isEscape(this.input.charAt(end), true)) {
 				return false;
 			}
 			end++;
@@ -1414,7 +1473,8 @@ public final class LispLexer {
 		// CLHS 2.4.8.5: an uninterned symbol must not name a package -- the check
 		// below watches for an UNESCAPED colon behind the #: prefix, so #:|a:b|
 		// and #:a\:b stay the symbols they are (their colons are escaped).
-		boolean hashColonPrefix = this.input.startsWith("#:", start);
+		boolean hashColonPrefix = this.input.startsWith("#:", start)
+				|| start == this.sharpOffset && this.input.startsWith(":", start + 1);
 		boolean unescapedColon = false;
 		// CLHS 2.3.5: only an unescaped colon is a package marker. A token with an
 		// escaped one and no other names a member of the current package, colons and all
@@ -1435,10 +1495,9 @@ public final class LispLexer {
 			sb.append(upcase ? Character.toUpperCase(c) : c);
 		}
 		while (this.pos < this.input.length()) {
-			char c = this.input.charAt(this.pos);
-			// An escape a readtable gave another syntax is what that syntax makes it.
-			boolean standard = this.syntax == null || this.syntax.entry(c) == null;
-			if (standard && c == '\\' && this.pos + 1 < this.input.length()) {
+			char c = this.pos == this.sharpOffset ? '#' : this.input.charAt(this.pos);
+			boolean single = isEscape(c, false);
+			if (single && this.pos + 1 < this.input.length()) {
 				if (escaped != null) {
 					escaped.set(sb.length());
 				}
@@ -1447,19 +1506,19 @@ public final class LispLexer {
 				this.pos += 2;
 				continue;
 			}
-			if (standard && c == '\\') {
+			if (single) {
 				// A single escape with nothing behind it: the token is incomplete.
 				throw eof("Unexpected end of input after \\");
 			}
-			if (standard && c == '|') {
+			if (isEscape(c, true)) {
 				int escapeStart = this.pos;
 				this.pos++;
-				while (this.pos < this.input.length() && this.input.charAt(this.pos) != '|') {
+				while (this.pos < this.input.length() && !isEscape(this.input.charAt(this.pos), true)) {
 					char e = this.input.charAt(this.pos);
 					if (escaped != null) {
 						escaped.set(sb.length());
 					}
-					if (e == '\\' && this.pos + 1 < this.input.length()) {
+					if (isEscape(e, false) && this.pos + 1 < this.input.length()) {
 						escapedColon |= this.input.charAt(this.pos + 1) == ':';
 						sb.append(this.input.charAt(this.pos + 1));
 						this.pos += 2;
@@ -1478,10 +1537,12 @@ public final class LispLexer {
 			if (!isSymbolChar(c)) {
 				break;
 			}
-			if (c == '\b' || c == 0x7f) {
-				// Backspace and Rubout have the invalid constituent trait (CLHS 2.1.4.2),
-				// whatever syntax type the readtable gives them.
-				throw err("Invalid constituent character in token: " + (c == '\b' ? "Backspace" : "Rubout"));
+			if (c == '\b' || c == 0x7f || c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '\f') {
+				// Backspace, Rubout and the whitespace characters have the invalid
+				// constituent trait (CLHS 2.1.4.2), whatever syntax type the readtable
+				// gives them.
+				throw err("Invalid constituent character in token: "
+						+ new am.ik.rontolisp.LispChar(c).print().substring(2));
 			}
 			if (c == ':' && hashColonPrefix && sb.length() >= 2) {
 				unescapedColon = true;
@@ -1510,8 +1571,13 @@ public final class LispLexer {
 		this.pos += Character.charCount(delimiter); // skip the opening delimiter
 		StringBuilder sb = new StringBuilder();
 		while (this.pos < this.input.length() && this.input.codePointAt(this.pos) != delimiter) {
-			if (this.input.charAt(this.pos) == '\\' && this.pos + 1 < this.input.length()) {
+			if (isEscape(this.input.charAt(this.pos), false) && this.pos + 1 < this.input.length()) {
+				boolean standard = this.input.charAt(this.pos) == '\\';
 				this.pos++;
+				if (!standard) {
+					sb.append(this.input.charAt(this.pos++));
+					continue;
+				}
 				char escaped = this.input.charAt(this.pos);
 				switch (escaped) {
 					case 'n' -> sb.append('\n');
@@ -1758,13 +1824,15 @@ public final class LispLexer {
 	private void skipInterTokenSpace() {
 		while (this.pos < this.input.length()) {
 			char c = this.input.charAt(this.pos);
-			if (Character.isWhitespace(c)) {
+			ReadSyntax.Entry entry = this.syntax == null ? null : this.syntax.entry(c);
+			if (entry == null ? Character.isWhitespace(c) : entry instanceof ReadSyntax.Whitespace) {
 				this.pos++;
 			}
-			else if (c == ';') {
+			else if (entry == null && c == ';') {
 				skipComment();
 			}
-			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
+			else if ((entry == null || entry instanceof ReadSyntax.Sharp) && c == '#'
+					&& this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
 				skipBlockComment();
 			}
 			else {
@@ -1802,8 +1870,9 @@ public final class LispLexer {
 	// placeholder) or lexes to nothing (a fully #+/#- suppressed datum).
 	@Nullable private List<LocatedToken> tryTokenizeReadEvalDatum(String datum) {
 		try {
-			List<LocatedToken> datumTokens = new LispLexer(datum, this.features, this.readEvalMode)
-				.tokenizeWithPositions();
+			LispLexer lexer = new LispLexer(datum, this.features, this.readEvalMode);
+			lexer.setSyntax(this.syntax);
+			List<LocatedToken> datumTokens = lexer.tokenizeWithPositions();
 			if (datumTokens.isEmpty() || !LispReader.parsesAsExpressions(datumTokens, this.features)) {
 				return null;
 			}
@@ -1870,7 +1939,8 @@ public final class LispLexer {
 		lexer.setSyntax(syntax);
 		lexer.skipDatum();
 		int end = lexer.pos;
-		if (end < input.length() && Character.isWhitespace(input.charAt(end))) {
+		if (end < input.length() && (syntax == null ? Character.isWhitespace(input.charAt(end))
+				: syntax.isWhitespace(input.charAt(end)))) {
 			end++;
 		}
 		return end;
@@ -1944,8 +2014,19 @@ public final class LispLexer {
 				skipTokenRaw();
 				return true;
 			}
+			case ReadSyntax.Escape ignored -> {
+				skipTokenRaw();
+				return true;
+			}
 			case ReadSyntax.Call call -> {
-				return skipByCalling(rs, call.function(), start, after, List.of(new am.ik.rontolisp.LispChar(c)));
+				if (!readsAsSharp(call, after)) {
+					return skipByCalling(rs, call.function(), start, after, List.of(new am.ik.rontolisp.LispChar(c)));
+				}
+				if (this.input.charAt(after) == '|') {
+					skipBlockComment();
+					return false;
+				}
+				return skipAs('#');
 			}
 			case ReadSyntax.Standard standard -> {
 				return skipStandard(standard.as(), c, after);
@@ -2032,7 +2113,12 @@ public final class LispLexer {
 				return skipped;
 			}
 		}
-		char c = this.input.charAt(this.pos);
+		return skipAs(this.input.charAt(this.pos));
+	}
+
+	// The same by the standard syntax of c: the character at the scan, or the # a
+	// dispatch character reads as.
+	private boolean skipAs(char c) {
 		if (c == '\'' || c == '`') {
 			this.pos++;
 			skipDatum();
@@ -2187,14 +2273,13 @@ public final class LispLexer {
 		}
 		while (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
 			char c = this.input.charAt(this.pos);
-			boolean standard = this.syntax == null || this.syntax.entry(c) == null;
 			this.pos++;
-			if (standard && c == '\\') {
+			if (isEscape(c, false)) {
 				this.pos++;
 			}
-			else if (standard && c == '|') {
-				while (this.pos < this.input.length() && this.input.charAt(this.pos) != '|') {
-					this.pos += this.input.charAt(this.pos) == '\\' ? 2 : 1;
+			else if (isEscape(c, true)) {
+				while (this.pos < this.input.length() && !isEscape(this.input.charAt(this.pos), true)) {
+					this.pos += isEscape(this.input.charAt(this.pos), false) ? 2 : 1;
 				}
 				this.pos++;
 			}
@@ -2223,41 +2308,41 @@ public final class LispLexer {
 	}
 
 	// The same from inside `depth` lists already open: behind a character that holds
-	// the standard left parenthesis. A parenthesis, a string and a comment are told by
-	// what their character reads as (standardCharAt), so a readtable's own closing
-	// character closes.
+	// the standard left parenthesis. Under a readtable each element is skipped by its
+	// own syntax, so a reader macro function reads what it reads.
 	private void skipDelimitedList(int depth) {
 		int start = this.pos;
+		if (this.syntax != null) {
+			this.pos += 1 - depth;
+			skipElements();
+			return;
+		}
 		while (this.pos < this.input.length()) {
 			char c = this.input.charAt(this.pos);
-			int as = standardCharAt(this.pos);
-			if (as == '"') {
-				skipStringRaw(c);
+			if (c == '"') {
+				skipStringRaw();
 			}
-			else if (as == ';' && c == ';') {
+			else if (c == ';') {
 				skipComment();
 			}
-			else if (as == ';') {
-				skipCommentFrom(this.pos + 1);
-			}
-			else if (as == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
+			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '|') {
 				skipBlockComment();
 			}
-			else if (as == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '\\') {
+			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '\\') {
 				skipCharLiteralRaw(this.pos + 1);
 			}
-			else if (as == '(') {
+			else if (c == '(') {
 				depth++;
 				this.pos++;
 			}
-			else if (as == ')') {
+			else if (c == ')') {
 				depth--;
 				this.pos++;
 				if (depth == 0) {
 					return;
 				}
 			}
-			else if ((c == '\\' || c == '|') && (this.syntax == null || this.syntax.entry(c) == null)) {
+			else if (c == '\\' || c == '|') {
 				skipTokenRaw();
 			}
 			else {
@@ -2265,6 +2350,22 @@ public final class LispLexer {
 			}
 		}
 		throw eofAt(start, "Unexpected end of input in a skipped form, expected ')'");
+	}
+
+	// The elements of a skipped list and its closing character.
+	private void skipElements() {
+		int start = this.pos;
+		while (true) {
+			skipInterTokenSpace();
+			if (this.pos >= this.input.length()) {
+				throw eofAt(start, "Unexpected end of input in a skipped form, expected ')'");
+			}
+			if (standardCharAt(this.pos) == ')') {
+				this.pos++;
+				return;
+			}
+			skipDatumOrConditional();
+		}
 	}
 
 	private void skipStringRaw() {
@@ -2276,7 +2377,7 @@ public final class LispLexer {
 		int start = this.pos;
 		this.pos++; // skip the opening character
 		while (this.pos < this.input.length() && this.input.charAt(this.pos) != closer) {
-			if (this.input.charAt(this.pos) == '\\' && this.pos + 1 < this.input.length()) {
+			if (isEscape(this.input.charAt(this.pos), false) && this.pos + 1 < this.input.length()) {
 				this.pos++;
 			}
 			this.pos++;
@@ -2307,6 +2408,14 @@ public final class LispLexer {
 
 	private static boolean isDigit(char c) {
 		return c >= '0' && c <= '9';
+	}
+
+	// Whether a character is a single escape (or, for `multiple`, a multiple one): the
+	// readtable's answer where it gives the character another syntax.
+	private boolean isEscape(char c, boolean multiple) {
+		ReadSyntax.Entry entry = this.syntax == null ? null : this.syntax.entry(c);
+		return entry == null ? c == (multiple ? '|' : '\\')
+				: entry instanceof ReadSyntax.Escape escape && escape.multiple() == multiple;
 	}
 
 	// Whether a character continues the token it appears in: the readtable's answer for

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -6081,12 +6082,77 @@ public final class LispEvaluator {
 	public void evalSource(String source, @Nullable String file) {
 		boolean markers = SourceLanguage.usesReadEvalMarkers(source);
 		noteDefinitionsAhead(source, sourceFeatures(), file);
-		SourceLanguage.Forms forms = SourceLanguage.readForms(source, sourceFeatures(), file)
+		Iterator<LispVal> forms = readingAsRun(source, sourceFeatures(), file);
+		while (forms.hasNext()) {
+			LispVal form = forms.next();
+			eval(markers ? resolveReadTimeEvalInCode(form) : form);
+		}
+	}
+
+	/**
+	 * The forms of a Common Lisp source, each read when it is asked for, with the
+	 * readtable and the {@code *features*} the forms run before it left.
+	 * @param source the program text
+	 * @param features the active reader features
+	 * @param file the origin file, or {@code null} when unknown
+	 * @return the forms; {@code hasNext} reads, and propagates a read error as it is
+	 */
+	Iterator<LispVal> readingAsRun(String source, Features features, @Nullable String file) {
+		SourceLanguage.Forms forms = SourceLanguage.readForms(source, features, file)
 			.readingTOrNil(this.packageResolver::readsClTOrNil);
 		Set<String> featuresAtOpen = printedFeatures(currentFeatures());
-		for (LispVal form = forms.next(sourceReadSyntax()); form != null; form = forms.next(sourceReadSyntax(),
-				featuresAddedSince(featuresAtOpen))) {
-			eval(markers ? resolveReadTimeEvalInCode(form) : form);
+		return new Iterator<>() {
+
+			private @Nullable LispVal form;
+
+			@Override
+			public boolean hasNext() {
+				if (this.form == null) {
+					this.form = forms.next(sourceReadSyntax(), featuresAddedSince(featuresAtOpen));
+				}
+				return this.form != null;
+			}
+
+			@Override
+			public LispVal next() {
+				if (!hasNext()) {
+					throw new java.util.NoSuchElementException();
+				}
+				LispVal next = java.util.Objects.requireNonNull(this.form);
+				this.form = null;
+				return next;
+			}
+
+		};
+	}
+
+	/**
+	 * Whether a typed text ends outside every datum under a readtable that reads as
+	 * another than the standard one: its data are skipped as a failed feature guard skips
+	 * one, a reader macro function running with {@code *read-suppress*} true.
+	 * @param text the text typed so far
+	 * @return the answer, or {@code null} under the standard readtable
+	 */
+	@Nullable Boolean endsOutsideADatum(String text) {
+		ReadSyntax syntax = sourceReadSyntax();
+		if (syntax == null) {
+			return null;
+		}
+		LispReader.Forms forms = LispReader.forms(text, sourceFeatures(), SourceLanguage.usesReadEvalMarkers(text),
+				null, this::resolveReadTimeEval, 0, false);
+		try {
+			while (forms.skip(syntax)) {
+				// the next one
+			}
+			return true;
+		}
+		catch (LispReadException error) {
+			return !error.isEndOfFile();
+		}
+		catch (LispEvalException error) {
+			// What else a function signals is the read's to report.
+			return !(error.condition() instanceof LispInstance condition
+					&& condition.hasTag(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.END_OF_FILE_CLASS_NAME));
 		}
 	}
 
@@ -6305,7 +6371,14 @@ public final class LispEvaluator {
 		if (standardAs && !sharpDatum) {
 			forms.readingFirstAs(((LispChar) args.get(1)).codePoint());
 		}
+		LispVal suppress = currentSpecialValue(LispNames.READ_SUPPRESS_VAR);
+		boolean suppressed = !standardAs && suppress != null && !(suppress instanceof LispNil);
 		try {
+			if (delimited && suppressed) {
+				forms.skipDelimited(syntax, ((LispChar) args.get(0)).codePoint());
+				table.moveTo(designator, reader, forms.position());
+				return LispNil.INSTANCE;
+			}
 			if (delimited) {
 				List<LispVal> items = forms.nextDelimited(syntax, ((LispChar) args.get(0)).codePoint());
 				table.moveTo(designator, reader, forms.position());
@@ -6316,7 +6389,7 @@ public final class LispEvaluator {
 				}
 				return list;
 			}
-			LispVal datum = forms.next(syntax);
+			LispVal datum = suppressed ? forms.skip(syntax) ? LispNil.INSTANCE : null : forms.next(syntax);
 			int end = forms.position();
 			if (datum == null) {
 				table.moveTo(designator, reader, end);
@@ -6326,9 +6399,11 @@ public final class LispEvaluator {
 				throw new LispEvalException(ClosRegistry.END_OF_FILE_MESSAGE,
 						ClosRegistry.newEndOfFileCondition(designator));
 			}
-			// CLHS 23.2: the whitespace character that ends the datum is consumed.
-			if (!LispNames.READ_PRESERVING_WHITESPACE.equals(name) && !standardAs && end < text.length()
-					&& Character.isWhitespace(text.charAt(end))) {
+			// CLHS 23.2: the whitespace character that ends the datum is consumed, but by
+			// a recursive read, which leaves it to the read around it.
+			boolean recursive = args.size() > 3 && !(args.get(3) instanceof LispNil);
+			if (!LispNames.READ_PRESERVING_WHITESPACE.equals(name) && !standardAs && !recursive && end < text.length()
+					&& syntax.isWhitespace(text.charAt(end))) {
 				end++;
 			}
 			table.moveTo(designator, reader, end);

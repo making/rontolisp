@@ -58,8 +58,8 @@ honored or signalled, never misread.**
 
 - **Plain** (`%rt-plain-p`; Java twin `ReadtableSyntax.plain`, where a disagreement costs only
   the route): `:upcase`, and every entry the standard syntax of its character -- an empty table,
-  named-readtables' refill. Narrower than "no view": an escape under another character and `#`
-  less a sub-character are no view and not plain.
+  named-readtables' refill. Narrower than "no view": `#` less a sub-character is no view and not
+  plain.
 - **The gate** (`honorsReadtables`): the program spells a mutator (`set-macro-character`,
   `make-dispatch-macro-character`, `set-dispatch-macro-character`, `set-syntax-from-char`, or
   `readtable-case` as a `setf` place) AND a read operator. Only there are `read`,
@@ -124,7 +124,8 @@ honored or signalled, never misread.**
   interpreted there, 135 us against 15 us for a one-token read and 1 ms for a 50-character
   list (2026-12-04; JVM 0.11 ms, wasm 0.05 ms compiled), and a program that leaves a library's
   readtable current calls `read-from-string` on plain text. A `read` off a stream is not
-  shortened: the source reader's recursive read takes the whitespace behind its datum.
+  shortened; what kept it from that, a recursive read taking the whitespace behind its datum,
+  ended 2027-01-02.
 - **Cost** (wasm P1 / JVM class): a program that changes no readtable is byte-identical on P1,
   component and JVM (2026-12-04); one that names the readtable API without changing one and
   reading +762 B / +445 B (the dispatcher's `reader-error`). A gated program carries this reader
@@ -143,15 +144,18 @@ honored or signalled, never misread.**
 
 ## The interpreter's reader (`reader/ReadSyntax`, `eval/ReadtableSyntax`)
 - `ReadtableSyntax.of` turns the table into a `ReadSyntax` view holding only what reads
-  differently: `Whitespace`/`Constituent`, `Standard(as)` (a standard function under another
-  character: `( ) ' ` , ; "` natively, `#` refused), `Call(fn)` (a user function, or the
-  dispatcher of a non-`#` dispatch character), `Sharp(subs)` (`#` with its table). A readtable
+  differently: `Whitespace`/`Constituent`/`Escape(multiple)`, `Standard(as)` (a standard function
+  under another character: `( ) ' ` , ; "`), `Call(fn, sharpSubs)` (a user function, or the
+  dispatcher of a non-`#` dispatch character, which reads as `#` itself behind a sub-character
+  whose own standard function its table holds: `lexAs`/`skipAs`), `Sharp(subs)` (`#` with its
+  table). A readtable
   reading as the standard one -- an empty table, or named-readtables' full standard refill --
   has NO view (`null`), the reader's own fast path.
 - `LispLexer.lexSyntaxEntry` consults the view first in every lexical unit; `isSymbolChar` asks
   it (`continuesToken`); `readSymbol` converts the case (escape mask,
-  `:invert` over the whole token) and reads `\` and `|` as escapes where the view has no entry for
-  them. A call is `ReadSyntax.Invoker` ->
+  `:invert` over the whole token), takes the escapes of the view (`isEscape`, a string's too)
+  and refuses a whitespace character made a constituent (CLHS 2.1.4.2). A call is
+  `ReadSyntax.Invoker` ->
   `LispEvaluator.callReaderMacro`: a `RontoStringInputStream` over the SAME text at the offset
   (`StringStreamTable`, the stream table's view), `(fn stream char)` / `(fn stream sub arg)`,
   zero values = a comment (`consumeValues`), the stream's position (pushback counted back) is
@@ -180,7 +184,9 @@ honored or signalled, never misread.**
   `LispLexer.tokenizeNextDatum` (stops at depth 0 behind a complete datum; prefixes and `#0A`
   keep it going; `stopAt` for `read-delimited-list`). `LispEvaluator.loadFile` (`loadForms`)
   and the CLI entry (`evalSource`) read each form with `currentReadSyntax()` after the forms
-  before it ran; `load` binds `*readtable*`. A read error is signalled after the forms before
+  before it ran, and so does a typed buffer (`SourceSession.read`, the REPL's and the
+  playground's; `endsOutsideADatum` says under a view whether a line ends it, the macro functions
+  run suppressed); `load` binds `*readtable*`. A read error is signalled after the forms before
   it ran (the CLI entry included, since 2026-10-30).
 - **A reader macro function's value in SOURCE is respelled** (`respelledForResolver`,
   `requalifyShadowedClNames`; 2026-11-05): the form goes through the resolver as spelled, so a bare `cl`
@@ -209,13 +215,17 @@ honored or signalled, never misread.**
   function under another character skips what it reads, a readtable's own closing character
   closes a skipped list (`standardCharAt`). Before, the raw skip took a macro character for
   the end of a token and skipped NOTHING: `#+(or) !x y` read the macro's datum on all four,
-  the guard silently ignored. Inside a skipped list the walk stays raw. A comment under
+  the guard silently ignored. A read the called function makes of the text is suppressed too
+  (`readWithSyntax` -> `Forms.skip`: nothing is built, no package looked up), and a skipped list
+  is walked element by element under a view (`skipElements`), raw under the standard syntax
+  (2027-01-02). A comment under
   another character ends through its newline (`skipCommentFrom`): a comment character that is
   Newline never ended (the ANSI `set-syntax-from-char.semicolon` hang).
 - Not honored by this reader (source, and the reads of its own reader macro functions;
-  `.todo/h77`): escape syntax under another character (a constituent there), a whitespace
-  character made a constituent (no `reader-error`), `#` syntax under another character
-  (refused), the REPL / playground (whole-buffer reads).
+  `.todo/h77`): SWANK and the playground's compile buttons (a whole text, by the standard syntax); `#.`
+  under another character in a text that spells no `#.` (`usesReadEvalMarkers` decides by the
+  text); `#` less a standard sub-character (still reads it). ci-spec
+  `source-reads-with-the-readtable-an-eval-when-installs`.
 
 ## The compile paths' read (`eval/ReadTimeImage`, since h57)
 - The compile path read a whole file before `UserMacroExpander` evaluated anything, so no

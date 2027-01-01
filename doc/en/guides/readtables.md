@@ -13,7 +13,7 @@ A readtable is a value on all four backends: `*readtable*` holds one, [`copy-rea
 
 Source is read form by form, each form with the readtable current when the read reaches it:
 
-- On the interpreter, a program and every file it loads: a form that changes `*readtable*` -- named-readtables' `in-readtable`, or a `setf` of it -- changes how the rest of that file reads.
+- On the interpreter, a program, every file it loads and the input of the REPL: a form that changes `*readtable*` -- named-readtables' `in-readtable`, or a `setf` of it -- changes how the rest of that file or session reads.
 - On the compile paths (`-o`), the same reads, with the forms before evaluated as `compile-file` evaluates them: a change made in an `eval-when` with `:compile-toplevel` (what `in-readtable` expands to) reads the rest of the file, and the files of an ASDF system loaded earlier count as loaded. The reader macro functions run at compile time, and what one returns must be data a compiled program can carry: a closure or a hash table is a read error. A `defreadtable` the same compile selects goes in an `eval-when`, as named-readtables' documentation asks.
 
 `load` binds `*readtable*` on every backend, so a change ends with the file.
@@ -63,5 +63,5 @@ So libraries that read their own source through a readtable load on all four bac
 ## Limits
 
 - At run time, what only the standard syntax builds -- a structure (`#S`), a complex (`#C`), an array (`#nA`), a pathname (`#P`) and `#.` -- is read by the standard syntax alone. Under a readtable that changes a character of its text outside a string, or whose case converts its letters another way than `:upcase` does, a compiled program signals a `reader-error` rather than misread it. The interpreter reads it with the readtable from a string stream.
-- In source, the syntax of an escape character under another character (`(set-syntax-from-char #\$ #\\)`) is not honored: the character stays a constituent. A run-time read honors it.
+- The playground's compile buttons and the SWANK server read a text with the standard readtable. A file loaded from it is read with the current one.
 - In a compiled program that changes no readtable, a standard dispatch function such as `(get-dispatch-macro-character #\# #\()` cannot be called; it can be compared and installed.

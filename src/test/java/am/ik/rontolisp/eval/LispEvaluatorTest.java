@@ -1243,6 +1243,15 @@ class LispEvaluatorTest {
 				(load "%s")
 				(list *annotated* (get-macro-character #\\@))
 				""".formatted(lib.toString().replace("\\", "\\\\"))).print()).isEqualTo("((RT-DEMO::TAG 2) NIL)");
+		// A whitespace character made a constituent is an invalid one (CLHS 2.1.4.2).
+		Files.writeString(lib, """
+				(setf *readtable* (copy-readtable nil))
+				(set-syntax-from-char #\\Tab #\\a)
+				(print '(a\tb))
+				""");
+		assertThat(eval("(handler-case (load \"%s\") (reader-error (c) (princ-to-string c)))"
+			.formatted(lib.toString().replace("\\", "\\\\"))).print())
+			.contains("Invalid constituent character in token: Tab");
 	}
 
 	@Test
