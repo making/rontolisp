@@ -355,6 +355,12 @@ final class JavaMocks {
 					List.of(JavaReachabilityMetadata.member("getModule", List.of())), List.of()));
 			entries.add(new JavaReachabilityMetadata.Entry(MODULE, FACTORY, 0,
 					List.of(JavaReachabilityMetadata.member("addReads", List.of(MODULE))), List.of()));
+			for (JavaClass type : this.asked) {
+				if (type.name.startsWith("java.lang.reflect.")) {
+					// Mockito asks the annotations of the type of each mock
+					entries.add(new JavaReachabilityMetadata.Entry(type.binaryName, null, 0, List.of(), List.of()));
+				}
+			}
 		}
 		for (JavaClass type : this.injected) {
 			for (JavaClass each = type; each != null; each = each.superclass) {

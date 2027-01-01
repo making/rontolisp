@@ -410,7 +410,8 @@ its specifier as the control writes it, where a JDK writes the flags in an order
 and an index after them. A width counts the
 code points of the text, where a JDK counts UTF-16 units. A converted argument is appended as
 one text with its padding, where a JDK appends each character of the padding by itself. `%tZ` and `%tc` of a `long` or a `Date`
-name the zone as `Date.toString()` does. The default locale is `Locale.US` until the program
+name the zone as `Date.toString()` does. A `Calendar` that only a library the program uses formats, as
+an `Object`, is an `IllegalFormatConversionException`. The default locale is `Locale.US` until the program
 sets another, and it is the locale of the `Formatter` a `Formattable` given to
 `String.format` without a locale writes itself into
 ([any other locale](#a-locale-of-any-language)).
@@ -619,7 +620,8 @@ JDK's (a `List.of(..)`'s, the `values()` of a map) and the class of an interface
 no generic type: `getGenericSuperclass` and `getGenericInterfaces` answer the classes
 `getSuperclass` and `getInterfaces` do, and `getTypeParameters` none, where a JDK answers what
 its own class there declares. `Class`, `Constructor` and `TypeVariable`, which a JDK declares
-with a type parameter, answer theirs where reachability metadata names them, and are refused
+with a type parameter, answer theirs where reachability metadata names them or the call's class
+object tells them (`Class.class.getTypeParameters()`), and are refused
 where the program runs otherwise (`UnsupportedOperationException`). The types are a `ParameterizedType`, a `TypeVariable`, a `WildcardType` or a
 `GenericArrayType`, written, equal and hashed as a JDK's, else the class object. A
 constructor of an inner class or of an enum whose generic signature javac keeps leaves out
@@ -707,8 +709,10 @@ engine's walk over the interfaces of a value's class finds no default method the
 `{{stream}}` of a list). A name it declares no method or field of is `NoSuchMethodException` or
 `NoSuchFieldException`, so `getMethod(name)` and `getField(name)` walk past it (`Serializable`). The program keeps the members of no
 other class: not of a class object it holds only as the type of a member reflection found, nor
-of `Class` and the classes of `java.lang.reflect` that no reachability metadata names (an entry
-of the type alone has one answer its members, as `native-image` answers a type it registers),
+of `Class` and the classes of `java.lang.reflect`, save one that reachability metadata names (an
+entry of the type alone has one answer its members, as `native-image` answers a type it
+registers) or that a call asks by a class object whose type tells it (`Method.class.getMethods()`,
+where a variable of type `Class<?>` does not),
 nor of a class of a library on the source path that no reachability metadata declares, nor of a
 class of the subset's own under a JDK's package (a `List.of(..)`'s), nor of a class of the program
 that no code of the program names except as an annotation element's class literal (the annotation
@@ -725,8 +729,10 @@ interfaces it declares, where `native-image` answers a default method of an inte
 registers; a lookup of a method of no parameter finds one. A lookup
 the compiler can tell a JDK answers from the class itself is refused where the program runs
 (`UnsupportedOperationException`) rather than answered wrongly: a method of no parameter by a
-constant name the class declares, and a member of a class of the JDK by a name it declares. A
-class of the subset's own under a JDK's package answers the modifiers and the annotations its
+constant name the class declares, a member of a class of the JDK by a name it declares, and the
+public methods of `Module` where neither metadata nor the call's class object tells it, as four of
+them are `AnnotatedElement`'s (a `NullPointerException` in a program whose own source asks no
+`Class<?>` for its public methods). A class of the subset's own under a JDK's package answers the modifiers and the annotations its
 declaration in the subset writes, not a JDK's: a `List.of(..)`'s is `static` with no
 annotation, a JDK's `static final` with one. In a
 program asking no more of a method than its name and its class, `getDeclaredMethods` of a
@@ -742,7 +748,9 @@ program makes with, a constant, a static field of a class the program initialize
 field. `String.format` and `formatted` run so only where the program also formats by a control
 the compiler cannot tell. A lookup naming a member by constants
 (`String.class.getMethod("length")`) puts it in the program, as GraalVM's native image keeps what
-such a lookup names, and so does an entry of reachability metadata naming it. Any other use is
+such a lookup names, and so does an entry of reachability metadata naming it. A method the compiler
+answers in place of the library's (`Class.getModule`, `ClassLoader.getResource`, `Scanner.skip(String)`,
+`Field.get`) runs only so, also where the program calls it. Any other use is
 refused where
 the program runs (`UnsupportedOperationException`: it runs only by reflection), as is a member the
 subset's library lacks; `equals`, `hashCode` and `toString` of `Object`, and `name`, `ordinal` and

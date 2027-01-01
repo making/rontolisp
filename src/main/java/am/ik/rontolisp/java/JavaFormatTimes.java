@@ -22,11 +22,12 @@ import static am.ik.rontolisp.java.JavaForms.string;
 /**
  * What a {@code %t} writes of an argument whose static type tells where its fields are,
  * for a format written in pieces ({@link JavaFormatPieces}): of a class of
- * {@code java.time}, whose own members answer them, and of a {@code long} and a
+ * {@code java.time}, whose own members answer them, of a {@code long} and a
  * {@code java.util.Date}, whose milliseconds the library reads in the host's zone
- * ({@code rontolisp.internal.Dates}). A letter that writes several is each of them, as
- * the walk of a control writes it ({@code java.util.Conversions}), and what it refuses is
- * the first of them the argument has no field for: known here, by the type.
+ * ({@code rontolisp.internal.Dates}), and of a {@code java.util.Calendar}, which the
+ * library reads in its own. A letter that writes several is each of them, as the walk of
+ * a control writes it ({@code java.util.Conversions}), and what it refuses is the first
+ * of them the argument has no field for: known here, by the type.
  *
  * <p>
  * The words are English's, which is what a format of no locale writes and one of
@@ -36,6 +37,8 @@ import static am.ik.rontolisp.java.JavaForms.string;
 final class JavaFormatTimes {
 
 	private static final String DATE = "java.util.Date";
+
+	private static final String CALENDAR = "java.util.Calendar";
 
 	private static final String DATES = "rontolisp.internal.Dates";
 
@@ -66,8 +69,11 @@ final class JavaFormatTimes {
 			'N', "getNano", 'Y', "getYear", 'm', "getMonthValue", 'd', "getDayOfMonth", 'j', "getDayOfYear", 's',
 			"toEpochSecond");
 
-	/** The fields {@code Dates.fields} answers of an instant's milliseconds, in order. */
-	private static final String OF_MILLIS = "YmdaHMSLzj";
+	/**
+	 * The fields {@code Dates.fields} answers of an instant's milliseconds, in order, and
+	 * {@code Calendar.formatted} of a calendar, the milliseconds after them.
+	 */
+	private static final String OF_MILLIS = "YmdaHMSLzjQ";
 
 	/**
 	 * What a letter that writes others writes: their letters, and the texts between them
@@ -127,10 +133,17 @@ final class JavaFormatTimes {
 		return isMillis(type) || (type instanceof ClassType named && FIELDS.containsKey(named.declaration().name));
 	}
 
-	/** Whether a type is a {@code long}, its box or a {@code Date}. */
+	/**
+	 * Whether a type is a {@code long}, its box, a {@code Date} or a {@code Calendar}: of
+	 * an instant, whose fields the library answers in one array.
+	 */
 	private static boolean isMillis(JavaType type) {
-		return type == Primitive.LONG || JavaIntrinsics.unboxed(type) == Primitive.LONG
+		return type == Primitive.LONG || JavaIntrinsics.unboxed(type) == Primitive.LONG || isCalendar(type)
 				|| (type instanceof ClassType named && named.declaration().isUnder(DATE));
+	}
+
+	private static boolean isCalendar(JavaType type) {
+		return type instanceof ClassType named && named.declaration().isUnder(CALENDAR);
 	}
 
 	/**
@@ -252,10 +265,16 @@ final class JavaFormatTimes {
 	}
 
 	private LispVal millisFields() {
-		return this.bound.apply(this.lowering.library(DATES, "fields", List.of(millis())));
+		return this.bound.apply(isCalendar(this.argument.type())
+				? this.lowering.library(CALENDAR, "formatted", List.of(this.argument.form()))
+				: this.lowering.library(DATES, "fields", List.of(millis())));
 	}
 
 	private LispVal millis() {
+		if (isCalendar(this.argument.type())) {
+			return JavaForms.asserted(Primitive.LONG, call("aref",
+					JavaForms.vector(new ArrayType(Primitive.LONG), millisFields()), integer(OF_MILLIS.indexOf('Q'))));
+		}
 		return this.argument.type() == Primitive.LONG ? this.argument.form()
 				: JavaForms.asserted(Primitive.LONG,
 						this.argument.type() instanceof ClassType named && named.declaration().isUnder(DATE)
@@ -277,6 +296,11 @@ final class JavaFormatTimes {
 	}
 
 	private LispVal zone() {
+		if (isCalendar(this.argument.type())) {
+			// in English (1)
+			return this.lowering.library(CALENDAR, "zoneNamed",
+					List.of(this.argument.form(), millisFields(), integer(1)));
+		}
 		if (isMillis(this.argument.type())) {
 			return this.lowering.library(DATES, "zoneName", List.of(millisFields()));
 		}

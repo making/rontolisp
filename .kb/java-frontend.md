@@ -1906,7 +1906,21 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   module: spring-di +22 B, the Spring Workers +47..52 B raw (the only growth of the corpus,
   2026-12-13). Pinned: java-spec
   `a-program-uses-a-library-read-as-source-from-its-source-path` (`isRecord`,
-  `isRecorded`). Not kept: the library's own classes
+  `isRecorded`). **One a call asks by a class object whose type tells the class answers too**
+  (`asksMembers`, `JavaClasses.membersAsked`: a class literal's, `getClass()`'s of a typed value),
+  with those of reflection's own above it and those declaring a public method of theirs
+  (`answersInFull`, `jdkTabled`), as does a class of the program under one. A computed one
+  (`Class<?> type = Module.class`) does not, as a library walking the class of any value asks each
+  class the program holds: the members of reflection's own for those are 33 more forms and 44 KB of
+  IR in spring-di. `Module`, the one other class of the table with public methods of reflection's own
+  (four of `AnnotatedElement`), then refuses `getMethods()` by that name (`jdkPublicMethods`) in a program
+  whose own source asks a computed class object for public methods (`JavaClasses.publicMethodsAsked`);
+  where only a library could, its picks read a list that is not there (a `NullPointerException`), since
+  no byte of a program that does not ask may move: with the name on every such line, 12 characters
+  less, and `Class.getMethods()` and `getMethod` sharing their refusal, the five Spring modules were
+  -197 to +87 B raw (rest-controller +87 / 0 gzip -9, hello-mvcfn-spring -4 / +53; 2027-01-01), what the
+  outliner's cuts and the pack make of any change. Pinned: java-spec `a-class-is-a-value`
+  (`Module.class.getMethods()` ..), `JavaLoweringTest` (`L18` to `L20`). Not kept: the library's own classes
   under a JDK's package that no JDK has public (`ImmutableCollections.ListN`) and a library's
   class no metadata names; both answer as a type no metadata registers (m03, below).
 - **What runs (measured, decided): a member runs where the compiled program holds what it runs**
@@ -1920,8 +1934,12 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   an instance method held where one it overrides is called, which reached
   `ConcurrentHashMap.KeySetView`, whose `keySet` the program's narrowed dispatcher never ran. **A
   lookup naming a member by constants** (`String.class.getMethod("length")`) puts it in
-  (`literalLookup`), as GraalVM's native image folds it. Any other use is refused where the
-  program runs, the member still found with its types: `invoke of java.lang.String.isBlank() is
+  (`literalLookup`), as GraalVM's native image folds it. **A method of the library's source the
+  compiler answers in its place** (an `emitter` of an instance: `Class.getModule`,
+  `ClassLoader.getResource`, `Scanner.skip(String)`, `Field.get`: 46) has no lowered body and runs
+  where such a lookup or an entry of metadata names it (`JavaClasses.intrinsicsNamed`), not where the
+  program calls it alone: three members and 285 B of spring-di (`ClassLoader.getResource*`). Any
+  other use is refused where the program runs, the member still found with its types: `invoke of java.lang.String.isBlank() is
   not supported by the experimental Java subset where the program uses it only by reflection`, of
   a member the library lacks too, which the record does not tell from it (below);
   `Object.getClass()` always (it would carry every class's class object, k89).
@@ -1931,7 +1949,8 @@ OpenJDK's source ([java-frontend-provenance.md](java-frontend-provenance.md)).
   a class in `%class-method` and `%class-field` (an `eq` test of some 45 B of wasm, the call) cost
   the shiori 73 KB. A line: `+`/`-` public, the class's test number, a module other than
   `java.base`, `|`, entries `name flags returned index [exceptions]` (fields `name flags type`), the
-  flags `d` default, `a` the program does not hold it, `uN` its use. The
+  flags `d` default, `a` the program does not hold it, `uN` its use. `%jdk-types` is bound to `NIL`
+  where the texts name no type (`getFields()` of a class under `Object` alone). The
   calls are three functions of a number (`jdkFunctions`): `%jdk-tests` a class's instance test,
   `%jdk-methods` a method's call, `%jdk-fields` a field's read and write; numbered by member, kept
   across a session's buffers (`Session.jdkNumbers`: a `Method` a variable holds calls by its
@@ -5583,11 +5602,9 @@ text is Mockito 5.24.0's run of the files on JDK 25, and by
   its core into a run with no mock (a component of 19,532,000 B +93,863 raw, +27,978 gzip); there
   (`idle`) it is refused as a class nobody has, and the listener finds none by name, as on a class
   path without it. Pinned: `JavaLoweringTest#aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`.
-- **A program without mocks is byte-identical**; the rules of reflection Mockito needs are the mocks'
-  alone, as each costs a Spring application that never asks: a called intrinsic of `Class` answers by
-  reflection (`inProgram`, spring-di +285 B raw), a class of reflection's own named by another's
-  list has its members (`jdkRow`, +157 B; without it `Module.class.getMethods()` throws a
-  `NullPointerException`), `Module`'s class object, the two frames of `StackWalker`.
+- **A program without mocks is byte-identical**: what Mockito asks by reflection of the classes of
+  the JDK is entries of the metadata it gets (`JavaMocks.metadata`: `Class.getModule`,
+  `Module.addReads`, a mocked type of `java.lang.reflect`), read as any program's.
 - **Measured** (this machine, load 15-30): 47 tests of Mockito alone, a component of 1,407,354 /
   602,000 B, compiled in 44 s; four `@WebMvcTest` / `@SpringBootTest` classes with `@MockitoBean`
   and `@MockitoSpyBean` a component of 21,469,161 / 5,547,997 B, compiled in 5:59 wall, 1,645 s
@@ -7162,9 +7179,22 @@ one of those two, or a locale the program makes (`foreignLocales`), goes to the 
   refuses of each class of `java.time` was asked by a program of ours. A composite (`R T r D F c`) is
   its letters, a width pads the whole. A `long`'s and a `Date`'s fields are read once
   (`rontolisp.internal.Dates.fields`), a `Date`'s at each text where the program's own code runs
-  between two. Words of a locale not read as English, and a `Temporal`, an `Object` or a `Calendar`,
+  between two. Words of a locale not read as English, and a `Temporal` or an `Object`,
   are the walk's. `%tZ` of `UT`, and of an offset behind `UTC` or `UT`, is `GMT` as a JDK's, walked
   too; a piece in a program that makes no region holds no formatter for it (`Conversions.regions`).
+- **A `Calendar` is read in its own zone, of a clone made lenient** (`Calendar.formatted`, the walk's
+  and the pieces'): the one given keeps its pending fields and its strictness. Its zone is named by its
+  id in the time `DST_OFFSET` says (`Calendar.zoneNamed`), not by the region's rules, which name 110 of
+  16,912 dates of the regions otherwise (`America/Vancouver` in winter); a custom id names itself, an
+  id with no name (`SimpleTimeZone`, a zone of the program's) the zone's raw offset, in daylight saving
+  time with `getDSTSavings()`. Every letter, in a width and in capitals, of dates before 1582 and before
+  year 1, a `null` and a calendar of the program's own (455 lines) is a JDK 25's; a zone 100 hours or
+  more from UTC, a JDK's `GMT+:0:00`, is `GMT+100:00`. The walk reads one only where the program makes
+  one and a format can be given it (`formatsCalendar`): an argument of its type, or in the program's own
+  source one it can be passed as. A dependency's format of an `Object` refuses it, as the Spring Boot
+  Worker, whose Jackson and logback make calendars, held the branch for nothing (14 forms, 7 KB of IR).
+  No member of `Conversions` names `Calendar` in its type: read with `Conversions`, it had
+  rest-controller's classes in another order.
 - **A walked `%t` holds that formatter in every program that writes a zone.** Asked there too,
   `Conversions.regions()` (by its class's name: a question of the library's is answered of the class
   named, or of the current one, so not in a nested class) takes `%tF` of an `Object` from 61,061 to
