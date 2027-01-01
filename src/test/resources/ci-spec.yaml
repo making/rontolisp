@@ -4203,12 +4203,27 @@ cases:
       (print (reduce #'cons '(1 2 3) :from-end t :initial-value nil))
       (print (reduce #'+ '((1) (2) (3)) :key #'car))
       (print (reduce #'cons '((1) (2) (3)) :initial-value nil :from-end t :key #'car))
+      ;; :key sees the elements in the order of the fold.
+      (let ((place -1))
+        (print (reduce #'+ #*1010 :key (lambda (bit) (ash bit (incf place))) :from-end t)))
+      (defun rfk-seen (seq &rest keywords)
+        (let ((seen nil))
+          (list (apply #'reduce #'list seq :key (lambda (x) (push x seen) x) keywords)
+                (reverse seen))))
+      (print (list (rfk-seen '(1 2 3) :from-end t) (rfk-seen "abc" :from-end nil)
+                   (rfk-seen #(1 2 3 4) :from-end t :start 1 :initial-value 0)))
+      (defun rfk-either (seq end) (reduce #'list seq :from-end end :key #'identity))
+      (print (list (rfk-either "abc" t) (rfk-either #(1 2 3) nil) (rfk-either nil t)
+                   (reduce #'- '(1 2 3) :from-end (car '(t)) :initial-value 10)))
     expected: |
       -8
       -2
       (1 2 3)
       6
       (1 2 3)
+      10
+      (((1 (2 3)) (3 2 1)) (((#\a #\b) #\c) (#\a #\b #\c)) ((2 (3 (4 0))) (4 3 2)))
+      ((#\a (#\b #\c)) ((1 2) 3) NIL -8)
   - name: built-in-operators-as-first-class-values
     source: |
       (print (reduce #'+ '(1 2 3 4 5) :initial-value 0))

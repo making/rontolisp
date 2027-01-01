@@ -4400,7 +4400,7 @@ public final class LispMacroExpander {
 	 * Common Lisp right fold combines elements from the right with the accumulator on the
 	 * RIGHT: {@code (reduce #'f '(a b c) :from-end t)} = {@code (f a (f b c))} and, with
 	 * an initial value, {@code (f a (f b (f c i)))}. It is realized by reversing the
-	 * (already {@code :key}-mapped) sequence and folding left with an argument-swapping
+	 * sequence, mapping {@code :key} over it and folding left with an argument-swapping
 	 * wrapper, so the native left fold and the accumulator side stay correct.
 	 * {@code :key} maps each element but NOT the initial value.
 	 * @param cons the reduce expression
@@ -4467,32 +4467,34 @@ public final class LispMacroExpander {
 				? listToCons(List.of(new LispSymbol(LispNames.OR), keyForm,
 						listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.IDENTITY)))))
 				: keyForm;
-		LispVal seqExpr = keyAbsent ? seqForm : listToCons(
-				List.of(new LispSymbol(LispNames.MAPCAR), keyUse, seqAsListForm(seqForm, LispNames.REDUCE)));
-		LispVal forward = buildPlainReduce(fnForm, seqExpr, initForm, null);
-		// The direction decides which of two shapes to fold with, so a literal
-		// :from-end is folded away here (byte-identical to before) and only a COMPUTED
-		// one -- necessarily a hoisted variable now, its value unknowable in Java --
-		// costs a runtime branch over both shapes (remove-duplicates' :from-end
-		// precedent, .kb/sequence-bounding-keywords.md).
+		LispVal elements = keyAbsent ? seqForm : seqAsListForm(seqForm, LispNames.REDUCE);
+		java.util.function.UnaryOperator<LispVal> keyed = list -> keyAbsent ? list
+				: listToCons(List.of(new LispSymbol(LispNames.MAPCAR), keyUse, list));
 		if (fromEndForm == null || isLiteralNil(fromEndForm)) {
-			return tail.wrap(forward);
+			return tail.wrap(buildPlainReduce(fnForm, keyed.apply(elements), initForm, null));
 		}
-		// Right fold: reverse the (mapped) sequence and swap the folding function's args
-		// so the accumulator stays on the right. The function is bound once (not
+		// Right fold: reverse the sequence -- ahead of :key, which sees the elements in
+		// the order the fold takes them (CLHS reduce) -- and swap the folding function's
+		// args so the accumulator stays on the right. The function is bound once (not
 		// re-evaluated -- it may already be a hoisted variable, but the SWAPPED lambda
 		// still needs its own name to close over).
 		LispSymbol fnVar = new LispSymbol(REDUCE_FN_VAR);
 		LispSymbol a = new LispSymbol(REDUCE_A_VAR);
 		LispSymbol b = new LispSymbol(REDUCE_B_VAR);
-		LispVal swapped = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(a, b)),
+		LispVal folding = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(a, b)),
 				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), fnVar, b, a))));
-		LispVal reversed = listToCons(List.of(new LispSymbol(LispNames.REVERSE), seqExpr));
-		LispVal backward = makeLet(REDUCE_FN_VAR, fnForm, buildPlainReduce(swapped, reversed, initForm, fnVar));
-		if (isLiteralTrue(fromEndForm)) {
-			return tail.wrap(backward);
+		LispVal ordered = listToCons(List.of(new LispSymbol(LispNames.REVERSE), elements));
+		if (!isLiteralTrue(fromEndForm)) {
+			// A COMPUTED direction -- necessarily a hoisted variable now, its value
+			// unknowable in Java -- picks the order and the function at run time, around
+			// one fold.
+			LispSymbol given = new LispSymbol(SEQ_LIST_VAR);
+			ordered = makeLet(SEQ_LIST_VAR, elements,
+					makeIf(fromEndForm, listToCons(List.of(new LispSymbol(LispNames.REVERSE), given)), given));
+			folding = makeIf(fromEndForm, folding, fnVar);
 		}
-		return tail.wrap(makeIf(fromEndForm, backward, forward));
+		return tail
+			.wrap(makeLet(REDUCE_FN_VAR, fnForm, buildPlainReduce(folding, keyed.apply(ordered), initForm, fnVar)));
 	}
 
 	/**
