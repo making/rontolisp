@@ -36,8 +36,9 @@ in brackets, its README the numbers):
   reference says, `String.transform`.
 
 **The generators find nothing more** where they reach, but the few things the README's "Left" of the sixth and
-the seventh round lists, each rare. What they do not reach: files and streams of bytes (`java.io`,
-`java.nio.file`), what a locale or a `Scanner` reads, libraries' code. New seeds of `wild.py` and `functions.py`
+the seventh round lists, each rare. What they do not reach: a program that starts threads on wasm
+(r40 holds two wrong answers of one), files and streams of bytes (`java.io`, `java.nio.file`), what a locale or
+a `Scanner` reads, libraries' code. New seeds of `wild.py` and `functions.py`
 are the likeliest to refuse something more; a snippet of an everyday idiom in `fuzz/snippets/` found as much.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a

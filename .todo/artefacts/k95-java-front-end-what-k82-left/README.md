@@ -420,9 +420,15 @@ drops what javac refuses itself (`-Dtidy=true`). `snippets.py` makes a batch of 
 - A pattern `T v` covers a component of type `T` (JLS 14.11.1.1); a permitted class the type arguments leave
   out need not be covered (`switch` over an `Expr<Integer>` with no case for `Bool implements Expr<Boolean>`):
   `fuzz/covers.py` asks it of random sealed types with `Accepts.java` (does javac compile it, does the front
-  end), 2 seeds, 440 switches: 4 refused here only, now none.
+  end), 3 seeds, 680 switches: 5 refused here only, now none.
 
 Evidence: the JLS sections named and the JDK's answers to the batches; no other.
+
+**What a program that starts threads answers on wasm** was told apart by accident: a line of
+`Gatherers.mapConcurrent` in one case made java-spec's shared program one, and two other cases of it
+answered differently on both wasm backends (todo r40; the same before this round). The generators
+start no thread but `fuzz/futures.py`: a batch wrapped in `new Thread(..)` with a sleep in it, run
+on `w`, is the next thing to try.
 
 The same round's snippets of everyday generic code (`snippets/`, 24 files, 340 tests: references, curried
 functions, wildcard parameters, sealed types of a type argument) found as much as the generators did; the

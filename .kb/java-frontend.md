@@ -12253,10 +12253,14 @@ all wait is refused by name with the status 1, never gone on from.**
   read with no lock: a state is a moment's. Pinned by the corpus's `Turns` (`blocked 2`: a
   thread polls another's state while holding the monitor that one enters).
 - **Pinned by** `java-spec.yaml`'s `standalone:` thread cases (so that the corpus program
-  starts no thread and keeps the thread-free lowering),
+  starts no thread and keeps the thread-free lowering: one `Gatherers.mapConcurrent` in it,
+  2027-01-01, made its wasm 5.5 MB instead of 2.6 and two of its cases answer differently),
   `JavaSpecE2eTest#aProgramWhoseThreadsAllWaitIsRefusedWhereThreadsTakeTurns` (the two wasm
   legs), `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (the host's forms,
   then the resumable ones) and `#theThreadsOfTheCorpusHoldNoMonitorWhileTheyAreSuspended`.
+- **Two wrong answers left in a resumable body** (wasm, 2027-01-01, r40): a `return` leaving a
+  `try` through a `close()` that throws closes its resources twice; `i + (i = late(6))`, `late`
+  suspending, reads the first `i` after the second is stored, and so does a field a call is made on.
 - **A member's function called reflectively runs where it awaits** (2026-12-16, o32): the
   `funcall` of `AccessibleObject.use0`, `write0`, `Constructor.make0`, `make1` reaches the
   member functions the lowering wrote (`%v`, `%a`; `%a` or none for a maker; `%bv`, `%ba`
