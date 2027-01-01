@@ -22,7 +22,6 @@ import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The {@code usocket} package (a usocket-compatible API shim over the
@@ -34,17 +33,19 @@ import org.jspecify.annotations.Nullable;
  * not library defuns. Its name service ({@code get-host-by-name} and the {@code ns-}
  * conditions) is {@code usocket-names.lisp}, apart: it asks the host's resolver, so the
  * compile path splices it only into a program that names one of them
- * ({@link #nameForms()}). Its server ({@code socket-server} and what a handler reads) is
- * {@code usocket-server.lisp}, apart for the threads it may start
- * ({@link #serverForms(Features, boolean)}).
+ * ({@link #nameForms()}). {@code wait-for-input} is {@code usocket-wait.lisp}, apart for
+ * what asking a listener takes ({@link #waitForms()}). Its server ({@code socket-server}
+ * and what a handler reads) is {@code usocket-server.lisp}, apart for the threads it may
+ * start ({@link #serverForms(Features, boolean)}).
  *
  * <p>
  * Consumers:
  * <ul>
- * <li>the interpreter lazily evaluates {@link #forms()} and {@link #nameForms()} into the
- * global environment the first time a {@code usocket:}-qualified function or variable is
- * resolved, and {@link #serverForms(Features, boolean)} the first time one of the
- * server's is (see {@code LispEvaluator});</li>
+ * <li>the interpreter lazily evaluates {@link #forms()}, {@link #nameForms()} and
+ * {@link #waitForms()} into the global environment the first time a
+ * {@code usocket:}-qualified function or variable is resolved, and
+ * {@link #serverForms(Features, boolean)} the first time one of the server's is (see
+ * {@code LispEvaluator});</li>
  * <li>the compile path ({@code RontoLispCli}, the web playground, and tests that drive
  * the compilers directly) calls {@link #process(List, Features)} after user-macro
  * expansion: when the program references the {@code usocket} package (qualified anywhere,
@@ -60,10 +61,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class UsocketLibrary {
 
-	@Nullable private static volatile List<LispVal> forms;
-
-	@Nullable private static volatile List<LispVal> nameForms;
-
 	/**
 	 * The members {@code usocket-names.lisp} defines: a program naming one is spliced the
 	 * name service, and no other is, since {@code get-host-by-name} asks the host's
@@ -71,6 +68,13 @@ public final class UsocketLibrary {
 	 */
 	private static final Set<String> NAME_MEMBERS = Set.of(LispNames.USOCKET_GET_HOST_BY_NAME,
 			LispNames.USOCKET_HOST_OR_IP, "NS-CONDITION", "NS-ERROR", "NS-HOST-NOT-FOUND-ERROR");
+
+	/**
+	 * The member {@code usocket-wait.lisp} defines: a program naming it is spliced the
+	 * wait, and no other is, since it asks a listener for its connections, which changes
+	 * the accept of a program on every target that has one.
+	 */
+	private static final Set<String> WAIT_MEMBERS = Set.of(LispNames.USOCKET_WAIT_FOR_INPUT);
 
 	/**
 	 * The members {@code usocket-server.lisp} defines: a program naming one is spliced
@@ -97,7 +101,8 @@ public final class UsocketLibrary {
 	/** For a program that names {@code usocket:*remote-port*}. */
 	private static final String REMOTE_PORT = "rontolisp-remote-port";
 
-	private static final Map<String, List<LispVal>> SERVER_FORMS = new ConcurrentHashMap<>();
+	/** The files' forms, each file once per feature set it is read with. */
+	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 	private UsocketLibrary() {
 	}
@@ -111,18 +116,7 @@ public final class UsocketLibrary {
 	 * @return the library forms
 	 */
 	public static List<LispVal> forms() {
-		List<LispVal> cached = forms;
-		if (cached == null) {
-			synchronized (UsocketLibrary.class) {
-				cached = forms;
-				if (cached == null) {
-					cached = List
-						.copyOf(LispReader.readAllFromString(readSource("usocket.lisp"), Features.INTERPRETER));
-					forms = cached;
-				}
-			}
-		}
-		return cached;
+		return read("usocket.lisp", Features.INTERPRETER);
 	}
 
 	/**
@@ -133,18 +127,17 @@ public final class UsocketLibrary {
 	 * @return the name service's forms
 	 */
 	public static List<LispVal> nameForms() {
-		List<LispVal> cached = nameForms;
-		if (cached == null) {
-			synchronized (UsocketLibrary.class) {
-				cached = nameForms;
-				if (cached == null) {
-					cached = List
-						.copyOf(LispReader.readAllFromString(readSource("usocket-names.lisp"), Features.INTERPRETER));
-					nameForms = cached;
-				}
-			}
-		}
-		return cached;
+		return read("usocket-names.lisp", Features.INTERPRETER);
+	}
+
+	/**
+	 * Returns {@code wait-for-input} ({@code usocket-wait.lisp}), which the interpreter
+	 * loads with {@link #forms()} and the compile path splices only into a program naming
+	 * it. Parsed once and cached.
+	 * @return the wait's forms
+	 */
+	public static List<LispVal> waitForms() {
+		return read("usocket-wait.lisp", Features.INTERPRETER);
 	}
 
 	/**
@@ -172,9 +165,12 @@ public final class UsocketLibrary {
 		if (named.contains(LispNames.USOCKET_REMOTE_PORT)) {
 			extra.add(REMOTE_PORT);
 		}
-		Features read = features.with(extra);
-		return SERVER_FORMS.computeIfAbsent(String.join(",", read.names()),
-				ignored -> List.copyOf(LispReader.readAllFromString(readSource("usocket-server.lisp"), read)));
+		return read("usocket-server.lisp", features.with(extra));
+	}
+
+	private static List<LispVal> read(String name, Features features) {
+		return FORMS.computeIfAbsent(name + " " + String.join(",", features.names()),
+				ignored -> List.copyOf(LispReader.readAllFromString(readSource(name), features)));
 	}
 
 	private static String readSource(String name) {
@@ -255,14 +251,19 @@ public final class UsocketLibrary {
 				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_CONNECT));
 		boolean names = !Collections.disjoint(walker.members, NAME_MEMBERS) && !defines(program,
 				PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_GET_HOST_BY_NAME));
+		boolean wait = !Collections.disjoint(walker.members, WAIT_MEMBERS)
+				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_WAIT_FOR_INPUT));
 		boolean server = !Collections.disjoint(walker.members, SERVER_MEMBERS)
 				&& !defines(program, PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_SOCKET_SERVER));
-		if (!library && !names && !server) {
+		if (!library && !names && !wait && !server) {
 			return program;
 		}
 		List<LispVal> out = new ArrayList<>(library ? forms() : List.of());
 		if (names) {
 			out.addAll(nameForms());
+		}
+		if (wait) {
+			out.addAll(waitForms());
 		}
 		if (server) {
 			out.addAll(serverForms(features,
@@ -278,8 +279,8 @@ public final class UsocketLibrary {
 	 * -- for {@code usocket:socket-connect}, the marker that the library was already
 	 * spliced (by the {@code LoadInliner} built-in-system hook), so
 	 * {@link #process(List, Features)} must not prepend a second copy; for
-	 * {@code usocket:get-host-by-name} and {@code usocket:socket-server}, that the
-	 * program brings the name service or the server itself.
+	 * {@code usocket:get-host-by-name}, {@code usocket:wait-for-input} and
+	 * {@code usocket:socket-server}, that the program brings that part itself.
 	 */
 	private static boolean defines(List<LispVal> program, String qualified) {
 		for (LispVal form : program) {

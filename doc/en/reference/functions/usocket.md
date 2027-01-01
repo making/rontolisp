@@ -20,6 +20,7 @@ a worked overview and the full limitation list.
 | `usocket:socket-connect` | `(usocket:socket-connect "localhost" 5432 :element-type '(unsigned-byte 8))` | open a blocking TCP connection; `:protocol :datagram` signals, the other options are accepted and ignored |
 | `usocket:socket-listen` | `(usocket:socket-listen usocket:*wildcard-host* usocket:*auto-port*)` | bind a listening TCP socket (host first, usocket-style) |
 | `usocket:socket-accept` | `(usocket:socket-accept listener)` | wait for a client connection (blocking) |
+| `usocket:wait-for-input` | `(usocket:wait-for-input (list listener sock) :timeout 5 :ready-only t)` | wait until a socket has data to read or a listener a connection to accept: the sockets that have (without `:ready-only` the argument itself), and the seconds left of `:timeout` or `nil` |
 | `usocket:socket-server` | `(usocket:socket-server "127.0.0.1" 7777 #'usocket:echo-tcp-handler nil :in-new-thread t)` | serve TCP connections with a handler, in the calling thread or in threads of their own |
 | `usocket:socket-stream` | `(read-line (usocket:socket-stream sock))` | the stream of a socket (the identity function in this shim) |
 | `usocket:socket-close` | `(usocket:socket-close sock)` | close a socket or listener |

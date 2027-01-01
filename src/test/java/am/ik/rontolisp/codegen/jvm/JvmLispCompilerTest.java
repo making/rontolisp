@@ -11865,6 +11865,8 @@ class JvmLispCompilerTest {
 		// waits its timeout.
 		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.EXPECTED);
+		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.THREADS_PROGRAM))
+			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.THREADS_EXPECTED);
 	}
 
 	@SocketTest

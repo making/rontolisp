@@ -104,6 +104,11 @@ final class Target_SocketSupport {
 	}
 
 	@Substitute
+	static boolean pending(ServerSocket listener) {
+		return false;
+	}
+
+	@Substitute
 	static void setTimeout(Socket socket, int milliseconds) {
 		throw new LispEvalException("tcp-set-timeout: TCP sockets are not supported in the browser playground");
 	}

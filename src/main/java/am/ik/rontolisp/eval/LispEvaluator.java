@@ -11194,9 +11194,9 @@ public final class LispEvaluator {
 
 	/**
 	 * Evaluates the usocket library definitions ({@code usocket.lisp},
-	 * {@code usocket-names.lisp}) into the global environment once; shared by the
-	 * function/variable lazy-load hooks and the built-in ASDF system {@code "usocket"}
-	 * ({@code asdf:load-system}/{@code ql:quickload}).
+	 * {@code usocket-names.lisp}, {@code usocket-wait.lisp}) into the global environment
+	 * once; shared by the function/variable lazy-load hooks and the built-in ASDF system
+	 * {@code "usocket"} ({@code asdf:load-system}/{@code ql:quickload}).
 	 */
 	private void ensureUsocketLoaded() {
 		synchronized (this.libraryLoadLock) {
@@ -11208,6 +11208,9 @@ public final class LispEvaluator {
 				eval(form, this.globalEnv);
 			}
 			for (LispVal form : UsocketLibrary.nameForms()) {
+				eval(form, this.globalEnv);
+			}
+			for (LispVal form : UsocketLibrary.waitForms()) {
 				eval(form, this.globalEnv);
 			}
 		}
