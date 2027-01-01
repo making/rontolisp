@@ -1062,8 +1062,7 @@ final class ClojureVarLowering {
 			ctx.declaredAbove.add(key);
 			ctx.unboundCapable.add(key);
 			forms.addAll(record(ctx, key, form, nameDatum, null, null, declared, false, false));
-			if (ClojureLowerUtil.nameIsDynamic(nameDatum)
-					&& (ctx.dynamicVars.add(key) || ctx.repointsRoots() && ctx.seededDynamicVars.remove(key))) {
+			if (ClojureLowerUtil.nameIsDynamic(nameDatum) && ctx.proclaimsDynamic(key)) {
 				ctx.hoisted.add(ClojureLowering.declaimSpecial(ClojureLowering.varSym(key),
 						ClojureLowering.boundDepthSym(key)));
 				ctx.hoisted.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defparameter"),

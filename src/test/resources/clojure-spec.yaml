@@ -11054,8 +11054,8 @@ cases:
     # unbound vars -- deref and the name answer the unbound root (truthy, str "Unbound: #'v",
     # ifn? but not fn?, like Var$Unbound), calling it signals, bound? is false until a definition binds it, defonce binds it. A
     # value-less def or declare leaves a bound root alone; declare adds :declared to the
-    # metadata and a ^:dynamic declare rebinds. The root prints #<Unbound: #'v> (the
-    # oracle's #object carries a hash).
+    # metadata and a ^:dynamic declare rebinds, for a function called there too. The root
+    # prints #<Unbound: #'v> (the oracle's #object carries a hash).
     source: |
       (declare ub-y)
       (def ub-v #'ub-y)
@@ -11082,8 +11082,9 @@ cases:
       (defn ub-f [x] (* x 2))
       (prn (bound? #'ub-m #'ub-g #'ub-f) (ub-g 4))
       (declare ^:dynamic *ub-d*)
+      (defn ub-rd [] *ub-d*)
       (prn (bound? #'*ub-d*) (thread-bound? #'*ub-d*))
-      (binding [*ub-d* 2] (prn *ub-d* (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
+      (binding [*ub-d* 2] (prn *ub-d* (ub-rd) (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
       (def ^:dynamic *ub-e*)
       (prn (bound? #'*ub-e*))
       (binding [*ub-e* 3] (prn *ub-e* (bound? #'*ub-e*)))
@@ -11100,7 +11101,7 @@ cases:
       true 7 nil
       true 8
       false false
-      2 true true
+      2 2 true true
       false
       3 true
       false "Unbound: #'reading/*ub-e*"

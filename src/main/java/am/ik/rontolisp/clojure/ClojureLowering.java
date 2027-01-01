@@ -1919,10 +1919,19 @@ public final class ClojureLowering {
 	final Set<String> dynamicVars = new HashSet<>();
 
 	/**
-	 * The {@link #dynamicVars} an earlier pass found, less the ones a {@code declare} of
-	 * this one proclaimed special since.
+	 * The {@link #dynamicVars} an earlier pass found, less the ones a form of this one
+	 * proclaimed special since ({@link #proclaimsDynamic}).
 	 */
 	final Set<String> seededDynamicVars = new HashSet<>();
+
+	/**
+	 * Notes a {@code ^:dynamic} var a form defines or declares.
+	 * @param key the var key
+	 * @return whether the form is the first of this pass to
+	 */
+	boolean proclaimsDynamic(String key) {
+		return this.dynamicVars.add(key) | this.seededDynamicVars.remove(key);
+	}
 
 	/**
 	 * The vars a {@code with-redefs} replaces, by var key, as the pass before this one
