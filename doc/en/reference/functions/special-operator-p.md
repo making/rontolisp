@@ -10,4 +10,4 @@ True when the symbol names one of the 25 ANSI special operators -- `block`, `cat
 (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)) ; => (T NIL NIL)
 ```
 
-Lite: a non-symbol argument answers `nil` where Common Lisp signals a type error.
+An argument that is not a symbol signals a `type-error`.

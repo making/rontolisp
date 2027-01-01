@@ -2189,6 +2189,15 @@ cases:
       (print (funcall #'butlast '(1 2 3 4) 2))
       (print (funcall #'list-length '(a b)))
       (print (handler-case (subst 9 'a '(a) :bad t) (program-error (ci-cst-e) 'program-error)))
+      ;; An element of an association list is a pair or nil, a list one that ends.
+      (print (mapcar (lambda (ci-cst-f)
+                       (handler-case (funcall ci-cst-f '((a . 1) nil :bad (c . 2)))
+                         (type-error (ci-cst-e) (list (type-error-datum ci-cst-e) (type-error-expected-type ci-cst-e)))))
+                     (list (lambda (l) (assoc 'a l)) (lambda (l) (assoc 'c l)) (lambda (l) (assoc 'c l :test #'equal))
+                           (lambda (l) (assoc-if #'null l)) (lambda (l) (assoc-if-not #'symbolp l))
+                           (lambda (l) (rassoc 1 l)) (lambda (l) (rassoc 2 l)) (lambda (l) (rassoc-if #'null l))
+                           (lambda (l) (rassoc-if-not #'numberp l)) (lambda (l) (apply #'assoc (list 'c l)))
+                           (lambda (l) (nreconc (cons 'a 'b) l)) (lambda (l) (get-properties (list* 'a 1 'b 2 'd) l)))))
     expected: |
       (4 1 2 3)
       (3 2)
@@ -2235,6 +2244,7 @@ cases:
       (1 2)
       2
       PROGRAM-ERROR
+      ((A . 1) (:BAD LIST) (:BAD LIST) (:BAD LIST) (:BAD LIST) (A . 1) (:BAD LIST) (:BAD LIST) (:BAD LIST) (:BAD LIST) (B LIST) (D LIST))
   # A COMPUTED :test/:test-not/:key designator is evaluated ONCE, before the scan, in
   # the order the call spells its arguments -- CLHS 3.1.2.1.2.3, which ANSI pins with a
   # side-effecting form per keyword (count.order.1, remove.order.1). A literal
@@ -19824,7 +19834,9 @@ cases:
       ;; defun and dolist are CL MACROS that rontolisp implements as special forms
       ;; of its own: special-operator-p is nil for them (a caller only ever asks
       ;; "may I apply this name") and macro-function answers for them instead.
-      (print (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)))
+      (print (list (special-operator-p 'if) (special-operator-p 'defun) (special-operator-p 'car)
+                   (handler-case (special-operator-p "IF")
+                     (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))))
       (print (list (and (macro-function 'when) t) (and (macro-function 'mfp-mac) t)
                    (and (macro-function 'defun) t) (and (macro-function (intern "WHEN")) t)
                    (macro-function 'car) (macro-function 'if)))
@@ -19855,10 +19867,10 @@ cases:
                 (handler-case (funcall f 1 2) (undefined-function (c) (cell-error-name c))))))
       (print (mapcar #'mfp-fdefinition '("IF" "OR" "WHEN" "MFP-MAC")))
       (print (list (eq (fdefinition 'unless) (symbol-function (intern "UNLESS")))
-                   (fboundp (intern "MFP-NO-SUCH-NAME"))))
+                   (fboundp (intern "MFP-NO-SUCH-NAME")) (fboundp (list 'setf (intern "MFP-NO-SUCH-NAME")))))
     expected: |
       (:SPECIAL :SPECIAL :MACRO :MACRO :MACRO :FUNCTION :FUNCTION)
-      (T NIL NIL)
+      (T NIL NIL ("IF" SYMBOL))
       (T T T T NIL NIL)
       ((LIST 1) T)
       ((+ 1 2) NIL)
@@ -19869,7 +19881,7 @@ cases:
       (1 2)
       (8 :BIG 5 T)
       (("IF" T T T IF) ("OR" T T T OR) ("WHEN" T T T WHEN) ("MFP-MAC" T T T MFP-MAC))
-      (T NIL)
+      (T NIL NIL)
   # A (setf (macro-function ...)) no top-level form leaves is a write the program runs.
   # The compile paths have expanded every call of its code by then, so this reads the
   # write through macro-function, macroexpand and the calls eval runs. SBCL 2.2.9 agrees
@@ -36151,6 +36163,9 @@ cases:
       (print (list (lower-case-p #\a) (upper-case-p #\A)))
       (print (list (lower-case-p #\A) (upper-case-p #\a)))
       (print (list (constantp 5) (constantp 'x) (constantp '(quote y))))
+      ;; an object that is neither a symbol nor a cons evaluates to itself
+      (print (list (constantp (vector 1)) (constantp #p"a") (constantp #'car) (constantp (find-class 'list)) (constantp '(car x))
+                   (mapcar #'constantp (list (make-hash-table) *standard-output* #c(1 2) :k nil 'x '(quote y)))))
       (print (mapcar #'upper-case-p '(#\A #\b)))
       ;; a defconstant's name is constant, a computed designator too (defined after
       ;; the probing defun: alexandria's %reevaluate-constant)
@@ -36165,6 +36180,7 @@ cases:
       (T T)
       (NIL NIL)
       (T NIL T)
+      (T T T T NIL (T T T T T NIL T))
       (T NIL)
       (T T T NIL)
       (:CONSTANT :COMPUTED)

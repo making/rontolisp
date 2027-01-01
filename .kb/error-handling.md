@@ -1555,6 +1555,8 @@ type T` with the type the operator requires, as a catchable `type-error` answeri
 | `(append 5 nil)`, `(append '(1 . 2) nil)`, `(list-length 5)` | `APPEND:` / `LIST-LENGTH: ... LIST` |
 | `(append 1 2 3)`, `(funcall #'append 1 2 3)`, `(apply #'append 1 2 '(3))` | `APPEND: The value 2 is not of type LIST` -- the right fold's first bad argument, the same through the function-value wrapper (`BuiltinFunctionWrappers.variadicAppend`, a right fold like the call position; CLHS leaves which argument unspecified) |
 | `(member 1 5)`, `(member 9 '(1 . 2))`, `member-if`/`assoc`/`assoc-if`/`rassoc`/`rassoc-if` | `MEMBER: ... LIST` |
+| `(assoc 'b '((a . 1) :bad))`, `assoc-if`, `rassoc`, `rassoc-if` | `CAR:` / `CDR: ... LIST`: an element is a pair or `nil`, which is skipped |
+| `(nreconc '(a . b) nil)`, `(get-properties '(a 1 . d) '(x))` | `The value B` / `D is not of type LIST`: no operator named |
 | `(mapcar #'1+ '(1 . 2))` and the other five, `(mapcan (lambda (x) 5) '(1))` | `MAPCAR:` / `MAPCAN: ... LIST` |
 | `(char 5 0)`, `(schar 'foo 0)`, `(char (vector #\a) 0)` | `CHAR:` / `SCHAR: ... STRING` |
 | `(setf (char s nil) c)`, `(setf (schar 5 0) c)` | `(SETF CHAR): ... INTEGER` / `(SETF SCHAR): ... STRING` |

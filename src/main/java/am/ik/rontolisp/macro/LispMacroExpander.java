@@ -3906,8 +3906,8 @@ public final class LispMacroExpander {
 						: setq(acc, call(LispNames.CONS, value, acc));
 				case "append" -> tail != null ? attachToTail(acc, tail, call(LispNames.COPY_LIST, value))
 						: setq(acc, call(LispNames.REVAPPEND, value, acc));
-				case "nconc" ->
-					tail != null ? attachToTail(acc, tail, value) : setq(acc, call(LispNames.NRECONC, value, acc));
+				case "nconc" -> tail != null ? attachToTail(acc, tail, value)
+						: setq(acc, call(LispNames.NCONC, nreverseListForm(value), acc));
 				case "sum" -> setq(acc, call(LispNames.ADD, acc, value));
 				case "count" ->
 					makeIf(value, setq(acc, call(LispNames.ADD, acc, new LispInteger(1))), LispNil.INSTANCE);
@@ -11268,14 +11268,15 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__assoc_key key) (__assoc_cur alist (cdr __assoc_cur)))
 		// ((atom __assoc_cur) (%check-list __assoc_cur 'assoc))
-		// (if (and (consp (car __assoc_cur)) (eql __assoc_key (car (car __assoc_cur))))
+		// (if (and (car __assoc_cur) (eql __assoc_key (car (car __assoc_cur))))
 		// (return (car __assoc_cur))))
+		// An element is a pair or nil, which is passed over (CLHS): any other atom is
+		// car's type-error.
 		LispVal bindings = listToCons(List.of(listToCons(List.of(key, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.ASSOC);
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CAR, pair)));
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, comparison));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -11335,15 +11336,14 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__associf_pred pred) (__associf_cur alist (cdr __associf_cur)))
 		// ((atom __associf_cur) (%check-list __associf_cur 'assoc-if))
-		// (if (and (consp (car __associf_cur))
+		// (if (and (car __associf_cur)
 		// (funcall __associf_pred (car (car __associf_cur))))
 		// (return (car __associf_cur))))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(pred, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.ASSOC_IF);
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
-					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, pair))))));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, listToCons(
+				List.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CAR, pair))))));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -11464,15 +11464,14 @@ public final class LispMacroExpander {
 		LispVal pair = callOf(LispNames.CAR, cur);
 		// (do ((__rassocif_pred pred) (__rassocif_cur alist (cdr __rassocif_cur)))
 		// ((atom __rassocif_cur) (%check-list __rassocif_cur 'rassoc-if))
-		// (if (and (consp (car __rassocif_cur))
+		// (if (and (car __rassocif_cur)
 		// (funcall __rassocif_pred (cdr (car __rassocif_cur))))
 		// (return (car __rassocif_cur))))
 		LispVal bindings = listToCons(List.of(listToCons(List.of(pred, parts.get(1))),
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.RASSOC_IF);
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), listToCons(List
-					.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CDR, pair))))));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, listToCons(
+				List.of(new LispSymbol(LispNames.FUNCALL), pred, keyedForm(keyForm, callOf(LispNames.CDR, pair))))));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -17885,13 +17884,14 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands {@code (constantp form [env])} into a runtime type test: true for numbers,
-	 * strings, characters, keywords, {@code t}/{@code nil}, {@code (quote x)} forms and
-	 * the symbols a {@code defconstant} of the program defines (lite -- false negatives
-	 * only push work to runtime). The optional environment argument is accepted and
-	 * ignored (there is no environment object; a macro's {@code &environment} parameter
-	 * is bound to nil). The interpreter calls its built-in function instead, which reads
-	 * the constants defined so far.
+	 * Expands {@code (constantp form [env])} into a runtime type test: true for a
+	 * self-evaluating object (any that is neither a symbol nor a cons), a keyword,
+	 * {@code t}/{@code nil}, a {@code (quote x)} form and the symbols a
+	 * {@code defconstant} of the program defines (lite -- false negatives only push work
+	 * to runtime). The optional environment argument is accepted and ignored (there is no
+	 * environment object; a macro's {@code &environment} parameter is bound to nil). The
+	 * interpreter calls its built-in function instead, which reads the constants defined
+	 * so far.
 	 * @param cons the constantp expression
 	 * @param constantNames the names the program's {@code defconstant} forms define
 	 * ({@code ClosRegistry.constantNames}), the seeded standard constants included
@@ -17912,19 +17912,18 @@ public final class LispMacroExpander {
 			return LispTrue.INSTANCE;
 		}
 		LispSymbol c = new LispSymbol("__cp");
-		LispVal quoteForm = fmtCall(LispNames.AND, callOf(LispNames.CONSP, c),
-				fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(ReaderSymbols.QUOTE)));
+		LispVal quoteForm = fmtCall(LispNames.EQ_GENERAL, callOf(LispNames.CAR, c), quoteOf(ReaderSymbols.QUOTE));
 		List<LispVal> tests = new java.util.ArrayList<>(
-				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NUMBERP, c), callOf(LispNames.STRINGP, c),
-						callOf(LispNames.CHARACTERP, c), callOf(LispNames.KEYWORDP, c),
-						fmtCall(LispNames.EQ_GENERAL, c, LispTrue.INSTANCE), callOf(LispNames.NULL, c), quoteForm));
+				List.of(new LispSymbol(LispNames.OR), callOf(LispNames.KEYWORDP, c),
+						fmtCall(LispNames.EQ_GENERAL, c, LispTrue.INSTANCE), callOf(LispNames.NULL, c)));
 		if (!constantNames.isEmpty()) {
 			// A computed designator naming a constant (alexandria's %reevaluate-constant
 			// probes the name it is redefining).
 			tests.add(fmtCall(LispNames.AND, fmtCall(LispNames.MEMBER, c, quotedSymbolList(List.copyOf(constantNames))),
 					LispTrue.INSTANCE));
 		}
-		LispVal answer = listToCons(tests);
+		LispVal answer = makeIf(callOf(LispNames.CONSP, c), quoteForm,
+				makeIf(callOf(LispNames.SYMBOLP, c), listToCons(tests), LispTrue.INSTANCE));
 		if (envObserved) {
 			// The environment is evaluated, and after the form.
 			return makeLet("__cp", parts.get(1),
@@ -47684,8 +47683,7 @@ public final class LispMacroExpander {
 				listToCons(List.of(cur, parts.get(2), callOf(LispNames.CDR, cur)))));
 		LispVal endClause = listScanEnd(cur, parts.get(2), LispNames.RASSOC);
 		LispVal comparison = testMatchForm(testForm, key, keyedForm(keyForm, callOf(LispNames.CDR, pair)));
-		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND),
-				listToCons(List.of(new LispSymbol(LispNames.CONSP), pair)), comparison));
+		LispVal match = listToCons(List.of(new LispSymbol(LispNames.AND), pair, comparison));
 		LispVal body = makeIf(match, exitScan(pair), LispNil.INSTANCE);
 		return tail.wrap(exitingScanLoop(bindings, endClause, body));
 	}
@@ -47770,14 +47768,13 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands (nreconc x y) into (nconc (nreverse x) y). Like {@code nreverse}, this
-	 * implementation is non-destructive.
+	 * Expands (nreconc x y) into (nconc (nreverse x) y), {@code x} being a proper list.
 	 * @param cons the nreconc expression
 	 * @return the expanded expression
 	 */
 	public static LispVal expandNreconc(LispCons cons) {
 		List<LispVal> parts = cons.toList();
-		LispVal rev = nreverseListForm(parts.get(1));
+		LispVal rev = nreverseListForm(parts.get(1), LispNames.NRECONC);
 		return listToCons(List.of(new LispSymbol(LispNames.NCONC), rev, parts.get(2)));
 	}
 

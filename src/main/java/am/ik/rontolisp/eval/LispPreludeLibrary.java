@@ -562,7 +562,9 @@ public final class LispPreludeLibrary {
 		// expander they describe.
 		SOURCES.put(LispNames.SPECIAL_OPERATOR_P, """
 				(defun special-operator-p (symbol)
-				  (%%operator-named-p symbol "%s"))
+				  (if (symbolp symbol)
+				      (%%operator-named-p symbol "%s")
+				      (error 'type-error :datum symbol :expected-type 'symbol)))
 				""".formatted(nameTable(PackageRegistry.ansiSpecialOperatorNames().stream().sorted().toList())));
 		// A symbol is its spelling, and a printed name that holds a space is between
 		// bars, so the printed name between two spaces is in a table where the table
@@ -701,7 +703,7 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.OPERATOR_FUNCTION_INTERNAL, """
 				(defvar %operator-functions% nil)
 				(defun %operator-function (symbol)
-				  (if (or (special-operator-p symbol) (macro-function symbol))
+				  (if (and (symbolp symbol) (or (special-operator-p symbol) (macro-function symbol)))
 				      (let ((known (assoc symbol %operator-functions%)))
 				        (if known
 				            (cdr known)
@@ -4968,7 +4970,7 @@ public final class LispPreludeLibrary {
 				      ((atom %gp-p)
 				       (if (null %gp-p)
 				           (values nil nil nil)
-				           (error 'type-error :datum %gp-plist :expected-type 'list)))
+				           (error 'type-error :datum %gp-p :expected-type 'list)))
 				    (when (member (car %gp-p) %gp-indicators :test #'eq)
 				      (return (values (car %gp-p) (car (cdr %gp-p)) %gp-p)))))
 				""");
@@ -7822,7 +7824,7 @@ public final class LispPreludeLibrary {
 			(defun %set-macro-function (symbol function)
 			  (setf (macro-function symbol) function))
 			(defun %operator-function (symbol)
-			  (if (or (special-operator-p symbol) (macro-function symbol))
+			  (if (and (symbolp symbol) (or (special-operator-p symbol) (macro-function symbol)))
 			      (symbol-function symbol)
 			      nil))
 			""";

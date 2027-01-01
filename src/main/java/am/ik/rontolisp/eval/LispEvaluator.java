@@ -5259,7 +5259,7 @@ public final class LispEvaluator {
 			LispVal key = args.get(0);
 			LispVal cur = args.get(1);
 			while (cur instanceof LispCons cell) {
-				if (cell.car() instanceof LispCons pair) {
+				if (pairOf(cell, LispNames.CAR) instanceof LispCons pair) {
 					LispVal elem = (keyFn == null) ? pair.car() : apply(keyFn, List.of(pair.car()), this.globalEnv);
 					if (testMatches(test, key, elem)) {
 						return pair;
@@ -5281,7 +5281,7 @@ public final class LispEvaluator {
 			LispVal value = args.get(0);
 			LispVal cur = args.get(1);
 			while (cur instanceof LispCons cell) {
-				if (cell.car() instanceof LispCons pair) {
+				if (pairOf(cell, LispNames.CDR) instanceof LispCons pair) {
 					LispVal elem = (keyFn == null) ? pair.cdr() : apply(keyFn, List.of(pair.cdr()), this.globalEnv);
 					if (testMatches(test, value, elem)) {
 						return pair;
@@ -22304,11 +22304,17 @@ public final class LispEvaluator {
 		return false;
 	}
 
+	// The element of an association list: a pair, or the nil a search passes over (CLHS).
+	// Any other atom is the type-error of the reader the compiled scan hands it to.
+	private static LispVal pairOf(LispCons cell, String reader) {
+		return Environment.requireListArgument(reader, cell.car());
+	}
+
 	// Return the first pair whose car satisfies the predicate (Common Lisp assoc-if), or
 	// nil. Like assoc but tests with the predicate rather than eql.
 	private LispVal assocIfValues(LispVal predicate, LispVal alist, @Nullable LispVal keyFn) {
 		while (alist instanceof LispCons cell) {
-			if (cell.car() instanceof LispCons pair
+			if (pairOf(cell, LispNames.CAR) instanceof LispCons pair
 					&& isTruthy(apply(predicate, List.of(keyed(keyFn, pair.car())), this.globalEnv))) {
 				return pair;
 			}
@@ -22321,7 +22327,7 @@ public final class LispEvaluator {
 	// nil. The mirror of assocIfValues.
 	private LispVal rassocIfValues(LispVal predicate, LispVal alist, @Nullable LispVal keyFn) {
 		while (alist instanceof LispCons cell) {
-			if (cell.car() instanceof LispCons pair
+			if (pairOf(cell, LispNames.CDR) instanceof LispCons pair
 					&& isTruthy(apply(predicate, List.of(keyed(keyFn, pair.cdr())), this.globalEnv))) {
 				return pair;
 			}
