@@ -11865,6 +11865,8 @@ class JvmLispCompilerTest {
 		// waits its timeout.
 		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.PROGRAM))
 			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.EXPECTED);
+		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.THREADS_PROGRAM))
+			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.THREADS_EXPECTED);
 	}
 
 	@SocketTest
@@ -14250,6 +14252,13 @@ class JvmLispCompilerTest {
 				(print (list (json-value (make-json :value 1)) (json-parse :a) (json-parse "[2]")
 				             (json-stringify (list 3))))
 				""")).isEqualTo("(1 (:SYMBOL :A) #(2) \"[3]\")");
+		assertThat(compileAndRun("""
+				(defpackage :p (:use :cl :rontolisp))
+				(in-package :p)
+				(defstruct alist hash-table)
+				(print (list (alist-hash-table (make-alist :hash-table 1))
+				             (gethash 2 (plist-hash-table '(2 3)))))
+				""")).isEqualTo("(1 3)");
 	}
 
 	@Test

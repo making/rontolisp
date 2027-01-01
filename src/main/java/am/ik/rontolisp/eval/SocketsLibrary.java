@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -89,6 +91,14 @@ public final class SocketsLibrary {
 	 */
 	private static final String TLS = "rontolisp-tls";
 
+	/**
+	 * The feature a provider is read with for a program that asks a listener for its
+	 * connections ({@code usocket:wait-for-input}): on the component its accept takes the
+	 * connection the asking took, where every other program's has none to take. The
+	 * library read's alone, as {@link #TLS} is.
+	 */
+	private static final String PENDING = "rontolisp-tcp-pending";
+
 	private static final List<String> RESOLVER_MEMBERS = List.of(LispNames.HOST_LOOKUP_INTERNAL,
 			LispNames.HOST_NAME_OF_INTERNAL, LispNames.HOST_LOCAL_INTERNAL);
 
@@ -111,13 +121,8 @@ public final class SocketsLibrary {
 			LispNames.TCP_ACCEPT, LispNames.TCP_LOCAL_PORT, LispNames.TCP_LOCAL_ADDRESS, LispNames.TCP_PEER_ADDRESS,
 			LispNames.TCP_PEER_PORT, LispNames.TCP_SET_TIMEOUT);
 
-	private static volatile @Nullable List<LispVal> forms;
-
-	private static volatile @Nullable List<LispVal> tlsForms;
-
-	private static volatile @Nullable List<LispVal> runnerForms;
-
-	private static volatile @Nullable List<LispVal> hostForms;
+	/** The providers' forms, each file once per feature set it is read with. */
+	private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
 
 	private static volatile @Nullable String witText;
 
@@ -216,8 +221,16 @@ public final class SocketsLibrary {
 		if ((!referenced && !names) || definesTcpConnect(program)) {
 			return program;
 		}
+		List<String> extra = new ArrayList<>();
+		if (referencesPending(program)) {
+			extra.add(PENDING);
+		}
 		if (runner) {
-			List<LispVal> provider = host ? hostForms() : runnerForms();
+			if (host) {
+				extra.add(Features.HOST_SOCKETS);
+			}
+			List<LispVal> provider = read("runner-sockets.lisp",
+					(host ? Features.WASM_REACTOR : Features.INTERPRETER).with(extra));
 			List<LispVal> out = new ArrayList<>(names ? provider : withoutResolver(provider));
 			out.addAll(program);
 			return out;
@@ -227,7 +240,10 @@ public final class SocketsLibrary {
 			out.addAll(program);
 			return out;
 		}
-		List<LispVal> provider = program.stream().anyMatch(TlsLibrary::references) ? tlsForms() : forms();
+		if (program.stream().anyMatch(TlsLibrary::references)) {
+			extra.add(TLS);
+		}
+		List<LispVal> provider = read("sockets.lisp", Features.INTERPRETER.with(extra));
 		List<LispVal> sockForms = names ? provider : withoutResolver(provider);
 		// The WIT member filter: every name a sockets.lisp defun mentions (the
 		// WaitForLibrary derivation).
@@ -323,6 +339,42 @@ public final class SocketsLibrary {
 		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
 		return qn == null ? LispNames.USOCKET_GET_HOST_BY_NAME.equalsIgnoreCase(symbolName)
 				: LispNames.USOCKET_PKG.equals(qn.pkg()) && LispNames.USOCKET_GET_HOST_BY_NAME.equals(qn.member());
+	}
+
+	// Whether the program asks a listener for its connections: it names
+	// usocket:wait-for-input in any source spelling, the bare one too (as
+	// namesUsocketLookup's), or %tcp-pending itself.
+	private static boolean referencesPending(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (namesPending(form)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean namesPending(@Nullable LispVal form) {
+		while (true) {
+			switch (form) {
+				case LispSymbol sym -> {
+					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					return qn == null ? LispNames.USOCKET_WAIT_FOR_INPUT.equalsIgnoreCase(sym.name())
+							: (LispNames.USOCKET_PKG.equals(qn.pkg())
+									&& LispNames.USOCKET_WAIT_FOR_INPUT.equals(qn.member()))
+									|| (LispNames.RONTOLISP_PKG.equals(qn.pkg())
+											&& LispNames.TCP_PENDING_INTERNAL.equals(qn.member()));
+				}
+				case LispCons cons -> {
+					if (namesPending(cons.car())) {
+						return true;
+					}
+					form = cons.cdr();
+				}
+				case null, default -> {
+					return false;
+				}
+			}
+		}
 	}
 
 	// Whether the symbol names a rontolisp tcp built-in or ANY usocket-package member,
@@ -460,65 +512,13 @@ public final class SocketsLibrary {
 	}
 
 	private static List<LispVal> forms() {
-		List<LispVal> cached = forms;
-		if (cached == null) {
-			synchronized (SocketsLibrary.class) {
-				cached = forms;
-				if (cached == null) {
-					cached = List
-						.copyOf(LispReader.readAllFromString(readResource("sockets.lisp"), Features.INTERPRETER));
-					forms = cached;
-				}
-			}
-		}
-		return cached;
+		return read("sockets.lisp", Features.INTERPRETER);
 	}
 
-	// sockets.lisp as a program that speaks TLS carries it.
-	private static List<LispVal> tlsForms() {
-		List<LispVal> cached = tlsForms;
-		if (cached == null) {
-			synchronized (SocketsLibrary.class) {
-				cached = tlsForms;
-				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readResource("sockets.lisp"),
-							Features.INTERPRETER.with(List.of(TLS))));
-					tlsForms = cached;
-				}
-			}
-		}
-		return cached;
-	}
-
-	private static List<LispVal> runnerForms() {
-		List<LispVal> cached = runnerForms;
-		if (cached == null) {
-			synchronized (SocketsLibrary.class) {
-				cached = runnerForms;
-				if (cached == null) {
-					cached = List.copyOf(
-							LispReader.readAllFromString(readResource("runner-sockets.lisp"), Features.INTERPRETER));
-					runnerForms = cached;
-				}
-			}
-		}
-		return cached;
-	}
-
-	// runner-sockets.lisp as a --no-wasi module's host answers it.
-	private static List<LispVal> hostForms() {
-		List<LispVal> cached = hostForms;
-		if (cached == null) {
-			synchronized (SocketsLibrary.class) {
-				cached = hostForms;
-				if (cached == null) {
-					cached = List.copyOf(LispReader.readAllFromString(readResource("runner-sockets.lisp"),
-							Features.WASM_REACTOR.with(List.of(Features.HOST_SOCKETS))));
-					hostForms = cached;
-				}
-			}
-		}
-		return cached;
+	// A provider's file, parsed once for each set of features a program reads it with.
+	private static List<LispVal> read(String name, Features features) {
+		return FORMS.computeIfAbsent(name + " " + String.join(",", features.names()),
+				ignored -> List.copyOf(LispReader.readAllFromString(readResource(name), features)));
 	}
 
 	private static String witText() {

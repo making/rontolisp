@@ -2,15 +2,15 @@
 
 Difficulty: High
 
-With the head of a transport out of the way (`.todo/r55`), what makes an `eq` table in the Java programs of
+The head of a transport is an `equal` table (`.kb/json.md`), so what makes an `eq` table in the Java programs of
 `size-report` and the examples is `%java-monitors` (`java.lisp`, a program that synchronizes) and `%java-array-classes`
 (one that widens an array's type). A module with neither holds no run time of tables and has its objects' numbers in the
 objects (`.kb/java-frontend.md`, "An object's identity number on wasm").
 
-Measured 2027-01-02, raw B, at `--optimize=size` but where `closed` is said, the head of r55 an `equal` table in all
-three columns and each table replaced by a list for the size alone:
+Measured 2027-01-02, raw B, at `--optimize=size` but where `closed` is said, on a prototype of the head 11 to 35 B
+larger than what was built, each table replaced by a list for the size alone:
 
-| program | r55's head | and the monitors | and the classes of arrays |
+| program | now | without the monitors' | nor the classes of arrays' |
 | --- | --- | --- | --- |
 | mustache | 86,233 | 84,652 | 84,575 |
 | logging | 112,067 | 110,551 | 105,458 |

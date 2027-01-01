@@ -1042,7 +1042,8 @@ final class WasmExprCompiler {
 						|| LispNames.TCP_SOCKET_INTERNAL.equals(qn.member())
 						|| LispNames.TCP_CONNECT_SOCKET_INTERNAL.equals(qn.member())
 						|| LispNames.TCP_SHUTDOWN_INTERNAL.equals(qn.member())
-						|| LispNames.TCP_OPTION_INTERNAL.equals(qn.member())) && !ctx.component
+						|| LispNames.TCP_OPTION_INTERNAL.equals(qn.member())
+						|| LispNames.TCP_PENDING_INTERNAL.equals(qn.member())) && !ctx.component
 						&& !ctx.socketsSpliced) {
 					// Under --component the tcp built-ins are the spliced sockets.lisp
 					// defuns (over the wit-imported wasi:sockets@0.3.0), and on a

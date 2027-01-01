@@ -93,7 +93,8 @@ a failure signals an error with the same text (`tcp-connect: cannot connect to
 Redis over the shim runs from an executable. Like the component, the
 executable reads a socket one chunk at a time; `listen` answers from the
 chunk and then from the kernel's receive buffer, as on the interpreter, so
-`usocket:wait-for-input` waits for data or its `:timeout`. The TLS functions
+`usocket:wait-for-input` waits for data, or a listener's next connection, or its
+`:timeout`. The TLS functions
 stay interpreter, JVM and, for the client half, component only: in an
 executable `tls-connect` and `tls-upgrade` signal an error when the call runs
 (so a client whose https branch is never taken still builds), and `tls-listen`

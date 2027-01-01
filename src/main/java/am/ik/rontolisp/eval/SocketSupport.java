@@ -32,6 +32,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.runtime.RontoListeners;
 import am.ik.rontolisp.runtime.RontoNames;
 import am.ik.rontolisp.runtime.RontoSocketInput;
 import am.ik.rontolisp.runtime.RontoSockets;
@@ -762,11 +763,32 @@ final class SocketSupport {
 	static Socket accept(ServerSocket listener) {
 		flushAll();
 		try {
-			return waitOn(listener, () -> false, listener::accept);
+			return waitOn(listener, () -> RontoListeners.holds(listener), () -> RontoListeners.accept(listener));
 		}
 		catch (IOException ex) {
 			throw new LispEvalException("tcp-accept: " + ex.getMessage());
 		}
+	}
+
+	/**
+	 * Whether an accept of a listener would answer at once
+	 * ({@code rontolisp::%tcp-pending}). No wait of the thread's on a socket, so
+	 * {@link #interrupt} leaves the listener open.
+	 * @param listener the listener
+	 * @return whether a connection can be accepted
+	 */
+	static boolean pending(ServerSocket listener) {
+		flushAll();
+		return RontoListeners.pending(listener);
+	}
+
+	/**
+	 * Closes a listener, with the connection {@link #pending} took and no accept has.
+	 * @param listener the listener
+	 * @throws IOException if the close fails
+	 */
+	static void close(ServerSocket listener) throws IOException {
+		RontoListeners.close(listener);
 	}
 
 	/**
@@ -797,7 +819,7 @@ final class SocketSupport {
 	 */
 	static void setTimeout(ServerSocket listener, int milliseconds) {
 		try {
-			listener.setSoTimeout(milliseconds);
+			RontoListeners.setTimeout(listener, milliseconds);
 		}
 		catch (SocketException ex) {
 			throw new LispEvalException("tcp-set-timeout: " + ex.getMessage());

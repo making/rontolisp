@@ -54,7 +54,8 @@ class JvmRuntimeClassFilesTest {
 					JvmLispCompiler.FILE_MODES_RUNTIME_CLASS_FILES, JvmLispCompiler.NAMES_RUNTIME_CLASS_FILES,
 					JvmIoRuntimeBuilder.RUNTIME_CLASS_FILES, JvmIoRuntimeBuilder.CHAR_FILE_RUNTIME_CLASS_FILES,
 					JvmIoRuntimeBuilder.STRING_INPUT_RUNTIME_CLASS_FILES, JvmSocketRuntimeBuilder.RUNTIME_CLASS_FILES,
-					JvmJavaImplementations.RUNTIME_CLASS_FILES, JvmJavaImplementations.VIEW_RUNTIME_CLASS_FILES)
+					JvmSocketRuntimeBuilder.LISTENERS_RUNTIME_CLASS_FILES, JvmJavaImplementations.RUNTIME_CLASS_FILES,
+					JvmJavaImplementations.VIEW_RUNTIME_CLASS_FILES)
 				.flatMap(List::stream)
 				.map(path -> path.substring(path.lastIndexOf('/') + 1))
 				.distinct()

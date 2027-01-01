@@ -283,6 +283,7 @@ final class BundledDefinitions {
 					collectNames(UrlLibrary.forms(), read);
 					collectNames(UsocketLibrary.forms(), read);
 					collectNames(UsocketLibrary.nameForms(), read);
+					collectNames(UsocketLibrary.waitForms(), read);
 					collectNames(UsocketLibrary.serverForms(Features.INTERPRETER, false), read);
 					collectNames(InflateLibrary.forms(), read);
 					collectNames(LocalTimeLibrary.forms(), read);
