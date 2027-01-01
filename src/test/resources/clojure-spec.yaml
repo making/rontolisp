@@ -30,8 +30,9 @@ cases:
     # parameter named fn, when or -> is called, never defined through; a defn of
     # a core name (deref) replaces the core verb from there on, like the oracle's
     # form-by-form compile, at the head of a top-level datum too (extend). The special
-    # forms never shadow: do and if stay the specials. Oracle-identical (clj 1.12.6,
-    # 2026-10-13).
+    # forms never shadow: do and if stay the specials. A local named like a var is
+    # apart from it: what defines, redefines or reads the var in the local's scope
+    # reaches the var. Oracle-identical (clj 1.12.6, 2026-10-13).
     source: |
       (println ((fn [f] (f 20 1)) (fn [a b] (+ a b))))
       (println ((fn [myfn] (myfn 1 2 3)) (fn [a b c] (+ a b c))))
@@ -49,6 +50,11 @@ cases:
       (defn extend [x] (println :own x))
       (extend 1)
       (in-ns 'user)
+      (defn sh-f [x] [:f x])
+      (defn sh-g [x] [:g (sh-f x)])
+      (println (let [sh-f 5] (with-redefs [user/sh-f (fn [x] [:shadow x sh-f])] (sh-g 1))) (sh-g 1))
+      (defn sh-save [sh-v] (def sh-v sh-v) [sh-v (inc user/sh-v)])
+      (println (sh-save 1) (let [sh-v 5] (intern 'user 'sh-v 7) [sh-v user/sh-v @#'sh-v]))
     expected: |
       21
       6
@@ -61,6 +67,8 @@ cases:
       (5)
       3
       :own 1
+      [:g [:shadow 1 5]] [:g [:f 1]]
+      [1 2] [5 7 7]
   - name: defn-with-docstring-and-variadic-rest
     source: |
       (defn vrest "a docstring" [x & xs] xs)
@@ -11046,8 +11054,8 @@ cases:
     # unbound vars -- deref and the name answer the unbound root (truthy, str "Unbound: #'v",
     # ifn? but not fn?, like Var$Unbound), calling it signals, bound? is false until a definition binds it, defonce binds it. A
     # value-less def or declare leaves a bound root alone; declare adds :declared to the
-    # metadata and a ^:dynamic declare rebinds. The root prints #<Unbound: #'v> (the
-    # oracle's #object carries a hash).
+    # metadata and a ^:dynamic declare rebinds, for a function called there too. The root
+    # prints #<Unbound: #'v> (the oracle's #object carries a hash).
     source: |
       (declare ub-y)
       (def ub-v #'ub-y)
@@ -11074,8 +11082,9 @@ cases:
       (defn ub-f [x] (* x 2))
       (prn (bound? #'ub-m #'ub-g #'ub-f) (ub-g 4))
       (declare ^:dynamic *ub-d*)
+      (defn ub-rd [] *ub-d*)
       (prn (bound? #'*ub-d*) (thread-bound? #'*ub-d*))
-      (binding [*ub-d* 2] (prn *ub-d* (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
+      (binding [*ub-d* 2] (prn *ub-d* (ub-rd) (bound? #'*ub-d*) (thread-bound? #'*ub-d*)))
       (def ^:dynamic *ub-e*)
       (prn (bound? #'*ub-e*))
       (binding [*ub-e* 3] (prn *ub-e* (bound? #'*ub-e*)))
@@ -11092,7 +11101,7 @@ cases:
       true 7 nil
       true 8
       false false
-      2 true true
+      2 2 true true
       false
       3 true
       false "Unbound: #'reading/*ub-e*"

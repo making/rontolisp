@@ -91,14 +91,24 @@ Predicates answer `T`-or-false, as calls and as values, so `(map odd? [1 2])` pr
 `(true false)`. Every core verb also names a function value checking the oracle's arities
 unless its row says otherwise.
 
-## Locals named like a special
+## Locals named like a var of `user`
 
-A local is lexical in the oracle, but one spelled like a `^:dynamic` var of `user` would lower
-to that var's special and bind it dynamically. `localSym` renames such a local `c%name%local`
-at every binding site (`binding` keeps the var's symbol). The colliding names
-(`shadowedSpecials`): `*out*`/`*in*`/`*agent*` plus every `^:dynamic` var of `user` the
-pre-scan finds at any depth, since the proclamation is program-wide. Only a colliding local is
-renamed, so a program without one lowers byte-identically; a namespaced var never collides.
+A var of `user` and a local of its name mangle to one symbol, `c%name` (a namespaced var never
+collides), so `localSym` renames the local `c%name%local` at every binding site where the two
+meet (`shadowedSpecials`); any other program lowers byte-identically.
+
+- A special (`*out*`/`*in*`/`*agent*`, and every `^:dynamic` var of `user` the pre-scan finds at
+  any depth, since the proclamation is program-wide): its local would bind it dynamically.
+- A var a form defines, redefines or reads where the local stands (`(defn f [x] (def x x))`,
+  `user/x`, `#'x`, `with-redefs`): the form would store into or read the local. The site notes the
+  name (`ClojureLowering.cellSym`, `shadowedCells`) and the program lowers again; no scan, since a
+  macro may expand to the form. Name a var's cell through `cellSym` wherever locals may stand.
+- What lowers after the program ran (a session, a form lowered at run time) cannot lower again
+  and renames every local.
+
+Pins: clojure-spec `a-local-named-like-a-dynamic-var-stays-lexical`,
+`locals-and-definitions-shadow-lowering-rows-but-not-specials`;
+`ClojureSessionTest#aLaterBufferAltersTheRootOfAVarAnEarlierOneDefined`.
 
 ## The lowering table
 
@@ -154,7 +164,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `binding` / `set!` | `let*` of specials plus a depth counter | "State" |
 | `with-precision` | `let*` rebinding `*math-context*` | "Decimals"; pin `with-precision-binds-math-context-around-an-exact-body` |
 | `tap>` `add-tap` `remove-tap` | `%clojure-tap-*` (`ClojureTapLowering`) | host: the bounded queue is drained by one thread that ends at the empty take, not the oracle's daemon blocked on `take`: nothing polls, and the browser interpreter's synchronous `make-thread` delivers inside `tap>` instead of looping forever. Wasm delivers synchronously (`ClojureLibrary.HOST_ARMS_WITHOUT_HOST`), so no queue or thread reaches a module. Pins `taps-receive-every-tapped-value`, `a-full-tap-queue-answers-false` (host legs) |
-| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`). Trap: a seeded var's `declare` looks like a second one, and without its `special` proclamation a `binding` is lexical: proclaimed where `repointsRoots` (`seededDynamicVars`), still missing in what a compiler takes and a closed program |
+| `bound-fn` / `bound-fn*` | `(bound-fn* (fn ...))`; `%clojure-bound-fn*` pushes the creation-time bindings | "State"; the capture enumerates `dynamicVars`, so a pass declaring more after a capture site lowers again with the full set seeded (pin `bound-fn-captures-the-creation-bindings`). Trap: a seeded var's first `declare` looks like a second one, and without its `special` proclamation a `binding` is lexical: `ClojureLowering.proclaimsDynamic` tells them apart (pin `unbound-vars-answer-the-unbound-root`) |
 | `with-local-vars` | a fresh cell per name | "State"; pin `with-local-vars-binds-fresh-var-cells` |
 | `with-open` | `let*` plus `unwind-protect` closing in reverse | |
 | `with-out-str` | `let*` rebinding `*standard-output*` to `make-string-output-stream` | never a literal `with-output-to-string`: it flips a WASM module into EH mode |
@@ -285,8 +295,7 @@ page lacks.
 - Kept though the oracle refuses them: an unquoted vector libspec in a bare `require`; an odd
   trailing `cond` arm.
 - The page alone lists the rest, work items unless a section gives the reason: "Decimals"
-  (in-range `N` literals), "Laziness", "Locals named like a special", "Catching", "Sorted
-  collections", "Structural keys".
+  (in-range `N` literals), "Laziness", "Catching", "Sorted collections", "Structural keys".
 
 ## Exceptions
 
