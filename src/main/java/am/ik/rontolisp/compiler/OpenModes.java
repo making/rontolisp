@@ -119,20 +119,6 @@ public final class OpenModes {
 	 * @return the lowered expression, or null when the form folds statically
 	 */
 	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons, OpenAdmission admission) {
-		return lowerRuntimeOptions(cons, admission, false);
-	}
-
-	/**
-	 * {@link #lowerRuntimeOptions(LispCons, OpenAdmission)} for a program whose open can
-	 * take a stream: the filespec is unwrapped from a file stream's recorded path
-	 * ({@link LispMacroExpander#unwrappingStreamPathOnce}) before the dispatch, so the
-	 * existence guard's probe and the leaves read the namestring.
-	 * @param cons the open form
-	 * @param admission the computed option values the program can pass
-	 * @param streamPath whether a stream can reach an {@code open} as its filespec
-	 * @return the lowered expression, or null when the form folds statically
-	 */
-	public static @Nullable LispVal lowerRuntimeOptions(LispCons cons, OpenAdmission admission, boolean streamPath) {
 		List<LispVal> parts = cons.toList();
 		if (isPositional(parts.subList(1, parts.size()))) {
 			return null;
@@ -144,8 +130,7 @@ public final class OpenModes {
 		if (!LispMacroExpander.hasRuntimeOpenOption(options) && !LispMacroExpander.needsOpenExistenceGuard(options)) {
 			return null;
 		}
-		LispVal path = streamPath ? LispMacroExpander.unwrappingStreamPathOnce(parts.get(1)) : parts.get(1);
-		return LispMacroExpander.lowerRuntimeOpenOptions(LispNames.OPEN, path, options, admission);
+		return LispMacroExpander.lowerRuntimeOpenOptions(parts.get(1), options, admission);
 	}
 
 	/**

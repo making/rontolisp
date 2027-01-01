@@ -1003,11 +1003,20 @@ class LoadInlinerTest {
 	}
 
 	@Test
-	void foldsMergePathnamesStarOfTwoLiterals() {
-		List<LispVal> program = LispReader
-			.readAllFromString("(defparameter *p* (uiop:merge-pathnames* \"file.txt\" \"/abs/\"))");
+	void foldsMergePathnamesStarOfLiterals() {
+		List<LispVal> program = LispReader.readAllFromString("""
+				(defparameter *p* (uiop:merge-pathnames* "file.txt" "/abs/"))
+				(defparameter *q* (uiop:merge-pathnames* "file.txt" nil))
+				(defun r () (uiop:merge-pathnames* "file.txt"))""");
 		List<LispVal> result = LoadInliner.inline(program, loaderOf(Map.of()));
-		assertThat(result.stream().map(LispVal::print)).containsExactly("(DEFPARAMETER *P* #P\"/abs/file.txt\")");
+		assertThat(result.stream().map(LispVal::print)).containsExactly("(DEFPARAMETER *P* #P\"/abs/file.txt\")",
+				"(DEFPARAMETER *Q* \"file.txt\")", "(DEFUN R NIL #P\"file.txt\")");
+		// Without defaults it merges with a variable this program binds.
+		List<LispVal> binding = LispReader.readAllFromString("""
+				(defun r () (uiop:merge-pathnames* "file.txt"))
+				(let ((*default-pathname-defaults* #P"/abs/")) (r))""");
+		assertThat(LoadInliner.inline(binding, loaderOf(Map.of())).stream().map(LispVal::print))
+			.contains("(DEFUN R NIL (UIOP:MERGE-PATHNAMES* \"file.txt\"))");
 	}
 
 	@Test

@@ -8286,13 +8286,13 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   and Jackson's RFC 1123 patterns name `z` in every Spring Worker, which reads GMT by them,
   so a pattern counts only where the program's own source gives it (`JavaIntrinsics.OWN_ZONE`;
   a computed one too, 103,141 / 54,424 -> 113,837 / 61,871, but a local, a field or a
-  parameter given constants is none: `JavaLowering.names`), or where `ZoneNames.name` is
-  reached anyway; a library's is refused by name where it meets a region. **Not held:**
-  rest-controller, whose own source has no date format, grew 1,127,936 / 696,142 ->
-  1,131,265 / 699,643 by it (2027-01-02), and why is not found. Each alone leaves it:
-  `reaches(ZONE_NAMED)` taken out (1,131,289 / 699,801), a pattern reflection gives not
-  counted as the program's own (the same bytes). hello-mvcfn-spring 410,509 / 281,967 ->
-  410,480 / 282,041.
+  parameter given constants is none: `JavaLowering.names`); a library's is refused by name
+  where it meets a region. **Trap: two signs that are none, either enough to hold the
+  names** (`JavaLoweringTest.aLibraryOfTheSourcePathIsLoweredAsFarAsTheProgramReaches`): a
+  pattern reflection gives (a framework makes any class by its constructor:
+  `JavaLowering.reflected`), and `ZoneNames.name` reached (a `DateTimeFormatter`'s `z`,
+  lowered and shaken out again). Either brought rest-controller, which has no date format of
+  its own, 1,127,936 / 696,142 -> 1,131,265 / 699,643: 3,772 B of data, no code.
   632 ids, five locales, two styles, 120 instants from 1850 to 2100 beside a JDK
   (`ZoneNamed.java`): the same but the root's full names of `IET` (an offset there), `IST` in
   its daylight time of 1941 to 1945 (an offset), and the Canadian names of 39 ids, which a
@@ -8352,8 +8352,8 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   holds no `computeTime`) and `Calendar.offsets()` (one that cannot set an offset field none
   of its reading). **Trap: a call reaches its telling by every route that gives an argument**:
   a call, a creation, `super(..)`, an anonymous class, a reference, reflection
-  (`reflectionTells`, noted as the program's; but a message's types, which are refused where
-  untold); one missed writes a wrong text silently. Each
+  (`reflectionTells`, noted as the program's; but a message's types and a region's name,
+  which are refused where untold); one missed writes a wrong text silently. Each
   question stands alone in its `if` (Traps of `Calendar.strict()` above).
 - **Sizes** (2026-12-25, raw / gzip -9 B). Byte-identical: `Hello` (Preview 1, component,
   class), `examples/java/shop` (the three), `examples/java/http/Server.java` (component,

@@ -16,6 +16,7 @@ import am.ik.rontolisp.compiler.CompileTimeBoundp;
 import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.CurrentPackageIntern;
 import am.ik.rontolisp.compiler.EvalReferences;
+import am.ik.rontolisp.compiler.FileStreamPaths;
 import am.ik.rontolisp.compiler.FunctionDesignators;
 import am.ik.rontolisp.compiler.HostBoundary;
 import am.ik.rontolisp.compiler.JavaClassLookup;
@@ -134,10 +135,10 @@ final class CompileFrontend {
 	 * live names, the program with them: what a compile says of the source, an error or a
 	 * warning, is what it says of this one ({@link CheckedCompile}); {@code null} where
 	 * nothing of the source is dead
-	 * @param pathMayTakeStream whether an {@code open} of the program's own source forms
+	 * @param pathMayTakeStream whether an operator of the program's own source forms
 	 * (before any bundled library is spliced in front of them) can take a file stream as
-	 * its filespec ({@link LispMacroExpander#pathMayTakeStream}): the libraries' own
-	 * {@code open} calls take a path
+	 * its path ({@link FileStreamPaths#mayTakeStream}): the libraries' own {@code open}
+	 * calls take a path
 	 */
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
@@ -1533,7 +1534,7 @@ final class CompileFrontend {
 		// The stream-path gates scan the program's own forms, before any bundled library
 		// is spliced in front of them: a library's own open (java.lisp's
 		// %java-file-open, localtime.lisp's %tz-read-file) takes a path, never a stream.
-		boolean pathMayTakeStream = LispMacroExpander.pathMayTakeStream(source.forms());
+		boolean pathMayTakeStream = FileStreamPaths.mayTakeStream(source.forms());
 		return new Result(new ArrayList<>(program), source.serve(), spliced.witWorld(), spliced.reactor(), features,
 				null, options.noGc() && JavaLibrary.runs(program),
 				startupLeft == null ? null : new ArrayList<>(startupLeft), spliced.preludeFunctions(),

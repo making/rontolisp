@@ -1370,13 +1370,12 @@ final class JvmExprCompiler {
 					JvmExprCompiler.compileExpr(recording, ctx, className);
 					break;
 				}
-				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission, ctx.pathMayTakeStream);
+				LispVal lowered = OpenModes.lowerRuntimeOptions(cons, ctx.openAdmission);
 				if (lowered != null) {
 					JvmExprCompiler.compileExpr(lowered, ctx, className);
 					break;
 				}
-				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.mayUseInstances,
-						ctx.pathMayTakeStream);
+				LispVal checked = LispMacroExpander.expandOpenFileErrorSignal(cons, ctx.mayUseInstances);
 				LispVal registered = registeredOpenLeaf(cons, checked, ctx);
 				if (registered != null) {
 					// Already the stream VALUE (%file-stream-register answers it).
@@ -1589,8 +1588,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDocumentation(cons), ctx, className);
 			case LispNames.WITH_OPEN_STREAM ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithOpenStream(cons, true), ctx, className);
-			case LispNames.WITH_OPEN_FILE -> JvmExprCompiler
-				.compileExpr(LispMacroExpander.expandWithOpenFile(cons, true, ctx.openAdmission), ctx, className);
+			case LispNames.WITH_OPEN_FILE ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithOpenFile(cons, true), ctx, className);
 			case LispNames.READ_BYTE -> {
 				LispVal wide = ctx.functions.containsKey(LispNames.WIDE_READ_BYTE_INTERNAL)
 						? LispMacroExpander.expandWideReadByte(cons) : null;
@@ -3223,7 +3222,10 @@ final class JvmExprCompiler {
 	private static LispCons coercePathArgWhenGated(LispCons cons, int argIndex, JvmLispCompiler.Ctx ctx) {
 		LispCons merged = ctx.openAdmission.mergesPath()
 				? LispMacroExpander.translatePathArg(cons, argIndex, LispNames.DEFAULTED_PATH_INTERNAL) : cons;
-		LispCons coerced = ctx.mayUseInstances ? LispMacroExpander.coercePathArg(merged, argIndex) : merged;
+		LispCons coerced = !ctx.mayUseInstances ? merged
+				: ctx.pathMayTakeStream
+						? LispMacroExpander.coerceStreamPathArg(merged, argIndex, ctx.functions::containsKey)
+						: LispMacroExpander.coercePathArg(merged, argIndex);
 		return ctx.functions.containsKey(LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				? LispMacroExpander.translatePathArg(coerced, argIndex, LispNames.FILE_PATH_NAMESTRING_INTERNAL)
 				: coerced;

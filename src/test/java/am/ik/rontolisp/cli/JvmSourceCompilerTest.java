@@ -121,19 +121,41 @@ class JvmSourceCompilerTest {
 	}
 
 	@Test
-	void onlyTheProgramsOwnPathOperatorsCountForStreamPaths() {
-		// decode-universal-time splices localtime.lisp, whose %tz-read-file opens its
-		// path with a variable: a library's open is no program's open.
-		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(print (decode-universal-time 0))",
-				am.ik.rontolisp.reader.Features.WASM, true, false))
-			.isFalse();
-		// The program's own open or file-write-date of a variable may be handed a stream.
-		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(let ((s (open \"f\"))) (print (open s)))",
-				am.ik.rontolisp.reader.Features.JVM, false, false))
-			.isTrue();
-		assertThat(CompileFrontendAccess.sourcePathMayTakeStream("(let ((s (open \"f\"))) (print (file-write-date s)))",
-				am.ik.rontolisp.reader.Features.JVM, false, false))
-			.isTrue();
+	void aStreamCountsAsAPathOnlyWhereOneCanReachAnOperatorThatOpensAFile() {
+		for (String program : List.of(
+				// decode-universal-time splices localtime.lisp, whose %tz-read-file opens
+				// its path with a variable: a library's open is no program's open.
+				"(print (decode-universal-time 0))",
+				// The path is computed, and the stream goes to stream operators alone.
+				"""
+						(defun lines (in) (loop for line = (read-line in nil) while line collect line))
+						(defun f (path) (with-open-file (in path) (lines in)))
+						(print (f "f"))
+						""", """
+						(defvar *log* (open "f" :direction :output))
+						(defun note (x) (format *log* "~a~%" x))
+						(defun f (path) (let (s) (setq s (open path)) (when s (note (read-line s)) (close s))))
+						""")) {
+			assertThat(pathMayTakeStream(program)).as(program).isFalse();
+		}
+		for (String program : List.of("(let ((s (open \"f\"))) (print (open s)))",
+				"(let ((s (open \"f\"))) (print (file-write-date s)))",
+				"(let ((s (open \"f\"))) (with-open-file (in s) (print (read-line in))))",
+				"(with-open-file (s \"f\") (print (uiop:read-file-string s)))",
+				"(uiop:with-input-file (s \"f\") (with-open-file (in s) (print (read-line in))))",
+				"(defun date (in) (file-write-date in)) (with-open-file (s \"f\") (date s))",
+				// The stream leaves for what the names do not follow.
+				"(defun f (path g) (with-open-file (in path) (funcall g in)))",
+				"(defvar *open* nil) (defun f (path) (with-open-file (in path) (push in *open*)))",
+				"(defun f (path) (let ((s (open path))) s))",
+				"(defun f (path) (with-open-file (in path) (read-line in))) (print (eval (read)))")) {
+			assertThat(pathMayTakeStream(program)).as(program).isTrue();
+		}
+	}
+
+	private static boolean pathMayTakeStream(String program) {
+		return CompileFrontendAccess.sourcePathMayTakeStream(program, am.ik.rontolisp.reader.Features.WASM, true,
+				false);
 	}
 
 	@Test

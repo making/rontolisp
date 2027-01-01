@@ -273,6 +273,27 @@ public final class StreamOperandChecks {
 	}
 
 	/**
+	 * Where a call of a standard operator spells the stream it works on, or asks about:
+	 * that of every operator checked here and of the others that take one.
+	 * @param operator the operator's standard name
+	 * @return the argument's index in the call form, or -1
+	 */
+	static int streamOperand(String operator) {
+		Site site = CHECKED_OPERATORS.get(operator);
+		if (site != null) {
+			return site.streamIndex();
+		}
+		return switch (operator) {
+			case LispNames.READ, LispNames.READ_PRESERVING_WHITESPACE, LispNames.CLEAR_INPUT, LispNames.CLOSE,
+					LispNames.STREAMP, LispNames.INTERACTIVE_STREAM_P, LispNames.STREAM_EXTERNAL_FORMAT,
+					LispNames.FILE_STRING_LENGTH ->
+				1;
+			case LispNames.READ_DELIMITED_LIST, LispNames.PPRINT -> 2;
+			default -> -1;
+		};
+	}
+
+	/**
 	 * The name the stream checks and the terminal-designator rewrite know an operator by:
 	 * a bare or {@code cl}-qualified symbol's member, an implementation name of
 	 * {@code rontolisp}'s as it stands (a Gray dispatch helper is such a name), and null

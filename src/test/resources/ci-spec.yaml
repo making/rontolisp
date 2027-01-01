@@ -16628,7 +16628,8 @@ cases:
   - name: pathname-of-a-file-stream
     # A file stream is a pathname designator: pathname, namestring, truename and
     # the path-taking operators take it, after its close too, a :probe stream
-    # included, and open takes one as its filespec. A string stream is none.
+    # included, and so do open and with-open-file with every option that asks about the
+    # file, and uiop's operators that open one. A string stream is none.
     # SBCL 2.2.9's answers (its pathname is absolute, so it is printed below the
     # run directory's truename, as the truenames are).
     source: |
@@ -16640,13 +16641,34 @@ cases:
         (print (list (fs-rel (pathname s)) (fs-rel (probe-file s)) (with-open-file (in s) (read-line in))))
         (print (fs-rel (pathname (open "fstream.dat" :direction :probe))))
         (print (handler-case (pathname (make-string-input-stream "x")) (error () :error)))
-        (print (list (delete-file s) (probe-file "fstream.dat"))))
+        (print (mapcar #'integerp (list (file-write-date s) (funcall #'file-write-date s)
+                                        (with-open-file (in s) (file-write-date in))
+                                        (file-write-date (open s :direction :probe)))))
+        (print (list (with-open-file (in s :if-does-not-exist nil) (read-line in))
+                     (with-open-file (in s :if-does-not-exist :create) (with-open-file (again in) (read-line again)))
+                     (with-open-file (in s :direction (first '(:input)) :if-does-not-exist :error) (read-line in))
+                     (with-open-file (in s :element-type '(unsigned-byte 8) :if-does-not-exist nil) (read-byte in))
+                     (with-open-file (out s :direction :output :if-exists nil) out)
+                     (handler-case (with-open-file (out s :direction :output :if-exists :error) out)
+                       (file-error (e) (file-namestring (file-error-pathname e))))))
+        (with-open-file (out s :direction :output :if-exists :append) (write-line "more" out))
+        (print (list (length (uiop:read-file-string s)) (uiop:read-file-lines s) (uiop:with-input-file (in s) (read-line in))))
+        (uiop:copy-file s "fstream-copy.dat")
+        (let ((copy (open "fstream-copy.dat")))
+          (close copy)
+          (rename-file copy "fstream-moved.dat"))
+        (print (list (probe-file "fstream-copy.dat") (uiop:read-file-line "fstream-moved.dat" :at 1)))
+        (print (list (delete-file s) (probe-file "fstream.dat") (delete-file "fstream-moved.dat"))))
     expected: |
       (#P"fstream.dat" #P"fstream.dat" "fstream.dat" #P"fstream.dat")
       (#P"fstream.dat" #P"fstream.dat" "fs")
       #P"fstream.dat"
       :ERROR
-      (T NIL)
+      (T T T T)
+      ("fs" "fs" "fs" 102 NIL "fstream.dat")
+      (8 ("fs" "more") "fs")
+      (NIL "more")
+      (T NIL T)
   - name: truename-resolves-symbolic-links
     sbcl: 'extension: %file-stat and %file-set-times; truename/directory rows depend on the staged symlink fixture'
     # truename resolves every symbolic link in the path over %read-link (both WASM
@@ -16726,13 +16748,15 @@ cases:
     # ensure-directories-exist (which answers the name it was given) and what uiop
     # builds over them. A file stream's path was merged when it was opened, and an error
     # of open carries the merged one. The same names stand in the working directory,
-    # where nothing may be touched.
+    # where nothing may be touched. uiop:merge-pathnames* merges with the variable too, and
+    # answers the other argument as it is where one is nil.
     source: |
       (defvar *dpd-root* (truename ""))
       (defvar *dpd-sub* (merge-pathnames "ci-dpd/" *dpd-root*))
       (defun dpd-rel (p) (and p (enough-namestring p *dpd-root*)))
       (defun dpd-write (path text)
         (with-open-file (s path :direction :output :if-exists :supersede) (write-line text s) (dpd-rel s)))
+      (defun dpd-under (name &rest defaults) (apply #'uiop:merge-pathnames* name defaults))
       (ensure-directories-exist *dpd-sub*)
       (print (list (dpd-write "dpd.txt" "cwd") (dpd-write "dpd-cwd.txt" "cwd") (dpd-write "dpd.lisp" "(print :cwd)")))
       (let ((*default-pathname-defaults* *dpd-sub*) (direction :input))
@@ -16749,7 +16773,9 @@ cases:
         (load "dpd.lisp")
         (print (mapcar #'dpd-rel (multiple-value-list (rename-file "dpd.lisp" "dpd-new.lisp"))))
         (print (list (integerp (file-write-date "dpd-new.lisp")) (delete-file "dpd-new.lisp") (probe-file "dpd-new.lisp")))
-        (print (multiple-value-list (ensure-directories-exist "made/x.txt"))))
+        (print (multiple-value-list (ensure-directories-exist "made/x.txt")))
+        (print (list (dpd-rel (uiop:merge-pathnames* "m.txt")) (dpd-rel (dpd-under "m.txt")) (dpd-rel (dpd-under nil))
+                     (uiop:merge-pathnames* "m.txt" nil) (dpd-under "m.txt" nil) (dpd-under nil "b/"))))
       (print (uiop:with-pathname-defaults (*dpd-sub*)
                (list (uiop:read-file-line "dpd.txt") (and (uiop:delete-file-if-exists "dpd.txt") t)
                      (uiop:delete-file-if-exists "dpd-cwd.txt"))))
@@ -16765,6 +16791,7 @@ cases:
       ("ci-dpd/dpd-new.lisp" "ci-dpd/dpd.lisp" "ci-dpd/dpd-new.lisp")
       (T T NIL)
       ("made/x.txt" T)
+      ("ci-dpd/m.txt" "ci-dpd/m.txt" "ci-dpd/" "m.txt" "m.txt" "b/")
       ("sub" T NIL)
       ("ci-dpd/made/" "dpd.txt" "dpd-cwd.txt" "dpd.lisp" NIL)
   - name: runtime-absolute-path-open-probe-and-load

@@ -12,8 +12,8 @@
 // reading says it failed, the century of a year of two digits, equality, the hash code,
 // toString.
 // What is not here is refused by name: a number format set, and the name in words (z) of a
-// zone other than UTC, GMT and the ids of an offset where only a library the program uses
-// gives a pattern naming it (regions). A zone's name is read where it is UTC's or GMT's.
+// zone other than UTC, GMT and the ids of an offset where the program's own source gives no
+// pattern that may name it (regions). A zone's name is read where it is UTC's or GMT's.
 // The numbers are written and read as the format's own number format does (an
 // integer format of no grouping), which is made only in a program that asks for it; one
 // changed after it was got is not followed. The words are the symbols', never the
@@ -135,8 +135,7 @@ public class SimpleDateFormat extends DateFormat {
 
     /**
      * Whether the names of the regions are there for the letter z: where the program's own
-     * source gives a pattern that may name it, or another class holds them (answered by the
-     * compiler).
+     * source gives a pattern that may name it (answered by the compiler).
      */
     private static native boolean regions();
 
@@ -891,7 +890,7 @@ public class SimpleDateFormat extends DateFormat {
                 return id;
             }
             throw new UnsupportedOperationException("the name in words of the time zone " + id
-                    + " (z in a library's pattern) is not supported by the experimental Java subset yet");
+                    + " (the pattern letter z) is not supported by the experimental Java subset yet");
         }
 
         /**
