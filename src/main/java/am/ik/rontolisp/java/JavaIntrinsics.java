@@ -3700,6 +3700,14 @@ final class JavaIntrinsics {
 					list(cl("unwind-protect"),
 							list(cl("handler-case"), lowering.library(THREAD, "body", List.of(started)), uncaught),
 							lowering.library(THREAD, "finish", List.of(started))));
+			if (lowering.interpreter()) {
+				// the interpreter sizes a platform thread's stack, never a virtual
+				// thread's (.kb/interpreter-stack.md)
+				LispVal platform = runtimeCall("thread-start", call.argument(1), call.argument(2), body);
+				LispVal virtual = runtimeCall("thread-start-virtual", call.argument(1), call.argument(2), body);
+				return JavaForms.let(started, call.argument(0),
+						List.of(call("if", lowering.libraryField(THREAD, "virtual", started), virtual, platform)));
+			}
 			return JavaForms.let(started, call.argument(0),
 					List.of(runtimeCall("thread-start", call.argument(1), call.argument(2), body)));
 		});

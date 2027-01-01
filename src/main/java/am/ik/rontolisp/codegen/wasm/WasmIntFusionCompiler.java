@@ -1431,7 +1431,7 @@ final class WasmIntFusionCompiler {
 			List<LispVal> blockParts = bodyCons.toList();
 			body = blockParts.size() >= 3 ? singleBodyExpr(blockParts.subList(2, blockParts.size())) : null;
 		}
-		if (body == null || !isClosedIntTree(body, params, ctx)) {
+		if (body == null || !isClosedIntTree(body, params, ctx) || !ArgumentOrder.readsEach(body, params)) {
 			return null;
 		}
 		return new LocalIntLambda(params, body);
@@ -2192,7 +2192,8 @@ final class WasmIntFusionCompiler {
 			}
 		}
 		LispVal body = inlinableBody(defun);
-		return body != null && isClosedIntTree(body, defun.paramNames(), inlinable);
+		return body != null && isClosedIntTree(body, defun.paramNames(), inlinable)
+				&& ArgumentOrder.readsEach(body, defun.paramNames());
 	}
 
 	/**

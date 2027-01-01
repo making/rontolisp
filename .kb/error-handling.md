@@ -2860,6 +2860,14 @@ Mechanics:
   of the r24 list -- wasm P1 / `--component` / `--no-gc`, Clojure, Scheme, Starlark, Common
   Lisp, overflow programs -- and 4 JVM class sets, baseline `dcd18a850b` against the changed
   jar: no byte differs).
+- **The Java front end's boundary reports it as `StackOverflowError`** (interpreter only,
+  2027-01-01): `%java-exception-of` / `%java-thrown-text` ask `%overflow-condition-p` (identity among
+  the thread's `overflowConditions` values) and answer `java.lang.StackOverflowError`;
+  `%lisp-error`'s interpreter lowering adds the arm constructing that object, so an
+  `ExecutionException` cause, `CompletableFuture.exceptionally`, an uncaught handler and
+  `catch (Throwable)` see `java.lang.StackOverflowError` as a JDK does while Common Lisp still
+  sees a `simple-error`; `catch (RuntimeException)` no longer takes it. `[interpreter-stack.md](interpreter-stack.md)`,
+  "Threads a program starts".
 - Pins: `LispEvaluatorTest#aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks`
   (condition shape, error/serious-condition, ignore-errors, unwind-protect + cleanup re-overflow,
   deep special binding, handler-bind ordering and identity, no-match rethrow, in-package),

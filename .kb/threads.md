@@ -10,7 +10,10 @@ consumers: clack `src/handler.lisp` (`:use-thread t`); Scheme `parallel-execute`
 round-trip are portable.
 
 ## Backends
-- Interpreter: `LispThread` record (thread, result, name) from `AsyncRuntime.spawnThread` — the ONLY
+- Interpreter: `LispThread` record (thread, result, name) from `AsyncRuntime.spawnThread` (a platform
+  thread, daemon, of the evaluator's `--stack` size -- 16 MiB by default, `AsyncRuntime.spawnVirtualThread`
+  only for a Java virtual thread; `[interpreter-stack.md](interpreter-stack.md)`, "Threads a program
+  starts") — the ONLY
   LispEvaluator-reachable class touching threads, so the browser playground substitutes it
   wholesale (`Target_AsyncRuntime.spawnThread` runs the body synchronously, and hands back the current
   thread: `join-thread` skips the `Thread.join`, which hung the page until 2026-11-05). A body
@@ -105,7 +108,8 @@ nothing the program printed afterwards appeared, exit status 0. Pinned by
 `ThreadTest#aCompilerMacroExpandingOnAThreadMutesOnlyThatThread`.
 
 ## A program's end ends its threads (interpreter, in process; 2026-11-21, k83)
-A process's end ends every thread of the program (each interpreter thread is a virtual one, a daemon). A
+A process's end ends every thread of the program (each interpreter thread is a daemon platform thread
+of the evaluator's stack size; `[interpreter-stack.md](interpreter-stack.md)`). A
 runner holding the evaluator for one whole program in process has no process to end, so the evaluator keeps
 the threads the program started (`make-thread`, an async body: `AsyncRuntime`'s `starting` hook records one
 before it starts, its body's end forgets it) and `LispEvaluator.stopThreads` ends them: each stops at its

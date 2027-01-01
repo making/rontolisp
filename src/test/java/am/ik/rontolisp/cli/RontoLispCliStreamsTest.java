@@ -1502,6 +1502,50 @@ class RontoLispCliStreamsTest {
 				"no depth up to " + DEEP_PROGRAM_MAX_DEPTH + " overflowed a " + LAUNCHER_STACK_BYTES + "-byte stack");
 	}
 
+	@Test
+	void aProgramThreadUsesTheStackOptionAndItsOverflowIsReportedAsTheJdkReportsIt() throws Exception {
+		// --stack sizes the threads a program starts too: 4000 calls fit the default
+		// 16 MiB and overflow 1 MiB, where a JDK's 1 MiB thread overflows and reports
+		// "Exception in thread ... java.lang.StackOverflowError" and the process exits 0
+		// (.kb/interpreter-stack.md).
+		Path file = this.tempDir.resolve("Worker.java");
+		Files.writeString(file, """
+				public class Worker {
+				    static int depth(int n) { return n == 0 ? 0 : 1 + depth(n - 1); }
+				    public static void main(String[] args) throws Exception {
+				        Thread t = new Thread(() -> System.out.println(depth(4000)), "worker");
+				        t.start();
+				        t.join();
+				        System.out.println("end");
+				    }
+				}
+				""");
+		String[] large = runMain(file.toString());
+		assertThat(large[0]).isEqualTo("4000\nend\n");
+		assertThat(large[1]).isEmpty();
+		String[] small = runMain("--stack", "1", file.toString());
+		assertThat(small[0]).isEqualTo("end\n");
+		assertThat(small[1]).isEqualTo("Exception in thread \"worker\" java.lang.StackOverflowError\n");
+	}
+
+	/** Runs {@code RontoLispCli.main} over captured standard output and error. */
+	private static String[] runMain(String... args) throws Exception {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		ByteArrayOutputStream err = new ByteArrayOutputStream();
+		PrintStream oldOut = System.out;
+		PrintStream oldErr = System.err;
+		try {
+			System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+			System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+			RontoLispCli.main(args);
+		}
+		finally {
+			System.setOut(oldOut);
+			System.setErr(oldErr);
+		}
+		return new String[] { out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8) };
+	}
+
 	/** A file as a location line names it: its simple name, not the path it was given. */
 	private static String named(Path file) {
 		return file.getFileName().toString();

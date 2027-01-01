@@ -151,6 +151,15 @@ public interface JavaBoundary {
 	boolean hostLogs();
 
 	/**
+	 * Whether the program runs on the interpreter, whose threads are its own rather than
+	 * the compiled targets' ({@code .kb/interpreter-stack.md}).
+	 * @return {@code true} when the interpreter evaluates the program
+	 */
+	default boolean interpreter() {
+		return false;
+	}
+
+	/**
 	 * Whether the target's host can name its time zone where the program runs, by an
 	 * environment variable or a link of its files. A reactor's cannot: it owns neither,
 	 * and no glue hands it a zone, so its default zone is {@code GMT}, a JDK's where the

@@ -690,6 +690,33 @@ class WasmRefTypeFolderTest {
 
 		assertThat(mnemonics(code(folded, 0))).containsExactly("i32.const 1", "end");
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("1");
+
+		// An operand an if leaves goes with the test that chooses it.
+		byte[] either = body(w -> {
+			local(w, 0);
+			refTest(w, Type.I31);
+			w.write(Instruction.IF);
+			w.writeRefType(true, Type.EQ);
+			struct(w, 7);
+			w.write(Instruction.ELSE);
+			struct(w, 5);
+			w.write(Instruction.END);
+			w.write(Instruction.GET_GLOBAL);
+			w.writeUnsignedLeb128(0);
+			w.write(Instruction.REF_EQ);
+		});
+		byte[] asks = body(w -> {
+			i31(w, 5);
+			call(w, 0);
+			struct(w, 7);
+			call(w, 0);
+			w.write(Instruction.I32_ADD);
+		});
+		folded = WasmRefTypeFolder.fold(module(new int[] { 1, 2 }, WasmRefTypeFolderTest::singletonGlobal,
+				List.of(either, asks), Map.of("g", 1)));
+
+		assertThat(mnemonics(code(folded, 0))).containsExactly("i32.const 0", "end");
+		assertThat(validateAndInvoke(folded, "g")).isEqualTo("0");
 	}
 
 	@Test

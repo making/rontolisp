@@ -1099,6 +1099,17 @@ buffer answers for a unit of one byte only and refuses a larger one, as a JDK's 
 
 ## Threads
 
+**On the interpreter a virtual thread keeps the host's stack.** A thread a program starts
+-- `new Thread`, a pool's, a `CompletableFuture`'s -- is a platform thread of the
+program's stack size (`--stack`, 16 MiB by default), so a recursion a JDK's thread holds
+runs as in a JDK. A virtual thread (`Thread.ofVirtual`, `startVirtualThread`) cannot be
+given a stack size: it held 1,266 calls of an ordinary recursive method where a JDK's
+virtual thread held 18,047 (measured 2027-01-01). An overflow a thread leaves uncaught
+writes `Exception in thread "<name>" java.lang.StackOverflowError` on standard error (no
+frames) and ends that thread alone; a future's `get` throws an `ExecutionException` whose
+cause is a `StackOverflowError`, and an `exceptionally` or an uncaught handler sees that
+exception.
+
 **The threads of a `.wasm` take turns.** A `.wasm` has one stack, so a thread there runs
 until it waits -- in `wait`, `join` or `sleep`, at `yield`, at a monitor another thread
 holds -- and a thread that can go on runs then. A started thread first runs when the thread

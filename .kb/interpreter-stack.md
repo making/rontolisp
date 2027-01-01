@@ -89,6 +89,55 @@ PROGRAM's, so a ceiling inherited from the platform is a different product on ea
 - Non-daemon threads a program started (the embedded HTTP server) still hold the JVM open
   after main returns: joining the worker changed nothing about that.
 
+## Threads a program starts (2027-01-01)
+
+**Invariant on the interpreter: a thread a program starts runs on a platform thread of
+the CLI's stack -- `--stack`, default 16 MiB (`LispEvaluator.DEFAULT_THREAD_STACK_BYTES`)
+-- never on the host's 1 MiB.** `rontolisp:make-thread` (a Lisp program's, Clojure's
+`future`/`agent` pool, bordeaux-threads) and a Java program's `Thread`, pool, executor,
+`ForkJoinPool` and `CompletableFuture` threads all go through `AsyncRuntime.spawnThread`
+with `LispEvaluator.threadStackBytes` (`RontoLispCli` calls `setStackBytes` from
+`launch`; an embedder gets 16 MiB). A Java virtual thread (`Thread.ofVirtual`,
+`startVirtualThread`) cannot be given one: the interpreter lowering of `Thread.start0`
+reads `Thread.virtual` (`JavaBoundary.interpreter` + `libraryField`) and calls
+`%java-thread-start-virtual` -> `%make-virtual-thread` -> the host's
+`Thread.ofVirtual()`, as before. Measured 2027-01-01 (fresh JVM, linux-x64): an ordinary
+recursive method reaches **1,266** calls on the interpreter's virtual thread and
+**18,047** on a JDK 25 virtual thread; on a platform thread of `--stack` 1 it dies
+between 1,000 and 2,000, and 16 MiB holds 8,000 and overflows 16,000 cold.
+
+- **Overflow boundary**: g11's overflow `simple-error` stays one to Common Lisp, but at
+  the Java front end's boundary (`%java-exception-of` / `%java-thrown-text`, interpreter
+  only, `%overflow-condition-p` reads the thread's `overflowConditions` values by
+  identity) it becomes `java.lang.StackOverflowError`; the interpreter's `%lisp-error`
+  gets an arm asking the enclosing library for a `StackOverflowError` object. So a raw
+  thread writes `Exception in thread "<name>" java.lang.StackOverflowError` (no frames,
+  exit 0), a `Future.get` throws `ExecutionException` with that cause, `invokeAll`,
+  `CompletableFuture.exceptionally`, an uncaught handler and `catch (Throwable)` see it
+  as a JDK does, and `catch (RuntimeException)` no longer takes it. A Clojure `future`
+  deref (`clojure.lisp`) still reports its `ExecutionException` message through
+  `%clojure-http-text` (RuntimeException simple-error) -- Clojure's mapping is separate.
+- **Memory** (2027-01-01, `MALLOC_ARENA_MAX=1`, `-Xmx256m -Xms256m`, /proc deltas over
+  the same process, 100 / 1,000 `new Thread` sleeping):
+
+  | threads | before (virtual) VmSize / RSS | after (platform 16 MiB) VmSize / RSS |
+  | --- | --- | --- |
+  | 100 | +3 MiB / +2 MiB | **+1,602 MiB / +10..23 MiB** |
+  | 1,000 | +3 MiB / +3 MiB | **+16,009 MiB / +86..90 MiB** |
+
+  Reservation scales with `--stack`: 4 MiB gave +402 / +4,010 MiB, 1 MiB +103 / +1,009
+  MiB (100 / 1,000). OS threads: 46 -> 149 (100) and 46 -> 1,049 (1,000), where virtual
+  threads parked on the carrier pool (46 -> ~51). Repeated runs without
+  `MALLOC_ARENA_MAX=1` add glibc's per-thread arenas to VmSize (~30 MiB a thread).
+- **No depth guard**; a program starting no thread takes no new code path (compiled
+  JVM/wasm outputs byte-identical, checked on the 12 r24 programs plus Java and JVM class
+  cases, 2027-01-01).
+- Pins: `ThreadTest#makeThreadUsesTheEvaluatorsStackSize`,
+  `#aJavaThreadGetsTheStackSizeAndAVirtualThreadItsOwn`,
+  `#aStackOverflowInAJavaProgramsThreadIsReportedAsTheJdkReportsIt`,
+  `RontoLispCliStreamsTest#aProgramThreadUsesTheStackOptionAndItsOverflowIsReportedAsTheJdkReportsIt`,
+  java-spec standalone `threads-started-use-the-stack-the-program-was-given`.
+
 ## Compiled JVM output runs on the same size of worker
 
 Until 2026-09-19 a compiled `main` ran the program on the JVM's first thread, sized by `-Xss`

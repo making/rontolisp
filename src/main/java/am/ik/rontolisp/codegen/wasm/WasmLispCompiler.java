@@ -12889,11 +12889,18 @@ public final class WasmLispCompiler implements LispCompiler {
 		// that keeps it on the stack (.kb/optimize-dead-code-elimination.md, "A null test
 		// as the branch"): in front of the merge, which gives such a local other values.
 		copied = pass(copied, am.ik.wasm.WasmNullBranches::rewrite);
+		int @Nullable [] remap = composed(kept, res.funcRemap());
 		if (prefersSize) {
 			copied = pass(copied, am.ik.wasm.WasmBracketedCalls::outline);
 		}
 		else {
-			// At the speed levels a trusted integer read keeps its i31 arm where it
+			// At the speed levels an integer a body has as a number and another reads as
+			// one is handed on as the number: an argument, an answer, a local's value
+			// (.kb/wasm-unboxed-locals.md, "An integer handed on as a number"). In front
+			// of the outline, whose sites it takes away and makes.
+			int numbers = finished(FUNC_INT_NEW + importShift, remap);
+			copied = pass(copied, m -> am.ik.wasm.WasmRawIntegers.rewrite(m, numbers));
+			// Then a trusted integer read keeps its i31 arm where it
 			// stands and calls one function a struct and width for a boxed integer, a
 			// value a call made (.kb/wasm-int-fusion.md, "The size level: the smaller
 			// emission of each site"): over the shaken module, whose sites are the
@@ -12923,7 +12930,6 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Then the start function's literals as a table, over the finished module: the
 		// shake has taken the dead ones whole (.kb/wasm-gc-strings.md, "A literal is one
 		// object").
-		int @Nullable [] remap = composed(kept, res.funcRemap());
 		int finalBuild = remap == null ? build : remap[build];
 		int finalCounted = remap == null ? counted : remap[counted];
 		shaken = pass(shaken, m -> am.ik.wasm.WasmLiteralTable.rewrite(m,

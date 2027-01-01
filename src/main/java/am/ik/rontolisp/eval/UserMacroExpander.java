@@ -4052,9 +4052,9 @@ public final class UserMacroExpander {
 						return expandAll(userPlace, macroEval);
 					}
 					// The place is expanded first: a macro call in it is no subform to
-					// evaluate once.
+					// evaluate once, and a symbol macro no variable.
 					List<LispVal> placed = new ArrayList<>(parts);
-					placed.set(1, expandAll(parts.get(1), macroEval));
+					placed.set(1, expandAll(namedPlace(parts.get(1), macroEval), macroEval));
 					return expandAll(LispMacroExpander.expandModify((LispCons) properList(placed)), macroEval);
 				}
 				default: {
@@ -4070,6 +4070,18 @@ public final class UserMacroExpander {
 		requireProperCallForm(cons);
 		LispVal malformed = malformedForm(cons);
 		return malformed != null ? malformed : expandParts(cons, macroEval);
+	}
+
+	/** The place a symbol macro in scope names; any other place itself. */
+	private static LispVal namedPlace(LispVal place, LispEvaluator macroEval) {
+		java.util.Map<String, LispVal> macros = macroEval.symbolMacroScope();
+		LispVal named = place;
+		// As many steps as there are names, where one leads back to itself.
+		for (int i = 0; i < macros.size() && named instanceof LispSymbol name
+				&& macros.get(name.name()) instanceof LispVal expansion; i++) {
+			named = expansion;
+		}
+		return named;
 	}
 
 	/** Walks what a form holds by the shape every call-site walk knows. */

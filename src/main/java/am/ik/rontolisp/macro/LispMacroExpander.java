@@ -5717,12 +5717,14 @@ public final class LispMacroExpander {
 					LispSymbol valVar = new LispSymbol(freshObjVar("__setf_getf_val", cons));
 					LispSymbol cellVar = new LispSymbol("__setf_getf_cell");
 					LispSymbol walkVar = new LispSymbol("__setf_getf_tail");
+					LispVal plist = hasProgramAccessor(plistPlace) || holdsSlotValue(plistPlace)
+							? new LispSymbol(PLACE_VALUE_VAR) : plistPlace;
 					// (do ((tail place (cddr tail))) ((or (null tail) (eq (car tail)
 					// ind))
 					// tail))
 					LispVal walk = scanLoop(
 							listToCons(List.of(listToCons(
-									List.of(walkVar, plistPlace, callOf(CDDR_COMPOSITION, walkVar))))),
+									List.of(walkVar, plist, callOf(CDDR_COMPOSITION, walkVar))))),
 							listToCons(List
 								.of(listToCons(List.of(new LispSymbol(LispNames.OR), callOf(LispNames.NULL, walkVar),
 										listToCons(List.of(new LispSymbol(LispNames.EQ_GENERAL),
@@ -5733,14 +5735,12 @@ public final class LispMacroExpander {
 									List.of(new LispSymbol(LispNames.RPLACA), callOf(LispNames.CDR, cellVar), valVar)),
 							valVar));
 					LispVal pushed = listToCons(List.of(new LispSymbol(LispNames.CONS), indVar,
-							listToCons(List.of(new LispSymbol(LispNames.CONS), valVar, plistPlace))));
-					LispVal store = makeProgn(List.of(
-							expandSetf(
-									(LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), plistPlace, pushed)),
-									structAccessors, closRegistry, stringsExist, setfFunctions, false, reachable),
-							valVar));
+							listToCons(List.of(new LispSymbol(LispNames.CONS), valVar, plist))));
+					LispVal store = makeProgn(List.of(expandSetf(setfOf(plistPlace, pushed), structAccessors,
+							closRegistry, stringsExist, setfFunctions, false, reachable), valVar));
+					LispVal found = makeLet(cellVar.name(), walk, makeIf(cellVar, update, store));
 					yield temps.wrap(makeLet(indVar.name(), placeParts.get(2), makeLet(valVar.name(), stored,
-							makeLet(cellVar.name(), walk, makeIf(cellVar, update, store)))));
+							plist == plistPlace ? found : makeLet(PLACE_VALUE_VAR, plistPlace, found))));
 				}
 				case LispNames.ROW_MAJOR_AREF -> {
 					// (setf (row-major-aref array k) val) -> (%row-major-aset array k
@@ -5815,8 +5815,10 @@ public final class LispMacroExpander {
 				case LispNames.SCHAR, LispNames.CHAR ->
 					// (setf (schar s i) c) / (setf (char s i) c) -> (%schar-set s i c
 					// 'schar): in-place string mutation returning the stored character,
-					// a wrong-type string or subscript reported under (SETF SCHAR).
-					scharSetOf(placeParts.get(1), placeParts.get(2), value, accessor);
+					// a wrong-type string or subscript reported under (SETF SCHAR). No
+					// variable is given the changed copy of a literal a temporary holds.
+					scharSetOf(isPlaceTemp(placeParts.get(1)) ? callOf(LispNames.PROGN, placeParts.get(1))
+							: placeParts.get(1), placeParts.get(2), value, accessor);
 				case LispNames.SUBSEQ -> {
 					// (setf (subseq seq start [end]) val) -> replace in place; copies
 					// min(len(val), end-start) elements like CL, returns val. Subforms
@@ -6578,13 +6580,15 @@ public final class LispMacroExpander {
 	 * to the item AND to each element, the {@code :test}/{@code :test-not} designator to
 	 * the two keys, while the pushed item stays unkeyed. The item evaluates first, then
 	 * the place's subforms, then the keyword values in the order the call spells them,
-	 * each once ({@link KeywordTail}).
+	 * each once ({@link KeywordTail}), then the place, which is stored into only when the
+	 * item is new. A {@code slot-value} stands where its value is taken, as under
+	 * {@code pop}.
 	 *
 	 * <pre>
 	 * (pushnew item place :key k) ->
-	 *   (let ((__push_item item))
-	 *     (if (member (funcall k __push_item) place :key k) place
-	 *         (setf place (cons __push_item place))))
+	 *   (let* ((__push_item item) (__place_value place))
+	 *     (if (member (funcall k __push_item) __place_value :key k) __place_value
+	 *         (setf place (cons __push_item __place_value))))
 	 * </pre>
 	 *
 	 * A literal quoted-list place is a no-op returning the list unchanged: the one
@@ -6631,11 +6635,13 @@ public final class LispMacroExpander {
 		List<LispVal> keywords = tail.parts();
 		LispVal keyForm = keywordValue(keywords, 3, LispNames.KEY_KEYWORD);
 		LispSymbol pushed = new LispSymbol(PUSH_VAR);
-		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), checkListOf(place, LispNames.PUSHNEW),
+		LispVal list = place instanceof LispSymbol || isSlotValue(place) ? place : new LispSymbol(PLACE_VALUE_VAR);
+		LispVal memberTest = memberCallForm(keyedForm(keyForm, pushed), checkListOf(list, LispNames.PUSHNEW),
 				testSpec(keywords, 3), keyForm);
-		LispVal consExpr = listToCons(List.of(new LispSymbol(LispNames.CONS), pushed, place));
-		LispVal setfExpr = listToCons(List.of(new LispSymbol(LispNames.SETF), place, consExpr));
-		return makeLet(PUSH_VAR, item, temps.wrap(tail.wrap(makeIf(memberTest, place, setfExpr))));
+		LispVal consExpr = listToCons(List.of(new LispSymbol(LispNames.CONS), pushed, list));
+		LispVal stored = makeIf(memberTest, list, setfOf(place, consExpr));
+		return makeLet(PUSH_VAR, item,
+				temps.wrap(tail.wrap(list == place ? stored : makeLet(PLACE_VALUE_VAR, place, stored))));
 	}
 
 	/**
@@ -6658,7 +6664,8 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands (pop place) into a prog1 expression: save the head, advance the place, and
-	 * return the saved head.
+	 * return the saved head. What an accessor of the program reads is bound to a
+	 * temporary first; a {@code slot-value} is not, which would grow a program.
 	 *
 	 * <pre>
 	 * (pop place) -> (prog1 (car place) (setf place (cdr place)))
@@ -6681,14 +6688,10 @@ public final class LispMacroExpander {
 		List<LispVal> parts = cons.toList();
 		PlaceTemps temps = new PlaceTemps(cons, reachable);
 		LispVal place = temps.once(parts.get(1), List.of());
-		// (car place)
-		LispVal carExpr = listToCons(List.of(new LispSymbol(LispNames.CAR), place));
-		// (cdr place)
-		LispVal cdrExpr = listToCons(List.of(new LispSymbol(LispNames.CDR), place));
-		// (setf place (cdr place))
-		LispVal setfExpr = listToCons(List.of(new LispSymbol(LispNames.SETF), place, cdrExpr));
-		// (prog1 (car place) (setf place (cdr place)))
-		LispCons prog1Expr = (LispCons) listToCons(List.of(new LispSymbol(LispNames.PROG1), carExpr, setfExpr));
+		LispVal list = hasProgramAccessor(place) ? temps.bound(place) : place;
+		// (prog1 (car list) (setf place (cdr list)))
+		LispCons prog1Expr = (LispCons) listToCons(List.of(new LispSymbol(LispNames.PROG1), callOf(LispNames.CAR, list),
+				setfOf(place, callOf(LispNames.CDR, list))));
 		return temps.wrap(expandProg1(prog1Expr));
 	}
 
@@ -8124,6 +8127,17 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * Whether the place is a character of a string, which no array is stored through: a
+	 * store into a literal no variable holds signals there, without a byte of cost where
+	 * an array is the place.
+	 * @param accessor the place's operator
+	 * @return whether it is
+	 */
+	public static boolean isCharacterPlace(String accessor) {
+		return LispNames.CHAR.equals(accessor) || LispNames.SCHAR.equals(accessor);
+	}
+
+	/**
 	 * A form answering what the variable holds, a string constant made the variable's own
 	 * mutable copy first: every store through the answer is then one in place, whatever
 	 * the variable holds by then.
@@ -8133,6 +8147,14 @@ public final class LispMacroExpander {
 	public static LispVal ownString(LispSymbol variable) {
 		return makeIf(callOf(LispNames.STRINGP, variable), setqOf(variable, callOf(LispNames.STR_FRESH, variable)),
 				variable);
+	}
+
+	/**
+	 * Whether the form is a temporary of {@link PlaceTemps}, which is no variable of the
+	 * program to give the changed copy of a string literal.
+	 */
+	private static boolean isPlaceTemp(LispVal form) {
+		return form instanceof LispSymbol symbol && symbol.name().startsWith(PLACE_SUBFORM_VAR);
 	}
 
 	/**
@@ -8326,6 +8348,35 @@ public final class LispMacroExpander {
 			}
 		}
 		return calls;
+	}
+
+	/**
+	 * Whether an accessor of the program reads the place, which then has to run once:
+	 * what a standard one answers a second time is the same.
+	 */
+	private static boolean hasProgramAccessor(LispVal place) {
+		return !accessorCalls(List.of(place)).isEmpty();
+	}
+
+	private static boolean isSlotValue(LispVal place) {
+		return place instanceof LispCons cons && cons.car() instanceof LispSymbol accessor
+				&& LispNames.SLOT_VALUE.equals(accessor.name());
+	}
+
+	/**
+	 * Whether the place is a {@code slot-value} or one inside it, which a
+	 * {@code slot-unbound} or {@code slot-missing} method of the program may answer.
+	 */
+	private static boolean holdsSlotValue(LispVal place) {
+		return isSlotValue(place) || place instanceof LispCons cons
+				&& subplaces(cons).stream().anyMatch(LispMacroExpander::holdsSlotValue);
+	}
+
+	/** What a place held, where it is read once. */
+	private static final String PLACE_VALUE_VAR = "__place_value";
+
+	private static LispCons setfOf(LispVal place, LispVal value) {
+		return (LispCons) listToCons(List.of(new LispSymbol(LispNames.SETF), place, value));
 	}
 
 	/**
@@ -31200,16 +31251,33 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The system methods of {@code change-class} as one function, the default method of a
-	 * program's own methods: a class named by a symbol is found and the generic function
-	 * called again with it (CLHS {@code change-class}, the {@code (t symbol)} method); a
-	 * class changes the instance through {@link LispNames#CHANGE_CLASS_RUNTIME}.
-	 * @param name the function's name
-	 * @param generic the generic function's
+	 * The system method of a generic function whose calls expand, as a function: the
+	 * default method of a program's own methods, under
+	 * {@link #builtinDefaultMethodName(String)}.
+	 * @param genericName the generic function's name
+	 * @param dispatcher the function its methods are dispatched by
 	 * @param findClass the function finding a class by its name
-	 * @return the defun
+	 * @return the defun, or null for any other generic function
 	 */
-	public static LispVal changeClassSystemMethod(String name, String generic, String findClass) {
+	public static @Nullable LispVal systemMethod(String genericName, String dispatcher, String findClass) {
+		return switch (genericName) {
+			case LispNames.CHANGE_CLASS ->
+				changeClassSystemMethod(builtinDefaultMethodName(genericName), dispatcher, findClass);
+			// No docstring is kept (expandDocumentation).
+			case LispNames.DOCUMENTATION -> listToCons(
+					List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(builtinDefaultMethodName(genericName)),
+							listToCons(List.of(new LispSymbol("%doc_x"), new LispSymbol("%doc_t"))), LispNil.INSTANCE));
+			default -> null;
+		};
+	}
+
+	/**
+	 * The system methods of {@code change-class} as one function: a class named by a
+	 * symbol is found and the generic function called again with it (CLHS
+	 * {@code change-class}, the {@code (t symbol)} method); a class changes the instance
+	 * through {@link LispNames#CHANGE_CLASS_RUNTIME}.
+	 */
+	private static LispVal changeClassSystemMethod(String name, String generic, String findClass) {
 		LispSymbol obj = new LispSymbol("%ccs_o");
 		LispSymbol cls = new LispSymbol("%ccs_c");
 		LispSymbol args = new LispSymbol("%ccs_a");
@@ -57805,7 +57873,8 @@ public final class LispMacroExpander {
 					// A place that names a local function: the expansion's setf reaches
 					// it.
 					AssignedVariables.places(head.name(), parts).stream().anyMatch(this::isLocalPlace)
-							&& expandBuiltinMacro(form) instanceof LispVal expansion ? walk(expansion) : null;
+							&& placeMacroExpansion(form, head.name()) instanceof LispVal expansion ? walk(expansion)
+									: null;
 				case LispNames.PLACE_INTERNAL -> storedPlace(form, parts);
 				// The body may store into a local place by the name it has here, so the
 				// names are replaced first.
@@ -57834,6 +57903,14 @@ public final class LispMacroExpander {
 							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
+			};
+		}
+
+		private static @Nullable LispVal placeMacroExpansion(LispCons form, String operator) {
+			return switch (operator) {
+				case LispNames.PSETF -> expandPsetf(form);
+				case LispNames.SHIFTF -> expandShiftf(form);
+				default -> expandBuiltinMacro(form);
 			};
 		}
 

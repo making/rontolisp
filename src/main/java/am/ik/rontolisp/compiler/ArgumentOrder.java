@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -155,6 +156,34 @@ public final class ArgumentOrder {
 	public static @Nullable List<String> integerArithmeticVariables(LispVal form, Predicate<String> quietVariable) {
 		List<String> variables = new ArrayList<>();
 		return collectIntegerArithmetic(form, quietVariable, variables) ? variables : null;
+	}
+
+	/**
+	 * Whether an arithmetic body reads every parameter of its function, so that a call it
+	 * stands for computes each of its arguments: one the body reads nowhere would go with
+	 * what it signals and does.
+	 * @param body the body, calls over literals and the parameters
+	 * @param params the parameters' names
+	 * @return {@code true} when each is an operand in the body
+	 */
+	public static boolean readsEach(LispVal body, List<String> params) {
+		Set<String> read = new HashSet<>();
+		collectOperands(body, read);
+		return read.containsAll(params);
+	}
+
+	private static void collectOperands(LispVal form, Set<String> names) {
+		if (form instanceof LispSymbol sym) {
+			names.add(sym.name());
+		}
+		else if (form instanceof LispCons cons) {
+			boolean typed = cons.car() instanceof LispSymbol head && LispNames.THE.equals(head.name());
+			LispVal operands = typed && cons.cdr() instanceof LispCons type ? type.cdr() : cons.cdr();
+			while (operands instanceof LispCons cell) {
+				collectOperands(cell.car(), names);
+				operands = cell.cdr();
+			}
+		}
 	}
 
 	private static boolean collectIntegerArithmetic(LispVal form, Predicate<String> quietVariable, List<String> out) {

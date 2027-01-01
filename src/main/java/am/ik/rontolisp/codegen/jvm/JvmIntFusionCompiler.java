@@ -1824,7 +1824,8 @@ final class JvmIntFusionCompiler {
 			}
 		}
 		LispVal body = inlinableBody(defun);
-		return body != null && isClosedIntTree(body, defun.paramNames(), null);
+		return body != null && isClosedIntTree(body, defun.paramNames(), null)
+				&& ArgumentOrder.readsEach(body, defun.paramNames());
 	}
 
 	/**
@@ -1875,7 +1876,7 @@ final class JvmIntFusionCompiler {
 			List<LispVal> blockParts = bodyCons.toList();
 			body = blockParts.size() >= 3 ? singleBodyExpr(blockParts.subList(2, blockParts.size())) : null;
 		}
-		if (body == null || !isClosedIntTree(body, params, ctx)) {
+		if (body == null || !isClosedIntTree(body, params, ctx) || !ArgumentOrder.readsEach(body, params)) {
 			return null;
 		}
 		return new LocalIntLambda(params, body);

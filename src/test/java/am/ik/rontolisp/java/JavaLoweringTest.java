@@ -676,7 +676,9 @@ class JavaLoweringTest {
 		// and every error it names, an initialization's
 		Matcher errors = Pattern.compile("\"(java\\.lang\\.\\w+Error)\\b").matcher(runtimeLibrary());
 		while (errors.find()) {
-			assertThat(JavaLowering.INITIALIZATION_RAISED).as("java.lisp names %s", errors.group(1))
+			assertThat(Stream.concat(JavaLowering.INITIALIZATION_RAISED.stream(),
+					Stream.of(JavaLowering.STACK_OVERFLOW_ERROR)))
+				.as("java.lisp names %s", errors.group(1))
 				.contains(errors.group(1));
 		}
 		// the decimal digits above ASCII Character.digit reads are the running JDK's
@@ -2906,8 +2908,8 @@ class JavaLoweringTest {
 				.isEmpty();
 		}
 		assertThat(found.keySet()).containsExactly("Dies", "Groups", "Handing", "Hooks", "IdleWorkers", "Initialized",
-				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Settings", "Sharing", "Timed", "Turns",
-				"Waits");
+				"Launch", "Made", "MainDies", "Monitors", "Reflected", "Settings", "Sharing", "ThreadStack", "Timed",
+				"Turns", "Waits");
 		found.forEach((name, census) -> {
 			assertThat(census.resumable().size() * 4).as(name).isLessThan(census.functions());
 			// the walks of the functions whose readings changed found the fixed point a

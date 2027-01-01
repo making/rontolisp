@@ -24793,6 +24793,19 @@ class LispEvaluatorTest {
 				                            (list (shiftf (car l) (car (nthcdr (pse-idx) l)) 7) l)))))
 				""").print())
 			.isEqualTo("(((1 0 2 3 4) 1) ((0 2 2 3 4) 1) ((0 (9 . 1) 2 3 4) 1) ((2 (0 1 3 4)) 1) ((0 (1 7 2 3 4)) 1))");
+		// So does the place, where its accessor is a function of the program's.
+		assertThat(evalMulti("""
+				(defvar *psr-reads* 0)
+				(defvar *psr-list* (list 1 2 :a 3))
+				(defun psr-list () (incf *psr-reads*) *psr-list*)
+				(defun (setf psr-list) (v) (setq *psr-list* v))
+				(defmacro psr-run (form) `(let ((*psr-reads* 0)) (list ,form *psr-reads*)))
+				(list (psr-run (pop (psr-list))) (psr-run (pop (psr-list))) (psr-run (push 5 (psr-list)))
+				      (psr-run (pushnew 6 (psr-list))) (psr-run (pushnew 6 (psr-list)))
+				      (psr-run (setf (getf (psr-list) :b) 7)) (psr-run (setf (getf (psr-list) :b) 8))
+				      (psr-run (remf (psr-list) :b)) *psr-list*)
+				""").print())
+			.isEqualTo("((1 1) (2 1) ((5 :A 3) 1) ((6 5 :A 3) 1) ((6 5 :A 3) 1) (7 1) (8 1) (T 1) (6 5 :A 3))");
 	}
 
 	@Test
