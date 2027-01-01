@@ -5136,6 +5136,7 @@ cases:
       (eval '(defn ip-f [x] [:evald x]))
       (println (ip-g 1) ((ip-named "ip-f") 2))
       (def ip-f {1 :one})
+      (def ip-mid ip-f)
       (println (ip-g 1) (eval '(ip-f 1)) ((ip-named "ip-f") 2) ip-f)
       (alter-var-root (ip-named "ip-f") assoc 2 :two)
       (println (ip-g 2) (eval 'ip-f))
@@ -5159,7 +5160,7 @@ cases:
       (def ip-e0 ip-e)
       (defmacro ip-at-expansion []
         (alter-var-root (ip-named "ip-e") (constantly (fn [x] [:expanding x])))
-        (with-redefs [ip-old (fn [x] [:redefined x])] `'~[(ip-old 1) (ip-e 2) (ip-e0 2)]))
+        (with-redefs [ip-old (fn [x] [:redefined x])] `'~[(ip-old 1) (ip-e 2) (ip-e0 2) (ip-mid 1)]))
       (println (ip-at-expansion) (ip-old 1))
       (add-watch #'ip-g :w (fn [_ v o n] (println v (o 1) (n 1))))
       (alter-var-root (ip-named "ip-g") (fn [f] (fn [x] [:g (f x)])))
@@ -5187,7 +5188,7 @@ cases:
       75025 26
       [:looped [2 1]] [2 1]
       [:m [:long 1]] ([:m [:long 2]]) [:r 3]
-      [[:redefined 1] [:expanding 2] [:e 2]] [:f 1]
+      [[:redefined 1] [:expanding 2] [:e 2] :one] [:f 1]
       #'ip-roots/ip-g [:back 1] [:g [:back 1]]
       stop [:g [:back 1]]
       [:string a] [:nil nil] [:other a] [:string b] [:nil nil] [:held a]

@@ -3218,10 +3218,12 @@ everything a compiler takes lower every body in place, so no compiled byte moves
   31.0-42.1 s / 8.5 GB before its store went where the calls read, 13.9-33.7 s / 71-94 s /
   13.0-19.6 s / 2.5 GB since. The probe without it: 13.4-42.5 s / 66-89 s / 12.3-18.6 s before,
   15.6-36.9 s / 72-90 s / 14.3-19.2 s since (the means 3-4% apart).
-- **A JVM class still compiles every body** (dropped 2027-01-01; the numbers: "core.async and
-  tools.analyzer.jvm", "Cost with every body in place"). It is compiled once and started many
-  times: a go block left to the run would expand at each start that names it, behind the analyzer
-  the host would have to load first (12.6 s wall for `impl.ioc-macros` alone on the interpreter).
+- **A JVM class still compiles every body**: 42 class files of 14.6 MB for the one-line probe
+  (2027-01-01; the time: "core.async and tools.analyzer.jvm", "Cost with every body in place").
+  Rejected the same day, leaving a body to the fragment of the first call naming it: a class is
+  compiled once and started many times, and each start naming a go block would expand it, behind
+  the analyzer the host has to load first (12.6 s wall for `impl.ioc-macros` alone on the
+  interpreter).
 - Pins: `ClojureLateBodiesTest` (a stand-in for core.async in a jar: what a program and a
   running program name, 8 threads and a small stack, a name nothing binds).
 

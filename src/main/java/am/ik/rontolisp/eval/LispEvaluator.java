@@ -342,9 +342,6 @@ public final class LispEvaluator {
 	 */
 	private @Nullable ClojureRunTime clojureRunTime;
 
-	/** Whether {@link #installClojureRunTime} defined its functions. */
-	private boolean clojureRunTimeInstalled;
-
 	/**
 	 * The vars whose setter the lowering recorded, by key, and how much it had lowered
 	 * then ({@link #askClojureRoot}).
@@ -10133,6 +10130,8 @@ public final class LispEvaluator {
 		for (LispVal form : ClojureLibrary.forms()) {
 			evalResolved(form);
 		}
+		ClojureRootCells.install(this, this::askClojureRoot, (cell, function) -> {
+		});
 		if (this.clojureRunTime != null) {
 			installClojureRunTime();
 		}
@@ -10157,13 +10156,8 @@ public final class LispEvaluator {
 					LispString.literal("java.lang.Throwable")));
 
 	private void installClojureRunTime() {
-		if (!this.clojureRunTimeInstalled) {
-			this.clojureRunTimeInstalled = true;
-			this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
-					new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
-			ClojureRootCells.install(this, this::askClojureRoot, (cell, function) -> {
-			});
-		}
+		this.globalEnv.defineFunction(LOWER_AT_RUN_TIME,
+				new LispFunction(LOWER_AT_RUN_TIME, args -> lowerClojureAtRunTime(args.get(0), args.get(1))));
 		this.clojureRootsAsked.clear();
 	}
 
@@ -19020,7 +19014,8 @@ public final class LispEvaluator {
 			// The run-time half of the experimental Clojure front end (clojure.lisp)
 			// loads the same way on the first resolution of a rontolisp::%clojure-
 			// helper, which only a lowered Clojure program names.
-			if (!this.clojureLibraryLoaded && ClojureLibrary.isClojureFunction(name)) {
+			if (!this.clojureLibraryLoaded
+					&& (ClojureLibrary.isClojureFunction(name) || ClojureRoots.isRootFunction(name))) {
 				loadClojureLibrary();
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {

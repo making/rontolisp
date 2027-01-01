@@ -24,8 +24,8 @@ import am.ik.rontolisp.LispVal;
  * ({@link #rootOf}).
  *
  * <p>
- * The evaluator defines the three functions the forms here call, beside the lowering it
- * runs ({@code eval/ClojureRootCells}).
+ * The evaluator defines the three functions the forms here call, beside the run-time
+ * library ({@code eval/ClojureRootCells}).
  */
 public final class ClojureRoots {
 
@@ -54,6 +54,15 @@ public final class ClojureRoots {
 	static final LispSymbol SETTABLE = new LispSymbol(SETTABLE_VERB);
 
 	private ClojureRoots() {
+	}
+
+	/**
+	 * Whether the name is one of the functions the evaluator defines for the forms here.
+	 * @param symbolName the symbol name, in its canonical spelling
+	 * @return whether it is
+	 */
+	public static boolean isRootFunction(String symbolName) {
+		return symbolName.equals(FUNCTION_ROOT) || symbolName.equals(STORE_ROOT) || symbolName.equals(CALLING_VALUE);
 	}
 
 	/**
