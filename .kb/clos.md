@@ -1381,8 +1381,8 @@ On all four backends (`macro/generic-functions.lisp`, `GenericFunctions`): `ensu
     (`compiler/RedefinedDefuns`) ahead of the definitions makes each later generic test whether its
     name still holds it, 2.3-2.9 KB of wasm.
   - Measured on contextl's figure editor, CPU per run (200 updates) of each half, 2027-01-01: JVM
-    130-150 -> 10-11 ms, wasm 174-196 -> 27, interpreter 1060-1440 -> 184-217; 1000 runs of a half take
-    10, 27 and some 200 s. Sorting was not the cost: 85% of the JVM's time was `%find-class` under the
+    130-150 -> 10-11 ms, wasm 174-196 -> 27, interpreter 1060-1440 -> 184-260; 1000 runs of a half take
+    10, 27 and 250 s. Sorting was not the cost: 85% of the JVM's time was `%find-class` under the
     runtime's own `slot-value`s of metaobjects, which the slot-access protocol routes. So no dispatch
     reads a metaobject by name on the way to the memo, and `%slot-protocol-instance-p` asks the
     metaclass's tag (2.7 times on its own). What is left is the program's slot access, `class-of`'s scan

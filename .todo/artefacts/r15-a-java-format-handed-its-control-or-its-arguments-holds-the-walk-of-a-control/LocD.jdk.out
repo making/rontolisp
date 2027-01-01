@@ -1,0 +1,35 @@
+locales 1158 java 25.0.5.1
+%d: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧, ar-BH=-١٢٣٤٥٦٧, ar-DJ=-١٢٣٤٥٦٧, ar-EG=-١٢٣٤٥٦٧, ar-ER=-١٢٣٤٥٦٧, ar-IL=-١٢٣٤٥٦٧]
+%5d: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧, ar-BH=-١٢٣٤٥٦٧, ar-DJ=-١٢٣٤٥٦٧, ar-EG=-١٢٣٤٥٦٧, ar-ER=-١٢٣٤٥٦٧, ar-IL=-١٢٣٤٥٦٧]
+%05d: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧, ar-BH=-١٢٣٤٥٦٧, ar-DJ=-١٢٣٤٥٦٧, ar-EG=-١٢٣٤٥٦٧, ar-ER=-١٢٣٤٥٦٧, ar-IL=-١٢٣٤٥٦٧]
+%-5d|: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧|, ar-BH=-١٢٣٤٥٦٧|, ar-DJ=-١٢٣٤٥٦٧|, ar-EG=-١٢٣٤٥٦٧|, ar-ER=-١٢٣٤٥٦٧|, ar-IL=-١٢٣٤٥٦٧|]
+%+d: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧, ar-BH=-١٢٣٤٥٦٧, ar-DJ=-١٢٣٤٥٦٧, ar-EG=-١٢٣٤٥٦٧, ar-ER=-١٢٣٤٥٦٧, ar-IL=-١٢٣٤٥٦٧]
+%(d: 99 differ e.g. [ar-Arab-EG=(١٢٣٤٥٦٧), ar-BH=(١٢٣٤٥٦٧), ar-DJ=(١٢٣٤٥٦٧), ar-EG=(١٢٣٤٥٦٧), ar-ER=(١٢٣٤٥٦٧), ar-IL=(١٢٣٤٥٦٧)]
+% d: 99 differ e.g. [ar-Arab-EG=-١٢٣٤٥٦٧, ar-BH=-١٢٣٤٥٦٧, ar-DJ=-١٢٣٤٥٦٧, ar-EG=-١٢٣٤٥٦٧, ar-ER=-١٢٣٤٥٦٧, ar-IL=-١٢٣٤٥٦٧]
+%s: 0 differ
+%S: 0 differ
+%x: 0 differ
+%X: 0 differ
+%o: 0 differ
+%c: 0 differ
+%b: 0 differ
+%B: 0 differ
+%h: 0 differ
+%n: 0 differ
+%%: 0 differ
+%,d: 649 differ e.g. [af-Latn-ZA=-1 234 567, af-NA=-1 234 567, af-ZA=-1 234 567, af=-1 234 567, agq-CM=-1 234 567, agq-Latn-CM=-1 234 567]
+%.2f: 611 differ e.g. [af-Latn-ZA=-1234,57, af-NA=-1234,57, af-ZA=-1234,57, af=-1234,57, agq-CM=-1234,57, agq-Latn-CM=-1234,57]
+%e: 611 differ e.g. [af-Latn-ZA=-1,234568e+03, af-NA=-1,234568e+03, af-ZA=-1,234568e+03, af=-1,234568e+03, agq-CM=-1,234568e+03, agq-Latn-CM=-1,234568e+03]
+%g: 611 differ e.g. [af-Latn-ZA=-1234,57, af-NA=-1234,57, af-ZA=-1234,57, af=-1234,57, agq-CM=-1234,57, agq-Latn-CM=-1234,57]
+%a: 0 differ
+%.0f: 99 differ e.g. [ar-Arab-EG=-١٢٣٥, ar-BH=-١٢٣٥, ar-DJ=-١٢٣٥, ar-EG=-١٢٣٥, ar-ER=-١٢٣٥, ar-IL=-١٢٣٥]
+%.3E: 611 differ e.g. [af-Latn-ZA=-1,235E+03, af-NA=-1,235E+03, af-ZA=-1,235E+03, af=-1,235E+03, agq-CM=-1,235E+03, agq-Latn-CM=-1,235E+03]
+languages all non-ASCII digits [as, bgc, bho, bn, ckb, dz, fa, lrc, mni, mr, my, mzn, ne, nqo, ps, raj, sa, sat]
+languages of both [ar, ks, pa, sd, th, ur, uz]
+  ar ar-BH=660 ar-AE=30 ar-DJ=660 ar-DZ=30 ar-ER=660 ar-EH=30 ar-EG=660 ar-JO=660 ar-IQ=660 ar-IL=660 ar-LB=660 ar-LY=30 ar-KW=660 ar-KM=660 ar-MA=30 ar-MR=660 ar-PS=660 ar-OM=660 ar-001=30 ar-SA=660 ar-QA=660 ar-TN=30 ar-TD=660 ar-SO=660 ar-SD=660 ar-SY=660 ar-SS=660 ar-YE=660 ar=30 ar-Arab-EG=660
+  ks ks-IN=6f0 ks-Arab-IN=6f0 ks-Arab=6f0 ks-Deva=30 ks=6f0 ks-Deva-IN=30
+  pa pa-Arab=6f0 pa-Guru=30 pa-IN=30 pa-PK=30 pa-Guru-IN=30 pa=30 pa-Arab-PK=6f0
+  sd sd-Deva-IN=30 sd-IN=660 sd-Arab=660 sd-PK=660 sd-Deva=30 sd=660 sd-Arab-PK=660
+  th th-TH-u-nu-thai-x-lvariant-TH=e50 th=30 th-TH=30 th-Thai-TH=30
+  ur ur-IN=6f0 ur-PK=30 ur-Arab-PK=30 ur=30
+  uz uz-UZ=30 uz-Latn=30 uz-Cyrl-UZ=30 uz-Arab=6f0 uz-Latn-UZ=30 uz-Arab-AF=6f0 uz-AF=30 uz=30 uz-Cyrl=30
