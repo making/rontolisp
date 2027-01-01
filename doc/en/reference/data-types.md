@@ -378,8 +378,10 @@ The `#(...)` reader syntax denotes a self-evaluating rank-1 vector literal whose
 elements are read as data (not evaluated), e.g. `#(1 2 3)` or `#(a "b")`. A
 rank-n array is written `#nA((...) ...)` with its contents as nested lists of
 depth n (`#2A` for a matrix, `#3A` for a rank-3 array, ...); every list at the
-same depth must have the same length, so ragged contents are a read error. A
-rank-0 array is written `#0A<datum>` with **no** parens at all, so `#0A5` holds
+same depth must have the same length, so ragged contents are a read error. Any
+sequence can stand for a list there, the whole contents included: `#1A"ab"` holds two
+characters, `#2A(#(1 2) "ab")` two rows, and `#1A#.(f)` what `(f)` answered at read
+time. A rank-0 array is written `#0A<datum>` with **no** parens at all, so `#0A5` holds
 the number 5 and `#0A(1 2)` holds the list `(1 2)`.
 Arrays print in the same readable syntax across all backends, with `prin1`
 quoting string elements and `princ` not:

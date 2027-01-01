@@ -5495,6 +5495,14 @@ public final class LispNames {
 	 */
 	public static final String RD_TEMPLATE = "%RD-TEMPLATE";
 
+	/**
+	 * {@code %rd-build rank object [text]} -- the array of {@code rank} whose contents
+	 * {@code object} is, or with a {@code nil} rank the pathname it names: what a
+	 * {@code #nA} or a {@code #P} in front of an object no reader knows before it runs
+	 * answers ({@code #1A#.(f)}).
+	 */
+	public static final String RD_BUILD = "%RD-BUILD";
+
 	/** The {@code %rd-feature} internal helper: a feature expression off the stream. */
 	public static final String RD_FEATURE = "%RD-FEATURE";
 
