@@ -359,6 +359,7 @@ Measured on the tree of `1c74f1b7f` without and with it (raw / gzip -9 -n):
 | spring-di, default | 1,825,665 / 730,944 | 1,796,230 / 729,233 |
 | hello-mvcfn-spring's Worker, default | 6,145,931 / 1,730,076 | 6,124,781 / 1,730,512 |
 | the artefacts' `rows.txt` at the default level, 31 programs | 6,605,020 / 2,349,597 | 6,584,244 / 2,353,057 |
+| the ci-spec corpus as one program, default | 5,488,086 / 1,600,631 | 5,479,115 / 1,602,859 |
 | a call in a loop of `long` sums | 53 B | 12 B |
 
 - **No program is larger by it.** In the sums is what a call the fusion no longer drops costs

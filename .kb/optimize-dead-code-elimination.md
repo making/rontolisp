@@ -2341,7 +2341,9 @@ Pins: `WasmConstantParamsTest`, `WasmTreeShakerCorpusTest`.
 `am.ik.wasm.WasmI31Arguments.unbox`, behind the runs (`WasmLispCompiler.shakeCore`), then the
 index order again: a call whose last argument is a `ref.i31` (the instruction before it) drops
 the box, two bytes, and the callee boxes the `i32` where it reads it. 6,905 such calls on
-rest-controller, 4,073 of them `%class-object`'s with a class id.
+rest-controller, 4,073 of them `%class-object`'s with a class id. The speed levels hand every
+integer on raw where that is shorter ([wasm-unboxed-locals.md](wasm-unboxed-locals.md), "An integer
+handed on as a number").
 
 - **Which callee changes**: one every call of which boxes and nothing else names takes the `i32`
   itself; any other gets an appended copy that does; where a copy does not pay, a stub (the

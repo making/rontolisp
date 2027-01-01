@@ -66,7 +66,7 @@ count) is made opaque. This backend's own:
   (`(+ x (one-of (aref v 9)))` with `(defun one-of (x) 1)` answered), and a literal body stored in an
   unboxed local with the argument's calls too. Such a call is a call: +164 B in hello-ningle and
   in httpbin-ningle at the default level, where the clock's offset under `--no-wasi`, a defun of a
-  literal, is handed a clamped time. Pinned by `DeclaredIntegerProgram`'s `one-of`.
+  literal, is handed a clamped time. Pinned by `DeclaredIntegerProgram`'s `one-of` and `five`.
 - **A call that is one element read is the read where nothing in it can bail**
   (`tryCompile`'s accessor arm, the speed levels, 2026-12-24): `(sha256-regs-a regs)` as an
   argument is no operand of a tree, so it stayed a call of the accessor, whose own read is the
