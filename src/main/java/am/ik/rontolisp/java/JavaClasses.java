@@ -702,6 +702,9 @@ final class JavaClasses {
 	/** Whether the program gives a message a pattern computed where it runs. */
 	boolean messageComputed;
 
+	/** Whether the program's own source gives a message one. */
+	boolean ownMessageComputed;
+
 	/**
 	 * Whether the program hands a {@code java.util.Date} on as something that does not
 	 * say it is one: an object, an interface, a type variable.

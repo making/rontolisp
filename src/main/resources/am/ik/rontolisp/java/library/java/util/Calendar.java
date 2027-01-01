@@ -600,9 +600,38 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
         return NamedZone.custom(offset < 0, Math.abs(offset)).getID();
     }
 
+    /**
+     * The name java.text writes of a calendar's zone in a kind of locale, short or in full:
+     * a region's in the time java.time names there. The root names the region of a
+     * three-letter id by its offset in full too, but those of the tz database's own three
+     * (EST, HST, MST). An id with no name is named as a format's %tZ names it.
+     */
+    static String zoneWritten(Calendar calendar, int kind, boolean full) {
+        TimeZone zone = calendar.getTimeZone();
+        String id = zone.namedBy();
+        boolean daylight = calendar.get(DST_OFFSET) != 0;
+        boolean words = full && (kind != 0 || id.equals(zone.getID()) || "EST HST MST".contains(zone.getID()));
+        if (TimeZone.regional()) {
+            if (zone instanceof RegionZone) {
+                daylight = daylight0(daylight, id, Math.floorDiv(calendar.getTimeInMillis(), 1000L));
+            }
+        }
+        String name = TimeZone.regional() ? zone0(id, kind, words, daylight ? 1 : 0) : fixed0(id, kind, words);
+        if (name != null) {
+            return name;
+        }
+        // of the fields a format reads, its zone's name asks for the last
+        long[] fields = new long[12];
+        fields[11] = calendar.get(DST_OFFSET);
+        return zoneNamed(calendar, fields, kind);
+    }
+
     /** java.time's short name of a zone, null of one with none, and of a fixed one alone. */
     private static native String zone0(String id, int kind, boolean full, int time);
 
     private static native String fixed0(String id, int kind, boolean full);
+
+    /** Whether java.time names a region by its daylight time at a second of either. */
+    private static native boolean daylight0(boolean daylight, String id, long second);
 
 }

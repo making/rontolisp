@@ -35497,7 +35497,7 @@ standalone:
   # the default zone makes it hold every region. Its lines are a JDK's in any zone: nothing
   # printed depends on the host's (the names of UTC and GMT are read last, the default zone
   # set, since a JDK looks for a name among its default zone's first). `image` holds what
-  # the library refuses or does not read: a region's name in words, an exponent and NaN as
+  # the library does not read: a region's name in words, an exponent and NaN as
   # a number.
   - name: a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone
     file: Calendars.java
@@ -36269,7 +36269,19 @@ standalone:
                       return f.format(date);
                   }));
               }
-              System.out.println("a region's name: " + attempt(() -> format("z", Locale.US, "America/Los_Angeles").format(date)));
+              for (String id : new String[] { "America/Los_Angeles", "Europe/London", "Asia/Tokyo", "PST", "EST", "America/Vancouver", "GMT+09:00" }) {
+                  TimeZone zone = TimeZone.getTimeZone(id);
+                  StringBuilder line = new StringBuilder("names of " + id + ":");
+                  for (Locale locale : new Locale[] { Locale.US, Locale.UK, Locale.ROOT }) {
+                      SimpleDateFormat f = new SimpleDateFormat("z, zzzz", locale);
+                      f.setTimeZone(zone);
+                      line.append(" ").append(f.format(date)).append("; ").append(f.format(new Date(1800000000000L))).append(";");
+                  }
+                  System.out.println(line);
+              }
+              SimpleDateFormat own = new SimpleDateFormat("z, zzzz", Locale.US);
+              own.setTimeZone(new SimpleTimeZone(-28800000, "Here", Calendar.MARCH, 8, -Calendar.SUNDAY, 7200000, Calendar.NOVEMBER, 1, -Calendar.SUNDAY, 7200000));
+              System.out.println("names of a schedule: " + own.format(date) + "; " + own.format(new Date(1800000000000L)) + "; " + DateFormat.getTimeInstance(DateFormat.FULL, Locale.US).format(date).contains("Time"));
               System.out.println("a region's offset: " + format("Z XXX", Locale.US, "America/Los_Angeles").format(date) + " "
                       + format("Z XXX", Locale.US, "America/Los_Angeles").format(morning));
               // the patterns: quotes, what is no letter, the letters and counts refused
@@ -36918,7 +36930,14 @@ standalone:
       an offset of 34200000: +0930|+09|+0930|+09:30
       an offset of -34200000: -0930|-09|-0930|-09:30
       an offset of 86400000: +2400|+24|+2400|+24:00
-      a region's name: PDT
+      names of America/Los_Angeles: PDT, Pacific Daylight Time; PST, Pacific Standard Time; GMT-07:00, Pacific Daylight Time; GMT-08:00, Pacific Standard Time; GMT-07:00, Los Angeles (+1); GMT-08:00, Los Angeles (+0);
+      names of Europe/London: BST, British Summer Time; GMT, Greenwich Mean Time; BST, British Summer Time; GMT, Greenwich Mean Time; GMT+01:00, London (+1); GMT, London (+0);
+      names of Asia/Tokyo: JST, Japan Standard Time; JST, Japan Standard Time; JST, Japan Standard Time; JST, Japan Standard Time; GMT+09:00, Tokyo (+0); GMT+09:00, Tokyo (+0);
+      names of PST: PDT, Pacific Daylight Time; PST, Pacific Standard Time; GMT-07:00, Pacific Daylight Time; GMT-08:00, Pacific Standard Time; GMT-07:00, GMT-07:00; GMT-08:00, GMT-08:00;
+      names of EST: EST, Eastern Standard Time; EST, Eastern Standard Time; GMT-05:00, Eastern Standard Time; GMT-05:00, Eastern Standard Time; GMT-05:00, Panama (+0); GMT-05:00, Panama (+0);
+      names of America/Vancouver: PDT, Pacific Daylight Time; PDT, Pacific Daylight Time; GMT-06:00, Pacific Daylight Time; GMT-06:00, Pacific Daylight Time; GMT-06:00, Vancouver (+1); GMT-06:00, Vancouver (+1);
+      names of GMT+09:00: GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00;
+      names of a schedule: GMT-07:00, GMT-07:00; GMT-08:00, GMT-08:00; true
       a region's offset: -0700 -07:00 -0800 -08:00
       pattern []: []
       pattern ['']: [']
@@ -37033,8 +37052,9 @@ standalone:
       a date in a message: IllegalArgumentException: Cannot format given Object as a Date null 12:00:00~AM 2024 14/07/2024, 12:30 12 14/07/2024, 21:30 12:30:45 3 {0,date,HH} {0} {1,date,HH:mm:ss} {2} {0,date,HH} {0,date,MMMM d, y} {1,date,HH:mm:ss} {2,date,long} true 12 July 14, 2024 12:30:45 1 January 1970
     stderr: |
       WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
+      WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
+      WARNING: Use of the three-letter time zone ID "EST" is deprecated and it will be removed in a future release
     image:
-      a region's name: "UnsupportedOperationException: the name in words of the time zone America/Los_Angeles (the pattern letter z) is not supported by the experimental Java subset yet"
       an exponent read: "0@1/-1 null@0/0"
       a region's name read: "null@0/0"
       London's name read: "null@0/0"

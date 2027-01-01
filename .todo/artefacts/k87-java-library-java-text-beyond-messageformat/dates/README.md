@@ -23,7 +23,7 @@ one of these outputs; nothing from OpenJDK's source.
 | `Spaces` | every character of the basic plane: the sixteen space separators beside the space stand for a pattern's space and it for them, leniently; a space and a tab are skipped before a number; the digits read are the 370 `Character.digit(c, 10)` answers |
 | `Nan` | a JDK's number format also reads `NaN` (as 0), the infinity sign (the greatest int) and an exponent (`1E3` is 1000): not taken, the library reads a minus and digits |
 | `Century` | the century a format made now reads a year of two digits in starts where a calendar of now has its year eighty less (the same month, day and hour in three default zones; `add` of eighty years back and the year set agree today) |
-| `ZoneWords` | `z` and `zzzz` of java.text against java.time's for the 632 ids, five locales, four instants: the same but the three-letter ids' root `zzzz` (100 of 25,280); the fixed ids' names; a `SimpleTimeZone`'s name is its id's, its offset the zone's |
+| `ZoneWords` | `z` and `zzzz` of java.text against java.time's for the 632 ids, five locales, four instants: the same but the three-letter ids' root `zzzz` (100 of 25,280); the fixed ids' names; a `SimpleTimeZone`'s name is its id's, its offset the zone's (`ZoneNamed` below asks more instants: a region's daylight name is not always its rules', `America/Vancouver` from 2026) |
 
 ### Week dates (`setWeekDate`, `getWeeksInWeekYear`, `Y` read)
 
@@ -54,6 +54,7 @@ found): `getWeekYear` of such a date is refused.
 Programs with a generator of their own print a line a case, the same under a JDK and under
 the library (2027-01-02: `FormatFuzz` on the four backends, the others as a JVM class; no
 line differing but those the library refuses by name, a week year before the year 1).
+(`ZoneNamed`: as a JVM class, 54 of its 758 lines differ, which `.kb/java-frontend.md` explains.)
 Their outputs are not kept; the digests are of the JDK's (`java -Duser.language=en
 -Duser.country=US X.java | sha256sum`, `WeekFuzz` with the argument 200000).
 
@@ -61,6 +62,7 @@ Their outputs are not kept; the digests are of the JDK's (`java -Duser.language=
 |---|---|---|
 | `StrictFuzz` | 6,000 calendars that are not lenient, one to five fields set in three zones and two week pairs, after `clear` or an instant: the instant, or the refusal's words (2,538 refused) | `79b209b02b4ad9b932cd7f377336881b196274bf076d0a68161020b3c0a29fe9` |
 | `FormatFuzz` | 8,000 patterns of one to six letters' parts, a week year's among them, in five locales and five fixed zones: an instant written, the text read back leniently and not, then cut, changed or lower-cased and read again (74 refused) | `151925654b83d2a92d544dcccf2f6ee596b0e8164a6b35161c7d7bc78a1020fc` |
+| `ZoneNamed` | `z` and `zzzz` of the 632 ids of `ZoneIds.txt` (read where it runs) in five locales at 120 instants from 1850 to 2100, each name as it changes by the calendar's `DST_OFFSET`; the names of a `SimpleTimeZone` by its id, its offset and its schedule | `6a55edc32fd2ef9bb31bbaa3ccad45e75b2ebb162d793f3fa69a60aeb66ef793` |
 | `WeekFuzz` | 200,000 week dates: named with other fields pending, asked for their weeks, read, leniently and not (52,143 refused) | `904f90e0f2e4e9b99d3bfd6d5e7e87e1831dad1bef14d158636e8022badbae83` |
 
 ## Spring's and Jackson's dates over the library
