@@ -669,6 +669,14 @@ class WasmTreeShakerTest {
 		int withNames = compile(written + "(print (funcall (car " + datum + ") 1))", false,
 				OptimizeLevel.DEFAULT).length;
 		assertThat(withoutNames).isLessThan(withNames / 2);
+		// So does a readtable keep a macro function for the reader, and a name the
+		// program quotes brings that function alone.
+		String macroCharacter = "(defun bang (s c) (declare (ignore s c)) 1) (set-macro-character #\\! FN) "
+				+ "(print (read-from-string \"!\"))";
+		int function = compile(macroCharacter.replace("FN", "#'bang"), false, OptimizeLevel.DEFAULT).length;
+		int name = compile(macroCharacter.replace("FN", "'bang"), false, OptimizeLevel.DEFAULT).length;
+		int anyName = compile(macroCharacter.replace("FN", "(car " + datum + ")"), false, OptimizeLevel.DEFAULT).length;
+		assertThat(name).isLessThan(function * 11 / 10).isLessThan(anyName / 2);
 	}
 
 	@Test

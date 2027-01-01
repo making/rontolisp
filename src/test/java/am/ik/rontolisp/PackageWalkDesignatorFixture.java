@@ -145,6 +145,24 @@ public final class PackageWalkDesignatorFixture {
 					(defun show (k v) (print (list k v)))
 					(defun each (f) (let ((h (make-hash-table))) (setf (gethash :a h) 1) (maphash f h)))
 					(each 'show)
-					""", "(:A 1)"));
+					""", "(:A 1)"),
+			// what a readtable keeps: a name the program quotes; one it reads, by way of
+			// another readtable
+			Map.entry("""
+					(defun bang (s c) (declare (ignore c)) (list :bang (read s t nil t)))
+					(let ((*readtable* (copy-readtable nil)))
+					  (set-macro-character #\\! 'bang)
+					  (print (read-from-string "!x")))
+					""", "(:BANG X)"), Map.entry("""
+					(defun bang (s c) (declare (ignore c)) (list :bang (read s t nil t)))
+					(defun mark (s c n) (declare (ignore c)) (list n (read s t nil t)))
+					(defvar *names* (read-from-string "(bang mark)"))
+					(let ((*readtable* (copy-readtable nil)) (other (copy-readtable nil)))
+					  (set-macro-character #\\! (first *names*) nil other)
+					  (set-dispatch-macro-character #\\# #\\? (second *names*) other)
+					  (set-macro-character #\\$ (get-macro-character #\\! other))
+					  (set-dispatch-macro-character #\\# #\\_ (get-dispatch-macro-character #\\# #\\? other))
+					  (print (read-from-string "($x #3_y)")))
+					""", "((:BANG X) (3 Y))"));
 
 }

@@ -6010,7 +6010,7 @@ public final class LispPreludeLibrary {
 				                  (setq sub (read-char stream t nil t)))
 				                (let ((fn (get-dispatch-macro-character char sub)))
 				                  (if fn
-				                      (funcall fn stream sub arg)
+				                      (funcall (the rontolisp::%function fn) stream sub arg)
 				                      (error 'reader-error
 				                             :format-control (%text-control
 				                                              (concatenate 'string "no dispatch function defined for "
@@ -6050,7 +6050,8 @@ public final class LispPreludeLibrary {
 		SOURCES.put(LispNames.SET_MACRO_CHARACTER, """
 				(defun set-macro-character (char new-function &optional non-terminating-p (readtable *readtable*))
 				  (setf (gethash char (%obj-ref readtable 1))
-				        (list :macro new-function (if non-terminating-p t nil) nil (%rt-std-of new-function)))
+				        (list :macro (the rontolisp::%function-designator new-function) (if non-terminating-p t nil)
+				              nil (%rt-std-of new-function)))
 				  t)
 				""");
 		SOURCES.put(LispNames.MAKE_DISPATCH_MACRO_CHARACTER, """
@@ -6073,7 +6074,8 @@ public final class LispPreludeLibrary {
 				    (error "the sub-character ~S is a decimal digit" sub-char))
 				  (let ((subs (fourth (%rt-own-entry readtable disp-char))))
 				    (if new-function
-				        (setf (gethash (char-upcase sub-char) subs) (cons new-function (%rt-std-sub-of new-function)))
+				        (setf (gethash (char-upcase sub-char) subs)
+				              (cons (the rontolisp::%function-designator new-function) (%rt-std-sub-of new-function)))
 				        (remhash (char-upcase sub-char) subs))
 				    t))
 				""");
@@ -6742,7 +6744,8 @@ public final class LispPreludeLibrary {
 						         (%rtr-dispatch %rr-s %rr-c (if %rr-e (fourth %rr-e) (%rt-std-subs))))
 						        ((if %rr-e (fifth %rr-e) t)
 						         (%rtr-standard %rr-s %rr-c (if %rr-e (fifth %rr-e) %rr-c)))
-						        (t (let ((%rr-v (multiple-value-list (funcall (second %rr-e) %rr-s %rr-c))))
+						        (t (let ((%rr-v (multiple-value-list
+						                         (funcall (the rontolisp::%function (second %rr-e)) %rr-s %rr-c))))
 						             (if %rr-v (list (car %rr-v)) nil)))))
 						(defun %rtr-dispatch (%rr-s %rr-c %rr-subs)
 						  (let ((%rr-arg nil) (%rr-back 2) (%rr-d (read-char %rr-s nil nil)))
@@ -6759,7 +6762,8 @@ public final class LispPreludeLibrary {
 						                                                                    (%string %rr-c) (%string %rr-d)))
 						                        :stream %rr-s))
 						                ((cdr %rr-f) (%rtr-sharp %rr-s (cdr %rr-f) %rr-arg %rr-back))
-						                (t (let ((%rr-v (multiple-value-list (funcall (car %rr-f) %rr-s %rr-d %rr-arg))))
+						                (t (let ((%rr-v (multiple-value-list
+						                                 (funcall (the rontolisp::%function (car %rr-f)) %rr-s %rr-d %rr-arg))))
 						                     (if %rr-v (list (car %rr-v)) nil))))))))
 						""");
 		// What the standard macro function of STD does for the character C that holds it,
