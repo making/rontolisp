@@ -30,7 +30,7 @@
   どちらでも `simple-error`
   `TCP-LOCAL-PORT expects a socket or listener handle` を通知します。
 - **WASM**: コンポーネント専用で、`wasi:sockets` の `get-local-address` を
-  使用します。ソケットでもリスナーでもないハンドルには `nil` を返します。
+  使用します。種類の合わないハンドルには同じ `simple-error` を通知します。
   Preview 1(コアモジュール)モードでは他の tcp 組み込みと同様、呼び出し時エラーです。
 - **ネイティブ実行ファイル**(`--native`): 種類の合わないハンドルに対する
   `simple-error` も含めて、インタープリタ/JVM と同じです

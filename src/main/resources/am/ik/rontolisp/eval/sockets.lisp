@@ -58,7 +58,7 @@
                       :package %sock-dns)
 
 ;;; --- the socket table: fd -> (socket kind recv tx buf cursor eof mid-line
-;;; deadline out out-fill flushing paced) ---
+;;; deadline out out-fill [pace]) ---
 ;;; kind 1 = connected, 2 = listener, 3 = not connected yet (%tcp-socket's, which
 ;;; %tcp-connect-socket connects in place); recv = the recv byte stream (or, for a
 ;;; listener, the accept stream; for a socket whose connect is under way, the
@@ -66,8 +66,9 @@
 ;;; whose connect is under way, the connect's future); mid-line = whether the
 ;;; characters written so far left the line open; deadline = the read deadline in
 ;;; milliseconds, or nil; out = the output buffer of a connected socket (nil for a
-;;; listener), out-fill = its byte count, flushing = whether a flush has a piece in
-;;; flight, paced = whether each piece waits first (a TLS entry).
+;;; listener), out-fill = its byte count, pace (#+rontolisp-tls, "the output buffer"
+;;; below) = nil, or for a TLS entry :idle and, while a piece of its output waits to
+;;; go out, :sending. A closed entry's socket is nil.
 
 (defvar rontolisp::*sock-table* (make-hash-table :test 'equal))
 (defvar rontolisp::*sock-next-fd* 200)
@@ -118,6 +119,11 @@
 
 (defun rontolisp::%sock-handle-p (fd) (if (rontolisp::%sock-entry fd) t nil))
 
+(defun rontolisp::%sock-of-kind (fd kind)
+  ;; FD's entry where it is open and of KIND, else nil.
+  (let ((e (rontolisp::%sock-entry fd)))
+    (if (and e (= (rontolisp::%sock-e-kind e) kind)) e nil)))
+
 (defun rontolisp::%sock-e-sock (e) (car e))
 (defun rontolisp::%sock-e-kind (e) (car (cdr e)))
 (defun rontolisp::%sock-e-recv (e) (car (cdr (cdr e))))
@@ -148,10 +154,10 @@
 
 (defun rontolisp::%sock-e-out (e) (car (nthcdr 9 e)))
 (defun rontolisp::%sock-e-out-fill (e) (car (nthcdr 10 e)))
-(defun rontolisp::%sock-e-flushing (e) (car (nthcdr 11 e)))
 (defun rontolisp::%sock-set-out-fill (e n) (rplaca (nthcdr 10 e) n))
-(defun rontolisp::%sock-set-flushing (e flag) (rplaca (nthcdr 11 e) flag))
-(defun rontolisp::%sock-e-paced (e) (car (nthcdr 12 e)))
+#+rontolisp-tls (defun rontolisp::%sock-e-pace (e) (car (nthcdr 11 e)))
+#+rontolisp-tls
+(defun rontolisp::%sock-set-pace (e pace) (rplaca (nthcdr 11 e) pace))
 
 (defun rontolisp::%sock-set-streams (e recv tx)
   ;; tls.lisp's tls-upgrade swaps the entry onto the cleartext stream ends IN
@@ -172,7 +178,7 @@
           (list sock kind recv tx nil 0 nil nil nil
                 (if (= kind 1)
                     (make-array 8192 :element-type '(unsigned-byte 8))
-                    nil) 0 nil nil))
+                    nil) 0 #+rontolisp-tls nil))
     (%obj-new '%STREAM fd (if (= kind 2) :socket-server :socket))))
 
 ;;; --- addresses: IPv4 literals parsed here, every other name looked up ---
@@ -383,7 +389,8 @@
   ;; resolve) yields nil, the WASM error convention -- matching fetch. The nil
   ;; convention lives HERE so the sync surface (a %future-force of this) and an
   ;; async body's promoted (await (%tcp-connect-f ...)) behave identically.
-  (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #-rontolisp-tls (rontolisp::%sock-flush-all)
   (handler-case (let* ((addr
                         (rontolisp:await (rontolisp::%sock-addr-f host port)))
                        (sock (%sock:tcp-socket-create (car addr))))
@@ -407,30 +414,31 @@
     (rontolisp:wit-error (c) (rontolisp::%sock-failed c))))
 
 (rontolisp:async-defun rontolisp::%tcp-accept-f (listener)
-  ;; A non-listener handle (or a host error) yields nil, like the old adapter's
-  ;; errno convention. Under the listener's accept deadline (tcp-set-timeout) an
-  ;; accept the host could not answer at once races a timer, as a read does
-  ;; (%sock-fill): the loser withdrawn, a connection that came meanwhile still
-  ;; taken, and an empty withdrawal signals `tcp-accept: Accept timed out`.
-  (rontolisp:await (rontolisp::%sock-flush-all-f))
-  (handler-case (let ((e (rontolisp::%sock-entry listener)))
-                  (if (and e (= (rontolisp::%sock-e-kind e) 2))
-                      (let* ((stream (rontolisp::%sock-e-recv e))
-                             (rd (%sock:accept-stream-read stream))
-                             (ms (rontolisp::%sock-e-deadline e))
-                             (status nil))
-                        (when (and ms (not (rontolisp::%future-settled-p rd)))
-                          (when (eql (rontolisp:await
-                                      (rontolisp::%future-race
-                                       (list rd (rontolisp:wait-for ms)))) 1)
-                            (setq status
-                                  (%sock:accept-stream-cancel-read stream))))
-                        (let ((sock (rontolisp:await rd)))
-                          (cond (sock (rontolisp::%sock-plumb sock 1))
-                                ((eql status 2)
-                                 (error "tcp-accept: Accept timed out"))
-                                (t nil))))
-                      nil))
+  ;; A host error yields nil, like the old adapter's errno convention. Under the
+  ;; listener's accept deadline (tcp-set-timeout) an accept the host could not
+  ;; answer at once races a timer, as a read does (%sock-fill): the loser
+  ;; withdrawn, a connection that came meanwhile still taken, and an empty
+  ;; withdrawal signals `tcp-accept: Accept timed out` -- as a close of the listener
+  ;; meanwhile, which withdraws the accept too, signals its own text.
+  #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #-rontolisp-tls (rontolisp::%sock-flush-all)
+  (handler-case (let* ((e
+                        (or (rontolisp::%sock-of-kind listener 2)
+                            (error "TCP-ACCEPT expects a listener handle")))
+                       (stream (rontolisp::%sock-e-recv e))
+                       (rd (%sock:accept-stream-read stream))
+                       (ms (rontolisp::%sock-e-deadline e))
+                       (status nil))
+                  (when (and ms (not (rontolisp::%future-settled-p rd)))
+                    (when (eql (rontolisp:await
+                                (rontolisp::%future-race
+                                 (list rd (rontolisp:wait-for ms)))) 1)
+                      (setq status (%sock:accept-stream-cancel-read stream))))
+                  (let ((sock (rontolisp:await rd)))
+                    (cond (sock (rontolisp::%sock-plumb sock 1))
+                     ((eql status 2) (error "tcp-accept: Accept timed out"))
+                     ((rontolisp::%sock-e-sock e) nil)
+                     (t (error "tcp-accept: Socket closed")))))
     (rontolisp:wit-error (c) (rontolisp::%sock-failed c))))
 
 (defun rontolisp:tcp-accept (listener)
@@ -486,7 +494,8 @@
   ;; long as the host's connect waits); nil for a failure, its reason kept --
   ;; :connect-timed-out for the limit, :closed for a close meanwhile. The connect
   ;; races the limit's timer and the future a close settles.
-  (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #-rontolisp-tls (rontolisp::%sock-flush-all)
   (handler-case (let ((addr
                        (rontolisp:await (rontolisp::%sock-addr-f host port)))
                       (e (rontolisp::%sock-entry fd)))
@@ -548,9 +557,9 @@
 ;; else its input: a read under way withdrawn, which answers the end, the receive
 ;; stream dropped (its shutdown(SHUT_RD)) and the end marked. Answers nil.
 (defun rontolisp::%tcp-shutdown (fd output)
-  (let ((e (rontolisp::%sock-entry fd)))
-    (unless (and e (= (rontolisp::%sock-e-kind e) 1))
-      (error "%TCP-SHUTDOWN expects a connected socket handle"))
+  (let ((e
+         (or (rontolisp::%sock-of-kind fd 1)
+             (error "%TCP-SHUTDOWN expects a connected socket handle"))))
     (if output
         (progn
           (rontolisp::%sock-flush e)
@@ -568,9 +577,9 @@
 ;; wasi:sockets has keep-alive (1) and no knob for TCP_NODELAY, SO_LINGER, SO_OOBINLINE
 ;; or IP_TOS, which answer nil and change nothing; urgent data (5) it cannot send.
 (defun rontolisp::%tcp-option (fd option value)
-  (let ((e (rontolisp::%sock-entry fd)))
-    (unless (and e (= (rontolisp::%sock-e-kind e) 1))
-      (error "%TCP-OPTION expects a connected socket handle"))
+  (let ((e
+         (or (rontolisp::%sock-of-kind fd 1)
+             (error "%TCP-OPTION expects a connected socket handle"))))
     (cond ((eql option 1)
            (handler-case (%sock:tcp-socket-set-keep-alive-enabled
                           (rontolisp::%sock-e-sock e) (/= value 0))
@@ -580,21 +589,17 @@
            (error "%tcp-option: a component's socket sends no urgent data")))
     nil))
 
-(defun rontolisp::%sock-local-address (fd)
-  (let ((e (rontolisp::%sock-entry fd)))
-    (if (and e (not (eq (rontolisp::%sock-e-sock e) :unmade)))
-        (handler-case (%sock:tcp-socket-get-local-address
-                       (rontolisp::%sock-e-sock e))
-          (rontolisp:wit-error () nil))
-        nil)))
+(defun rontolisp::%sock-local-address (e)
+  (if (eq (rontolisp::%sock-e-sock e) :unmade)
+      nil
+      (handler-case (%sock:tcp-socket-get-local-address
+                     (rontolisp::%sock-e-sock e))
+        (rontolisp:wit-error () nil))))
 
-(defun rontolisp::%sock-remote-address (fd)
-  (let ((e (rontolisp::%sock-entry fd)))
-    (if (and e (not (eq (rontolisp::%sock-e-sock e) :unmade)))
-        (handler-case (%sock:tcp-socket-get-remote-address
-                       (rontolisp::%sock-e-sock e))
-          (rontolisp:wit-error () nil))
-        nil)))
+(defun rontolisp::%sock-remote-address (e)
+  (handler-case (%sock:tcp-socket-get-remote-address
+                 (rontolisp::%sock-e-sock e))
+    (rontolisp:wit-error () nil)))
 
 (defun rontolisp::%sock-format-quad (quad)
   (concatenate 'string (rontolisp::%sock-octet-string (car quad)) "."
@@ -644,19 +649,32 @@
            text))
         (t nil)))
 
+(defun rontolisp::%sock-addr-port (addr)
+  (if (consp addr) (getf (cdr addr) :PORT) nil))
+
 (defun rontolisp:tcp-local-port (fd)
-  (let ((addr (rontolisp::%sock-local-address fd)))
-    (if (consp addr) (getf (cdr addr) :PORT) nil)))
+  (rontolisp::%sock-addr-port
+   (rontolisp::%sock-local-address
+    (or (rontolisp::%sock-entry fd)
+        (error "TCP-LOCAL-PORT expects a socket or listener handle")))))
 
 (defun rontolisp:tcp-local-address (fd)
-  (rontolisp::%sock-addr-string (rontolisp::%sock-local-address fd)))
+  (rontolisp::%sock-addr-string
+   (rontolisp::%sock-local-address
+    (or (rontolisp::%sock-entry fd)
+        (error "TCP-LOCAL-ADDRESS expects a socket or listener handle")))))
 
 (defun rontolisp:tcp-peer-address (fd)
-  (rontolisp::%sock-addr-string (rontolisp::%sock-remote-address fd)))
+  (rontolisp::%sock-addr-string
+   (rontolisp::%sock-remote-address
+    (or (rontolisp::%sock-of-kind fd 1)
+        (error "TCP-PEER-ADDRESS expects a connected socket handle")))))
 
 (defun rontolisp:tcp-peer-port (fd)
-  (let ((addr (rontolisp::%sock-remote-address fd)))
-    (if (consp addr) (getf (cdr addr) :PORT) nil)))
+  (rontolisp::%sock-addr-port
+   (rontolisp::%sock-remote-address
+    (or (rontolisp::%sock-of-kind fd 1)
+        (error "TCP-PEER-PORT expects a connected socket handle")))))
 
 (defun rontolisp:tcp-set-timeout (fd ms)
   ;; The socket's READ deadline: a read waiting longer than MS milliseconds for
@@ -666,20 +684,16 @@
   ;; does 0 (SO_TIMEOUT's "none"). It lives in the entry -- wasi:sockets@0.3.0 has
   ;; no receive timeout -- and %sock-fill and %tcp-accept-f enforce it by racing
   ;; the read against a wait-for timer; tls.lisp's handshake honours it the same
-  ;; way. A handle that is no connected socket or listener answers nil (the WASM
-  ;; error convention).
-  (unless (or (null ms) (and (integerp ms) (>= ms 0)))
-    (error
-     "tcp-set-timeout: the deadline must be nil or a non-negative integer"))
-  (let ((e (rontolisp::%sock-entry fd)))
-    (if (and e
-             (or (= (rontolisp::%sock-e-kind e) 1)
-                 (= (rontolisp::%sock-e-kind e) 2)))
-        (progn
-          (rontolisp::%sock-set-deadline e
-           (if (and ms (> ms 0)) (min ms 2147483647) nil))
-          ms)
-        nil)))
+  ;; way. A socket not connected yet keeps it for its connection.
+  (let ((e
+         (or (rontolisp::%sock-entry fd)
+             (error "TCP-SET-TIMEOUT expects a socket or listener handle"))))
+    (unless (or (null ms) (and (integerp ms) (>= ms 0)))
+      (error
+       "tcp-set-timeout: the deadline must be nil or a non-negative integer"))
+    (rontolisp::%sock-set-deadline e
+     (if (and ms (> ms 0)) (min ms 2147483647) nil))
+    ms))
 
 ;;; --- the future race: the deadline substrate. A read and a TLS handshake are
 ;;; futures, and so is a wait-for timer; a deadline is the race of the two. ---
@@ -724,11 +738,16 @@
   ;; timer. When the timer wins the read is withdrawn; a chunk that landed
   ;; meanwhile is still taken, and an empty withdrawal (status 2, cancelled) is
   ;; the timeout. Nothing stays in flight, so the next read starts afresh, as
-  ;; after SO_TIMEOUT. Every socket's buffered output goes first: this peer, or
-  ;; one this program also talks to, may be waiting for it.
-  (rontolisp:await (rontolisp::%sock-flush-all-f))
+  ;; after SO_TIMEOUT. A close by another task withdraws the read too, and is no end
+  ;; of the input: it signals, as on every other backend. Every socket's buffered
+  ;; output goes first: this peer, or one this program also talks to, may be waiting
+  ;; for it -- and the wait of a TLS entry's lets such a close in before the read.
+  #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
+  #-rontolisp-tls (rontolisp::%sock-flush-all)
   (let* ((recv (rontolisp::%sock-e-recv e))
-         (rd (%sock:sock-stream-read recv))
+         (rd
+          (and #+rontolisp-tls (rontolisp::%sock-e-sock e)
+               (%sock:sock-stream-read recv)))
          (ms (rontolisp::%sock-e-deadline e))
          (status nil))
     (when (and ms (not (rontolisp::%future-settled-p rd)))
@@ -742,11 +761,13 @@
           (progn
             (rontolisp::%sock-set-buf e chunk 0)
             t)
-          (if (eql status 2)
-              (error (concatenate 'string op ": Read timed out"))
+          (if (and (rontolisp::%sock-e-sock e) (not (eql status 2)))
               (progn
                 (rontolisp::%sock-set-eof e)
-                nil))))))
+                nil)
+              (error
+               (concatenate 'string op
+                (if (eql status 2) ": Read timed out" ": Socket closed"))))))))
 
 (defun rontolisp::%sock-buf-ready (e)
   (let ((buf (rontolisp::%sock-e-buf e)))
@@ -1011,9 +1032,11 @@
 ;; listen's probe asks for them. The index past the last octet stored; START at
 ;; the end, or with no WAIT when nothing has come.
 (defun rontolisp::%tcp-read-some (fd octets start end wait)
-  (let ((e (rontolisp::%sock-entry fd)) (at start) (going t))
-    (unless (and e (= (rontolisp::%sock-e-kind e) 1))
-      (error "%TCP-READ-SOME expects a connected socket handle"))
+  (let ((e
+         (or (rontolisp::%sock-of-kind fd 1)
+             (error "%TCP-READ-SOME expects a connected socket handle")))
+        (at start)
+        (going t))
     (if (and wait (< at end) (not (rontolisp::%sock-buf-ready e))
              (not (rontolisp::%sock-e-eof e)))
         (rontolisp::%future-force (rontolisp::%sock-fill e "read-sequence")))
@@ -1267,15 +1290,21 @@
 ;;; in a row, or one write past the pipe's 16 KiB. A piece of at most one buffer
 ;;; makes a record that fits the pipe, and the wait lets the host drain the pipe
 ;;; and starts a fresh budget, so rustls can pass the whole record on.
-;;; (.kb/tcp-sockets.md, "WASM TLS".) ---
+;;; (.kb/tcp-sockets.md, "WASM TLS".)
+;;;
+;;; That wait is the one point of a flush that lets another task in -- a write holds
+;;; the instance until the host has taken it -- so only a program that speaks TLS is
+;;; read with #+rontolisp-tls (eval/SocketsLibrary), and in any other a flush is a
+;;; plain call. ---
 
 (defun rontolisp::%sock-send (e payload n)
   ;; PAYLOAD's N bytes to the host; whether the peer had gone instead, which is the
-  ;; one time a stream write takes fewer (a later one of the stream takes none).
-  ;; %sock-ensure-tx makes the write pair (and calls the at-most-once
-  ;; tcp-socket.send) on the first write that goes out -- the deferral tls-upgrade
-  ;; rests on.
-  (< (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) payload) n))
+  ;; one time a stream write takes fewer (a later one of the stream takes none) --
+  ;; or the socket, closed by another task while a piece waited. %sock-ensure-tx
+  ;; makes the write pair (and calls the at-most-once tcp-socket.send) on the first
+  ;; write that goes out -- the deferral tls-upgrade rests on.
+  (or #+rontolisp-tls (null (rontolisp::%sock-e-sock e))
+      (< (%sock:sock-stream-write (rontolisp::%sock-ensure-tx e) payload) n)))
 
 (defun rontolisp::%sock-gone ()
   ;; What a write or a flush of a socket whose peer has gone signals, as on every
@@ -1291,23 +1320,13 @@
     (when (> n 0)
       (if (null out)
           (rontolisp::%sock-send e s n)
-          (if (or (rontolisp::%sock-e-paced e) (< n (length out)))
+          (if (or #+rontolisp-tls (rontolisp::%sock-e-pace e)
+                  (< n (length out)))
               (rontolisp::%sock-buffer-bytes e s)
               (progn
                 (rontolisp::%sock-flush e)
-                ;; another task's piece still in flight: queue behind it
-                (if (rontolisp::%sock-e-flushing e)
-                    (rontolisp::%sock-buffer-bytes e s)
-                    (progn
-                      (rontolisp::%sock-set-flushing e t)
-                      (let ((gone (rontolisp::%sock-send e s n)))
-                        (rontolisp::%sock-set-flushing e nil)
-                        (if gone (rontolisp::%sock-gone))))))))))
+                (if (rontolisp::%sock-send e s n) (rontolisp::%sock-gone)))))))
   s)
-
-(defun rontolisp::%sock-pace-output (e)
-  ;; tls.lisp's tls-upgrade paces the entry's flushes once the handshake is done.
-  (rplaca (nthcdr 12 e) t))
 
 (defun rontolisp::%sock-buffer-bytes (e payload)
   ;; The payload's bytes onto the buffer, flushing whenever it is full. A string
@@ -1335,45 +1354,53 @@
                 (setq i (+ i 1)))
               (rontolisp::%sock-set-out-fill e fill)))))))
 
+(defun rontolisp::%sock-send-buffered (e)
+  ;; The buffered bytes to the host in one piece; whether the peer has gone: the
+  ;; buffer then stays filled, so the socket's own next flush says so again, whoever's
+  ;; flush this was.
+  (let ((out (rontolisp::%sock-e-out e)) (fill (rontolisp::%sock-e-out-fill e)))
+    (when (> fill 0)
+      (let ((piece (make-array fill :element-type '(unsigned-byte 8))) (i 0))
+        (while (< i fill)
+          (setf (aref piece i) (aref out i))
+          (setq i (+ i 1)))
+        (or (rontolisp::%sock-send e piece fill)
+            (progn
+              (rontolisp::%sock-set-out-fill e 0)
+              nil))))))
+
+#+rontolisp-tls
 (rontolisp:async-defun rontolisp::%sock-flush-f (e)
-  ;; Sends the buffered bytes, one piece at a time. A piece is copied out and the
-  ;; buffer emptied BEFORE it goes, so writes made meanwhile by another task land
-  ;; behind it; while one task has a piece in flight, any other flusher waits its
-  ;; turn, which keeps the pieces in buffer order. Answers whether the peer has
-  ;; gone: the buffer then stays filled, so the socket's own next flush says so
-  ;; again, whoever's flush this was.
+  ;; %sock-send-buffered, a TLS entry's piece after its wait: what another task
+  ;; writes meanwhile goes with it or behind it. While one task waits to send, any
+  ;; other flusher waits its turn, which keeps the pieces apart and a close behind
+  ;; what was written before it.
   (let ((gone nil))
-    (while (and (not gone) (> (rontolisp::%sock-e-out-fill e) 0))
-      (if (rontolisp::%sock-e-flushing e)
+    (while (and (not gone)
+                (or (eq (rontolisp::%sock-e-pace e) :sending)
+                    (> (rontolisp::%sock-e-out-fill e) 0)))
+      (if (eq (rontolisp::%sock-e-pace e) :sending)
           (rontolisp:await (rontolisp:wait-for 1))
-          (let* ((out (rontolisp::%sock-e-out e))
-                 (fill (rontolisp::%sock-e-out-fill e))
-                 (piece (make-array fill :element-type '(unsigned-byte 8)))
-                 (i 0))
-            (while (< i fill)
-              (setf (aref piece i) (aref out i))
-              (setq i (+ i 1)))
-            (rontolisp::%sock-set-out-fill e 0)
-            (rontolisp::%sock-set-flushing e t)
-            (when (rontolisp::%sock-e-paced e)
-              (rontolisp:await (rontolisp:wait-for 1)))
-            (setq gone (rontolisp::%sock-send e piece fill))
-            (when gone (rontolisp::%sock-set-out-fill e fill))
-            (rontolisp::%sock-set-flushing e nil))))
+          (progn
+            (when (rontolisp::%sock-e-pace e)
+              (rontolisp::%sock-set-pace e :sending)
+              (rontolisp:await (rontolisp:wait-for 1))
+              (rontolisp::%sock-set-pace e :idle))
+            (setq gone (rontolisp::%sock-send-buffered e)))))
     gone))
 
 (defun rontolisp::%sock-flush-quietly (e)
   ;; Whether the peer has gone, without a signal: a close goes on, and the program's
   ;; wait on another socket is not this one's to end.
-  (if (rontolisp::%sock-e-out e)
-      (rontolisp::%future-force (rontolisp::%sock-flush-f e))
-      nil))
+  #+rontolisp-tls (rontolisp::%future-force (rontolisp::%sock-flush-f e))
+  #-rontolisp-tls (rontolisp::%sock-send-buffered e))
 
 (defun rontolisp::%sock-flush (e)
   (if (rontolisp::%sock-flush-quietly e) (rontolisp::%sock-gone)))
 
+#+rontolisp-tls
 (rontolisp:async-defun rontolisp::%sock-flush-all-f ()
-  ;; Every socket's buffered output, before the program waits on a socket.
+  ;; %sock-flush-all in an async body.
   (while rontolisp::*sock-dirty*
     (let ((e (car rontolisp::*sock-dirty*)))
       (setq rontolisp::*sock-dirty* (cdr rontolisp::*sock-dirty*))
@@ -1381,9 +1408,16 @@
   nil)
 
 (defun rontolisp::%sock-flush-all ()
+  ;; Every socket's buffered output, before the program waits on a socket.
+  #+rontolisp-tls
   (if rontolisp::*sock-dirty*
       (rontolisp::%future-force (rontolisp::%sock-flush-all-f))
-      nil))
+      nil)
+  #-rontolisp-tls
+  (while rontolisp::*sock-dirty*
+    (let ((e (car rontolisp::*sock-dirty*)))
+      (setq rontolisp::*sock-dirty* (cdr rontolisp::*sock-dirty*))
+      (rontolisp::%sock-send-buffered e))))
 
 ;; What characters leave of the line (.kb/standard-output-redirect.md, "A stream's
 ;; line start"). An octet moves nothing, so %io-write-byte has no call of it.
@@ -1490,66 +1524,58 @@
   (let ((e (rontolisp::%sock-entry stream)))
     (if e (rontolisp::%sock-flush e) (rontolisp::%force-output-raw stream))))
 
-(defun rontolisp::%io-open-stream-p (s)
-  ;; A socket entry lives in *sock-table* until %io-close drops it, so table
-  ;; membership answers "open" for a live socket. A handle in the socket fd
-  ;; range with no entry is a socket that has BEEN CLOSED -- the fds are handed
-  ;; out sequentially from 200 up to *sock-next-fd*, so the range test
-  ;; distinguishes it from a file/stdin handle, which falls through to the
-  ;; native built-in under its %open-stream-p-raw alias (the stream value's
-  ;; closed mark).
-  (if (rontolisp::%sock-entry s)
-      t
-      (let ((h (rontolisp::%sock-handle s)))
-        (if (and (integerp h) (>= h 200) (< h rontolisp::*sock-next-fd*))
-            nil
-            (rontolisp::%open-stream-p-raw s)))))
+;; %io-close marks the stream value of a socket it closes, as the native close marks
+;; every other stream's.
+(defun rontolisp::%io-open-stream-p (s) (rontolisp::%open-stream-p-raw s))
 
 (defun rontolisp::%io-close (stream)
-  ;; Out of the table and at its end BEFORE anything is released: a read or an
-  ;; accept another task still has in flight is withdrawn below (a drop of a busy
-  ;; stream traps), which wakes that task at once with nothing -- and a reader that
-  ;; found the socket still open would start another read on the stream being
-  ;; dropped. The withdrawal answers nil, touching nothing, when none is in flight.
-  ;; The buffered output goes out first; the flush may wait, so the entry is
-  ;; looked up again after it (another task may have closed it).
-  (let ((e (rontolisp::%sock-entry stream)))
-    (if e (rontolisp::%sock-flush-quietly e)))
-  (let ((e (rontolisp::%sock-entry stream)))
-    (if e
-        (progn
-          (remhash (rontolisp::%sock-handle stream) rontolisp::*sock-table*)
-          (setq rontolisp::*sock-last-stream* nil)
-          (setq rontolisp::*sock-last-entry* nil)
-          (rontolisp::%sock-set-eof e)
-          ;; what a peer that has gone left unsent goes with the socket: the entry may
-          ;; be among *sock-dirty*, whose next flush would write to its dropped stream
-          (rontolisp::%sock-set-out-fill e 0)
-          (cond ((= (rontolisp::%sock-e-kind e) 2)
-                 (%sock:accept-stream-cancel-read (rontolisp::%sock-e-recv e))
-                 (%sock:accept-stream-drop-readable (rontolisp::%sock-e-recv e))
-                 (%sock:tcp-socket-drop (rontolisp::%sock-e-sock e)))
-                ((= (rontolisp::%sock-e-kind e) 3)
-                 ;; not connected: a connect under way is told, and drops the
-                 ;; socket once the host's connect has ended; a socket a connect
-                 ;; left to drop has none here
-                 (cond ((rontolisp::%sock-e-recv e)
-                        (rontolisp::%future-settle (rontolisp::%sock-e-recv e)
-                                                   nil))
-                       ((and (rontolisp::%sock-e-sock e)
-                             (not (eq (rontolisp::%sock-e-sock e) :unmade)))
-                        (%sock:tcp-socket-drop (rontolisp::%sock-e-sock e)))))
-                (t
-                 ;; A never-written socket has no tx (the send half is deferred
-                 ;; to the first write); the socket drop below closes it and
-                 ;; sends the FIN.
-                 (let ((tx (rontolisp::%sock-e-tx e)))
-                   (when tx (%sock:sock-stream-drop-writable tx)))
-                 ;; an input %tcp-shutdown ended has no receive stream left
-                 (let ((recv (rontolisp::%sock-e-recv e)))
-                   (when recv
-                     (%sock:sock-stream-cancel-read recv)
-                     (%sock:sock-stream-drop-readable recv)))
-                 (%sock:tcp-socket-drop (rontolisp::%sock-e-sock e))))
-          t)
-        (rontolisp::%close-raw stream))))
+  ;; The stream value is marked closed (LispLayout.STREAM_CLOSED_CELL), which is what
+  ;; every stream operator's check refuses, and the entry taken out of the table, at its
+  ;; end and without its socket, BEFORE anything is released: a read or an accept
+  ;; another task still has in flight is withdrawn below (a drop of a busy stream
+  ;; traps), which wakes that task at once with nothing, and it signals the close
+  ;; where its entry has no socket. The withdrawal answers nil, touching nothing, when
+  ;; none is in flight. The buffered output goes out first; a TLS entry's waits, and
+  ;; another task may have closed the socket meanwhile. %close-raw leaves a marked
+  ;; value alone, and must: the adapter would look for a socket's handle past the end
+  ;; of its descriptor table. A synonym stream's close closes no socket.
+  (let ((e
+         (if (%obj-is stream '%SYNONYM-STREAM)
+             nil
+             (rontolisp::%sock-entry stream))))
+    (if e (rontolisp::%sock-flush-quietly e))
+    (when (and e
+           (remhash (rontolisp::%sock-handle stream) rontolisp::*sock-table*))
+      (let ((sock (rontolisp::%sock-e-sock e))
+            (kind (rontolisp::%sock-e-kind e))
+            (recv (rontolisp::%sock-e-recv e))
+            (tx (rontolisp::%sock-e-tx e)))
+        (%obj-set stream 2 t)
+        (setq rontolisp::*sock-last-stream* nil)
+        (setq rontolisp::*sock-last-entry* nil)
+        (rplaca e nil)
+        (rontolisp::%sock-set-eof e)
+        ;; what a peer that has gone left unsent goes with the socket: the entry may
+        ;; be among *sock-dirty*, whose next flush would write to its dropped stream
+        (rontolisp::%sock-set-out-fill e 0)
+        (cond ((= kind 2)
+               (%sock:accept-stream-cancel-read recv)
+               (%sock:accept-stream-drop-readable recv)
+               (%sock:tcp-socket-drop sock))
+              ((= kind 3)
+               ;; not connected: a connect under way is told, and drops the socket
+               ;; once the host's connect has ended; a socket a connect left to drop
+               ;; has none here
+               (cond (recv (rontolisp::%future-settle recv nil))
+                     ((and sock (not (eq sock :unmade)))
+                      (%sock:tcp-socket-drop sock))))
+              (t
+               ;; A never-written socket has no tx (the send half is deferred to the
+               ;; first write); the socket drop below closes it and sends the FIN.
+               (when tx (%sock:sock-stream-drop-writable tx))
+               ;; an input %tcp-shutdown ended has no receive stream left
+               (when recv
+                 (%sock:sock-stream-cancel-read recv)
+                 (%sock:sock-stream-drop-readable recv))
+               (%sock:tcp-socket-drop sock)))))
+    (rontolisp::%close-raw stream)))

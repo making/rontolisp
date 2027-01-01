@@ -3,15 +3,15 @@ package am.ik.rontolisp;
 /**
  * What the {@code rontolisp:} thread and socket operators signal over an argument they
  * cannot take, shared by the interpreter's and the JVM backend's suites (no wasm backend
- * holds a thread, and the component's socket layer answers nil): a thread operator over a
- * non-thread is its {@code type-error} expecting {@code (SATISFIES RONTOLISP:THREADP)}; a
- * host, path or password that is no string, a port outside {@code (INTEGER 0 65535)} and
- * a deadline outside {@code (OR NULL (INTEGER 0))} are the operator's {@code type-error};
- * a handle naming no open entry of the operator's kind is its
- * {@code OP expects a ... handle} {@code simple-error}; a bad bindings alist is
- * {@code make-thread}'s, before anything starts. The values are read at run time so no
- * backend can fold them, and the non-handle probes run first, while the program has no
- * stream table at all.
+ * holds a thread; {@link TcpReadSomeFixture} has every backend's refusals of a closed
+ * handle): a thread operator over a non-thread is its {@code type-error} expecting
+ * {@code (SATISFIES RONTOLISP:THREADP)}; a host, path or password that is no string, a
+ * port outside {@code (INTEGER 0 65535)} and a deadline outside
+ * {@code (OR NULL (INTEGER 0))} are the operator's {@code type-error}; a handle naming no
+ * open entry of the operator's kind is its {@code OP expects a ... handle}
+ * {@code simple-error}; a bad bindings alist is {@code make-thread}'s, before anything
+ * starts. The values are read at run time so no backend can fold them, and the non-handle
+ * probes run first, while the program has no stream table at all.
  */
 public final class HandleOperandFixture {
 

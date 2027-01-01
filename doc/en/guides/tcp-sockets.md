@@ -16,7 +16,11 @@ points, so call `force-output` before such a wait. (Written through, each
 piece of a message would wait for the peer's delayed ACK of the one before
 under the kernel's Nagle algorithm.) `read-line`
 returns `nil` once the peer has closed the connection. A write that sends, or a flush,
-signals an error once the peer has gone; `close` does not. A socket carries BYTES:
+signals an error once the peer has gone; `close` does not. On a socket the program
+has closed, all of these but `close` signal the `stream-error` of a closed stream
+(`#<STREAM> is closed`), and the `tcp-*` functions a `simple-error`. A read or an
+accept that another thread or async body is waiting in when the socket is closed
+signals an error too (`read-line: Socket closed`). A socket carries BYTES:
 `write-string` puts the string's UTF-8 bytes on the wire and `read-char` reads
 one character back out of them, so `read-byte` and `read-char` can be mixed on
 the same handle; `peek-char` leaves the character's bytes for the next read,
@@ -795,8 +799,8 @@ Limitations of the shim (deliberate -- rontolisp's socket model is lite):
   wait is real on every backend with sockets: `listen` asks the kernel receive
   buffer on the interpreter, the JVM and in a native executable, and the host
   on the WASM component. A socket at end of file is not reported ready
-  (`listen` answers `nil` there). Stream sockets only (a listener in the list
-  signals), and wait-list objects do not exist.
+  (`listen` answers `nil` there). Open stream sockets only (a listener or a
+  closed socket in the list signals), and wait-list objects do not exist.
 - **`socket-server` serves TCP**
   ([reference](../reference/functions/usocket-socket-server.md)), in threads of its
   own on the interpreter and the JVM. A WASM component and a native executable run one

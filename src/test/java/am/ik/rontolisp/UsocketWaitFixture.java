@@ -11,7 +11,8 @@ package am.ik.rontolisp;
  * every other condition; once the peer writes, {@code wait-for-input} answers the socket
  * with time to spare and {@code listen} t, nil again once the line is read and at the
  * peer's close. A listener's deadline is its accept's: an accept past it signals the
- * interpreter's text too.
+ * interpreter's text too. A closed socket has no input to wait for: a wait with no
+ * timeout signals, as {@code listen} of it does.
  */
 public final class UsocketWaitFixture {
 
@@ -53,12 +54,13 @@ public final class UsocketWaitFixture {
 			  (rontolisp:tcp-set-timeout listener 50)
 			  (print (handler-case (rontolisp:tcp-accept listener) (error (e) (princ-to-string e))))
 			  (usocket:socket-close client)
-			  (usocket:socket-close listener))
+			  (usocket:socket-close listener)
+			  (print (handler-case (usocket:wait-for-input client) (stream-error (e) (princ-to-string e)))))
 			""";
 
 	/** What {@link #PROGRAM} prints. */
 	public static final String EXPECTED = String.join("\n", "0.2", "(NIL NIL NIL T)", "\"read-line: Read timed out\"",
 			"(:TIMEOUT \"read-char: Read timed out\")", "\"other\"", "(NIL :UNSUPPORTED)", "(T T T)", "T",
-			"(\"ping\" NIL)", "(NIL :EOF)", "\"tcp-accept: Accept timed out\"");
+			"(\"ping\" NIL)", "(NIL :EOF)", "\"tcp-accept: Accept timed out\"", "\"#<STREAM> is closed\"");
 
 }

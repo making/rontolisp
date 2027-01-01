@@ -127,6 +127,13 @@ class StdinLibraryTest {
 		assertThat(stdin).containsAllEntriesOf(sockets);
 		assertThat(runner).containsAllEntriesOf(sockets);
 		assertThat(sockets).containsAllEntriesOf(runner);
+		// A program that speaks TLS is given sockets.lisp with the pace of a TLS socket's
+		// output, and the same dispatch; any other is not given the pace.
+		List<LispVal> tlsForms = SocketsLibrary.process(TlsLibrary
+			.process(LispReader.readAllFromString("(rontolisp:tls-connect \"localhost\" 443)"), COMPONENT), COMPONENT);
+		assertThat(dispatchShapes(tlsForms)).isEqualTo(sockets);
+		assertThat(defun(tlsForms, "RONTOLISP::%SOCK-SET-PACE")).isNotNull();
+		assertThat(defun(socketsForms, "RONTOLISP::%SOCK-SET-PACE")).isNull();
 		// The peek decoder is each provider's own copy of one text: stdin.lisp's peek
 		// looks with whichever dispatch file was spliced beside it.
 		String decoder = "RONTOLISP::%SOCK-PEEK-OCTETS";

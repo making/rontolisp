@@ -38,10 +38,10 @@ Error: TCP-PEER-ADDRESS expects a connected socket handle
   that is not an open handle of the right kind (a listener, a closed socket, a
   file stream, `1`, `nil`) signals the `simple-error` above on both.
 - **WASM**: component mode only -- all three return real addresses and ports,
-  exactly like the interpreter/JVM. On failure or a wrong kind of handle they
-  return `nil` instead of signaling (so a spliced usocket program still runs
-  there). Call-time error in Preview 1 (core-module) mode, like every tcp
-  built-in.
+  exactly like the interpreter/JVM, and signal the `simple-error` above for a
+  wrong kind of handle. When the host has no address to give (a peer that is
+  gone) they return `nil` instead of signaling. Call-time error in Preview 1
+  (core-module) mode, like every tcp built-in.
 - **Native executable** (`--native`): as on the interpreter and the JVM --
   real addresses and ports, and the `simple-error` above for a wrong kind of
   handle
