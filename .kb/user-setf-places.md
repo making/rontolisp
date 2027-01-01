@@ -25,10 +25,14 @@ program with no expander never gets there (`definesSetfExpander`).
 - `setq`, `psetq` and `multiple-value-setq` of a symbol macro standing for a user place are a `setf` (CLHS); a
   `with-accessors` variable likewise.
 - **Trap: a multiple-value consumer settles a `setf` as one value** (`settleTail`), so the interpreter walks a
-  consumer that mentions an accessor before the consumer's own expansion (`expandUserStores`). Before,
+  consumer that mentions an accessor before the consumer's own expansion (`expandForConsumer`). Before,
   `(multiple-value-list (setf (two l) (values 7 8)))` was `(7)` there and `(7 8)` compiled.
 - `get-setf-expansion`: an evaluator puts `placeAwareSetfExpansion` over the prelude's function; the walk folds
-  a quoted place, since a compiled program has the prelude's alone.
+  a quoted place, since a compiled program has the prelude's alone, but for one that evaluates forms storing in such
+  places ([eval-runtime.md](eval-runtime.md), "A place of the program").
+- An expander's lambda list is a macro's (2027-01-01): `&whole` is the place, `&environment` the symbol macros in scope at
+  it (nil in the compiled `eval`, whose macros have none either), a pattern parameter a `destructuring-bind`. A name that is
+  a `cl` symbol asks no other package's table: `(setf (cl:car x) v)` took the expander of a package's own `car`.
 - A standard place beside a user's: every subform in a temporary, the variable of a string place through `ownString`
   ([string-write-runtime.md](string-write-runtime.md)).
 - **`uiop:appendf` and `uiop:latest-timestamp-f` are `%modify` calls** (`LispMacroExpander.uiopModification`): a

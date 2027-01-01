@@ -14,7 +14,7 @@
   its name, so a number handed out again is the same symbol again: `(let ((*gensym-counter* 0)) (gensym))` twice would be
   one variable (serapeum's `dispatch-case` binds it so). ANSI `gensym.3`/`.4`/`.9`-`.11` and alexandria's
   `with-unique-names.1`/`.2` wait for symbols with an identity (`.todo/156`).
-- Gensym numbering diverges across backends: the compile path expands in a separate macro-time evaluator whose globals are LAZY (`.kb/defmacro-backquote.md`). ci-spec prints only RUNTIME gensyms.
+- Gensym numbering diverges across backends: the compile path expands in a separate macro-time evaluator whose globals are LAZY (`.kb/defmacro-backquote.md`), and the compiled `eval` takes the temporaries of a place from the counter in a program with a setf expander (`.kb/eval-runtime.md`). ci-spec `gensym-and-macroexpand` prints no number.
 - Answering a macro call with ITSELF spins the standard `macroexpand-1` loop (rove's `form-steps`) forever on compiled backends; the identity half is what lets ironclad's `trivial-macroexpand-all` compile.
 
 ## Tests

@@ -20,6 +20,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.BuiltinKeywords;
 import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
@@ -50,8 +51,9 @@ import am.ik.rontolisp.macro.OpenAdmission;
  * built-in's own calls in the prelude helpers its lowering routes through,
  * {@link #LOWERING_HELPERS}), quoted data, macro-definition bodies, and every
  * non-evaluated binding position it knows ({@code let}/{@code lambda} families,
- * {@code case}/{@code handler-case} clause heads), and keeps the head of a place
- * ({@code setf}, {@code incf}, {@code push}, ...). When {@code close} is shadowed, the
+ * {@code case}/{@code handler-case} clause heads), and keeps the head of a place a
+ * {@code setf} stores in, the macros that read such a place ({@code incf}, {@code push},
+ * ...) taken to their expansion first. When {@code close} is shadowed, the
  * {@code with-open-*}/{@code with-*-to-string} forms are pre-expanded so their implicit
  * {@code (close ...)} routes through the dispatcher like it does on the interpreter
  * (where every {@code close} call goes through the global function binding).
@@ -65,6 +67,10 @@ import am.ik.rontolisp.macro.OpenAdmission;
 public final class ShadowedBuiltins {
 
 	private static final String INSECURE_KEYWORD = ":INSECURE";
+
+	/** The macros whose expansion holds the read of a place, or a setf that does. */
+	private static final Set<String> UPDATING = Set.of(LispNames.PUSH, LispNames.PUSHNEW, LispNames.POP, LispNames.REMF,
+			LispNames.INCF, LispNames.DECF, LispNames.MODIFY_INTERNAL, LispNames.ROTATEF, LispNames.SHIFTF);
 
 	/**
 	 * The prelude helpers a built-in's lowering calls for an argument known only at run
@@ -216,6 +222,7 @@ public final class ShadowedBuiltins {
 		for (String name : shadowed.keySet()) {
 			plainDispatchers.put(name, LispMacroExpander.generateDispatcher(name, closRegistry));
 		}
+		Map<String, Integer> writers = writers(shadowed.keySet(), closRegistry);
 		boolean closeShadowed = shadowed.containsKey(LispNames.CLOSE);
 		// The pre-expanded with-open-file admits what the backend's own expansion would:
 		// the expansion spells its leaves, so the backend's gate still sees them.
@@ -234,7 +241,7 @@ public final class ShadowedBuiltins {
 				out.add(LispMacroExpander.shadowedBuiltinDispatcher(replaced, closRegistry));
 			}
 			else {
-				out.add(rewrite(form, withoutLoweredBuiltin(form, callHeads, builtinAliases), closeShadowed,
+				out.add(rewrite(form, withoutLoweredBuiltin(form, callHeads, builtinAliases), writers, closeShadowed,
 						openAdmission));
 			}
 		}
@@ -553,12 +560,25 @@ public final class ShadowedBuiltins {
 	 * @return the rewritten form, or {@code form} itself when nothing matched
 	 */
 	public static LispVal renameCallSites(LispVal form, Map<String, String> dispatchers) {
-		return CallSiteWalk.walk(form, new CallSiteRenamer(dispatchers, false, OpenAdmission.LITERAL_ONLY, false));
+		return CallSiteWalk.walk(form,
+				new CallSiteRenamer(dispatchers, Map.of(), false, OpenAdmission.LITERAL_ONLY, false));
 	}
 
-	private static LispVal rewrite(LispVal form, Map<String, String> shadowed, boolean closeShadowed,
-			OpenAdmission openAdmission) {
-		return CallSiteWalk.walk(form, new CallSiteRenamer(shadowed, closeShadowed, openAdmission, true));
+	private static LispVal rewrite(LispVal form, Map<String, String> shadowed, Map<String, Integer> writers,
+			boolean closeShadowed, OpenAdmission openAdmission) {
+		return CallSiteWalk.walk(form, new CallSiteRenamer(shadowed, writers, closeShadowed, openAdmission, true));
+	}
+
+	// The shadowed names whose writer the program has a method on too, as expandSetf
+	// takes the accessors a setf calls a function for.
+	private static Map<String, Integer> writers(Set<String> shadowed, ClosRegistry closRegistry) {
+		Map<String, Integer> writers = new LinkedHashMap<>();
+		for (String name : shadowed) {
+			if (closRegistry.findGeneric(LispMacroExpander.setfFunctionName(name)) != null) {
+				writers.put(name, LispMacroExpander.SETF_FUNCTION_MARKER);
+			}
+		}
+		return writers;
 	}
 
 	/**
@@ -569,8 +589,8 @@ public final class ShadowedBuiltins {
 	 * table, which holds the built-in's wrapper. The interpreter's reads the binding,
 	 * which already is the dispatcher.
 	 */
-	private record CallSiteRenamer(Map<String, String> shadowed, boolean closeShadowed, OpenAdmission openAdmission,
-			boolean literalDefinitions) implements CallSiteWalk.Rewriter {
+	private record CallSiteRenamer(Map<String, String> shadowed, Map<String, Integer> writers, boolean closeShadowed,
+			OpenAdmission openAdmission, boolean literalDefinitions) implements CallSiteWalk.Rewriter {
 
 		@Override
 		public @org.jspecify.annotations.Nullable LispVal call(LispCons cons, LispSymbol op) {
@@ -613,6 +633,9 @@ public final class ShadowedBuiltins {
 					return CallSiteWalk.walk(expanded, this);
 				}
 			}
+			if (this.literalDefinitions && placesRead(cons, opName) instanceof LispVal expansion) {
+				return CallSiteWalk.walk(SourceProvenance.inherit(cons, expansion), this);
+			}
 			String dispatch = this.shadowed.get(opName);
 			if (dispatch == null) {
 				return null;
@@ -621,6 +644,40 @@ public final class ShadowedBuiltins {
 			// argument count) points at the source.
 			return SourceProvenance.inherit(cons,
 					new LispCons(new LispSymbol(dispatch), CallSiteWalk.arguments(cons.cdr(), this)));
+		}
+
+		// The expansion of a macro that reads a place a shadowed built-in makes, as
+		// (push x (documentation o t)) and (setf (getf (documentation o t) k) x) do:
+		// only it spells the read as a call. Null for any other form.
+		private @org.jspecify.annotations.Nullable LispVal placesRead(LispCons cons, String op) {
+			if (UPDATING.contains(op)) {
+				return AssignedVariables.places(op, cons.toList())
+					.stream()
+					.anyMatch(place -> isShadowed(place) || readsSubplace(place))
+							? LispMacroExpander.expandPlaceMacro(cons, op) : null;
+			}
+			if (!LispNames.SETF.equals(op)
+					|| AssignedVariables.places(op, cons.toList()).stream().noneMatch(this::readsSubplace)) {
+				return null;
+			}
+			List<LispVal> stores = new ArrayList<>(List.of(new LispSymbol(LispNames.PROGN)));
+			List<LispVal> parts = cons.toList();
+			for (int i = 1; i + 1 < parts.size(); i += 2) {
+				LispCons store = (LispCons) listOf(parts.get(0), parts.get(i), parts.get(i + 1));
+				stores.add(readsSubplace(parts.get(i)) ? LispMacroExpander.expandSetf(store, this.writers) : store);
+			}
+			return consList(stores);
+		}
+
+		private boolean readsSubplace(LispVal place) {
+			return place instanceof LispCons cons && LispMacroExpander.subplaces(cons)
+				.stream()
+				.anyMatch(inner -> isShadowed(inner) || readsSubplace(inner));
+		}
+
+		private boolean isShadowed(LispVal place) {
+			return place instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& this.shadowed.containsKey(head.name());
 		}
 
 	}

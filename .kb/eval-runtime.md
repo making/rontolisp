@@ -15,7 +15,8 @@ every quoted lambda expression handed to `compile`, is compiled with the program
 literal form stays `_eval`'s.** "Cannot run": outside its quoted data the form has a definer
 `_eval` lacks (`defstruct`, `defclass`, `define-condition`, `defgeneric`, `defmethod`, `defmacro`,
 `pprint-logical-block`), a lambda-list keyword in a `lambda`/`defun`/`flet`/`labels` lambda list,
-a call of a macro or a setf expander of the program, or such a literal `eval` in turn. User doc:
+a call of a macro or a setf expander of the program, a symbol macro of the program where no evaluated
+form can define one (`CompiledAheadForms.namesSymbolMacro`; it was `unbound`), or such a literal `eval` in turn. User doc:
 `doc/*/guides/eval-limitations.md`, "Literal forms compiled ahead".
 
 - **Narrow, not every literal form** (decided 2026-12-03). Compiling every literal form would
@@ -305,8 +306,10 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   the data holds such a store (`EvalMacroRows.storesOutOfOrder`), a `setf` apart from what it stores or text naming one,
   and for a form read at run time. A symbol macro's place expands through `%eval-symbol-macro-place` before the
   ordering test (`%eval-ordered-pairs-env`, gated on the `symbol-macrolet`/`define-symbol-macro` rows) and an
-  updating row's place through `%eval-expand-places-sm` (`EvalMacroRows.expansion`, `PSETF` included; other rows
-  unchanged, so a program spelling no symbol macro stays byte-identical): the expansion's arguments run once, ahead
+  updating row's place through `%eval-expand-places-sm` (`EvalMacroRows.expansion`, `PSETF` and `PSETQ` included; other rows
+  unchanged, so a program spelling no symbol macro stays byte-identical), or both through `%eval-stores-through` and
+  `%eval-expand-places-through` where a place inside another can stand for a third or an expander can define one: the
+  expansion's arguments run once, ahead
   of the value, under `setf`, `setq`, `incf` and `psetf`, as the interpreter has them. Cost: `(print (eval
   (read)))` 679,041 / 235,431 -> 679,779 / 235,578 wasm raw / gzip -9; a program whose data spells
   `symbol-macrolet` +1.6 to +4.4 KB. ci-spec `eval-binds-macros-in-its-environment`. A
@@ -314,7 +317,8 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
 - **A row expands to closures, not to arms.** `(block b . body)` is `(%eval-catch tag (lambda () . body))`, so what
   an arm cannot do in bytecode is an ordinary Lisp helper over the compiled operator: `%eval-handler-case`,
   `%eval-unwind-protect`, `%eval-values-of`. Temporaries are fixed names (`%eval-cursor`): an inner one shadows the
-  outer only where no outer read happens, and no form of the program names them, so nothing advances `gensym`.
+  outer only where no outer read happens, and no form of the program names them, so nothing advances `gensym` but the
+  five values of a place (`%eval-temporary`), in a program with a setf expander.
 - **A row reads the lexical environment.** An `env` entry is an ordinary `(name . value)` cons. `(block name)` and
   `(tagbody tags)` are bound to `%eval-exit`, and `return-from`/`go` walk `env` for the innermost that serves them:
   their identity is the catch tag, so a nested closure still finds its block. `flet`/`labels` bind the alist
@@ -403,8 +407,7 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   - `define-symbol-macro` keeps the alist `%eval-symbol-macros%`, consulted where no variable answers. **Trap: read it through the
     mirror, as both arms do.** A compiled read of the global from `_store`'s path signals: every global's first mirrored store
     comes there, before this defvar ran (`(eval (read-from-string "1"))` died on `%EVAL-SYMBOL-MACROS% is unbound`).
-    A program's own top-level definition stays compile-time (`.kb/symbol-macrolet.md`): to carry it, the macro pass would have to
-    know the program evaluates forms, and a library's `eval` would force the runtime into every `cffi:defcvar` program.
+    The program's own definitions: "A place of the program" below.
   - `with-slots`/`with-accessors` evaluate the instance into `%eval-instance` and expand a second row, `%eval-instance-macros`,
     which reads it from `env` and quotes the VALUE into each variable's form: a variable is expanded at its reference, where a
     nested form's `%eval-instance` would answer.
@@ -466,8 +469,9 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
     and `ctypecase` in a program of restarts (the lost store failed the test again, for ever); the expansion of a symbol
     macro or an accessor's name that is assigned, a `setq` too; any place where the operator stored in is a macro of the
     data; a form in the tail of a list, `(cdr '(:add setf (car x) 5))`.
-  - Left (2027-01-01; each lost or signalled on the JVM and wasm alone): a `(the type place)` inside `getf`, `ldb`,
-    `values` or `psetf`, and an `ldb` of a symbol macro: the stand-ins all programs share would have to take them apart.
+  - A `(the type place)`, a macro call or a symbol macro inside `getf`, `ldb`, `mask-field` or `values` is expanded where it
+    stands (`%eval-stores-through`, 2027-01-01), carried where the data has one (`Stores.inner`): +674 B raw / +362 gzip -9 in
+    `(eval (list 'setf '(getf (the list *l*) :z) 6))`, which was `The variable LIST is unbound`.
   - **Trap: `fboundp` or `fdefinition` of a variable in a library definition** makes `RuntimeFunctionNames` give every
     `%setf-` function a registry row and generate every structure writer. The finder spells
     `(fboundp (%setf-function-symbol op))`, whose value `RuntimeFunctionNames.SYMBOL_VALUED` knows for a symbol; no
@@ -495,13 +499,43 @@ arm per macro** (2026-11-05, ci-spec `eval-expands-the-built-in-macros`, agrees 
   `%eval-ordered-store` asks it for each place of a `setf` that no local function or macro of the name shadows, ahead of
   the place's macro expansion; the other storing rows expand to a `setf`. `CompiledAheadForms.writtenAccessors` leaves a
   literal form that uses such an accessor to `_eval`. `%eval-setf-expanders%` maps the accessor to the raw expander
-  (a function of `(place env)` answering the five values; `defsetf` expands to one); `%eval-each-store` stores
-  through `%eval-expander-store-form`. The updating rows (`%eval-step-place`, `%eval-row-%modify`, `push`, `pop`,
-  `pushnew`, `remf`, `rotatef`, `shiftf`) build on `%eval-update-place` / `%eval-update-places`: for a place an
-  expander defines, read through the ACCESS form and store through the STORE form with its temporaries bound to the
-  place's argument forms (2026-12-30); an accessor that names no function is no longer undefined. ci-spec
+  (a function of `(place env)` answering the five values; `defsetf` expands to one). `%eval-place-values` answers the five
+  values of any place, one that goes back through another around the other's. The updating rows (`%eval-step-place`,
+  `%eval-row-%modify`, `push`, `pop`, `pushnew`, `remf`, `rotatef`, `shiftf`) build on `%eval-update-place` /
+  `%eval-update-places`, and `psetf` is a row of its own: where a form can store through an expander
+  `EvalMacroRows.EXPANDER_STAND_INS` puts versions over the five values under those names, so no other program carries
+  them. ci-spec
   `eval-expands-the-built-in-macros`. Cost, for a program carrying either row: one that reads forms 784,456 -> 788,919 B wasm raw,
   234,697 -> 235,666 gzip -9 (JVM +7.9 KB of 1.58 MB); the five Workers are the same bytes.
+- **A place of the program** (2027-01-01, agrees with SBCL 2.2.9; ci-spec
+  `a-symbol-macro-naming-a-user-setf-place-writes-through-its-expander`, `user-setf-expander-and-defsetf`;
+  `EvalReferencesTest#aMacroOfTheProgramIsCarriedWhenAFormSpellsItOrIsReadAtRunTime`). The program's `define-symbol-macro`,
+  `defsetf` and `define-setf-expander` serve the forms it evaluates, under the condition its macros do: the data names the
+  place, or a form is read at run time. Before, a store in one was lost or `The function (SETF DA) is undefined`.
+  - The macro walk consumes each definition and, where the compile asks for the rows, leaves `(%place-definition n)` in its
+    position. `EvalReferences.placed`, right after the walk, puts the run-time registration there
+    (`%eval-define-symbol-macro`, `%eval-define-setf-expander`) or nothing. **The question is asked of the EXPANDED program**:
+    a macro puts names into quoted data. One place's expansion or expander can name another, so it is asked to a fixpoint, and
+    a registration's forms are walked only then, in the package of the mark: a program that evaluates nothing of the kind is the
+    same bytes. `--no-gc` loses its marks there too.
+  - Below the top level (a `let`, a function) a definition becomes the registration where it stands, by the name alone
+    (`EvaluatedNames.canName`): what it closes over is there.
+  - The expander is a closure as a carried macro's is (`MacroRow.setfExpander`: `&whole`, `&environment`, patterns).
+    `get-setf-expansion` is `%eval-setf-expansion` in a program one of whose expanders calls it
+    (`LispPreludeLibrary.Variant.expandsPlaces`).
+  - **`(%eval-where FLAG then else)`** in `eval-macros.lisp` is one of its two forms in a program's table
+    (`EvalMacroRows.Table`): a shared helper takes an arm for a few programs without a copy of it.
+  - Measured over 1,280 generated forms of such places (place x operator x compiled, in a literal and in a run-time form):
+    the JVM and P1 answered 1,833 of 3,840 otherwise than SBCL, now 280, 4 of them in a run-time form (a `rotatef` over a local
+    function's place reads in another order), and the interpreter 1,416, now 414: the stores of an unchanged list
+    ([argument-evaluation-order.md](argument-evaluation-order.md)).
+  - Cost, wasm at `--optimize=size`, raw / gzip -9: a run-time `setf` of a symbol macro of the program 80,832 / 41,964 ->
+    81,339 / 42,220; of a `defsetf` place 80,986 / 42,082 -> 84,808 / 43,815; `(print (eval (read)))` 313,355 / 169,444 ->
+    313,870 / 169,809, with one of each in the program 314,373 / 170,186. A literal `(eval '(setf gs 9))` is compiled ahead:
+    77,944 / 40,208 -> 1,037 / 692. The size-report rows and the 221 compiles of the examples at
+    that level: the same bytes.
+  - **Trap: a parameter of a row named like a prelude entry brings the entry.** `read` of the updating rows' builder brought the
+    reader: `(eval (list 'incf '*x*))` was 126,211 / 63,273 and is 79,337 / 40,881. Name it otherwise (`access`, `storing`).
 - **Restarts** (2026-11-05, ci-spec `eval-establishes-restarts`, agrees with SBCL 2.2.9 but for printing a restart object:
   on every backend it prints the record, SBCL its report). `%eval-restart-case` pushes the records the compile-time
   expansion writes, names computed, through an empty `restart-bind`: its save and restore, and what opens restart mode.
