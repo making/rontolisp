@@ -590,7 +590,14 @@ class PostgresDriverTest {
 								rows(other.getResultSet()).toString().replace("\"", ""));
 						assertThat(a.getObject(column, Array.class)).hasToString(a.getString(column));
 					}
+					// As an Object it is the same, but for an array of a type only the
+					// server knows, which is not asked then.
+					if (!what.endsWith("::mood[]") && !what.endsWith("::box[]")) {
+						assertThat(className(a.getObject(column, Object.class)))
+							.isEqualTo(className(a.getObject(column)));
+					}
 				}
+				assertThatThrownBy(() -> a.getObject(1, Array.class)).isInstanceOf(SQLDataException.class);
 			}
 			// An array of the program's, as the server takes it: made by the name of its
 			// elements' type, or given to setObject as it is.
@@ -1097,6 +1104,12 @@ class PostgresDriverTest {
 						copying.execute("copy copied from stdin");
 					}
 				}).hasFieldOrPropertyWithValue("SQLState", "57014");
+				if (copying instanceof PreparedStatement prepared) {
+					assertThatThrownBy(() -> {
+						prepared.addBatch();
+						prepared.executeBatch();
+					}).isInstanceOf(SQLFeatureNotSupportedException.class);
+				}
 			}
 			// The connection is as good as before after each.
 			assertThat(one(connection, "select 1")).isEqualTo("1");

@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -483,13 +484,6 @@ public final class LispEvaluator {
 	}
 
 	private final java.util.Map<String, Definition> definitions = new java.util.concurrent.ConcurrentHashMap<>();
-
-	/**
-	 * The docstrings {@code documentation} answers on the interpreter: key
-	 * {@code name.print() + "\0" + doc-type}, written when a definition with a docstring
-	 * is evaluated and by {@code (setf (documentation ...) ...)}.
-	 */
-	private final java.util.Map<String, String> docstrings = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
 	 * Global symbol macros defined with {@code define-symbol-macro}, keyed by name. A
@@ -1775,6 +1769,15 @@ public final class LispEvaluator {
 		this.givenIn = in;
 		this.globalEnv = Environment.createGlobal(this.out, in);
 		registerEval();
+	}
+
+	/**
+	 * Whether the program's standard stream with that descriptor is the process's own
+	 * rather than a capture the evaluator was given. Standard error always is
+	 * ({@code Environment} writes {@code System.err}).
+	 */
+	private boolean ownStandard(long fd) {
+		return (fd == 0) ? this.givenIn == System.in : (fd == 1) ? this.givenOut == System.out : fd == 2;
 	}
 
 	/**
@@ -3733,12 +3736,17 @@ public final class LispEvaluator {
 					if (!(args.get(0) instanceof LispInteger fd)) {
 						return LispNil.INSTANCE;
 					}
-					long n = fd.value();
-					boolean own = (n == 0) ? this.givenIn == System.in
-							: (n == 1) ? this.givenOut == System.out : n == 2;
-					return own && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) n) ? LispTrue.INSTANCE
-							: LispNil.INSTANCE;
+					return ownStandard(fd.value()) && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) fd.value())
+							? LispTrue.INSTANCE : LispNil.INSTANCE;
 				}));
+		// %own-standard-p: whether a subprocess sharing that descriptor reads or writes
+		// where the program does (uiop:launch-program); a capture takes a copy instead.
+		String ownStandardP = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.OWN_STANDARD_P_INTERNAL);
+		this.globalEnv.defineFunction(ownStandardP,
+				new LispFunction(ownStandardP,
+						args -> ownStandard(Environment.requireIndex(LispNames.OWN_STANDARD_P_INTERNAL, args.get(0)))
+								? LispTrue.INSTANCE : LispNil.INSTANCE));
 		// %host-getcwd: the working-directory namestring the SourceLoader resolves a
 		// relative path against (user.dir for the filesystem loader), nil where it has
 		// none -- an in-memory loader, as WASI programs have preopened directories and no
@@ -4102,48 +4110,6 @@ public final class LispEvaluator {
 		// The compile paths' setf-only-alias forwarder body reads the binding through
 		// this primitive; the interpreter serves it against the live environment so
 		// one program means the same thing on every backend.
-		// The documentation table's lookup, store and init: the expansions of
-		// documentation and (setf (documentation ...)) call them on every backend.
-		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_LOOKUP_INTERNAL,
-				new LispFunction(LispNames.DOCUMENTATION_LOOKUP_INTERNAL, args -> {
-					if (args.size() != 2) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-								LispNames.DOCUMENTATION_LOOKUP_INTERNAL + " expects 2 arguments, got " + args.size());
-					}
-					if (!(args.get(1) instanceof LispSymbol type)) {
-						return LispNil.INSTANCE;
-					}
-					String doc = this.docstrings.get(docKey(args.get(0), type.name()));
-					return doc == null ? LispNil.INSTANCE : new LispString(doc);
-				}));
-		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_STORE_INTERNAL,
-				new LispFunction(LispNames.DOCUMENTATION_STORE_INTERNAL, args -> {
-					if (args.size() != 3) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-								LispNames.DOCUMENTATION_STORE_INTERNAL + " expects 3 arguments, got " + args.size());
-					}
-					if (args.get(1) instanceof LispSymbol type) {
-						String key = docKey(args.get(0), type.name());
-						if (args.get(2) instanceof LispString doc) {
-							this.docstrings.put(key, doc.value());
-						}
-						else if (args.get(2) instanceof LispNil) {
-							this.docstrings.remove(key);
-						}
-						else {
-							this.docstrings.put(key, args.get(2).print());
-						}
-					}
-					return args.get(2);
-				}));
-		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_INIT_INTERNAL,
-				new LispFunction(LispNames.DOCUMENTATION_INIT_INTERNAL, args -> {
-					if (args.size() != 1) {
-						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-								LispNames.DOCUMENTATION_INIT_INTERNAL + " expects 1 argument, got " + args.size());
-					}
-					return LispNil.INSTANCE;
-				}));
 		this.globalEnv.defineFunction(LispNames.FENV_FUNCTION_INTERNAL,
 				new LispFunction(LispNames.FENV_FUNCTION_INTERNAL, args -> {
 					requireSingleArg(LispNames.FENV_FUNCTION_INTERNAL, args);
@@ -13736,7 +13702,6 @@ public final class LispEvaluator {
 			case LispNames.DEFTYPE:
 				return singleValue(evalDeftype(cons, env));
 			case LispNames.DEFINE_CONDITION: {
-				recordDocumentation(cons);
 				// A condition type is an ordinary CLOS-subset class;
 				// the :report form is registered for the
 				// error/signal/warn message building.
@@ -14469,19 +14434,6 @@ public final class LispEvaluator {
 			}
 		}
 		this.definitions.put(name, definition(source, parts.get(2), documentation));
-		recordDocumentation(source);
-	}
-
-	/** Stores the docstrings {@link DocumentationPass} finds in a definition form. */
-	private void recordDocumentation(LispVal form) {
-		for (am.ik.rontolisp.compiler.DocumentationPass.Entry entry : am.ik.rontolisp.compiler.DocumentationPass
-			.entriesOf(form)) {
-			this.docstrings.put(docKey(entry.name(), entry.type()), entry.documentation());
-		}
-	}
-
-	private static String docKey(LispVal name, String type) {
-		return name.print() + "\u0000" + type;
 	}
 
 	/**
@@ -14554,7 +14506,6 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefstruct(LispCons written, Environment env) {
-		recordDocumentation(written);
 		refuseMisshapen(written);
 		// The form may be a macro's expansion, which no resolution saw with this package
 		// current. A body keeps the package it was read in, wherever it is called from.
@@ -14649,7 +14600,6 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefclass(LispCons written, Environment env) {
-		recordDocumentation(written);
 		return defineClass(closedOver(written, env), env);
 	}
 
@@ -14969,7 +14919,6 @@ public final class LispEvaluator {
 			}
 			this.definitions.put(generic, definition(source, parts.get(2), documentation));
 		}
-		recordDocumentation(source);
 		return definedGenericFunction(source, ((LispSymbol) parts.get(1)).name());
 	}
 
@@ -17739,7 +17688,6 @@ public final class LispEvaluator {
 				}
 			}
 		}
-		recordDocumentation(cons);
 		return singleValue(name);
 	}
 
@@ -19630,7 +19578,6 @@ public final class LispEvaluator {
 	 * used.
 	 */
 	private LispVal evalDeftype(LispCons cons, Environment env) {
-		recordDocumentation(cons);
 		refuseMisshapen(cons);
 		LispVal refused = LispMacroExpander.standardTypeRefusal(cons);
 		if (refused != null) {
@@ -22893,6 +22840,15 @@ public final class LispEvaluator {
 						builtinFailureMessage(builtIn.name(), raw));
 				wrapped.initCause(raw);
 				throw signalPoint(wrongCountOr(builtIn, args, wrapped), env, builtIn, args);
+			}
+			catch (UncheckedIOException raw) {
+				// A stream the host fails -- a full device, a pipe nobody reads -- is an
+				// error under the host's own sentence, as in a compiled class.
+				IOException failure = raw.getCause();
+				String message = failure == null ? null : failure.getMessage();
+				LispEvalException wrapped = new LispEvalException(message != null ? message : raw.toString());
+				wrapped.initCause(raw);
+				throw signalPoint(wrapped, env, builtIn, args);
 			}
 		}
 		if (function instanceof LispLambda lambda) {
