@@ -642,6 +642,21 @@ final class JavaClasses {
 	boolean everyLetter;
 
 	/**
+	 * The letters the constant patterns of the program's {@code SimpleDateFormat}s name
+	 * outside their quoted texts, of those a question of the library asks for, with a
+	 * mark of a month in words and of a year of one letter or two.
+	 */
+	final Set<Character> dateLetters = new java.util.TreeSet<>();
+
+	/** Whether the program gives a date format a pattern computed where it runs. */
+	boolean everyDateLetter;
+
+	/**
+	 * Whether the program can set a calendar's {@code ZONE_OFFSET} or {@code DST_OFFSET}.
+	 */
+	boolean offsetsSet;
+
+	/**
 	 * The conversions the constant controls of the program's formats name that a format's
 	 * walk leaves out: {@code h}, {@code g}, {@code a} and {@code t}, the library's, and
 	 * {@code f} and {@code e}, a function of the run time's, whatever their case,
@@ -679,10 +694,19 @@ final class JavaClasses {
 	boolean unseenFormat;
 
 	/**
-	 * Whether a pattern of {@code MessageFormat} the program gives can name a format
-	 * type: a constant one holding one, or one computed where it runs.
+	 * The format types the constant patterns of the program's {@code MessageFormat}s
+	 * name, trimmed and in lower case.
 	 */
-	boolean messageTyped;
+	final Set<String> messageTypes = new java.util.TreeSet<>();
+
+	/** Whether the program gives a message a pattern computed where it runs. */
+	boolean messageComputed;
+
+	/**
+	 * Whether the program hands a {@code java.util.Date} on as something that does not
+	 * say it is one: an object, an interface, a type variable.
+	 */
+	boolean datesHanded;
 
 	/**
 	 * Whether the program's own source takes a text apart into UTF-16 units: a call of

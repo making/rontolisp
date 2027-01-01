@@ -305,8 +305,10 @@ An exception is a condition on every backend.
   `usedExInfo`); its report IS the oracle's `toString`, so `str`, printing, the uncaught report
   and clojure.test need no reader of their own. Verbs call `C%E-NEW`/`C%E-PARTS` by name: a
   kept library function reaching them where the lowering did not set `usedExInfo` compiles as
-  an undefined call. The pruner keeps every non-defun definition, so the `define-condition`
-  stays.
+  an undefined call, with the compiler's warning. Every site naming such a function sets it
+  (2027-01-02: none of the 682 `clojure.core` names as a value, the spec cases and the doc
+  blocks reaches one undefined). The pruner keeps every non-defun definition, so the
+  `define-condition` stays.
 - `%clojure-exception-of` (`throw`, `ex-message`, `ex-cause`) makes a host `Throwable` an
   exception of its run-time class chain. `ex-message` of a `division-by-zero` is the oracle's
   `Divide by zero`, though `str` and the uncaught report keep the CL report (clojure-spec
@@ -4322,7 +4324,7 @@ byte-identical (wasm P1, `--optimize=size`, component, JVM class with its runtim
   verbs read the task like a host future's, except a failure, which `deref` wraps in
   `ExecutionException` over the stored body condition (the host's `get` would hand the
   converted crossing); `realized?` reads the done or delivered flag.
-  `ClojureArms.Family#FUTURE` folds the arms where the program makes neither. Pin:
+  `ClojureArms.Family#FUTURE` and `#PROMISE` fold the arms where the program makes none. Pin:
   `ClojureInteropTest#futuresPromisesAndDeliverMatchTheOracle`.
 - Host collections under the printer (user doc): `%clojure-write-host`, a clause ahead of
   `%clojure-write`'s fall-through, builds the Clojure value and writes it at the same depth, so
@@ -5249,9 +5251,14 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   function `bound-fn*` conveys through a host `FutureTask` on its own thread, so done, cancelled,
   `cancel(true)` and `get` are the oracle's own. The body's condition is stored before it crosses
   the host call, and `deref` wraps it in the oracle's `ExecutionException`; a cancelled task stays
-  cancelled whatever the runner stored while the interrupt arrived. The arms
-  (`ClojureArms.Family#FUTURE`) are made by the runner and the promise constructor; on wasm the
-  calls refuse at call time like every refusal of a construct the oracle accepts. A promise waits
+  cancelled whatever the runner stored while the interrupt arrived. That exception names the
+  cause's class, so a spawn brings the exception runtime and keeps the refusals' classes
+  (`ClojureArms.Family#REFUSAL`) in a program naming no exception: `(println @(future 5))` as a JVM
+  class 369,438 -> 378,538 B (2027-01-02). The arms are two families, `#FUTURE` made by the runner
+  and `#PROMISE` by the constructor, so a promise alone brings neither (148,812 -> 114,646 B). On
+  wasm the calls refuse at call time like every refusal of a construct the oracle accepts, and an
+  uncaught refusal is the silent trap of a program with no handler
+  ([error-handling.md](error-handling.md)). A promise waits
   on a condition variable its delivery notifies (`%condition-wait` with no limit, or with the
   time left for a timed `deref`), not by polling: in the browser playground's one thread that
   wait is refused in words (`Target_RontoConditionVariable`) where the poll spun for ever. Pins

@@ -17622,8 +17622,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 ;; interpreter and the JVM -- and the browser playground's one thread refuses
 ;; a wait with no limit in words, as it refuses condition-wait's. Neither answers future? (the oracle's
 ;; false), but both answer realized? and deref, with or without a timeout.
-;; Every test of one is an arm of the FUTURE family
-;; (clojure/ClojureArms): a program making neither compiles as before.
+;; A future's test is an arm of the FUTURE family, a promise's of the PROMISE
+;; family (clojure/ClojureArms): a program making none sheds the arm.
 
 (defun rontolisp::%clojure-future-wrapper-p (x)
   "Whether X is the (:C%FUTURE task) wrapper a Clojure future is."
