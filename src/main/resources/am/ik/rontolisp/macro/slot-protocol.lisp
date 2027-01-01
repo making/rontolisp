@@ -54,7 +54,7 @@
   (if (%obj-p object)
       (let ((class (class-of object)))
         (if (typep class 'standard-class)
-            (not (eq (class-of class) (find-class 'standard-class)))
+            (not (%obj-is class '|%class-STANDARD-CLASS|))
             nil))
       nil))
 

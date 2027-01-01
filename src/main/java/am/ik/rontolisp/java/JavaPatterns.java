@@ -89,12 +89,16 @@ final class JavaPatterns {
 				return false;
 			}
 		}
-		for (JavaType leaf : leaves(types.get(0), algebra)) {
+		for (JavaType leaf : leaves(types.get(0), algebra, !nulls)) {
 			List<List<Shape>> applicable = new ArrayList<>();
 			JavaClass deconstructed = null;
 			for (List<Shape> row : rows) {
 				Shape head = row.get(0);
-				if (head instanceof Any || (head instanceof OfType typed && algebra.isSubtype(leaf, typed.type()))) {
+				// what takes the column's type takes each leaf: the T v of a T, whose
+				// leaf is
+				// its bound
+				if (head instanceof Any || (head instanceof OfType typed
+						&& (algebra.isSubtype(leaf, typed.type()) || algebra.isSubtype(types.get(0), typed.type())))) {
 					applicable.add(row);
 				}
 				else if (head instanceof OfRecord record && leaf instanceof ClassType named
@@ -138,18 +142,21 @@ final class JavaPatterns {
 	/**
 	 * The types a value of a type is one of: under a sealed type, the ones it permits,
 	 * each with the type arguments the sealed type's own settle.
+	 * @param typed whether those the type arguments exclude are left out: an unchecked
+	 * cast makes a value of one all the same, which is a {@code MatchException}
 	 */
-	private static List<JavaType> leaves(JavaType type, JavaTypes algebra) {
+	private static List<JavaType> leaves(JavaType type, JavaTypes algebra, boolean typed) {
 		JavaType subject = type instanceof JavaType.Variable ? algebra.site(type) : type;
 		if (!(subject instanceof ClassType named)) {
 			return List.of(type);
 		}
 		List<JavaType> leaves = new ArrayList<>();
-		leaves(named, leaves, new HashSet<>(), algebra);
+		leaves(named, leaves, new HashSet<>(), algebra, typed);
 		return leaves;
 	}
 
-	private static void leaves(ClassType type, List<JavaType> into, Set<JavaClass> seen, JavaTypes algebra) {
+	private static void leaves(ClassType type, List<JavaType> into, Set<JavaClass> seen, JavaTypes algebra,
+			boolean typed) {
 		JavaClass declaration = type.declaration();
 		if (!seen.add(declaration)) {
 			return;
@@ -162,7 +169,9 @@ final class JavaPatterns {
 			into.add(type);
 		}
 		for (JavaClass permitted : declaration.permits) {
-			leaves(algebra.refine(permitted, type), into, seen, algebra);
+			if (!typed || !algebra.excludes(type, permitted)) {
+				leaves(algebra.refine(permitted, type), into, seen, algebra, typed);
+			}
 		}
 	}
 

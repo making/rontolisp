@@ -75,6 +75,10 @@ class RedefinedDefunsTest {
 		assertThat(names("(defmethod g (x) x) (fmakunbound 'g)")).isEqualTo("G");
 		assertThat(names("(defgeneric g (x)) (fmakunbound 'g)")).isEqualTo("G");
 		assertThat(names("(defmethod g (x) x) (setf (fdefinition 'g) #'car)")).isEqualTo("G");
+		// trace puts a wrapper in the definition's place; a parameter of that name calls
+		// nothing.
+		assertThat(names("(defun f ()) (print (trace f (setf g)))")).isEqualTo("F %setf-G");
+		assertThat(names("(defun x ()) (defun f (trace x) (funcall trace x)) (print '(trace x))")).isEmpty();
 	}
 
 	@Test

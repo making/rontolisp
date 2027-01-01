@@ -26,6 +26,7 @@ import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.TerminalDesignators;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -153,7 +154,23 @@ public final class LispPreludeLibrary {
 	private static final Map<LispLayout.Keys, String> BARRED_SLOT_INSTANCE_SOURCES = new java.util.EnumMap<>(
 			LispLayout.Keys.class);
 
+	// A method a section, in the order the definitions are spliced in: the initializer of
+	// a class is as little compiled as any other method past HotSpot's size limit.
 	static {
+		languageSources();
+		pathnameSources();
+		introspectionSources();
+		streamSources();
+		packageSources();
+		fileAndHostSources();
+		dataSources();
+		printerSources();
+		readerSources();
+		setfFunctionSources();
+	}
+
+	/** Equality, bits, operators and macros as values, conditions, symbols. */
+	private static void languageSources() {
 		// Two eql instances are equalp before any slot is walked: on wasm-GC a --native
 		// program's Objective-C wrapper is eql by address while its handle slots differ
 		// (.kb/objc.md, "--native"). Any other pair ends in equal, which is eql for every
@@ -981,6 +998,10 @@ public final class LispPreludeLibrary {
 				              (cons (cons %gos-name %gos-value) %getenv-overrides)))
 				    %gos-value))
 				""");
+	}
+
+	/** Pathnames as values, and the two operators that rename and delete a file. */
+	private static void pathnameSources() {
 		// merge-pathnames / truename: namestring work over primitives every backend
 		// has, so ONE Lisp definition serves all four. The pattern of the whole path
 		// family: coerce a pathname designator through namestring, which refuses anything
@@ -1604,6 +1625,10 @@ public final class LispPreludeLibrary {
 				        (%file-error %rnf-file
 				                     (format nil "RENAME-FILE: cannot rename ~A to ~A" %rnf-from %rnf-to)))))
 				""");
+	}
+
+	/** What asks the user, the process or the program about itself. */
+	private static void introspectionSources() {
 		// y-or-n-p: prompt + a line of standard input, re-asking on anything that is
 		// neither y nor n. Lite: CL reads single characters without echo, and end of
 		// input answers nil here rather than looping forever on a non-interactive
@@ -1624,6 +1649,139 @@ public final class LispPreludeLibrary {
 				                         ((char= %ynp-c #\\n) (setq %ynp-done t))
 				                         (t nil)))))))))
 				""");
+		// yes-or-no-p: like y-or-n-p, the line's first letter decides (y/Y yes, n/N
+		// no); lite, a line is read rather than a single character.
+		SOURCES.put(LispNames.YES_OR_NO_P, """
+				(defun yes-or-no-p (&optional %ynp-control &rest %ynp-args)
+				  (let ((%ynp-done nil) (%ynp-answer nil))
+				    (do () (%ynp-done %ynp-answer)
+				      (when %ynp-control
+				        (apply #'format t %ynp-control %ynp-args))
+				      (format t " (yes or no) ")
+				      (finish-output)
+				      (let ((%ynp-line (read-line *standard-input* nil nil)))
+				        (cond ((null %ynp-line) (setq %ynp-done t))
+				              ((string= %ynp-line "") nil)
+				              (t (let ((%ynp-c (char-upcase (char %ynp-line 0))))
+				                   (cond ((char= %ynp-c #\\Y) (setq %ynp-answer t) (setq %ynp-done t))
+				                         ((char= %ynp-c #\\N) (setq %ynp-done t))
+				                         (t nil)))))))))
+				""");
+		// room: one line of memory information on *standard-output*, nil. The
+		// optional argument accepts anything (CLHS leaves it implementation-defined).
+		SOURCES.put(LispNames.ROOM, """
+				(defun room (&optional %room-state)
+				  (declare (ignore %room-state))
+				  (format *standard-output* "Room: dynamic memory statistics are not available.~%")
+				  nil)
+				""");
+		// file-author: nil is a conforming answer (CLHS: "a string, or nil"); a wild
+		// pathspec names no file and signals a file-error.
+		SOURCES.put(LispNames.FILE_AUTHOR, """
+				(defun file-author (%fa-pathspec)
+				  (if (wild-pathname-p %fa-pathspec)
+				      (%file-error %fa-pathspec "FILE-AUTHOR: a wild pathname names no file")
+				      nil))
+				""");
+		// disassemble: checks its function designator, writes a placeholder line on
+		// *standard-output* and answers nil (CLHS: "returns nil").
+		SOURCES.put(LispNames.DISASSEMBLE, """
+				(defun disassemble (%dis-fn)
+				  (cond ((or (functionp %dis-fn)
+				             (symbolp %dis-fn)
+				             (and (consp %dis-fn) (eq (car %dis-fn) 'lambda))
+				             (and (consp %dis-fn) (eq (car %dis-fn) 'setf)
+				                  (consp (cdr %dis-fn)) (null (cddr %dis-fn))
+				                  (symbolp (cadr %dis-fn))))
+				         (format *standard-output* "; no machine code to show for ~S~%" %dis-fn)
+				         nil)
+				        (t (error 'type-error :datum %dis-fn :expected-type 'function))))
+				""");
+		// %proclaim-check: the declaration-specifier check behind proclaim's
+		// expansion -- a declaration must be a proper list (a dotted one signals).
+		SOURCES.put(LispNames.PROCLAIM_CHECK_INTERNAL, """
+				(defun %proclaim-check (%pc-spec)
+				  (let ((%pc-tail %pc-spec))
+				    (do () ((null %pc-tail) nil)
+				      (if (consp %pc-tail)
+				          (setq %pc-tail (cdr %pc-tail))
+				          (error "PROCLAIM: malformed declaration specifier ~S" %pc-spec)))))
+				""");
+		// The trace runtime: %traced-functions% is an oldest-first list of
+		// (display-name key-symbol original-function) entries; each helper is an entry
+		// of its own so the interpreter can load it by name. The table writes are
+		// literal in expandTrace; these keep the table and print the SBCL-shaped lines
+		// on *trace-output*.
+		SOURCES.put(LispNames.TRACE_LIST_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-list ()
+				  (mapcar #'car %traced-functions%))
+				""");
+		SOURCES.put(LispNames.TRACE_FIND_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-find (%tf-name)
+				  (let ((%tf-hit nil))
+				    (dolist (%tf-e %traced-functions% %tf-hit)
+				      (when (equal (car %tf-e) %tf-name)
+				        (setq %tf-hit %tf-e)))))
+				""");
+		SOURCES.put(LispNames.TRACE_ORIGINAL_INTERNAL, """
+				(defun %trace-original (%tf-name)
+				  (let ((%tf-hit (%trace-find %tf-name)))
+				    (if %tf-hit (caddr %tf-hit) nil)))
+				""");
+		SOURCES.put(LispNames.TRACE_REMEMBER_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-remember (%tf-name %tf-key %tf-orig)
+				  (setq %traced-functions%
+				        (append (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
+				                           %traced-functions%)
+				                (list (list %tf-name %tf-key %tf-orig))))
+				  %tf-name)
+				""");
+		SOURCES.put(LispNames.TRACE_FORGET_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-forget (%tf-name)
+				  (setq %traced-functions%
+				        (remove-if (lambda (%tf-e) (equal (car %tf-e) %tf-name))
+				                   %traced-functions%))
+				  nil)
+				""");
+		SOURCES.put(LispNames.TRACE_UNTREACE_ALL_INTERNAL, """
+				(defvar %traced-functions% nil)
+				(defun %trace-untrace-all ()
+				  (dolist (%tf-e %traced-functions%)
+				    (setf (symbol-function (cadr %tf-e)) (caddr %tf-e)))
+				  (setq %traced-functions% nil)
+				  t)
+				""");
+		SOURCES.put(LispNames.TRACE_INDENT_INTERNAL, """
+				(defun %trace-indent (%tf-depth)
+				  (let ((%tf-s "") (%tf-i (* 2 (1+ %tf-depth))))
+				    (do () ((<= %tf-i 0) %tf-s)
+				      (setq %tf-s (concatenate 'string %tf-s " "))
+				      (setq %tf-i (- %tf-i 1)))))
+				""");
+		SOURCES.put(LispNames.TRACE_WRAPPER_INTERNAL, """
+				(defvar %trace-depth% 0)
+				(defun %trace-wrapper (%tf-name %tf-orig)
+				  (lambda (&rest %tf-args)
+				    (let* ((%tf-depth %trace-depth%)
+				           (%tf-spaces (%trace-indent %tf-depth)))
+				      (format *trace-output* "~A~D: ~S~%" %tf-spaces %tf-depth
+				              (cons %tf-name %tf-args))
+				      (let ((%trace-depth% (+ %tf-depth 1)))
+				        (let ((%tf-vals (multiple-value-list (apply %tf-orig %tf-args))))
+				          (format *trace-output* "~A~D: ~A returned" %tf-spaces %tf-depth %tf-name)
+				          (dolist (%tf-v %tf-vals)
+				            (format *trace-output* " ~S" %tf-v))
+				          (terpri *trace-output*)
+				          (values-list %tf-vals))))))
+				""");
+	}
+
+	/** Arrays and tables of a type known at run time, and streams. */
+	private static void streamSources() {
 		// A broadcast stream WITH components is a Gray output stream whose two write
 		// generics loop the components (.kb/gray-streams.md): no runtime learns a new
 		// stream kind, the dispatch that already exists carries it, and the four backends
@@ -2426,6 +2584,10 @@ public final class LispPreludeLibrary {
 				(defun constantly (%ct-value)
 				  (lambda (&rest %ct-args) %ct-value))
 				""");
+	}
+
+	/** Packages. */
+	private static void packageSources() {
 		// package-name: a "package" is its canonical upcased name as a keyword
 		// (.kb/symbol-runtime-api.md), so the name string is that keyword's string;
 		// resolving through find-package first honors designators and nicknames, and
@@ -3117,6 +3279,10 @@ public final class LispPreludeLibrary {
 				        %ns-n
 				        (%operand-type-error %ns-path nil '%pathname-designator))))
 				""");
+	}
+
+	/** Files, octets, futures, the clock and the host. */
+	private static void fileAndHostSources() {
 		// truename: probe-file plus the signal on a missing file.
 		SOURCES.put(LispNames.TRUENAME, """
 				(defun truename (%tn-path)
@@ -4121,6 +4287,10 @@ public final class LispPreludeLibrary {
 				  (let ((%ut-ns (%unix-nano-time)))
 				    (values (floor %ut-ns 1000000000) (mod %ut-ns 1000000000))))
 				""");
+	}
+
+	/** Trees, numbers, sequences, sets, strings and characters. */
+	private static void dataSources() {
 		// subst walks the CDR direction with a loop like tree-equal below -- one frame
 		// per
 		// element is a StackOverflowError on an ordinary flat list. The structure-sharing
@@ -5008,6 +5178,10 @@ public final class LispPreludeLibrary {
 				  (let ((n (char-code (%check-character character 'standard-char-p))))
 				    (if (or (and (> n 31) (< n 127)) (= n 10)) t nil)))
 				""");
+	}
+
+	/** The printer. */
+	private static void printerSources() {
 		// The printer-control renderer: the ONE walk every backend prints through when
 		// the program mentions *print-case* / *print-length* / *print-level* /
 		// *print-gensym* / *print-base* / *print-radix* -- or calls write /
@@ -5619,6 +5793,10 @@ public final class LispPreludeLibrary {
 				(defun %pprint-dispatch-default (stream object)
 				  (write object :stream stream))
 				""");
+	}
+
+	/** Readtables, random states and the reader. */
+	private static void readerSources() {
 		// The readtable family (.kb/readtables.md): a readtable is an instance of the
 		// fixed LispLayout.READTABLE layout -- slot 0 the readtable-case keyword, slot 1
 		// an eql table from a character to its syntax entry, holding ONLY the characters
@@ -6930,6 +7108,10 @@ public final class LispPreludeLibrary {
 				  (cdr %rtr-last))
 
 				""");
+	}
+
+	/** The (setf name) functions, and the entry that stays the last. */
+	private static void setfFunctionSources() {
 		// The (setf name) functions of the standard accessors whose place a setf lowers
 		// where it stands, for a program that names one (referencedBySurfaceForm). CLHS
 		// 5.1.2.9 leaves it to the implementation which exist; SBCL has each of these.
@@ -8083,7 +8265,8 @@ public final class LispPreludeLibrary {
 					used = known;
 				}
 				else {
-					used = spelled.spells(defined) || referencedBySurfaceForm(name, spelled);
+					used = spelled.spells(defined) && (!COMMON_WORDS.contains(name) || usedAsFunction(name, spelled))
+							|| referencedBySurfaceForm(name, spelled);
 					usedByProgram.put(name, used);
 				}
 				for (String pulled : referenced) {
@@ -8275,6 +8458,31 @@ public final class LispPreludeLibrary {
 			// A slot's :accessor is a method on it too, and then the place calls it.
 			return spelled.namesSetfFunction(accessor) || LispMacroExpander.isGenericPlace(accessor) && spelled
 				.walkedAny("accessor-" + accessor, forms -> methodedNames(forms, canonical).contains(entry), accessor);
+		}
+		// %trace-list: the trace/untrace macro expansions call the helpers, inside the
+		// expression compilers, after this pass. A call alone: java.lisp has a parameter
+		// of that name, and every Java program with it.
+		if (LispNames.TRACE_LIST_INTERNAL.equals(entry) || LispNames.TRACE_ORIGINAL_INTERNAL.equals(entry)
+				|| LispNames.TRACE_WRAPPER_INTERNAL.equals(entry) || LispNames.TRACE_REMEMBER_INTERNAL.equals(entry)
+				|| LispNames.TRACE_FORGET_INTERNAL.equals(entry) || LispNames.TRACE_UNTREACE_ALL_INTERNAL.equals(entry)
+				|| LispNames.TRACE_FIND_INTERNAL.equals(entry) || LispNames.TRACE_INDENT_INTERNAL.equals(entry)
+				|| LispNames.TRACED_FUNCTIONS_VAR.equals(entry) || LispNames.TRACE_DEPTH_VAR.equals(entry)) {
+			return spelled.walkedAny("trace",
+					forms -> anyCall(forms,
+							(call, head) -> matches(head.name(), LispNames.TRACE, canonical)
+									|| matches(head.name(), LispNames.UNTRACE, canonical)),
+					LispNames.TRACE, LispNames.UNTRACE);
+		}
+		// %proclaim-check: LispMacroExpander.expandProclaim emits the call, inside the
+		// expression compilers, after this pass, for a specifier it cannot read; the
+		// wrapper of proclaim as a function value hands it one.
+		if (LispNames.PROCLAIM_CHECK_INTERNAL.equals(entry)) {
+			return spelled.walkedAny("proclaim-check",
+					forms -> anyCall(forms,
+							(call, head) -> matches(head.name(), LispNames.PROCLAIM, canonical)
+									? !(LispMacroExpander.expandProclaim(call) instanceof LispNil)
+									: namesFunction(call, head, LispNames.PROCLAIM, canonical)),
+					LispNames.PROCLAIM);
 		}
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.
@@ -9774,6 +9982,46 @@ public final class LispPreludeLibrary {
 			return 1;
 		}
 		return size == 4 && matches(head, LispNames.MAP, canonical) ? 2 : -1;
+	}
+
+	/**
+	 * The entries whose name a program likely gives a variable or a slot: one that only
+	 * does so carries no definition for it.
+	 */
+	private static final java.util.Set<String> COMMON_WORDS = java.util.Set.of(LispNames.ROOM);
+
+	/** Whether the program calls the function, or names it as a value or in data. */
+	private static boolean usedAsFunction(String name, Spellings spelled) {
+		return spelled.walkedAny("function-" + name,
+				forms -> anyCall(forms, (call, head) -> matches(head.name(), name, spelled.canonical)
+						|| namesFunction(call, head, name, spelled.canonical)),
+				name);
+	}
+
+	/** Whether a {@code function} or {@code quote} form names the function. */
+	private static boolean namesFunction(LispCons form, LispSymbol head, String name, boolean canonical) {
+		return (LispNames.isQuote(head) || LispNames.FUNCTION.equals(head.unqualifiedName()))
+				&& spells(form.cdr(), name, canonical);
+	}
+
+	private static boolean spells(LispVal datum, String name, boolean canonical) {
+		while (datum instanceof LispCons cons) {
+			if (spells(cons.car(), name, canonical)) {
+				return true;
+			}
+			datum = cons.cdr();
+		}
+		return datum instanceof LispSymbol symbol && matches(symbol.name(), name, canonical);
+	}
+
+	/** Whether a form in a code position of the program passes the test. */
+	private static boolean anyCall(List<LispVal> program, java.util.function.BiPredicate<LispCons, LispSymbol> test) {
+		for (LispVal form : program) {
+			if (CallSiteWalk.anyCall(form, test)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

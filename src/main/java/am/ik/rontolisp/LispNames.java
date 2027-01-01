@@ -6865,6 +6865,78 @@ public final class LispNames {
 	public static final String Y_OR_N_P = "Y-OR-N-P";
 
 	/**
+	 * The {@code yes-or-no-p} built-in function: {@code y-or-n-p}'s line reader,
+	 * requiring a line starting with {@code yes}/{@code YES} or {@code no}/{@code NO}.
+	 * Prelude Lisp over {@code read-line}.
+	 */
+	public static final String YES_OR_NO_P = "YES-OR-NO-P";
+
+	/**
+	 * The {@code room} built-in function: prints one line of memory information to
+	 * {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String ROOM = "ROOM";
+
+	/**
+	 * The {@code file-author} built-in function: nil on every backend (the host owner
+	 * name is not asked); a wild pathspec signals a {@code file-error}. Prelude Lisp.
+	 */
+	public static final String FILE_AUTHOR = "FILE-AUTHOR";
+
+	/**
+	 * The {@code disassemble} standard function: checks its function designator, prints a
+	 * placeholder line to {@code *standard-output*} and answers nil. Prelude Lisp.
+	 */
+	public static final String DISASSEMBLE = "DISASSEMBLE";
+
+	/** The {@code trace} CL macro. */
+	public static final String TRACE = "TRACE";
+
+	/** The {@code untrace} CL macro. */
+	public static final String UNTRACE = "UNTRACE";
+
+	/**
+	 * The {@code %trace-list} prelude entry: the trace table, the wrapper maker and the
+	 * install/restore helpers the {@code trace} and {@code untrace} expansions call.
+	 * Selected when a program spells either macro.
+	 */
+	public static final String TRACE_LIST_INTERNAL = "%TRACE-LIST";
+
+	/** {@code %trace-original}: the saved definition of a traced name, or nil. */
+	public static final String TRACE_ORIGINAL_INTERNAL = "%TRACE-ORIGINAL";
+
+	/** {@code %trace-wrapper}: the trace-printing wrapper around a function. */
+	public static final String TRACE_WRAPPER_INTERNAL = "%TRACE-WRAPPER";
+
+	/** {@code %trace-remember}: record a traced name in the trace table. */
+	public static final String TRACE_REMEMBER_INTERNAL = "%TRACE-REMEMBER";
+
+	/** {@code %trace-forget}: drop a name from the trace table. */
+	public static final String TRACE_FORGET_INTERNAL = "%TRACE-FORGET";
+
+	/** {@code %trace-untrace-all}: restore every traced name. */
+	public static final String TRACE_UNTREACE_ALL_INTERNAL = "%TRACE-UNTRACE-ALL";
+
+	/** {@code %trace-find}: the trace table entry of a name. */
+	public static final String TRACE_FIND_INTERNAL = "%TRACE-FIND";
+
+	/** {@code %trace-indent}: the leading spaces of a trace line at a depth. */
+	public static final String TRACE_INDENT_INTERNAL = "%TRACE-INDENT";
+
+	/** {@code %traced-functions%}: the trace table (display name, key, original). */
+	public static final String TRACED_FUNCTIONS_VAR = "%TRACED-FUNCTIONS%";
+
+	/** {@code %trace-depth%}: the dynamic nesting depth of traced calls. */
+	public static final String TRACE_DEPTH_VAR = "%TRACE-DEPTH%";
+
+	/**
+	 * The {@code %proclaim-check} prelude function: the runtime declaration-specifier
+	 * check behind {@code proclaim}'s expansion; selected when a program spells
+	 * {@code proclaim}.
+	 */
+	public static final String PROCLAIM_CHECK_INTERNAL = "%PROCLAIM-CHECK";
+
+	/**
 	 * The {@code directory} built-in, in ANSI's shape: the TRUENAMES of the files
 	 * MATCHING the pathspec, each once, sorted with {@code string<} so every backend
 	 * answers in the same order whatever the host's readdir order is, and nil when
@@ -10278,16 +10350,53 @@ public final class LispNames {
 	public static final String CONDITION_NOTIFY_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + CONDITION_NOTIFY_INTERNAL;
 
 	/**
-	 * The internal {@code rontolisp::%run-program} primitive behind
-	 * {@code uiop:run-program}: {@code (%run-program argv directory input output
-	 * error-output modes)} starts a program, waits for it and answers its exit code
-	 * ({@code runtime/RontoProcess}). Interpreter and JVM only: no WASM backend starts a
-	 * process, and uiop's definition there signals instead of calling this.
+	 * The internal {@code rontolisp::%launch-program} primitive behind
+	 * {@code uiop:launch-program} and {@code uiop:run-program}:
+	 * {@code (%launch-program argv directory input output error-output modes)} starts a
+	 * program and answers it ({@code runtime/RontoProcess}, which names the mode bits).
+	 * Interpreter and JVM only, like the other {@code %process-} primitives: no WASM
+	 * backend starts a process, and uiop's definitions there signal instead of calling
+	 * these.
 	 */
-	public static final String RUN_PROGRAM_INTERNAL = "%RUN-PROGRAM";
+	public static final String LAUNCH_PROGRAM_INTERNAL = "%LAUNCH-PROGRAM";
 
-	/** The canonical spelling of {@code rontolisp::%run-program}. */
-	public static final String RUN_PROGRAM_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + RUN_PROGRAM_INTERNAL;
+	/**
+	 * The internal {@code rontolisp::%process-stream} primitive:
+	 * {@code (%process-stream process index octets)} is the stream-table handle of this
+	 * process's end of a stream started as a pipe (0 input, 1 output, 2 error output).
+	 */
+	public static final String PROCESS_STREAM_INTERNAL = "%PROCESS-STREAM";
+
+	/**
+	 * The internal {@code rontolisp::%process-wait} primitive: {@code (%process-wait
+	 * process)} waits for the program to exit and answers its exit code, or {@code nil}
+	 * when the wait was interrupted.
+	 */
+	public static final String PROCESS_WAIT_INTERNAL = "%PROCESS-WAIT";
+
+	/**
+	 * The internal {@code rontolisp::%process-alive-p} primitive: whether the program has
+	 * yet to exit.
+	 */
+	public static final String PROCESS_ALIVE_P_INTERNAL = "%PROCESS-ALIVE-P";
+
+	/** The internal {@code rontolisp::%process-pid} primitive: the host's process id. */
+	public static final String PROCESS_PID_INTERNAL = "%PROCESS-PID";
+
+	/**
+	 * The internal {@code rontolisp::%process-terminate} primitive:
+	 * {@code (%process-terminate process urgent)} asks the program to exit, or kills it,
+	 * and answers whether there was one to ask.
+	 */
+	public static final String PROCESS_TERMINATE_INTERNAL = "%PROCESS-TERMINATE";
+
+	/**
+	 * The internal {@code rontolisp::%own-standard-p} primitive: whether the program's
+	 * standard stream with that descriptor (0 input, 1 output, 2 error output) is the
+	 * process's own, so that a subprocess sharing the descriptor reads or writes where
+	 * the program does. An evaluator over captured streams answers {@code nil}.
+	 */
+	public static final String OWN_STANDARD_P_INTERNAL = "%OWN-STANDARD-P";
 
 	/**
 	 * The {@code rontolisp:current-file} read-time literal: the origin file of the source
@@ -14625,13 +14734,6 @@ public final class LispNames {
 	 * {@code execute-file.lisp} has five of them.
 	 */
 	public static final String FILE_EXISTS_P = "FILE-EXISTS-P";
-
-	/**
-	 * {@code uiop:run-program} (stub: resolves, undefined when called). Spawning an
-	 * external process is outside every backend's sandbox by design, so the honest answer
-	 * is a call-time error rather than a silent no-op.
-	 */
-	public static final String RUN_PROGRAM = "RUN-PROGRAM";
 
 	/**
 	 * {@code uiop:directory-exists-p} -- the directory twin of {@link #FILE_EXISTS_P}:

@@ -41,6 +41,12 @@ class PostgresStatement extends UnsupportedStatement {
 
 	private int fetchSize;
 
+	// How the rows are read in pieces, null where they are read with their result.
+	@Nullable Pieces pieces;
+
+	// What reads the escapes of JDBC in a text, null where it goes as it is.
+	private @Nullable Escapes escapes;
+
 	private int timeoutSeconds;
 
 	private boolean closeOnCompletion;
@@ -121,15 +127,19 @@ class PostgresStatement extends UnsupportedStatement {
 		}
 		textual();
 		Session session = begin();
+		String text = this.escapes != null ? this.escapes.read(sql) : sql;
+		if (this.pieces != null && keyColumns == null && this.pieces.takes(text)) {
+			return this.pieces.run(text, new int[0], new String[0]);
+		}
 		Sql written = null;
 		Sql answering = null;
 		if (keyColumns != null) {
-			written = Sql.parse(sql, false);
+			written = Sql.parse(text, false);
 			answering = written.answering(keyColumns);
 		}
 		synchronized (session) {
 			ahead(session);
-			session.simple(answering != null ? answering.text : sql);
+			session.simple(answering != null ? answering.text : text);
 			try {
 				session.run(this.results, this.maxRows, this.timeoutSeconds > 0);
 			}
@@ -188,6 +198,11 @@ class PostgresStatement extends UnsupportedStatement {
 			}
 		}
 		return !this.results.isEmpty() && this.results.get(0).columns != null;
+	}
+
+	/** Makes a result set of a run the one of its first result. */
+	final void rows(PostgresResultSet rows) {
+		this.resultSet = rows;
 	}
 
 	final ResultSet rows() throws SQLException {
@@ -272,7 +287,7 @@ class PostgresStatement extends UnsupportedStatement {
 	public void addBatch(String sql) throws SQLException {
 		open();
 		textual();
-		this.batch.add(sql);
+		this.batch.add(this.escapes != null ? this.escapes.read(sql) : sql);
 	}
 
 	@Override
@@ -442,7 +457,11 @@ class PostgresStatement extends UnsupportedStatement {
 		return this.fetchSize;
 	}
 
-	/** A hint: every row is read with its result whatever is asked for. */
+	/**
+	 * The most rows to hold of a result: inside a transaction, those of a result set that
+	 * moves forward only are read from the server so many at a time. Everywhere else, and
+	 * with 0, all rows are read with their result.
+	 */
 	@Override
 	public void setFetchSize(int rows) throws SQLException {
 		open();
@@ -450,6 +469,7 @@ class PostgresStatement extends UnsupportedStatement {
 			throw new SQLException("The rows to fetch cannot be negative: " + rows, "22023");
 		}
 		this.fetchSize = rows;
+		this.pieces = rows > 0 && this.resultSetType == ResultSet.TYPE_FORWARD_ONLY ? new Pieces(this) : null;
 	}
 
 	@Override
@@ -478,11 +498,13 @@ class PostgresStatement extends UnsupportedStatement {
 	}
 
 	/**
-	 * The JDBC escapes in braces are not read: a statement goes to the server as it is.
+	 * Whether the escapes of JDBC, in braces, are read. They are once this is called with
+	 * {@code true}: a text goes to the server as it is otherwise.
 	 */
 	@Override
 	public void setEscapeProcessing(boolean enable) throws SQLException {
 		open();
+		this.escapes = enable ? new Escapes() : null;
 	}
 
 	@Override

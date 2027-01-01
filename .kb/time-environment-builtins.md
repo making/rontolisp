@@ -155,6 +155,36 @@ The component arm must stay a FORCING defun: `await` is legal only at top level 
 `BuiltinFunctionWrappers.REFERENCE_GATED_FUNCTIONS` — ungated it would put `(sleep x)` into
 EVERY component. Accepted cost: the host timer puts the module in async (therefore EH) mode.
 
+## Introspection helpers and `time`'s stream (2027-01-01)
+- `time` writes its `; Elapsed real time: N ms` line to `*trace-output*` (ANSI time.1-.8;
+  before it wrote to standard output). A compiled program that calls `time` gets the standard
+  variable `*trace-output*` declared by `injectMvSpillGlobal` (it starts holding `t`), and
+  `StartupBuiltins.VARIABLES` lists it so the startup image reads the module's own.
+- **A word as common as `trace`, `time` or `room` selects nothing by being mentioned**: only a
+  call does (`CallSiteWalk.anyCall`), or for a function the name as a function value. `java.lisp`
+  has a parameter named `trace`, and by the mention every Java program carried the trace
+  runtime: java-http +3,220 bytes (+2,502 gzip), hello-servlet +7,608 (+6,369). Pinned by
+  `LispPreludeLibraryTest#bareClNamesStillSelectTheirPreludeEntry` and
+  `RedefinedDefunsTest#aLiteralWriteNamesTheDefinition`.
+- `room` prints one line (`Room: dynamic memory statistics are not available.`) on
+  `*standard-output*` and answers nil; its optional argument is accepted and ignored.
+- `file-author` answers nil on every backend (a string needs a host the WASI targets have
+  not); a wild pathspec signals `file-error`.
+- `disassemble` checks a function designator (function, symbol, `(setf name)` or `lambda`
+  form), prints a placeholder line and answers nil: the compile paths hold no code at run
+  time.
+- `yes-or-no-p` is `y-or-n-p`'s line reader with the prompt `" (yes or no) "`.
+- `proclaim` of a quoted proper list is nil on the compile paths and the checked form only
+  where the specifier is computed or malformed (`expandProclaim`, `%proclaim-check`): a dotted
+  specifier is a `simple-error` on all four backends (`proclaim.error.3`-`.11`). Its `special`
+  proclamation still reaches compile-time collection; a computed one declares nothing.
+- `%proclaim-check`, `%trace-*` and the other new internals are `CL_INTERNALS` (not
+  `ImplementationNames`, which is for `%` names outside that set).
+- ANSI interpreter chapter counts after the changes: `environment` 199/210 (was 158;
+  remaining: `apropos-list.4`-`.7` need a keyword-package member table, `trace.14`, and the
+  out-of-scope interactives), `eval-and-compile` 307/318 (proclaim 9 rows; `macro-function.1`-`.3`
+  now list only `step`), `files` 87/87 (file-author 11 rows).
+
 ## Environment-enquiry family (CLHS 25.1.5)
 **All nine are CONSTANTS, and only `machine-type` differs between backends.**
 `LispPreludeLibrary` defuns, so `#'software-type` is first-class. `lisp-implementation-type` =

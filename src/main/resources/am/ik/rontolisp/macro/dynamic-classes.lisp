@@ -25,6 +25,7 @@
           nil)
       nil))
 
+#-rontolisp-mop-protocol
 (defun %dynamic-cpl-tie (built candidates)
   ;; Of several candidates, the one with a direct subclass rightmost in the
   ;; list built so far (BUILT holds it most recent first) -- CLHS 4.3.5.
@@ -38,6 +39,7 @@
                 nil))))
     (if pick pick (car candidates))))
 
+#-rontolisp-mop-protocol
 (defun %dynamic-compute-cpl (class)
   ;; CLHS 4.3.5: the topological sort of the class and its superclasses under
   ;; every class's local precedence order.
@@ -76,7 +78,9 @@
   (let ((hit (assoc class %dynamic-cpls% :test #'eq)))
     (if hit
         (cdr hit)
-        (let ((cpl (%dynamic-compute-cpl class)))
+        (let ((cpl
+               #+rontolisp-mop-protocol (%mop-class-precedence-list class)
+               #-rontolisp-mop-protocol (%dynamic-compute-cpl class)))
           (setq %dynamic-cpls% (cons (cons class cpl) %dynamic-cpls%))
           cpl))))
 
@@ -113,88 +117,64 @@
   (let ((position (position class (%obj-ref instance 1) :test #'eq)))
     (if position (+ 10000 position) nil)))
 
-;; Built-in class name -> its static rank (LispMacroExpander.specializerRank),
-;; set by the generic-function protocol, whose run-time methods may name one.
-(defvar %class-key-ranks% nil)
-
-(defun %instance-cpl (x)
-  ;; The class precedence list of an instance's class, computed over the class
-  ;; metaobjects; nil for a value that is no instance.
-  (if (%obj-is x '|%class-%DYNAMIC-OBJECT%|)
-      (%obj-ref x 1)
-      (if (%obj-p x)
-          (let ((class (class-of x)))
-            (if (%obj-p class) (%dynamic-cpl class) nil))
-          nil)))
-
-(defun %class-key (instance class)
-  ;; The precedence key of a class specializer for any argument, on the scale of
-  ;; %dynamic-class-key: 10000 plus the class's position in the argument's class
-  ;; precedence list, the static rank times 1000 for a built-in class the
-  ;; argument is of (t: 1000000), nil when the class does not apply.
-  (let* ((name (slot-value class 'name))
-         (position
-          (if (member name '(t standard-object structure-object))
-              nil
-              (let ((cpl (%instance-cpl instance)))
-                (if cpl (position class cpl :test #'eq) nil)))))
-    (cond (position (+ 10000 position))
-          ((eq name t) 1000000)
-          ((typep instance class)
-           (let ((rank (assoc name %class-key-ranks% :test #'equal)))
-             (* 1000 (if rank (cdr rank) 220))))
-          (t nil))))
-
 (defun %dynamic-applicable (entries)
   ;; ENTRIES holds one (qualifier function key...) per applicable method, nil
-  ;; per inapplicable one. Nil unless a primary method applies -- the static
-  ;; dispatch then answers, as for a call no class made at run time reaches.
-  (let ((applicable (remove nil entries)) (primary nil))
-    (dolist (e applicable) (if (null (car e)) (setq primary t) nil))
-    (if primary applicable nil)))
+  ;; per inapplicable one: what %dynamic-dispatch takes, nil unless a primary
+  ;; method applies -- the static dispatch then answers, as for a call no class
+  ;; made at run time reaches.
+  (let ((sorted (%dynamic-sorted entries)))
+    (dolist (entry sorted nil) (if (car entry) nil (return sorted)))))
+
+(defun %dynamic-sorted (entries)
+  ;; The applicable of the ENTRIES, a method behind those it is called around:
+  ;; the primary methods, the :before and :after methods, the :around methods,
+  ;; each from the least specific on, and of equals the last one first.
+  (let ((sorted nil))
+    (dolist (entry entries)
+      (if entry (setq sorted (%dynamic-insert entry sorted)) nil))
+    sorted))
+
+(defun %dynamic-insert (entry sorted)
+  (if (and sorted
+           (%dynamic-more-specific-p (%dynamic-keys entry)
+                                     (%dynamic-keys (car sorted))))
+      (cons (car sorted) (%dynamic-insert entry (cdr sorted)))
+      (cons entry sorted)))
+
+(defun %dynamic-keys (entry)
+  (cons (cond ((eq (car entry) :around) 0)
+              ((member (car entry) '(:before :after)) 1)
+              (t 2)) (cdr (cdr entry))))
 
 (defun %dynamic-more-specific-p (a b)
   ;; Leftmost argument first; a smaller key is more specific.
-  (let ((x (cdr (cdr a))) (y (cdr (cdr b))) (answer nil) (done nil))
-    (loop while (and x (not done))
-          do
-            (cond ((< (car x) (car y))
-                   (setq answer t)
-                   (setq done t))
-                  ((> (car x) (car y)) (setq done t))
-                  (t
-                   (setq x (cdr x))
-                   (setq y (cdr y)))))
-    answer))
+  (cond ((null a) nil)
+        ((eql (car a) (car b)) (%dynamic-more-specific-p (cdr a) (cdr b)))
+        (t (< (car a) (car b)))))
 
-(defun %dynamic-chain (functions base)
-  ;; Each method function receives the rest of the chain as its next method,
-  ;; BASE after the last one.
-  (if (null functions)
-      base
-      (let ((fn (car functions)) (next (%dynamic-chain (cdr functions) base)))
-        (lambda (&rest args) (apply fn next args)))))
+(defun %dynamic-effective-method (sorted function)
+  ;; The function of the standard method combination: each of the SORTED methods
+  ;; around the one before it, the first around FUNCTION. A primary or :around
+  ;; method receives what it is around as its next method.
+  (dolist (entry sorted)
+    (setq function
+          (let ((qualifier (car entry))
+                (method (car (cdr entry)))
+                (next function))
+            (cond ((eq qualifier :before)
+                   (lambda (&rest args)
+                     (apply (the rontolisp::%function method) nil args)
+                     (apply (the rontolisp::%function next) args)))
+                  ((eq qualifier :after)
+                   (lambda (&rest args)
+                     (multiple-value-prog1 (apply
+                                            (the rontolisp::%function next)
+                                            args)
+                       (apply (the rontolisp::%function method) nil args))))
+                  (t (lambda (&rest args)
+                       (apply (the rontolisp::%function method) next args)))))))
+  function)
 
-(defun %dynamic-dispatch (entries args)
-  ;; The standard method combination over the applicable ENTRIES, most
-  ;; specific first (a stable sort keeps definition order between equals).
-  (let ((sorted (stable-sort (copy-list entries) #'%dynamic-more-specific-p))
-        (arounds nil)
-        (befores nil)
-        (primaries nil)
-        (afters nil))
-    (dolist (e (reverse sorted))
-      (let ((q (car e)) (fn (car (cdr e))))
-        (cond ((eq q :around) (setq arounds (cons fn arounds)))
-              ((eq q :before) (setq befores (cons fn befores)))
-              ((eq q :after) (setq afters (cons fn afters)))
-              (t (setq primaries (cons fn primaries))))))
-    (let* ((primary (%dynamic-chain primaries nil))
-           (core
-            (if (or befores afters)
-                (lambda (&rest a)
-                  (dolist (b befores) (apply b nil a))
-                  (multiple-value-prog1 (apply primary a)
-                    (dolist (f (reverse afters)) (apply f nil a))))
-                primary)))
-      (apply (if arounds (%dynamic-chain arounds core) core) args))))
+(defun %dynamic-dispatch (sorted args)
+  (apply (the rontolisp::%function (%dynamic-effective-method sorted nil))
+         args))

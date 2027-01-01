@@ -7,9 +7,10 @@ Java literal; `UiopCoverageTest` is the gate. Supersedes the uiop paragraphs in 
 
 **Acceptance criterion: every uiop function either runs on all four backends or signals
 `not-implemented-error` identically on all four** (so no Java-only built-in on the interpreter).
-**The one exception is a host capability WASI lacks**, decided like `ffi:`: `run-program` runs on
-the JVM family and signals with that reason on both WASM backends ("uiop/launch-program and
-uiop/run-program"). Re-evaluate on a WASI process proposal.
+**The one exception is a host capability WASI lacks**, decided like `ffi:`: `run-program`,
+`launch-program` and what acts on a running program run on the JVM family and signal with that reason
+on both WASM backends ("uiop/launch-program and uiop/run-program"). Re-evaluate on a WASI process
+proposal.
 
 ## The 15 sub-packages
 `uiop` IS `uiop/driver`, a `:use-reexport` of the 15 sub-packages. Either spelling may be named
@@ -237,19 +238,42 @@ calling them defensively does not fail. Re-evaluation trigger: a real `cl:compil
 ### uiop/launch-program and uiop/run-program
 - **The escape family is real on all four** (`uiop-launch-program.lisp`, upstream's bodies with its
   private helpers as local functions; SBCL 2.2.9's answers, ci-spec `uiop-escape-command-lines`).
-  `launch-program`, the `process-info` family and the process controls stay stubs: no backend hands
-  a running child back (`.todo/363`).
-- **`run-program` is real on the JVM family** over one primitive, `rontolisp::%run-program` ->
-  `runtime/RontoProcess.spawn` (the JVM lowers to `RontoProcess.run`, which travels with the class;
-  the web build substitutes a refusal). Arguments travel NUL-joined (the one character no C `argv`
-  entry holds). Every stream spec other than a file/nil -- `t`, a stream, `:string`, `:lines`, a
-  function -- is upstream's route: vomited into a temporary file before the child starts, slurped
-  after it exits. A string command runs as `/bin/sh -c`. Nonzero exit -> `cerror` of
-  `subprocess-error` (process slot nil: no process object outlives the call). Standard output and
-  error are finished first, so what this process wrote precedes the child's. `vomit-output-stream`
-  reads a pathname INTO the stream (upstream's method writes the stream to the file). WASM:
-  `#+rontolisp-wasm` defines `run-program` as the signal, so no `%run-program` reference reaches a
-  module. Pinned by `testsupport/RunProgramPrograms` (interpreter and JVM, SBCL's answers) and
+- **One path starts a program**: `launch-program` -> `rontolisp::%launch-program` ->
+  `runtime/RontoProcess.start` (the web build substitutes a refusal); `run-program` is a caller of
+  `launch-program`, as upstream's. On WASM each name is the signal under `#+rontolisp-wasm`, so no
+  primitive reaches a module.
+- **The host gets a file, a pipe, its own descriptor or the null device, nothing else.** A Lisp stream
+  is that descriptor only when it is the process's own standard stream (`%own-standard-p`; an
+  evaluator given a capture is not), else a temporary file: an input copied before the start, an
+  output copied by `wait-process`.
+- **An output file is emptied by the Lisp side and APPENDED to by the host**: two `Redirect.to` of one
+  file are two offsets, and `:output f :error-output f` lost the shorter output.
+- **`run-program` reads one output through a pipe while the program runs** (the output, else the error
+  output), so `:output :line` of an endless program returns; the other one and an input processor go
+  through files.
+- **`terminate-process` goes through `Process.toHandle()`**: `Process.destroy` also closes this side's
+  pipes, and what the program had written must stay readable.
+- **`wait-process`'s second value is only for a signal `terminate-process` sent**: the JDK answers
+  128 + n for a signal and for `exit 137` alike (SBCL: `(137 9)` and `137`).
+- **Interrupted**, `%process-wait` answers nil, the status standing, and `wait-process` signals; an
+  interpreter the debugger resumed waits on. A handler for `rontolisp:interactive-interrupt` around
+  `wait-process` runs on both.
+- **Unread output blocks the program, as in SBCL** (2027-01-01, Linux): 60,000 bytes nobody reads and
+  it exits, 200,000 and `wait-process` waits for ever. Documented, not drained: draining would hold
+  any amount in memory.
+- **Where SBCL 2.2.9 answers otherwise**: its pipes are bivalent, ours move UTF-8 characters or, under
+  `:element-type '(unsigned-byte 8)`, octets; a program that lost its reader ends with 1 there
+  (children inherit an ignored SIGPIPE), 141 here; a NUL in an argument cuts it there, is a
+  `parameter-error` here.
+- **Callers of `launch-program`** in 279 systems of the Quicklisp cache (2027-01-01): 6 sites in 4
+  systems (3bmd, petalisp, jzon's tests, mcclim's SVG), all characters; none reads a pid, asks for
+  octets or calls `close-streams`.
+- **Size** (2027-01-01): a JVM class calling `run-program` 678,118 -> 689,499 B, one calling only
+  `launch-program` 215,081 B. Each literal `open` expands to 2-3 KB, mostly StackMapTable: output files
+  go through `call-with-output-file`.
+- `vomit-output-stream` reads a pathname INTO the stream (upstream's method writes the stream to the
+  file).
+- Pinned by `testsupport/RunProgramPrograms` (interpreter and JVM, SBCL's answers) and
   `WasmLispCompilerIntegrationTest#uiopRunProgramSignalsWhereNoProgramStarts`.
 - **Why the JVM family and not uniform**: the cffi groveller is plain Lisp over `run-program`
   (`.kb/cffi.md`), so the interpreter -- the build image included -- needs it; a compiled class got

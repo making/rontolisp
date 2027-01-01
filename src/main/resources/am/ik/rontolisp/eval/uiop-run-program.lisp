@@ -5,15 +5,12 @@
 ;;;; uiop/run-program -- a program run to completion, and the stream pumps its
 ;;;; output goes to and its input comes from.
 ;;;;
-;;;; run-program is real on the JVM family and on neither WASM backend. It
-;;;; starts the program through rontolisp::%run-program -- runtime/RontoProcess
-;;;; on the interpreter and in a compiled class alike -- waits for it, and makes
-;;;; every stream the caller names into one that primitive takes: the null
-;;;; device, this process's own stream, or a file. An input to vomit is written
-;;;; to a temporary file first and an output to slurp is read back from one once
-;;;; the child has exited, upstream's own route for every stream its
-;;;; implementation cannot hand a child. WASI has no process API, so there the
-;;;; definition signals not-implemented-error with that reason (.kb/uiop.md).
+;;;; run-program is real on the JVM family and on neither WASM backend:
+;;;; launch-program (uiop-launch-program.lisp) starts the program, this waits for
+;;;; it. An output to slurp is read through a pipe while the program runs -- one
+;;;; of them, as upstream does; the other, and an input to vomit, go through a
+;;;; temporary file. WASI has no process API, so there the definition signals
+;;;; not-implemented-error with that reason (.kb/uiop.md).
 ;;;;
 ;;;; slurp-input-stream and vomit-output-stream are upstream's method tables as
 ;;;; one dispatch each, like call-with-output (uiop-stream.lisp), so a program
@@ -128,13 +125,11 @@
 (defun uiop/run-program:subprocess-error-process (%sep-c)
   (uiop/run-program::%subprocess-error-process %sep-c))
 
-;; COMMAND is a list of tokens run as they are, or a string /bin/sh runs; a list
-;; also goes through /bin/sh under :force-shell. Every stream argument is
-;; upstream's: nil the null device, :interactive this process's own, a string or
-;; a pathname a file, :output (the error output only) where the output goes, and
-;; anything else a processor the child's output is slurped into or its input
-;; vomited from, t meaning the standard stream. The process value of a
-;; subprocess-error is nil: no process object outlives the call.
+;; COMMAND and the stream arguments are launch-program's, but for :stream, which
+;; only a program left running has a use for, and with anything else a processor
+;; the output is slurped into or the input vomited from; a list also goes through
+;; /bin/sh under :force-shell. The process value of a subprocess-error is nil
+;; where a shell ran the command, as upstream's.
 #-rontolisp-wasm
 (defun uiop/run-program:run-program (%rp-command &rest %rp-keys &key
                                      ((:ignore-error-status
@@ -149,147 +144,109 @@
                                      ((:error-output %rp-error-output) nil)
                                      ((:if-error-output-exists
                                        %rp-if-error-output-exists) :supersede)
+                                     ((:element-type %rp-element-type)
+                                      uiop/stream:*default-stream-element-type*)
                                      ((:directory %rp-directory) nil)
                                      &allow-other-keys)
   (declare (ignore %rp-keys))
-  (when (member :stream (list %rp-input %rp-output %rp-error-output))
-    (uiop/utility:parameter-error
-     "~S: ~S is not allowed as synchronous I/O redirection argument"
-     'uiop/run-program:run-program :stream))
-  ;; Per stream (0 input, 1 output, 2 error output): the file the child is
-  ;; handed, and whether it is a temporary one the call reads or wrote.
-  (let ((%rp-modes 0)
-        (%rp-paths (list nil nil nil))
-        (%rp-active (list nil nil nil))
-        (%rp-results (list nil nil))
+  (let ((%rp-shell-p (or %rp-force-shell (stringp %rp-command)))
+        (%rp-files (list nil nil nil))
+        (%rp-results (list nil nil nil))
         (%rp-code nil))
-    (labels ((%rp-token (%rp-x)
-               (let ((%rp-s
-                      (if (pathnamep %rp-x)
-                          (uiop/filesystem:native-namestring %rp-x)
-                          %rp-x)))
-                 (unless (stringp %rp-s)
-                   (uiop/utility:parameter-error "~S: ~S is no command token"
-                                                 'uiop/run-program:run-program
-                                                 %rp-x))
-                 (when (find (code-char 0) %rp-s)
-                   (uiop/utility:parameter-error
-                    "~S: a command token cannot hold a NUL character: ~S"
-                    'uiop/run-program:run-program %rp-s))
-                 %rp-s))
-             (%rp-file-p (%rp-x) (or (stringp %rp-x) (pathnamep %rp-x)))
-             (%rp-temporary (%rp-index)
-               (setf (nth %rp-index %rp-active) t)
-               (setf (nth %rp-index %rp-paths)
+    (labels ((%rp-processor-p (%rp-spec)
+               (not
+                (or (member %rp-spec '(nil t :interactive :output))
+                    (stringp %rp-spec) (pathnamep %rp-spec)
+                    (streamp %rp-spec))))
+             (%rp-call (%rp-fun %rp-spec %rp-stream)
+               (if (consp %rp-spec)
+                   (apply %rp-fun (first %rp-spec) %rp-stream (rest %rp-spec))
+                   (funcall %rp-fun %rp-spec %rp-stream)))
+             (%rp-slurp (%rp-index %rp-spec %rp-stream)
+               (setf (nth %rp-index %rp-results)
+                     (%rp-call #'uiop/run-program:slurp-input-stream %rp-spec
+                               %rp-stream)))
+             (%rp-file (%rp-index)
+               (setf (nth %rp-index %rp-files)
                      (%temp-file-name
                       (namestring
                        (uiop/pathname:ensure-directory-pathname
                         (uiop/stream:default-temporary-directory)))
-                      "uiop-run-program-" "" "tmp")))
-             (%rp-process (%rp-fun %rp-processor %rp-stream)
-               (if (consp %rp-processor)
-                   (apply %rp-fun (first %rp-processor) %rp-stream
-                          (rest %rp-processor))
-                   (funcall %rp-fun %rp-processor %rp-stream)))
-             ;; Where output stream INDEX (1 output, 2 error output) goes, given
-             ;; its INHERIT and APPEND mode bits.
-             (%rp-sink (%rp-index %rp-spec %rp-if-exists %rp-inherit %rp-append)
-               (cond ((null %rp-spec))
-                     ((eq %rp-spec :interactive)
-                      (setq %rp-modes (logior %rp-modes %rp-inherit)))
-                     ((%rp-file-p %rp-spec)
-                      (let ((%rp-name
-                             (uiop/filesystem:native-namestring %rp-spec)))
-                        (uiop/stream:call-with-output-file %rp-name #'identity
-                         :if-exists %rp-if-exists
-                         :if-does-not-exist :create)
-                        (when (eq %rp-if-exists :append)
-                          (setq %rp-modes (logior %rp-modes %rp-append)))
-                        (setf (nth %rp-index %rp-paths) %rp-name)))
-                     ((eq %rp-spec :output)
-                      (if (= %rp-index 2)
-                          (setq %rp-modes (logior %rp-modes 32))
-                          (uiop/utility:parameter-error
-                           "~S does not allow ~S as a ~S spec"
-                           'uiop/run-program:run-program
-                           :output :output)))
-                     (t (%rp-temporary %rp-index))))
-             (%rp-slurp (%rp-index %rp-spec %rp-standard)
-               (when (nth %rp-index %rp-active)
-                 (setf (nth (- %rp-index 1) %rp-results)
-                       (uiop/stream:call-with-input-file
-                        (nth %rp-index %rp-paths)
-                        (lambda (%rp-in)
-                          (%rp-process #'uiop/run-program:slurp-input-stream
-                           (if (eq %rp-spec t) %rp-standard %rp-spec)
-                           %rp-in)))))))
-      (let ((%rp-argv
-             (cond ((stringp %rp-command) (list "/bin/sh" "-c" %rp-command))
-                   (%rp-force-shell
-                    (list "/bin/sh" "-c"
-                          (uiop/launch-program:escape-sh-command
-                           (cons "exec" (mapcar #'%rp-token %rp-command)))))
-                   (t (mapcar #'%rp-token %rp-command)))))
-        (unwind-protect (progn
-                          (cond ((null %rp-input))
-                                ((eq %rp-input :interactive)
-                                 (setq %rp-modes (logior %rp-modes 1)))
-                                ((%rp-file-p %rp-input)
-                                 (let ((%rp-name
-                                        (uiop/filesystem:native-namestring
-                                         %rp-input)))
-                                   (uiop/stream:call-with-input-file %rp-name
-                                    #'identity
-                                    :if-does-not-exist
-                                    %rp-if-input-does-not-exist)
-                                   (setf (nth 0 %rp-paths) %rp-name)))
-                                ((eq %rp-input :output)
-                                 (uiop/utility:parameter-error
-                                  "~S does not allow ~S as a ~S spec"
-                                  'uiop/run-program:run-program
-                                  :output :input))
-                                (t (uiop/stream:call-with-output-file
-                                    (%rp-temporary 0)
-                                    (lambda (%rp-out)
-                                      (%rp-process
-                                       #'uiop/run-program:vomit-output-stream
-                                       (if (eq %rp-input t)
-                                           *standard-input*
-                                           %rp-input) %rp-out))
-                                    :if-exists :supersede)))
-                          (%rp-sink 1 %rp-output %rp-if-output-exists 2 8)
-                          (%rp-sink 2 %rp-error-output
-                                    %rp-if-error-output-exists 4 16)
-                          ;; What this process wrote before the child writes to the same
-                          ;; descriptors comes first.
-                          (finish-output *standard-output*)
-                          (finish-output *error-output*)
-                          (setq %rp-code
-                                (rontolisp::%run-program
-                                 (with-output-to-string (%rp-joined)
-                                   (let ((%rp-first t))
-                                     (dolist (%rp-arg %rp-argv)
-                                       (unless %rp-first
-                                         (write-char (code-char 0) %rp-joined))
-                                       (setq %rp-first nil)
-                                       (write-string %rp-arg %rp-joined))))
-                                 (and %rp-directory
-                                      (uiop/filesystem:native-namestring
-                                       %rp-directory)) (nth 0 %rp-paths)
-                                 (nth 1 %rp-paths) (nth 2 %rp-paths) %rp-modes))
-                          (%rp-slurp 1 %rp-output *standard-output*)
-                          (%rp-slurp 2 %rp-error-output *error-output*))
-          (loop for %rp-name in %rp-paths
-                for %rp-temporary-p in %rp-active
-                do
-                  (when %rp-temporary-p
-                    (uiop/filesystem:delete-file-if-exists %rp-name))))))
-    (unless (or %rp-ignore-error-status (eql %rp-code 0))
-      (cerror "IGNORE-ERROR-STATUS" 'uiop/run-program:subprocess-error
-              :command %rp-command
-              :code %rp-code
-              :process nil))
-    (values (first %rp-results) (second %rp-results) %rp-code)))
+                      "uiop-run-program-" "" "tmp"))))
+      (let ((%rp-active
+             (cond ((%rp-processor-p %rp-output) 1)
+                   ((%rp-processor-p %rp-error-output) 2))))
+        (when (member :stream (list %rp-input %rp-output %rp-error-output))
+          (uiop/utility:parameter-error
+           "~S: ~S is not allowed as synchronous I/O redirection argument"
+           'uiop/run-program:run-program :stream))
+        (when (or (eq %rp-input :output) (eq %rp-output :output))
+          (uiop/utility:parameter-error "~S does not allow ~S as a ~S spec"
+           'uiop/run-program:run-program
+           :output (if (eq %rp-output :output) :output :input)))
+        (unwind-protect (let ((%rp-process
+                               (uiop/launch-program:launch-program
+                                (if (and %rp-force-shell (consp %rp-command))
+                                    (uiop/launch-program:escape-sh-command
+                                     (cons "exec"
+                                           (mapcar
+                                            (lambda (%rp-token)
+                                              (if (pathnamep %rp-token)
+                                                  (uiop/filesystem:native-namestring
+                                                   %rp-token)
+                                                  %rp-token)) %rp-command)))
+                                    %rp-command)
+                                :input (cond ((not (%rp-processor-p %rp-input))
+                                              %rp-input)
+                                             (t
+                                              (uiop/stream:call-with-output-file
+                                               (%rp-file 0)
+                                               (lambda (%rp-out)
+                                                 (%rp-call #'uiop/run-program:vomit-output-stream
+                                                           %rp-input %rp-out))
+                                               :element-type %rp-element-type)
+                                              (nth 0 %rp-files)))
+                                :if-input-does-not-exist
+                                %rp-if-input-does-not-exist
+                                :output (if (eql %rp-active 1)
+                                            :stream %rp-output)
+                                :if-output-exists %rp-if-output-exists
+                                :error-output
+                                (cond ((not (%rp-processor-p %rp-error-output))
+                                       %rp-error-output)
+                                      ((eql %rp-active 2) :stream)
+                                      (t (%rp-file 2)))
+                                :if-error-output-exists
+                                (if (nth 2 %rp-files)
+                                    :supersede %rp-if-error-output-exists)
+                                :element-type %rp-element-type
+                                :directory %rp-directory)))
+                          (unwind-protect (case %rp-active
+                                            (1 (%rp-slurp 1 %rp-output
+                                                          (uiop/launch-program:process-info-output
+                                                           %rp-process)))
+                                            (2 (%rp-slurp 2 %rp-error-output
+                                                          (uiop/launch-program:process-info-error-output
+                                                           %rp-process))))
+                            (uiop/launch-program:close-streams %rp-process)
+                            (setq %rp-code
+                                  (values
+                                   (uiop/launch-program:wait-process
+                                    %rp-process))))
+                          (when (nth 2 %rp-files)
+                            (uiop/stream:call-with-input-file (nth 2 %rp-files)
+                             (lambda (%rp-in)
+                               (%rp-slurp 2 %rp-error-output %rp-in))
+                             :element-type %rp-element-type))
+                          (unless (or %rp-ignore-error-status (eql %rp-code 0))
+                            (cerror "IGNORE-ERROR-STATUS"
+                                    'uiop/run-program:subprocess-error
+                                    :command %rp-command
+                                    :code %rp-code
+                                    :process (if %rp-shell-p nil %rp-process))))
+          (dolist (%rp-name %rp-files)
+            (when %rp-name (uiop/filesystem:delete-file-if-exists %rp-name))))))
+    (values (nth 1 %rp-results) (nth 2 %rp-results) %rp-code)))
 
 #+rontolisp-wasm
 (defun uiop/run-program:run-program (%rp-command &rest %rp-keys)

@@ -56,12 +56,21 @@ JDK では、同じプログラムが、このドライバーの jar をクラ�
 
 このドライバーは、`trust`、`password`、`md5`、SCRAM-SHA-256 でログインします。文、
 プリペアドステートメント、バッチを実行し、値を `java.lang`、`java.math`、`java.sql`、`java.time` の
-クラスとして読みます。トランザクションとセーブポイントを扱い、サーバーが拒否した内容は、その
+クラスとして、配列を `java.sql.Array` として読みます。トランザクションとセーブポイントを扱い、サーバーが拒否した内容は、その
 SQLSTATE に対応する `SQLException` のクラスで返します。`DatabaseMetaData` のテーブル、列、キー、
 インデックスについての問い合わせに答え、クラス名を渡されたプールのための `DataSource`
 （`PostgresDataSource`）にもなります。持っている機能と拒否する機能（`CallableStatement`、
-COPY、配列、更新可能な結果セット）は
+COPY、更新可能な結果セット）は
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md) にあります。
+
+クエリの行は、クエリと一緒にすべて読みます。結果が大きいときは、トランザクションの中
+（`setAutoCommit(false)`）で `setFetchSize(n)` を指定してください。前にだけ進む結果セットが行を `n` 行ずつ
+読むようになり、プログラムが持つのは `n` 行だけで、最初の行も早く届きます。120 バイトの行を 300,000 行読む
+コンポーネントが、行を読まないときと同じ大きさのヒープで動きます。
+
+JDBC のエスケープ（`{d '2027-01-02'}`、`{fn ucase(name)}`、`{limit 5}`）は、`setEscapeProcessing(true)` を
+呼んだ文で使えます。呼ばなければ SQL はそのままサーバーに届き、サーバーが波括弧を拒否します。
+エスケープを既定で読むドライバーでは、この呼び出しを入れても動作は変わりません。
 
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
 には、もう少し長いプログラムがあります。サーバーのアドレスを `DATABASE_URL` から受け取り、行を
@@ -165,8 +174,8 @@ Preview 1 モジュールは、このインタフェースをインポートで�
   enum、`float8` の配列）は、テキストにキャストして読みます。
 
 カタログ（`getTables`、`getColumns`、キー、インデックス）は `jdbc-postgresql` と同じ答えを返します。
-プリペアドステートメントは実行前に調べられます（クエリの列と、すべての文のパラメータ）。`int4`、`int8`、
-`numeric`、`text` の配列は `getArray` で読めます。`createArrayOf` と `setArray` は、どの要素型も受け取ります。
+プリペアドステートメントは実行前に調べられます（クエリの列と、すべての文のパラメータ）。ホストが読める配列は、
+`int4`、`int8`、`numeric`、`text` の 1 次元のものです。`createArrayOf` と `setArray` は、どの要素型も受け取ります。
 
 クエリの行はまとめて渡されます。結果セットが前にだけ進む文で `setFetchSize(n)`（`n > 0`）を指定すると、
 ホストがサーバーから読むのに合わせて、多くとも `n` 行ずつ読みます。クエリが何行を返しても

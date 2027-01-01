@@ -72,7 +72,8 @@ public final class PackageRegistry {
 			LispNames.WITH_PACKAGE_ITERATOR, LispNames.WITH_HASH_TABLE_ITERATOR, LispNames.DO_EXTERNAL_SYMBOLS,
 			LispNames.DO_SYMBOLS, LispNames.DO_ALL_SYMBOLS, LispNames.WITH_COMPILATION_UNIT, LispNames.RESTART_BIND,
 			LispNames.WITH_SIMPLE_RESTART, LispNames.WITH_CONDITION_RESTARTS, LispNames.PPRINT_LOGICAL_BLOCK,
-			LispNames.PPRINT_POP, LispNames.PPRINT_EXIT_IF_LIST_EXHAUSTED, LispNames.FORMATTER);
+			LispNames.PPRINT_POP, LispNames.PPRINT_EXIT_IF_LIST_EXHAUSTED, LispNames.FORMATTER, LispNames.TRACE,
+			LispNames.UNTRACE);
 
 	/**
 	 * The {@code cl} functions: every standard name usable as a function value via
@@ -231,7 +232,8 @@ public final class PackageRegistry {
 			LispNames.COMPILE_FILE, LispNames.COMPILE_FILE_PATHNAME, LispNames.MAKE_PACKAGE, LispNames.DELETE_PACKAGE,
 			LispNames.RENAME_PACKAGE, LispNames.PACKAGEP, LispNames.PACKAGE_NICKNAMES, LispNames.FIND_ALL_SYMBOLS,
 			LispNames.APROPOS, LispNames.APROPOS_LIST, LispNames.PACKAGE_ERROR_PACKAGE, LispNames.SHADOW,
-			LispNames.SHADOWING_IMPORT, LispNames.UNINTERN);
+			LispNames.SHADOWING_IMPORT, LispNames.UNINTERN, LispNames.YES_OR_NO_P, LispNames.ROOM,
+			LispNames.FILE_AUTHOR, LispNames.DISASSEMBLE);
 
 	/** The {@code cl} variables. */
 	private static final Set<String> CL_VARIABLES = union(Set.of(LispNames.PACKAGE_VAR,
@@ -467,20 +469,24 @@ public final class PackageRegistry {
 			LispNames.BAKED_PACKAGES_INTERNAL, LispNames.DO_SYMBOLS_LIST_INTERNAL, LispNames.NO_SUCH_PACKAGE_INTERNAL,
 			LispNames.BAKED_PACKAGE_FIND_INTERNAL, LispNames.RUNTIME_PACKAGE_FIND_INTERNAL,
 			LispNames.PACKAGE_SYMBOLS_WHERE_INTERNAL, LispNames.PACKAGE_SPELLING_NORMALIZE_INTERNAL,
-			LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, LispNames.SPLIT_PACKED_INTERNAL,
-			LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL, LispNames.RUNTIME_MEMBER_FIND_INTERNAL,
-			LispNames.RUNTIME_MEMBER_STATUS_INTERNAL, LispNames.RUNTIME_MEMBER_INTERN_INTERNAL,
-			LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL, LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL,
-			LispNames.RUNTIME_PACKAGE_OP_INTERNAL, LispNames.CHECK_BOUNDS_INTERNAL, LispNames.SYMBOL_NAME_RAW,
-			LispNames.STRING_RAW, LispNames.PRINC_PIECE_INTERNAL, LispNames.PRIN1_PIECE_INTERNAL,
-			LispNames.DECIMAL_PIECE_INTERNAL, LispNames.TEXT_CONTROL_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL,
-			LispNames.DECIMAL_TEXT_INTERNAL, LispNames.FMT_RENDER, LispNames.FMT_RENDER_TO, LispNames.PP_START_INTERNAL,
-			LispNames.PP_END_INTERNAL, LispNames.PP_STREAMS_VAR, LispNames.PP_PRETTY_VAR, LispNames.FMT_APPLY,
-			LispNames.FMT_STARTS_FRESH, LispNames.FMT_EXP_FIELD, LispNames.FMT_EXP_FREE, LispNames.FMT_GENERAL_FREE,
-			LispNames.FMT_FIXED_FIELD, LispNames.FMT_RADIX_TEXT, LispNames.STRICT_MATH_INTERNAL,
-			LispNames.REGISTER_COMPILED_TEMPLATE, LispNames.TEMPLATE_HOLE, LispNames.TEMPLATE_GENSYM,
-			LispNames.HANDLER_BIND_INTERNAL, LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL,
-			LispNames.SETF_INTERNAL, LispNames.IGNORED_VALUES, LispNames.CHECK_TYPE_INTERNAL, LispNames.ASSERT_INTERNAL,
+			LispNames.BAKED_IMPORT_REDIRECT_INTERNAL, LispNames.SPLIT_PACKED_INTERNAL, LispNames.TRACE_LIST_INTERNAL,
+			LispNames.PROCLAIM_CHECK_INTERNAL, LispNames.TRACE_ORIGINAL_INTERNAL, LispNames.TRACE_WRAPPER_INTERNAL,
+			LispNames.TRACE_REMEMBER_INTERNAL, LispNames.TRACE_FORGET_INTERNAL, LispNames.TRACE_UNTREACE_ALL_INTERNAL,
+			LispNames.TRACE_FIND_INTERNAL, LispNames.TRACE_INDENT_INTERNAL, LispNames.TRACED_FUNCTIONS_VAR,
+			LispNames.TRACE_DEPTH_VAR, LispNames.PACKAGE_ITERATOR_ENTRIES_INTERNAL,
+			LispNames.RUNTIME_MEMBER_FIND_INTERNAL, LispNames.RUNTIME_MEMBER_STATUS_INTERNAL,
+			LispNames.RUNTIME_MEMBER_INTERN_INTERNAL, LispNames.RUNTIME_EXTERNAL_FIND_INTERNAL,
+			LispNames.RUNTIME_PACKAGE_READS_P_INTERNAL, LispNames.RUNTIME_PACKAGE_OP_INTERNAL,
+			LispNames.CHECK_BOUNDS_INTERNAL, LispNames.SYMBOL_NAME_RAW, LispNames.STRING_RAW,
+			LispNames.PRINC_PIECE_INTERNAL, LispNames.PRIN1_PIECE_INTERNAL, LispNames.DECIMAL_PIECE_INTERNAL,
+			LispNames.TEXT_CONTROL_INTERNAL, LispNames.DECIMAL_PRINC_INTERNAL, LispNames.DECIMAL_TEXT_INTERNAL,
+			LispNames.FMT_RENDER, LispNames.FMT_RENDER_TO, LispNames.PP_START_INTERNAL, LispNames.PP_END_INTERNAL,
+			LispNames.PP_STREAMS_VAR, LispNames.PP_PRETTY_VAR, LispNames.FMT_APPLY, LispNames.FMT_STARTS_FRESH,
+			LispNames.FMT_EXP_FIELD, LispNames.FMT_EXP_FREE, LispNames.FMT_GENERAL_FREE, LispNames.FMT_FIXED_FIELD,
+			LispNames.FMT_RADIX_TEXT, LispNames.STRICT_MATH_INTERNAL, LispNames.REGISTER_COMPILED_TEMPLATE,
+			LispNames.TEMPLATE_HOLE, LispNames.TEMPLATE_GENSYM, LispNames.HANDLER_BIND_INTERNAL,
+			LispNames.RESTART_CASE_INTERNAL, LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL,
+			LispNames.IGNORED_VALUES, LispNames.CHECK_TYPE_INTERNAL, LispNames.ASSERT_INTERNAL,
 			LispNames.CCASE_INTERNAL, LispNames.CTYPECASE_INTERNAL);
 
 	/**
@@ -537,9 +543,8 @@ public final class PackageRegistry {
 	 * standard's own list, so neither direction can drift.
 	 */
 	private static final Set<String> CL_EXPORTED_ONLY = Set.of("*BREAK-ON-SIGNALS*", "BREAK", "CALL-METHOD",
-			"CALL-NEXT-METHOD", "DISASSEMBLE", "DRIBBLE", "ED", "FILE-AUTHOR", "FUNCTION-KEYWORDS", "INSPECT",
-			"LOOP-FINISH", "MAKE-METHOD", "NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "ROOM",
-			"STEP", "T", "TRACE", "UNTRACE", "YES-OR-NO-P");
+			"CALL-NEXT-METHOD", "DRIBBLE", "ED", "FUNCTION-KEYWORDS", "INSPECT", "LOOP-FINISH", "MAKE-METHOD",
+			"NEXT-METHOD-P", "NIL", "NO-APPLICABLE-METHOD", "NO-NEXT-METHOD", "STEP", "T");
 
 	/**
 	 * The 28 car/cdr compositions ({@code caar} .. {@code cddddr}). Resolution recognizes
@@ -1237,9 +1242,15 @@ public final class PackageRegistry {
 		rontolispSymbols.add(LispNames.CONDITION_VARIABLE_NEW_INTERNAL);
 		rontolispSymbols.add(LispNames.CONDITION_WAIT_INTERNAL);
 		rontolispSymbols.add(LispNames.CONDITION_NOTIFY_INTERNAL);
-		// Internal: the subprocess behind uiop:run-program, spelled rontolisp::%... by
-		// its one call site (uiop-run-program.lisp).
-		rontolispSymbols.add(LispNames.RUN_PROGRAM_INTERNAL);
+		// Internal: the subprocess behind uiop:launch-program, spelled rontolisp::%... by
+		// its call sites (uiop-launch-program.lisp).
+		rontolispSymbols.add(LispNames.LAUNCH_PROGRAM_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_STREAM_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_WAIT_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_ALIVE_P_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_PID_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_TERMINATE_INTERNAL);
+		rontolispSymbols.add(LispNames.OWN_STANDARD_P_INTERNAL);
 		// Internal: the compare-and-swap behind the atomics arm, spelled rontolisp::%...
 		// by its call sites.
 		rontolispSymbols.add(LispNames.CONS_CAS_CAR_INTERNAL);

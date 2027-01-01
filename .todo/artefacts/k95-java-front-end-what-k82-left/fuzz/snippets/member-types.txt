@@ -1,0 +1,30 @@
+//// Ac1
+//== app/Ac1.java
+package app;
+import lib.Widget;
+import static lib.Widget.*;
+public class Ac1 extends Widget {
+    static class Mine extends Widget.Hidden { }
+    public static void main(String[] args) {
+        Widget.Options o = new Widget.Options();
+        o.n++;
+        Widget.Listener l = s -> System.out.println("on " + s + o.n + Widget.Options.TAG);
+        l.on("x");
+        System.out.println(new Options().n + Options.TAG + Options.of(4).n + new Mine().tell() + o.getClass().getName() + Widget.Kind.A + Widget.LIMIT + Widget.name());
+        Object k = o;
+        System.out.println(k instanceof Widget.Options p ? p.n : -1);
+    }
+}
+//== lib/Base.java
+package lib;
+class Base {
+    public static class Options { public int n = 3; public static final String TAG = "opt"; public static Options of(int n) { Options o = new Options(); o.n = n; return o; } }
+    protected static class Hidden { public Hidden() { } public String tell() { return "hidden"; } }
+    public interface Listener { void on(String s); }
+    public enum Kind { A, B }
+    public static final int LIMIT = 7;
+    public static String name() { return "base"; }
+}
+//== lib/Widget.java
+package lib;
+public class Widget extends Base { }

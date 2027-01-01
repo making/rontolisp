@@ -1,0 +1,69 @@
+    record Task<T>(String n, Supplier<? extends T> s) { T run() { return s.get(); } static <T> Task<T> of(String n, Supplier<? extends T> s) { return new Task<>(n, s); } }
+    record Rule<T>(Predicate<? super T> p, Function<? super T, String> f) { static <T> Rule<T> of(Predicate<? super T> p, Function<? super T, String> f) { return new Rule<>(p, f); } }
+    record Som<T>(T v) { }
+====
+    static Object go@@() { List<Task<Integer>> ts = List.of(new Task<>("a", () -> 1), new Task<>("b", () -> 2)); int n = 0; for (var t : ts) n += t.run(); return n; }
+=> go@@()
+--
+    static Object go@@() { var ts = List.of(new Task<>("a", () -> 1), new Task<>("b", () -> 2)); int n = 0; for (var t : ts) n += t.run(); return n; }
+=> go@@()
+--
+    static Object go@@() { List<Task<? extends Number>> ts = List.of(new Task<>("a", () -> 1), new Task<>("b", () -> 2.5)); int n = 0; for (var t : ts) n += t.run().intValue(); return n; }
+=> go@@()
+--
+    static Object go@@() { Map<String, Task<Integer>> ts = Map.of("x", new Task<>("a", () -> 1), "y", Task.of("b", () -> 2)); return ts.values().stream().mapToInt(Task::run).sum(); }
+=> go@@()
+--
+    static Object go@@() { Map<String, Task<Integer>> ts = Map.ofEntries(Map.entry("x", new Task<>("a", () -> 1)), Map.entry("y", Task.of("b", () -> 2))); return ts.values().stream().mapToInt(Task::run).sum(); }
+=> go@@()
+--
+    static String rules@@(List<Rule<String>> rs, String s) { return rs.stream().filter(r -> r.p().test(s)).map(r -> r.f().apply(s)).findFirst().orElse("none"); }
+=> rules@@(List.of(new Rule<>(s -> s.isEmpty(), s -> "empty"), new Rule<>(s -> s.length() > 3, s -> s.substring(3)), Rule.of(s -> true, String::toUpperCase)), "abcd") + rules@@(List.of(Rule.of(s -> s.isEmpty(), s -> "empty")), "")
+--
+    static Object go@@() { var m = new LinkedHashMap<String, BiFunction<Integer, Integer, Integer>>(Map.of("+", (a, b) -> a + b)); m.put("*", (a, b) -> a * b); m.putAll(Map.of("-", (a, b) -> a - b)); return m.entrySet().stream().map(e -> e.getKey() + e.getValue().apply(6, 3)).sorted().toList(); }
+=> go@@()
+--
+    static Object go@@() { Map<String, IntBinaryOperator> m = new TreeMap<>(Map.of("+", (a, b) -> a + b, "max", Math::max)); return m.values().stream().map(f -> f.applyAsInt(2, 3)).toList(); }
+=> go@@()
+--
+    static Object f@@(List<? extends Som<? extends Supplier<Integer>>> l) { return l.get(0).v().get(); }
+=> f@@(List.of(new Som<>(() -> 5)))
+--
+    static Object f@@(Map<String, Som<Supplier<Integer>>> l) { return l.get("k").v().get(); }
+=> f@@(Map.of("k", new Som<>(() -> 5)))
+--
+    static Object f@@(List<Supplier<Integer>> l) { return l.get(0).get(); }
+=> f@@(new ArrayList<>(List.of(() -> 5, () -> 6)))
+--
+    static Object f@@(Collection<? extends Supplier<Integer>> l) { return l.iterator().next().get(); }
+=> f@@(new ArrayList<>(List.of(() -> 5, () -> 6)))
+--
+    static Object f@@(List<List<Supplier<Integer>>> l) { return l.get(0).get(0).get(); }
+=> f@@(List.of(new ArrayList<>(List.of(() -> 5, () -> 6))))
+--
+    static Object f@@(List<List<Supplier<Integer>>> l) { return l.get(0).get(0).get(); }
+=> f@@(List.of(List.of(() -> 5, () -> 6), List.of()))
+--
+    static Object f@@(Optional<Map<String, Function<Integer, Integer>>> l) { return l.get().get("a").apply(1); }
+=> f@@(Optional.of(Map.of("a", x -> x + 1)))
+--
+    static Object go@@() { List<Runnable> l = new ArrayList<>(Arrays.asList(() -> { }, () -> { throw new IllegalStateException("r"); })); try { l.forEach(Runnable::run); return "no"; } catch (IllegalStateException e) { return e.getMessage(); } }
+=> go@@()
+--
+    static Object go@@() { Map<String, Supplier<List<Integer>>> m = Map.of("a", ArrayList::new, "b", () -> List.of(1)); return m.get("a").get() + "" + m.get("b").get(); }
+=> go@@()
+--
+    static Object go@@() { Deque<Callable<String>> q = new ArrayDeque<>(List.of(() -> "a", () -> "b")); var s = new StringBuilder(); try { while (!q.isEmpty()) s.append(q.poll().call()); } catch (Exception e) { } return s; }
+=> go@@()
+--
+    static Object go@@() { Map<Character, UnaryOperator<Integer>> m = Stream.of('a', 'b').collect(Collectors.toMap(c -> c, c -> x -> x + c)); return m.get('a').apply(1) + m.get('b').apply(2); }
+=> go@@()
+--
+    static Object go@@() { Map<Character, Function<Integer, String>> m = new TreeMap<>(); for (char c : "ab".toCharArray()) m.computeIfAbsent(c, k -> n -> String.valueOf(k).repeat(n)); return m.values().stream().map(f -> f.apply(2)).toList(); }
+=> go@@()
+--
+    static Object go@@() { Function<Integer, Function<Integer, Integer>> add = a -> b -> a + b; BiFunction<Integer, Integer, Supplier<Integer>> later = (a, b) -> () -> a * b; Supplier<Supplier<Supplier<String>>> s = () -> () -> () -> "deep"; return add.apply(1).apply(2) + later.apply(3, 4).get() + s.get().get().get(); }
+=> go@@()
+--
+    static Object go@@() { List<Function<Integer, Integer>> fs = Stream.<Function<Integer, Integer>>of(x -> x + 1, x -> x * 2).toList(); var all = fs.stream().reduce(Function.identity(), Function::andThen); return all.apply(3) + fs.stream().map(f -> f.apply(10)).reduce(0, Integer::sum) + IntStream.range(0, 3).<Supplier<Integer>>mapToObj(i -> () -> i * i).map(Supplier::get).toList().toString(); }
+=> go@@()

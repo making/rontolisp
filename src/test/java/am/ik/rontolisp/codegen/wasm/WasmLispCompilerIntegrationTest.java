@@ -6305,24 +6305,44 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void uiopRunProgramSignalsWhereNoProgramStarts() throws Exception {
-		// WASI has no process API, so run-program signals naming why -- the JVM family
-		// starts the program (RunProgramPrograms) -- while what it stands on is
-		// portable: subprocess-error and its report, the slurping and vomiting pumps.
-		assertThat(compileAndRun("""
-				(print (handler-case (uiop:run-program '("echo" "x") :output :string)
-				         (uiop:not-implemented-error (c) (princ-to-string c))))
+		// WASI has no process API, so run-program, launch-program and what acts on a
+		// process-info signal naming why -- the JVM family starts the program
+		// (RunProgramPrograms) -- while what they stand on is portable: subprocess-error
+		// and its report, the slurping and vomiting pumps, the process-info class.
+		String source = """
+				(defun why (f &rest args)
+				  (handler-case (apply f args)
+				    (uiop:not-implemented-error (c) (princ-to-string c))))
+				(print (why #'uiop:run-program '("echo" "x") :output :string))
+				(print (why #'uiop:launch-program "echo x" :output :stream))
+				(let ((p (make-instance 'uiop:process-info)))
+				  (print (list (typep p 'uiop:process-info) (uiop:process-info-input p)
+				               (uiop:process-info-output p) (uiop:process-info-error-output p)
+				               (uiop:close-streams p)))
+				  (dolist (f (list #'uiop:wait-process #'uiop:terminate-process #'uiop:process-alive-p
+				                   #'uiop:process-info-pid))
+				    (print (why f p))))
 				(print (handler-case (error 'uiop:subprocess-error :code 3 :command '("x"))
 				         (uiop:subprocess-error (c) (list (uiop:subprocess-error-code c) (princ-to-string c)))))
 				(print (with-input-from-string (s (format nil "a~%b~%")) (uiop:slurp-input-stream :lines s)))
 				(print (with-output-to-string (o) (uiop:vomit-output-stream "text" o :terpri t)))
-				""")).isEqualTo("""
-				"Not (currently) implemented on rontolisp: UIOP/RUN-PROGRAM:RUN-PROGRAM \
-				-- no WASM backend starts a process: WASI has no process API"
+				""";
+		String expected = """
+				"NOT UIOP/RUN-PROGRAM:RUN-PROGRAM WHY"
+				"NOT UIOP/LAUNCH-PROGRAM:LAUNCH-PROGRAM WHY"
+				(T NIL NIL NIL NIL)
+				"NOT UIOP/LAUNCH-PROGRAM:WAIT-PROCESS WHY"
+				"NOT UIOP/LAUNCH-PROGRAM:TERMINATE-PROCESS WHY"
+				"NOT UIOP/LAUNCH-PROGRAM:PROCESS-ALIVE-P WHY"
+				"NOT UIOP/LAUNCH-PROGRAM:PROCESS-INFO-PID WHY"
 				(3 "Subprocess with command (\\"x\\")
 				 exited with error code 3")
 				("a" "b")
 				"text
-				\"""");
+				\"""".replace("NOT", "Not (currently) implemented on rontolisp:")
+			.replace("WHY", "-- no WASM backend starts a process: WASI has no process API");
+		assertThat(compileAndRun(source)).isEqualTo(expected);
+		assertThat(compileAndRunWithDir(source, true)).isEqualTo(expected);
 	}
 
 	@Test
