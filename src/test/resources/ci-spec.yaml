@@ -31956,7 +31956,7 @@ cases:
     source: |
       (defun ci-nf-try (f)
         (handler-case (funcall f 1)
-          (type-error (c) (list :type (princ-to-string c)))
+          (type-error (c) (list :type (princ-to-string c) (type-error-datum c) (type-error-expected-type c)))
           (undefined-function (c) (list :undefined (princ-to-string c)))
           (error (c) :plain)))
       (print (ci-nf-try 3))
@@ -31970,11 +31970,12 @@ cases:
       (print (handler-case (apply (car (list 3)) '(1 2)) (type-error (c) (princ-to-string c))))
       (print (handler-case (apply (car (list nil)) '(1 2)) (undefined-function (c) (princ-to-string c))))
       (print (handler-case (mapcar (car (list 3)) '(1 2)) (type-error (c) (princ-to-string c))))
+      (print (handler-case (every 1 '(a b)) (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
     expected: |
-      (:TYPE "Not a function: 3")
-      (:TYPE "Not a function: \"s\"")
-      (:TYPE "Not a function: (1 2)")
-      (:TYPE "Not a function: #\\a")
+      (:TYPE "Not a function: 3" 3 (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: \"s\"" "s" (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: (1 2)" (1 2) (OR FUNCTION SYMBOL))
+      (:TYPE "Not a function: #\\a" #\a (OR FUNCTION SYMBOL))
       (:UNDEFINED "The function NIL is undefined")
       (:UNDEFINED "The function CI-NF-NOSUCH is undefined")
       (:UNDEFINED "The function :CI-NF-KEY is undefined")
@@ -31982,6 +31983,7 @@ cases:
       "Not a function: 3"
       "The function NIL is undefined"
       "Not a function: 3"
+      (1 (OR FUNCTION SYMBOL))
 
   # An undefined-function names its function in the cell-error name slot on every
   # backend and through every computed signal of it -- funcall / apply / mapcar /

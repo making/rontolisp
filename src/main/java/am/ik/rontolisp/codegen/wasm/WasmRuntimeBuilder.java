@@ -14,6 +14,7 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.DeclaredArityReport;
 import am.ik.rontolisp.LispEquality;
 import am.ik.rontolisp.RenderCycleGuard;
@@ -3614,16 +3615,18 @@ final class WasmRuntimeBuilder {
 	 * The class rides on a layout the module already has. A program that NAMES
 	 * {@code type-error} (or {@code undefined-function}) has that layout baked, and so
 	 * does one with a handler landing pad ({@code type-error}, for the operand landings,
-	 * {@code WasmOperandTypes}); it gets the typed instance a clause can match, an
-	 * {@code undefined-function} naming the function in its {@code name} slot. Any other
-	 * program gets the message-only payload and bakes nothing new. The pieces are
-	 * interned on first use, as {@link ArityReport}'s are.
+	 * {@code WasmOperandTypes}); it gets the typed instance a clause can match, a
+	 * {@code type-error} holding the value and
+	 * {@link OperandTypes#FUNCTION_DESIGNATOR_TYPE}, an {@code undefined-function} naming
+	 * the function in its {@code name} slot. Any other program gets the message-only
+	 * payload and bakes nothing new. The pieces are interned on first use, as
+	 * {@link ArityReport}'s are.
 	 */
 	static final class NotFunctionReport {
 
 		private final WasmLispCompiler.StringTable stringTable;
 
-		private final @Nullable ConditionInstance typeError;
+		private final WasmOperandTypes.@Nullable TypeErrorShape typeError;
 
 		private final @Nullable ConditionInstance undefinedFunction;
 
@@ -3685,7 +3688,7 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.UNREACHABLE);
 		}
 
-		NotFunctionReport(WasmLispCompiler.StringTable stringTable, @Nullable ConditionInstance typeError,
+		NotFunctionReport(WasmLispCompiler.StringTable stringTable, WasmOperandTypes.@Nullable TypeErrorShape typeError,
 				@Nullable ConditionInstance undefinedFunction, int undefinedNameSlot, boolean identityHash,
 				boolean unread, @Nullable RawFailures rawFailures) {
 			this.stringTable = stringTable;
@@ -3855,8 +3858,9 @@ final class WasmRuntimeBuilder {
 			if (emitRaw(w)) {
 				return;
 			}
+			WasmOperandTypes.TypeErrorShape shape = this.typeError;
 			if (this.unread) {
-				emitUnreadThrow(w, this.typeError, this.identityHash);
+				emitUnreadThrow(w, shape == null ? null : shape.instance(), this.identityHash);
 				return;
 			}
 			intern();
@@ -3866,7 +3870,26 @@ final class WasmRuntimeBuilder {
 			w.write(Instruction.CALL);
 			w.writeUnsignedLeb128(WasmLispCompiler.FUNC_PRIN1_TO_STR);
 			emitConcat(w);
-			emitThrow(w, this.typeError, msgLocal, this.identityHash);
+			if (shape == null) {
+				emitThrow(w, null, msgLocal, this.identityHash);
+				return;
+			}
+			// Local 0 still holds the value, so the slots are built on the stack.
+			w.write(Instruction.SET_LOCAL);
+			w.writeUnsignedLeb128(msgLocal);
+			emitConditionThrowOnStack(w, shape.instance(), msgLocal, Map.of(shape.datumSlot(), () -> {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+			}, shape.expectedTypeSlot(), () -> {
+				for (Object name : OperandTypes.FUNCTION_DESIGNATOR_TYPE) {
+					emitStrConst(w, this.stringTable.addBodyString((String) name));
+				}
+				w.write(Instruction.REF_NULL);
+				w.writeHeapType(Type.EQ);
+				for (int i = 0; i < OperandTypes.FUNCTION_DESIGNATOR_TYPE.size(); i++) {
+					WasmEmitHelper.emitNewCons(w, this.identityHash);
+				}
+			}));
 		}
 
 		/**

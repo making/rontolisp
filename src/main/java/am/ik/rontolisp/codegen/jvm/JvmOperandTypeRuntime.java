@@ -245,6 +245,29 @@ final class JvmOperandTypeRuntime {
 
 	}
 
+	/**
+	 * Emits the record that makes the exception in local {@code excSlot} a
+	 * {@code type-error} of the value in local {@code datumSlot} under a landing pad, for
+	 * a report no funnel words.
+	 * @param c the bytecode sink
+	 * @param cp the constant pool
+	 * @param thisClass the generated class
+	 * @param teTl the thread-local record field
+	 * @param excSlot the local holding the exception
+	 * @param datumSlot the local holding the rejected value
+	 * @param type the expected type, as nested lists of symbol names and {@code Long}s
+	 */
+	static void emitRecord(MethodCode c, ConstantPool cp, ClassEntry thisClass, FieldRefEntry teTl, int excSlot,
+			int datumSlot, List<Object> type) {
+		ClassEntry object = cp.classEntry("java/lang/Object");
+		Records records = Records.of(cp, thisClass, teTl,
+				cp.methodRef(cp.classEntry("java/lang/ThreadLocal"), "get", "()Ljava/lang/Object;"), object,
+				cp.classEntry("[Ljava/lang/Object;"));
+		MethodRefEntry longValueOf = cp.methodRef(cp.classEntry("java/lang/Long"), "valueOf", "(J)Ljava/lang/Long;");
+		records.emit(c, excSlot, () -> c.aload(datumSlot),
+				() -> JvmArrayRuntimeBuilder.emitTypeValue(c, cp, object, longValueOf, type));
+	}
+
 	static MethodRefEntry self(ConstantPool cp, ClassEntry thisClass, String name, String desc) {
 		return cp.methodRef(thisClass, name, desc);
 	}

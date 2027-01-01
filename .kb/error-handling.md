@@ -2758,7 +2758,8 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
 ## Applying a value that names no function
 **Invariant: applying a non-designator (`(funcall 3 1)`, a Scheme `(h 1)` over a number) signals a
 catchable `type-error` reporting `Not a function: <prin1>`
-(`ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX`), and a SYMBOL no function answers -- NIL included --
+(`ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX`), its datum the value and its expected type
+`OperandTypes.FUNCTION_DESIGNATOR_TYPE` (SBCL's `(or function symbol)`), and a SYMBOL no function answers -- NIL included --
 an `undefined-function` reporting `The function NAME is undefined`, on all four backends, through
 `funcall`, `apply`, `mapcar` and every other dispatcher route.** Pinned by ci-spec
 `applying-a-non-function-signals-its-condition` + standalone `uncaught-non-function-report`,
@@ -2769,7 +2770,8 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
 - **Detected where each backend already dispatches on the callee's representation, never in front of
   a call.** Interpreter: `LispEvaluator.apply`'s fall-through. JVM: segment 0 of every `_invoke_N` /
   `_invoke_v` dispatcher uses `instanceof` twins (the JIT folds them into the casts that follow) and
-  sends a miss to `_notFn(Object) -> RuntimeException` (`JvmRuntimeBuilder.buildNotFnBody`); the pad
+  sends a miss to `_notFn(Object) -> RuntimeException` (`JvmRuntimeBuilder.buildNotFnBody`), which
+  records datum and type where the class has a pad (`JvmOperandTypeRuntime.emitRecord`); the pad
   recovers `type-error` from the prefix. wasm-GC: `emitDispatchPrologue` in EH mode tests the CLOSURE
   first (testing it after the symbol -- three checks -- measured slower); the failure arms sit AFTER the
   dispatch (`emitDispatchEpilogue`). `_apply` calls an interpreted closure and hands every other value,
@@ -2777,8 +2779,10 @@ an `undefined-function` reporting `The function NAME is undefined`, on all four 
   A quote-framed string shares `TYPE_STRING` with a symbol, so the undefined arm re-tests the first byte.
 - **Class on wasm rides on a layout the module already has**: a program naming `type-error` /
   `undefined-function` has it baked (`usedLayoutTags`) and gets the typed instance
-  (`WasmRuntimeBuilder.NotFunctionReport`, `conditionInstance`); otherwise nothing can tell it from the
-  message-only payload, so nothing new is baked.
+  (`WasmRuntimeBuilder.NotFunctionReport`, `conditionInstance`), its datum and type slots set; otherwise
+  nothing can tell it from the message-only payload, so nothing new is baked. The slots are no gate's to
+  drop: `prin1` of the condition writes them. 2027-01-02, raw / `gzip -9`: 5 / 1 bytes of `zlib_size`,
+  22 to 57 raw of a Worker.
 - **Outside EH mode wasm is byte-identical** and still traps. `--no-gc` unaffected.
 - **The two failure arms are one function where that is fewer bytes** (`_dispatch_miss (value, kind)
   -> i32`, `WasmRuntimeBuilder.buildDispatchMissBody`): kind 0 the `$undefined` arm's report (the

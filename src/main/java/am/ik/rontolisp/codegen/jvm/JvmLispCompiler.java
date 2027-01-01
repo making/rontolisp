@@ -25,6 +25,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import am.ik.rontolisp.ClosRegistry;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.PackagePrinter;
 import am.ik.rontolisp.compiler.CorrectablePlaces;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
@@ -4879,7 +4880,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			if (!indirectCallArities.isEmpty() || usesApplyRuntime) {
 				built.add(new DispatchMethod(cp.utf8Entry(JvmRuntimeBuilder.NOT_FN_NAME),
 						cp.utf8Entry(JvmRuntimeBuilder.NOT_FN_DESC),
-						JvmRuntimeBuilder.buildNotFnBody(cp, stringClass, lispToStringMethod)));
+						JvmRuntimeBuilder.buildNotFnBody(cp, stringClass, lispToStringMethod,
+								teTlField == null ? null : code -> JvmOperandTypeRuntime.emitRecord(code, cp, thisClass,
+										teTlField, 1, 0, OperandTypes.FUNCTION_DESIGNATOR_TYPE))));
 			}
 			for (int arity : indirectCallArities) {
 				List<DispatchMethod> shared = JvmRuntimeBuilder.buildDispatchMethods(arity, functions, lambdaDecls,

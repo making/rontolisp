@@ -23237,8 +23237,8 @@ public final class LispEvaluator {
 		// undefined-function the symbol arm above reports for any unbound name.
 		String standardName = standardSymbolName(function);
 		LispEvalException failure = standardName != null ? CellErrorException.undefinedFunction(standardName)
-				: LispEvalException.ofClass(ClosRegistry.TYPE_ERROR_CLASS_NAME,
-						ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX + function.print());
+				: OperandTypeException.reported(ClosRegistry.NOT_A_FUNCTION_MESSAGE_PREFIX + function.print(), "",
+						function, OperandTypes.FUNCTION_DESIGNATOR_TYPE);
 		throw failure;
 	}
 
