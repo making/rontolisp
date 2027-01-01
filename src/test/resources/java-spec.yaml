@@ -2397,7 +2397,7 @@ cases:
                   for (Supplier<Object> call : List.<Supplier<Object>>of(() -> suppliers.get(at).get(), () -> unary.get(at).apply(1), () -> binary.get(at).apply(1, 2), () -> ternary.get(at).of(1, 2, 3))) {
                       try {
                           answered.append(call.get());
-                      } catch (RuntimeException e) {
+                      } catch (ClassCastException e) {
                           answered.append('-');
                       }
                   }
@@ -19994,7 +19994,8 @@ standalone:
   # catch clause that every exception of its try it could take was taken before. A call
   # given a raw type where its method wants a parameterized one is of the erasure of the
   # type the method returns, whatever its value is wanted as (`Collections.max(raw)`).
-  # A value of another class called as a lambda is the language's ClassCastException.
+  # A value of another class called as a lambda is the language's ClassCastException, and
+  # so is a lambda of another number of parameters, caught or not.
   - name: the-unchecked-warnings-are-printed-before-the-program-runs
     file: Unchecked.java
     source: |
@@ -20052,7 +20053,8 @@ standalone:
               } catch (java.io.FileNotFoundException e) {
               } catch (java.io.IOException e) {
               }
-              for (Object o : new Object[] {1, false}) {
+              java.util.function.Function<String, String> one = s -> "one " + s;
+              for (Object o : new Object[] {1, false, one, (java.util.function.BinaryOperator<Integer>) Math::max}) {
                   try {
                       java.util.function.Supplier<String> made = args.length > 5 ? () -> "made" : quiet(o);
                       System.out.println(made.get());
@@ -20060,6 +20062,7 @@ standalone:
                       System.out.println("called " + e.getClass().getName());
                   }
               }
+              System.out.println(Unchecked.<java.util.function.Supplier<String>>quiet(one).get());
           }
       }
     warnings: |
@@ -20185,6 +20188,10 @@ standalone:
       x [x, x]
       called java.lang.ClassCastException
       called java.lang.ClassCastException
+      called java.lang.ClassCastException
+      called java.lang.ClassCastException
+    error: "java.lang.ClassCastException"
+    at: "Unchecked.java:64 in Unchecked.main(String[])"
   # An uncaught exception is the line a JDK writes on standard error -- the exception's
   # toString() -- and the status 1; where a JDK's stack trace follows, the interpreter and
   # the JVM name where it was raised (`at`). A string's hash is asked in a program with no
@@ -23351,7 +23358,8 @@ standalone:
   # boolean comes back T or NIL, a string the program's own. A failure of the host is one
   # exception whichever way the run time reads it: off the condition, as a catch does,
   # and off the condition's report, as the line of what nothing caught does; a field read
-  # of null is one, and of what is no object a ClassCastException. A Lisp list,
+  # of null is one, and of what is no object a ClassCastException, as a call is of a
+  # function that takes another number of arguments. A Lisp list,
   # vector or hash table handed where Java takes an Iterable, a List or a Map is a view of
   # it, NIL the empty list: a change of a list keeps its first cell, a vector's length is
   # fixed. A collection Java hands back is a list, a map an EQUAL hash table, a view the
@@ -23383,6 +23391,7 @@ standalone:
       (both (lambda () (|Point.x| (at (vector 5) 0))))
       (both (lambda () (funcall (at (vector 5) 0))))
       (both (lambda () (funcall (at (vector t) 0))))
+      (both (lambda () (funcall (at (vector #'square) 0))))
       (format t "~a ~a ~a~%" (|Geometry.sum(Iterable)| (list 1 2 3))
               (|Geometry.sum(Iterable)| (vector 4 5)) (|Geometry.sum(Iterable)| nil))
       (let ((xs (list 1 2 3)))
@@ -23411,6 +23420,8 @@ standalone:
       Exception in thread "main" java.lang.NullPointerException
       java.lang.NullPointerException
       Exception in thread "main" java.lang.NullPointerException
+      java.lang.ClassCastException
+      Exception in thread "main" java.lang.ClassCastException
       java.lang.ClassCastException
       Exception in thread "main" java.lang.ClassCastException
       java.lang.ClassCastException

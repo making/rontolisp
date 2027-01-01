@@ -1396,7 +1396,8 @@ final class CompileFrontend {
 		List<LispVal> spliced = terminal.resolve(PrettyPrinterLibrary
 			.process(LispPreludeLibrary.process(terminal.seed(zoned), features, preludeFunctions)));
 		List<LispVal> program = UnreadCharLibrary.process(
-				WitLibrary.process(UsocketLibrary.process(GrayStreamsLibrary.process(spliced, input.linked()))),
+				WitLibrary
+					.process(UsocketLibrary.process(GrayStreamsLibrary.process(spliced, input.linked()), features)),
 				input.linked());
 		// uiop:getenv on the --component path is environment.lisp over a wit-imported
 		// wasi:cli/environment@0.3.0 -- bound FROM the fixed import block on the base /

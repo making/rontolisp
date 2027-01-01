@@ -662,8 +662,6 @@ seconds)` rides it.
   programs COMPILE on Preview 1 and fail loudly at the first socket call.
 - The `WaitForLibrary` trigger fires on any usocket, tcp or client-tls reference (their libraries
   race a `wait-for` timer and splice later).
-- `socket-server` was split out rather than shipped keys-ignored: silently ignoring `:in-new-thread`
-  blocks a caller expecting to continue.
 
 ## The usocket shim (`usocket` package, `usocket.lisp` + `UsocketLibrary`)
 A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgres uses.
@@ -724,10 +722,13 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
   provider, which a usocket MENTION splices before the pruner runs: `(print 1) 'usocket::zz` is
   6,381 B, `(print 'usocket::zz)` 168,227 (the provider's arrays turn the printer's vector walk
   on); a program that connects carries it anyway (a bare `tcp-connect`: 190,976).
-- The four `with-*` macros are backend-parameterized expansions: no `unwind-protect` on WASM.
-- Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS, not mark-only --
-  an `:import-from :usocket` + bare-name consumer would evade the Walker, which runs before
-  `PackageResolver`.
+- The four `with-*` macros close on every exit on every backend: a literal one turns a wasm module's
+  exceptions on. The expansion without `unwind-protect` is for an occurrence the compiler generated in a
+  module that has none.
+- Built-in ASDF system `"usocket"`: `LoadInliner.spliceSystem` splices the FORMS. A bare name in a
+  package that uses or imports from usocket reaches `UsocketLibrary.process` qualified, with the system
+  or without it (interpreter, JVM and component, 2027-01-01): the macro expander resolves every form
+  first.
 - Typed conditions: `%usock-guard` is expanded per backend (`LispMacroExpander.expandUsocketGuard`)
   because the source is parsed once and cached for all backends, so the branch cannot be a reader
   feature. The re-signal always uses `socket-error` (`.kb/error-handling.md`).
@@ -736,7 +737,49 @@ A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgr
   unresolvable host died as a bare `wasm trap: cast failure`, and dexador against a refused port
   reconnected until wasmtime's resource table was full. Pinned by `componentUsocketEchoOverLoopback`.
 - Not reproduced: UDP, `socket-shutdown` (`%tcp-shutdown` exists; no consumer measured), wait-list
-  objects, `socket-server`.
+  objects.
+
+### `socket-server` (`usocket-server.lisp`)
+Upstream's system `usocket-server`. The oracle is usocket 0.8.9 and bordeaux-threads 0.9.4 on SBCL
+2.2.9 as a black box (`.todo/artefacts/416-usocket-socket-server/`): both programs of
+`UsocketServerFixture` print the same there, the refusals apart.
+- **Wasm serves in the calling thread only**: a module runs one, so `:in-new-thread` and
+  `:multi-threading` signal there before anything listens -- ignored, `:in-new-thread` would block a
+  caller that expects to go on. `:protocol :datagram` signals everywhere (`.todo/047-udp-sockets.md`).
+- **A server ends with its handler or its listener**: what leaves a handler (an error, a `throw`) goes on
+  to the caller of a server that serves in one thread, and an accept that fails ends any; the listener is
+  closed whichever it was. `usocket::*server*` is the calling thread's server only, as upstream: what
+  names the port that 0 picked, and what a handler closes.
+- **A `:multi-threading` handler's error ends its connection, reported on `*error-output*`**: nobody joins
+  that thread (upstream's enters the debugger).
+- Closing the listener ends an accept in progress (upstream's serves one more connection first). A
+  connection reset before its accept reaches the handler: its read signals (the interpreter, the JVM,
+  `--native`) or is at end of file (the component).
+- **The threads are `bordeaux-threads`' only where the program carries that shim**, so that
+  `bt2:all-threads` lists them; else `rontolisp:make-thread`'s. The built-in system `usocket-server` is its
+  two dependencies and no form: the server comes with its own names, through `UsocketLibrary.process` and
+  `LispEvaluator.loadUsocketDefining`.
+- **The library is read with one more feature per thing the program names** (`UsocketLibrary`; the
+  `HttpServeLibrary.serving` pattern): the shim's threads, `*remote-host*`, `*remote-port*`. A server whose
+  program names neither variable asks for no peer.
+- The interpreter proclaims the two variables special before the library loads: a program that calls its
+  handler itself binds them, perhaps before any usocket name was resolved.
+
+Bytes (raw / `gzip -9`, 2027-01-01) of a program whose handler writes its line back, beside the accept
+loop written by hand:
+
+| program | component | `.class` |
+|---|---|---|
+| `socket-accept` in a loop, `with-connected-socket` | 74,879 / 31,262 | 48,599 / 21,022 |
+| `socket-server` | 77,715 / 32,611 | 82,643 / 33,431 |
+| and `:in-new-thread t :multi-threading t` | refused | 83,197 / 33,677 |
+| the handler reads `*remote-port*` | 81,615 / 34,777 | 83,415 / 33,679 |
+| the handler reads `*remote-host*` | 87,840 / 37,207 | 95,249 / 38,126 |
+| `socket-server` after `(asdf:load-system "usocket-server")` | 141,766 / 56,810 | 168,186 / 63,557 |
+
+The `.class` pays for the threads that may start. The last row is `bordeaux-threads`' own: the loop by
+hand with that system loaded is 139,926 and 139,900
+(`.todo/r39-a-librarys-deftype-keeps-what-it-names-in-every-program.md`).
 
 ## The cl+ssl shim (`cl+ssl` package, `cl-ssl.lisp` + `ShimLibraries`)
 Every CL HTTP client reaches TLS through cl+ssl, and the real cl+ssl is a CFFI binding to OpenSSL,
@@ -792,7 +835,9 @@ and TLS servers on WASM (permanent, client-only proposal); mutual TLS; a CONNECT
   directive is a product change this rare flake does not pay for.
 
 ## Pinning tests
-`HandleOperandFixture` (`ThreadTest`/`JvmThreadTest`); `LispEvaluatorTest#tcp*`/`#usocket*`/`#tls*`/`#clSslShim*` (the two handshakes);
+`HandleOperandFixture` and `UsocketServerFixture` (`ThreadTest`/`JvmThreadTest`; the server's calling-thread
+program also `WasmLispCompilerIntegrationTest#componentUsocketServerServesInTheCallingThread` and
+`NativeTcpTest`); `LispEvaluatorTest#tcp*`/`#usocket*`/`#tls*`/`#clSslShim*` (the two handshakes);
 `JvmLispCompilerTest#compileAndRunTcp*`/`#compileAndRunUsocket*`/`#compileAndRunTls*`/
 `#compileAndRunClSslShim*` + the wrong-arg-count rejections;
 `WasmLispCompilerTest#tcp*`/`#usocket*`/`#tls*`/`#socketBuiltinsInPreview1ModeAreCallTimeErrors`/`#fetchAndTcpInOneComponentProgramCompiles`/

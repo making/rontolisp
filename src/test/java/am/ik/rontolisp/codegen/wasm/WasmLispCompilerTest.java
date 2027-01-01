@@ -554,8 +554,8 @@ class WasmLispCompilerTest {
 		// rontolisp:tcp-connect in its defun bodies; on Preview 1 those calls
 		// compile to call-time errors -- the same policy as direct tcp use -- so a
 		// program that never reaches a socket still builds.
-		String program = "(print (usocket:socket-stream 1))";
-		assertThat(compile(program)).isNotEmpty();
+		assertThat(compile("(print (usocket:socket-stream 1))")).isNotEmpty();
+		assertThat(compile("(usocket:socket-server \"127.0.0.1\" 0 'usocket:echo-tcp-handler)")).isNotEmpty();
 	}
 
 	@Test
@@ -1737,8 +1737,8 @@ class WasmLispCompilerTest {
 		int printingSize = compile(printing).length;
 		int ignoringSize = compile(ignoring).length;
 		assertThat(printingSize - ignoringSize).isLessThan(20_000);
-		// A program that signals its raw failures itself carries the text of none, prints
-		// atoms alone, and reports a wrong count by its text alone.
+		// A program that signals its raw failures itself carries the text of none, that
+		// of a wrong count included, and prints atoms alone.
 		String failing = """
 				(defun f (x v i) (+ (car x) (aref v i) (truncate i (car x))))
 				(handler-case (princ (f (list 1) (vector 1 2) 3)) (error (e) (princ e)))
@@ -1753,8 +1753,10 @@ class WasmLispCompilerTest {
 		assertThat(new String(compileForSize(failing), bytes)).contains(" is not of type ");
 		assertThat(new String(compileForSize(signalled), bytes)).doesNotContain(" is not of type ")
 			.hasSizeLessThan(compileForSize(failing).length / 2);
-		assertThat(occurrences(compileForSize(failing), "PROGRAM-ERROR")).isPositive();
-		assertThat(occurrences(compileForSize(signalled), "PROGRAM-ERROR")).isZero();
+		for (String counted : List.of("PROGRAM-ERROR", " expects ")) {
+			assertThat(occurrences(compileForSize(failing), counted)).as(counted).isPositive();
+			assertThat(occurrences(compileForSize(signalled), counted)).as(counted).isZero();
+		}
 	}
 
 	private static byte[] compileForSize(String source) {

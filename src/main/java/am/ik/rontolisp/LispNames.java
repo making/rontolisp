@@ -3323,9 +3323,10 @@ public final class LispNames {
 	 * The function a program that signals the raw failures of its wasm-GC module itself
 	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
 	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
-	 * landing of a value of the wrong type calls it and constructs no condition. The
-	 * program is written in one language whose run time reports a failure by an exception
-	 * of its own ({@code .kb/error-handling.md}).
+	 * landing of a value of the wrong type, one called that is no function of the call's
+	 * argument count among them, calls it and constructs no condition. The program is
+	 * written in one language whose run time reports a failure by an exception of its own
+	 * ({@code .kb/error-handling.md}).
 	 */
 	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
 
@@ -9860,6 +9861,25 @@ public final class LispNames {
 	 * ({@code usocket-names.lisp}).
 	 */
 	public static final String USOCKET_HOST_OR_IP = "HOST-OR-IP";
+
+	/**
+	 * {@code usocket:socket-server}: a TCP server calling a handler with each
+	 * connection's stream ({@code usocket-server.lisp}). Named as a constant for
+	 * {@code UsocketLibrary}'s dedup guard, as {@link #USOCKET_SOCKET_CONNECT} is.
+	 */
+	public static final String USOCKET_SOCKET_SERVER = "SOCKET-SERVER";
+
+	/** {@code usocket:*remote-host*}: the octets of a handler's peer. */
+	public static final String USOCKET_REMOTE_HOST = "*REMOTE-HOST*";
+
+	/** {@code usocket:*remote-port*}: the port of a handler's peer. */
+	public static final String USOCKET_REMOTE_PORT = "*REMOTE-PORT*";
+
+	/** {@code usocket:default-tcp-handler stream}: upstream's greeting handler. */
+	public static final String USOCKET_DEFAULT_TCP_HANDLER = "DEFAULT-TCP-HANDLER";
+
+	/** {@code usocket:echo-tcp-handler stream}: upstream's line echo handler. */
+	public static final String USOCKET_ECHO_TCP_HANDLER = "ECHO-TCP-HANDLER";
 
 	/**
 	 * The {@code usocket::%usock-guard} internal form: wraps a socket-operation body so

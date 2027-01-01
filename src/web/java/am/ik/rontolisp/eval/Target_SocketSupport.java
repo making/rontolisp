@@ -24,6 +24,11 @@ final class Target_SocketSupport {
 	// @Delete/@Alias/@Inject, so the shared message is inlined at each use.
 
 	@Substitute
+	static void interrupt(Thread thread) {
+		thread.interrupt();
+	}
+
+	@Substitute
 	static Socket connect(String host, int port) {
 		throw new LispEvalException("tcp-connect: TCP sockets are not supported in the browser playground");
 	}

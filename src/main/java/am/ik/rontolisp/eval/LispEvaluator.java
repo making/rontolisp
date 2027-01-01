@@ -431,6 +431,8 @@ public final class LispEvaluator {
 
 	private boolean usocketLibraryLoaded = false;
 
+	private boolean usocketServerLoaded = false;
+
 	private boolean witLibraryLoaded = false;
 
 	private boolean unreadHelpersLoaded = false;
@@ -1403,6 +1405,11 @@ public final class LispEvaluator {
 		// java:*warn-on-reflection*: a program binds it around the code it wants reports
 		// for, as in Clojure.
 		this.specialVars.add(LispNames.JAVA_WARN_ON_REFLECTION_QUALIFIED);
+		// What a socket-server handler finds its peer in: a program calling the handler
+		// itself binds the two, perhaps before any usocket name has loaded their defvars,
+		// which the compile paths splice in front of it.
+		this.specialVars.add(PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_REMOTE_HOST));
+		this.specialVars.add(PackageRegistry.qualify(LispNames.USOCKET_PKG, LispNames.USOCKET_REMOTE_PORT));
 	}
 
 	/**
@@ -4741,7 +4748,7 @@ public final class LispEvaluator {
 		String destroyThreadName = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.DESTROY_THREAD);
 		this.globalEnv.defineFunction(destroyThreadName, new LispFunction(destroyThreadName, args -> {
 			LispThread thread = requireThread(LispNames.DESTROY_THREAD, args);
-			thread.thread().interrupt();
+			SocketSupport.interrupt(thread.thread());
 			return thread;
 		}));
 		// %thread-name: the name make-thread was given (nil for none, and for a thread
@@ -8120,7 +8127,7 @@ public final class LispEvaluator {
 			for (String dependency : BuiltinSystems.dependencies(name)) {
 				loadSystem(dependency);
 			}
-			if (LispNames.USOCKET_PKG.equals(name)) {
+			if (LispNames.USOCKET_PKG.equalsIgnoreCase(name)) {
 				ensureUsocketLoaded();
 			}
 			else if (!this.loadedSystems.contains(name)) {
@@ -9158,9 +9165,9 @@ public final class LispEvaluator {
 	 * thread the program started ({@code make-thread}, an async body) and that is still
 	 * running stops at its next function call or loop step, running no cleanup, as a
 	 * {@code uiop:quit} stops the thread it is called on ({@link LispExitSignal}); a call
-	 * blocked in a sleep, a wait or a {@code mutex-acquire} wakes. No thread starts
-	 * afterwards. A REPL's buffer or a session's input is no program's end: a thread it
-	 * started outlives it.
+	 * blocked in a sleep, a wait or a {@code mutex-acquire} wakes, and one that waits on
+	 * a socket finds it closed. No thread starts afterwards. A REPL's buffer or a
+	 * session's input is no program's end: a thread it started outlives it.
 	 * @return the threads asked to stop, which a caller may join
 	 */
 	public List<Thread> stopThreads() {
@@ -9169,6 +9176,7 @@ public final class LispEvaluator {
 			List<Thread> running = List.copyOf(this.programThreads);
 			for (Thread thread : running) {
 				interrupt(thread);
+				SocketSupport.interrupt(thread);
 			}
 			return running;
 		}
@@ -10748,11 +10756,10 @@ public final class LispEvaluator {
 				return eval(expansion, env);
 			}
 		}
-		if (value == null && !this.usocketLibraryLoaded && UsocketLibrary.isUsocketQualified(name)) {
+		if (value == null && loadUsocketDefining(name)) {
 			// The usocket library also exports variables (usocket:*wildcard-host*), so a
 			// program whose FIRST usocket reference is a variable read must trigger the
 			// same lazy load as a function resolution.
-			ensureUsocketLoaded();
 			value = this.globalEnv.lookupOrNull(name);
 		}
 		if (value == null && !this.objcLibraryLoaded && ObjcLibrary.definesName(name)) {
@@ -10825,11 +10832,6 @@ public final class LispEvaluator {
 	}
 
 	/**
-	 * Evaluates the usocket library definitions ({@code usocket.lisp}) into the global
-	 * environment once; shared by the function/variable lazy-load hooks and the built-in
-	 * ASDF system {@code "usocket"} ({@code asdf:load-system}/{@code ql:quickload}).
-	 */
-	/**
 	 * Evaluates the torch library definitions ({@code torch.lisp}) into the global
 	 * environment once; shared by the function lazy-load hook in {@code resolveFunction}
 	 * and the {@code torch:no-grad} macro case (whose expansion dynamically rebinds
@@ -10848,6 +10850,12 @@ public final class LispEvaluator {
 		}
 	}
 
+	/**
+	 * Evaluates the usocket library definitions ({@code usocket.lisp},
+	 * {@code usocket-names.lisp}) into the global environment once; shared by the
+	 * function/variable lazy-load hooks and the built-in ASDF system {@code "usocket"}
+	 * ({@code asdf:load-system}/{@code ql:quickload}).
+	 */
 	private void ensureUsocketLoaded() {
 		synchronized (this.libraryLoadLock) {
 			if (this.usocketLibraryLoaded) {
@@ -10860,6 +10868,33 @@ public final class LispEvaluator {
 			for (LispVal form : UsocketLibrary.nameForms()) {
 				eval(form, this.globalEnv);
 			}
+		}
+	}
+
+	/**
+	 * Loads what defines a usocket function or variable no lookup found: the library and,
+	 * for a name of its server's, the server ({@code usocket-server.lisp}), in threads of
+	 * bordeaux-threads' when the program has loaded that by then.
+	 * @param name the name as spelled
+	 * @return whether anything was loaded, so that the lookup is worth repeating
+	 */
+	private boolean loadUsocketDefining(String name) {
+		if (!UsocketLibrary.isUsocketQualified(name)) {
+			return false;
+		}
+		synchronized (this.libraryLoadLock) {
+			boolean loads = !this.usocketLibraryLoaded;
+			ensureUsocketLoaded();
+			if (!this.usocketServerLoaded && UsocketLibrary.isServerName(name)) {
+				this.usocketServerLoaded = true;
+				loads = true;
+				boolean bordeauxThreads = this.globalEnv
+					.lookupFunctionOrNull(PackageRegistry.qualify(LispNames.BT2_PKG, LispNames.MAKE_THREAD)) != null;
+				for (LispVal form : UsocketLibrary.serverForms(Features.INTERPRETER, bordeauxThreads)) {
+					eval(form, this.globalEnv);
+				}
+			}
+			return loads;
 		}
 	}
 
@@ -19162,8 +19197,7 @@ public final class LispEvaluator {
 			// The usocket package (usocket.lisp, the usocket-compatible shim over the
 			// rontolisp:tcp-* built-ins) loads the same way on the first resolution of a
 			// usocket:-qualified function.
-			if (!this.usocketLibraryLoaded && UsocketLibrary.isUsocketQualified(name)) {
-				ensureUsocketLoaded();
+			if (loadUsocketDefining(name)) {
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;
