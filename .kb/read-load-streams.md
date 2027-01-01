@@ -18,10 +18,9 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   program that reads and spells `#c`/`#C` in a string literal): JVM `emitComplexArm` over `_ccomplex`,
   wasm `emitComplexArm` over `FUNC_C_COMPLEX`; anything but a list of two reals signals
   `ReadFailure.COMPLEX_PARTS_MESSAGE` (static, where the frontend names the count or the parts). In
-  any other program it signals `COMPLEX_RUNTIME_MESSAGE` instead of reading the symbol `#C`. `#C`
-  before whitespace stays a symbol, as in the frontend (SBCL reads `#c (1 1)`). Cost (2026-12-03) in
-  a reading program that cannot hold a complex: about +140 B wasm, +160 B class. ci-spec
-  `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
+  any other program it signals `COMPLEX_RUNTIME_MESSAGE` instead of reading the symbol `#C`. Cost
+  (2026-12-03) in a reading program that cannot hold a complex: about +140 B wasm, +160 B class.
+  ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
 
 - **A radix token is a rational** (`[sign] digits [/ digits]`, CLHS 2.4.8.7-10): JVM `_readRadix` takes
   the token to its delimiter and asks `_rdRational`/`_rdInBase` (emitted in every reading class
@@ -30,8 +29,20 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   wasm `_rd_bits` starts AT the `#` and reads n itself, so its `()` signature, and every non-reading
   module, stays as it was. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked).
 - **A token of dots alone and a leading `,` are errors** (CLHS 2.3.3, 2.4.7; the runtime reader
-  resolves no backquote): JVM `_readAtom`, wasm `_read_expr` after `_rd_token`, unescaped tokens only.
-  A `,` inside a token stays the decimal grouping.
+  resolves no backquote): JVM `_readAtom`, wasm `_read_expr`, unescaped tokens only.
+- **A `,` ends a token, but in a decimal number's integer part** (`1,000` is 1000, a documented
+  extension): between two digits behind nothing but a sign and digits, `*read-base*` 10. Decided
+  while scanning, in places that must agree: `LispLexer.consumeDigitsWithGrouping` (the parse and,
+  through `skipGroupedDigits`, the stop index), JVM `_readAtom`, wasm `_rd_token`. The comma stays
+  in the token's text (`1,000x` is `|1,000X|`). `read` on a stream ends a token at any `,`: the
+  digit behind it is a second character of lookahead.
+  ci-spec `numeric-literals-with-comma-grouping`.
+- **`#n(`** (CLHS 2.4.8.3) repeats the last element object; more than n elements, or none for n > 0,
+  is an error. The compiled readers pass `~n` to the array function (`_readArrayN`, `_rd_arrayn`), so
+  there is no function of its own. In a template the last element's FORM repeats, so a splice
+  splices again (`` `#4(1 ,@l) ``, SBCL-checked; `LispReader.filled`).
+- **A `#` argument of more than 24 bits is refused on all four** (`ReadFailure.ARGUMENT_BITS`), a
+  label's excepted. SBCL signals a `type-error` for a length past its own limit.
 
 - **Escapes** (`\c`, `|...|`, CLHS 2.1.4.6-7): a token holding one is a symbol, upcased only where
   unescaped, so what `prin1` prints reads back. A text ending inside one records end-of-file. The
@@ -47,8 +58,7 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
 - **A `#` no dispatch claims is a `reader-error` on all four** (CLHS 2.4.8; `LispLexer.invalidSharp`,
   JVM `_readHash`'s `invalid`, wasm `msgSharp`): an undefined sub-character, whitespace, `)`, `#S`
   not followed at once by `(` (SBCL: "non-list following #S"), `#P` by a string, a digit run nothing
-  claims (`#10(a)`, the vector of a length, is refused). A `#` or `#<digits>` the text ends at is the
-  end of input. `#C` and `#P` read their object behind whitespace (SBCL: `"#c (1 2)"` stops at 8);
+  claims. A `#` or `#<digits>` the text ends at is the end of input. `#C` and `#P` read their object behind whitespace (SBCL: `"#c (1 2)"` stops at 8);
   the raw skip takes it with them, so a failed guard skips `#c 5` whole. A failed `#+`/`#-` and
   `*read-suppress*` skip raw, so `#+ccl (#_foo)` reads. The compiled readers refuse the
   interpreter's native `#L` and `#N@`. The printers escape a name holding `#` anywhere (SBCL:
@@ -56,8 +66,7 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   systems, 2026-12-04): every such token is read under a library's own readtable (cl-interpol's
   `#?`, series' `#Z`, cxml's `#/`), sits in another implementation's file (`#_`, `#$`, `#"`) or is a
   script's `#!` line. ANSI `reader` (2026-12-08, with Backspace/Rubout below): interpreter 574 ->
-  581, JVM and wasm 504 -> 511; `syntax.sharp-left-paren.9` (`#10(a)`) and `syntax.sharp-p.5`
-  (`#P#.`) went from a misread to a refusal. ci-spec
+  581, JVM and wasm 504 -> 511; `syntax.sharp-p.5` (`#P#.`) went from a misread to a refusal. ci-spec
   `runtime-read-sharp-syntax-and-invalid-constituents` (SBCL-checked).
 - **Backspace and Rubout outside an escape are `reader-error`s** on all four (the invalid constituent
   trait, CLHS 2.1.4.2, whatever syntax a readtable gives them): `LispLexer.readSymbol`,
@@ -102,8 +111,8 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   +190 KB in a guard program); the marker code is inline. The interpreter's `#.` in an array or `#S`
   runs in text order too (`LispTrees.replaceDatumNodes` pushes children last to first). `%rd-list` hands a `#` with an argument or `#.` at a token start to `%rd-sharp`,
   which also fixed `read` of `(#1=a #1#)`: the old character scan took `#)` as a dispatch and ran
-  to end-of-file, on all four. A digit argument past 20000 is saturated, not refused, so the
-  dispatch character decides and `#123456789123456789=` is a label. The interpreter refuses a
+  to end-of-file, on all four. A digit argument saturates past `ARGUMENT_BITS`,
+  so the dispatch character decides and `#123456789123456789=` is a label. The interpreter refuses a
   relabel within one top-level datum (`LispReader.refuseRelabel`; labels are cleared per top-level
   datum, `readTopLevel`). ci-spec `runtime-read-labels-and-read-time-evaluation` (SBCL-checked).
 - **Traps met building it** (2026-12-03, JVM): in a program that reads, a `funcall` of a computed
@@ -315,8 +324,7 @@ tokens over bases 2 to 36 agree on all four but a double's `d0` (one float type)
 - **Only a program naming the variable pays** (its `defvar` makes the global). A base only a run-time
   string names is not honored.
 - A value no radix is reads as 10 on all four; SBCL's declared type refuses the binding.
-- Limits: the compiled readers' token runs through a `,` (`1,000` is their decimal grouping where the
-  interpreter and SBCL read `1`); `#S`'s type name stays a symbol; `|ff|` and `\ff` are symbols.
+- Limits: `#S`'s type name stays a symbol; `|ff|` and `\ff` are symbols.
 - A compile's own source: compile-file semantics ([readtables.md](readtables.md)), so a top-level
   `(setq *read-base* 16)` changes the interpreter's read of the next form and only the run-time reads
   of a compiled program. `load` does not bind the variable, in SBCL neither.

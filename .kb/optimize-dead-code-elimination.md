@@ -3916,6 +3916,8 @@ a number or a string is no symbol.
 - **Only what runs counts.** Sites and calls count in functions the top level, the host or a made
   value reaches; the injected wrapper catalog is told of like the program, so counting all of it
   kept every registry live through `REDUCE` and `SORT`.
+- **A quoted symbol brings its own function alone** (`Arrival.QUOTED`): where no other arrives, the
+  registry answers the names the program spells and none that a run makes of data.
 - **A parameter holds what the running calls pass**, anything once its function is a made value. So
   `(funcall #'find-if 'evenp l)` and `(apply #'find-if (list 'f l))` resolve (they trapped while
   injected bodies were left out).
@@ -3928,7 +3930,10 @@ a number or a string is no symbol.
   restart's invoker, a condition's and `format`'s function control), and `(the
   rontolisp::%function-designator f)` where `handler-bind` stores what `%run-handlers` calls: the
   arrival is told of where the value is stored. A second place storing into `%handler-clusters%`
-  owes the same.
+  owes the same. So does a place storing a function in a readtable entry (`set-macro-character`,
+  `set-dispatch-macro-character`): the readtable reader calls it as a `%function`, and the prelude's
+  `get-macro-character` and `get-dispatch-macro-character` hand it back (`answersKept`, by the
+  internal their bodies name: a program may define either name itself).
 - A SYMBOL format-control of a condition is no report on every backend (it was called;
   `%format-condition` tests `functionp`): CLHS allows a string or a function, and `format` prints one.
 - **A local function's parameter (`labels`, `flet`, a `lambda` a `let` binds) holds what its calls
@@ -3971,6 +3976,20 @@ What following a local function's parameters is worth, by itself:
 | the same with `--simd` | 814,448 / 208,123 | 576,348 / 153,740 |
 | the same with `--component` | 845,633 / 220,628 | 613,005 / 168,082 |
 | the same with `--optimize=size` | 298,122 / 132,422 | 222,810 / 101,903 |
+
+What following a readtable's macro functions is worth (2027-01-02), each beside one
+`read-from-string`:
+
+| program | anything | followed |
+| --- | --- | --- |
+| a `lambda` under `set-macro-character` | 249,193 / 83,375 | 97,939 / 42,743 |
+| a quoted name there | 252,867 / 84,580 | 101,552 / 44,111 |
+| functions copied from one readtable to another, one called by the program | 252,057 / 84,669 | 102,118 / 44,959 |
+| `(setf readtable-case)` alone | 248,198 / 83,078 | 97,174 / 42,304 |
+| names read at run time there | 254,524 / 84,999 | the same bytes |
+
+Of the 555 ci-spec cases that read, evaluate, load or resolve a name, six shrink (1.6 to 160 KB), 548 are
+byte-identical and one grows by 3 B (one function less, its data packs 6 B worse).
 
 Byte-identical with it: 192 of the ci-spec's cases (one in eight, and each that reads or evaluates
 data and has a local function), hello-clack, hello-ningle, both httpbins, hello-servlet, the Java

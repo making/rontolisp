@@ -18757,8 +18757,11 @@ class WasmLispCompilerIntegrationTest {
 	@Test
 	void compileReadFromStringDottedPair() throws Exception {
 		assertThat(compileAndRun("(print (read-from-string \"(a . 1)\")) (print (read-from-string \"(a b . c)\")) "
-				+ "(print (read-from-string \"((a . 1) (b . 2))\")) (print (read-from-string \"3.5\"))"))
-			.isEqualTo("(A . 1)\n(A B . C)\n((A . 1) (B . 2))\n3.5");
+				+ "(print (read-from-string \"((a . 1) (b . 2))\")) (print (read-from-string \"3.5\"))"
+				+ "(print (mapcar (lambda (s) (multiple-value-list (read-from-string s)))"
+				+ " '(\"a`b\" \"1.5,2.5\" \"a1,000\" \"1,000x\" \"1,000.5\" \"#3(a b)c\" \"#2(1)\")))"))
+			.isEqualTo("(A . 1)\n(A B . C)\n((A . 1) (B . 2))\n3.5\n"
+					+ "((A 1) (1.5 3) (A1 2) (|1,000X| 6) (1000.5 7) (#(A B B) 7) (#(1 1) 5))");
 	}
 
 	// === the emitted reader's # dispatch (frontend parity) ===
