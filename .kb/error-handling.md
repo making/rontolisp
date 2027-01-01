@@ -2762,8 +2762,10 @@ Mechanics:
   within run-to-run noise under load average 86 (64 cores) -- indicative, not a precise number.
   A bench-report program runs no `handler-case` and takes no new codepath.
 - WASM traps as before; the JVM backend and both wasm generators are untouched, so compiled
-  `.class`/`.wasm` outputs are byte-identical (checked on representative programs of the r24
-  list).
+  `.class`/`.wasm` outputs are byte-identical (checked 2027-01-01 on 12 representative programs
+  of the r24 list -- wasm P1 / `--component` / `--no-gc`, Clojure, Scheme, Starlark, Common
+  Lisp, overflow programs -- and 4 JVM class sets, baseline `dcd18a850b` against the changed
+  jar: no byte differs).
 - Pins: `LispEvaluatorTest#aStackOverflowIsCaughtAsASimpleErrorAndRestoresTheControlStacks`
   (condition shape, error/serious-condition, ignore-errors, unwind-protect + cleanup re-overflow,
   deep special binding, handler-bind ordering and identity, no-match rethrow, in-package),
