@@ -14,10 +14,10 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
   forces `usesEval`, a generated interface class only the apply tier (`JvmJavaSites.needsApply`);
   `usesJava` threads `JvmRuntimeBuilder.JavaPrint` into the print builders.
 - Native image: template `.class` in `resource-config.json` — COMPILE works, INTERPRET as far as the
-  image's reflection metadata reaches, which nothing promises (2027-01-01, the binary, the `lisp`
-  blocks of the guide that a JVM runs): 31 of 47 print the same (`Math.max`, `java.time`, `HashMap`),
-  15 are refused and one answers another value, a receiver declared `java.util.Collection`, not in the
-  image, being taken as of its run-time class.
+  image's reflection metadata reaches, which nothing promises (2027-01-02, the binary, the `lisp`
+  blocks of the guide that a JVM runs): 35 of 47 print the same (`Math.max`, `java.time`, `HashMap`)
+  and 12 are refused. A receiver declared of a class not in the image is taken as of its run-time
+  class, which may select another overload.
   A Clojure host form lowers there against class files, not the image's partial reflection
   (`.kb/clojure-frontend.md`, "Host classes"); the examples suite skips the interpreter leg of a
   `javaInterop: true` example under the binary (`.kb/running-backends.md`). A `-o prog.jar` whose
@@ -37,15 +37,31 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
     resolved: an image answers no protected method, and no method of an interface it registers none
     of ("has no method apply"). A proxy is asked for, never ruled out: the one registered is a
     function's own object (`ClojureHostImageTypesTest`), and an embedder's image may hold others.
-  - `heldNote` follows `No such class`, `NoSuchFieldException` and the no-match refusals, which
-    cannot tell a member the image lacks from a misspelt one: it says what holds them all, not that
-    the program would run.
+  - **An unregistered method is called by a registered declaration of it** (`invokeHeld`,
+    2027-01-02): the image's `Error` comes before the method runs, so the receiver's other
+    declarations of the same name and parameter types (`ReflectiveJavaClasses.declarations`: its
+    class, superclasses, interfaces) are tried and the held one kept per `Method` --
+    `NullPointerException.getMessage` by `Throwable`'s, any `toString`/`equals`/`hashCode` by
+    `Object`'s. `getMethods()` of an unregistered class answers what it inherits from a registered
+    one and does not override (a sublist answered a `toArray`, not the one of no arguments), so
+    `ReflectiveJavaClasses.Type.methods` adds the parameter lists its superclasses and interfaces
+    declare beside: an `ArrayList`'s iterator, a `HashMap`'s entry, what `Collections` wraps,
+    rontolisp's own views. So a private class needs no entry, only the interface it is used by
+    (`ClojureInteropLowering.HOST_VIEW_INTERFACES`).
+  - `heldNote` follows `No such class`, `NoSuchFieldException` and a no-match refusal where no
+    member of the name takes that many arguments, which cannot tell a member the image lacks from a
+    misspelt one: it says what holds them all, not that the program would run. Where one does, the
+    arguments fit no more on the jar, and the refusal is the oracle's alone.
+  - Stays refused: what lists a class's members (an image lists the registered ones), a class made
+    while the program runs, `TimeUnit`'s methods (the playground's wasm has no thread parker). The
+    message the JVM composes for a `NullPointerException` (JEP 358) is `nil` there.
   - The playground's image differs in its name alone (`Target_JavaInterop.image`);
     `Target_ClassProxyMaker` takes the classfile builder out of the wasm, and
     `RontoPlayground.shown` catches the `Error` of what is no `java:` call.
   - `proxyLoader` takes the bootstrap loader only when every interface is the JDK's: an image finds
     a program's class by name through it too, then refuses a proxy defined there.
   - Pins: `ClojureNativeLoweringE2eTest#whatTheImageCannotDoIsARefusalTheProgramCatches`,
+    `#theBinaryWalksAHostClassAsTheJvmInterpreterDoes`, `#theBinaryInterpretsTheSpec`,
     `web/playground-check.js`. Neither the binary's size (271.98 MB before, 271.91 after) nor its
     start grows for it.
 - WASM: rejected; no `BuiltinFunctionWrappers` entry, so `#'java:call` is a compile error while

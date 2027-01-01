@@ -234,10 +234,10 @@ final class ClojureValueMethodLowering {
 			new HostKind(r -> ClojureLowerUtil.list(ClojureLowerUtil.sym("functionp"), r),
 					List.of("java.util.Comparator", "java.lang.Runnable", "java.util.concurrent.Callable"),
 					HOST_MEMBER),
-			// a class value: a designator crosses to Java as the host's Class of its
-			// name (clojure.lisp, %clojure-designator-host), which is the object the
-			// oracle's class value is, so java.lang.Class's members answer on it. An
-			// arm of the class-designator family, which a program making no class
+			// a class value the host has no Class of: its designator crosses to Java as
+			// a handle of class java.lang.Class (clojure.lisp,
+			// %clojure-designator-host), which a class member no row answers refuses.
+			// An arm of the class-designator family, which a program making no class
 			// value folds.
 			new HostKind(r -> ClojureLowerUtil.list(new LispSymbol(ClojurePredicateLowering.CLASS_DESIGNATOR_P), r),
 					List.of("java.lang.Class"), HOST_MEMBER));

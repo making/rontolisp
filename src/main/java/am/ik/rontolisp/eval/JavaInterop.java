@@ -290,7 +290,7 @@ final class JavaInterop {
 			throw unlinked(name, "constructing " + name, ex);
 		}
 		if (resolution == null) {
-			throw noMatch("constructing " + name, JavaOverloads.noMatchingCtor(name));
+			throw noMatch("constructing " + name, JavaOverloads.noMatchingCtor(name), type.constructors(), args.size());
 		}
 		JavaOverloads.Overload overload = resolution.overload();
 		@Nullable Object[] handed = resolution.forced() ? marshalForcedArguments(overload, args, caller, "constructing " + name)
@@ -342,7 +342,54 @@ final class JavaInterop {
 				throw new InvocationTargetException(ex);
 			}
 		}
-		return method.invoke(target, args);
+		return IN_IMAGE ? invokeHeld(method, target, args) : method.invoke(target, args);
+	}
+
+	// In an image, the registered declaration last called for a method that is not.
+	private static final ConcurrentHashMap<Method, Method> HELD = new ConcurrentHashMap<>();
+
+	/**
+	 * A method invoked in a native image, which calls one reflectively only where its
+	 * build registered it. Another declaration of the method the receiver has -- its own
+	 * class's, a superclass's or an interface's -- runs the same code, since an
+	 * invocation dispatches on the receiver, so a registered one is called in its place:
+	 * {@code NullPointerException.getMessage} by {@code Throwable}'s, a {@code toString}
+	 * by {@code Object}'s, a method of what {@code Collections.synchronizedMap} answers
+	 * by {@code Map}'s. The image throws its error for an unregistered method before the
+	 * method runs, and one the method itself threw arrives in an
+	 * {@link InvocationTargetException}, so nothing runs twice.
+	 */
+	private static @Nullable Object invokeHeld(Method method, @Nullable Object target, @Nullable Object[] args)
+			throws ReflectiveOperationException {
+		Method held = HELD.get(method);
+		if (held != null && held.getDeclaringClass().isInstance(target)) {
+			return held.invoke(target, args);
+		}
+		try {
+			return method.invoke(target, args);
+		}
+		catch (LinkageError ex) {
+			if (target == null || !isUnregistered(ex)) {
+				throw ex;
+			}
+			for (Method declaration : ReflectiveJavaClasses.declarations(target.getClass(), method)) {
+				try {
+					Object answer = declaration.invoke(target, args);
+					HELD.put(method, declaration);
+					return answer;
+				}
+				catch (InvocationTargetException thrown) {
+					HELD.put(method, declaration);
+					throw thrown;
+				}
+				catch (LinkageError unheld) {
+					if (!isUnregistered(unheld)) {
+						throw unheld;
+					}
+				}
+			}
+			throw ex;
+		}
 	}
 
 	// A static call chooses among the static methods only (JavaOverloads.staticMethods),
@@ -378,8 +425,9 @@ final class JavaInterop {
 			throw unlinked(type.name(), "calling " + type.name() + "." + methodName, ex);
 		}
 		if (resolution == null) {
-			throw noMatch("calling " + type.name() + "." + methodName, JavaOverloads.noMatchingMethod(
-					bareName(methodName), args.size(), receiver == null ? null : receiver.getClass().getName()));
+			String bare = bareName(methodName);
+			throw noMatch("calling " + type.name() + "." + methodName, JavaOverloads.noMatchingMethod(bare, args.size(),
+					receiver == null ? null : receiver.getClass().getName()), type.methods(bare), args.size());
 		}
 		JavaOverloads.Overload overload = resolution.overload();
 		@Nullable Object[] handed = resolution.forced()
@@ -735,7 +783,7 @@ final class JavaInterop {
 			if (classOrObject instanceof LispJavaObject obj) {
 				ReflectiveJavaClasses.Type type = ReflectiveJavaClasses.of(obj.ref().getClass());
 				if (type.field(fieldName) == null) {
-					throw noMatch(what, JavaOverloads.noMatchingField(fieldName, type.name()));
+					throw noMatch(what, JavaOverloads.noMatchingField(fieldName, type.name()) + heldNote());
 				}
 				Field field = publicField(type, fieldName);
 				return value != null ? writeField(field, obj.ref(), value, caller, what)
@@ -1836,7 +1884,21 @@ final class JavaInterop {
 	// IllegalArgumentException in its words -- carried by a java:java-exception,
 	// as what a member threw is. A Clojure catch binds the exception by its class.
 	private static LispEvalException noMatch(String what, String oracleWords) {
-		return fail(what, new IllegalArgumentException(oracleWords + heldNote()));
+		return fail(what, new IllegalArgumentException(oracleWords));
+	}
+
+	// The same over the members of the name: where one takes that many arguments, it is
+	// the arguments that do not fit, in an image as on a JVM; where none does, the image
+	// may not hold it.
+	private static LispEvalException noMatch(String what, String oracleWords,
+			List<ReflectiveJavaClasses.Member> members, int count) {
+		for (ReflectiveJavaClasses.Member member : members) {
+			int parameters = member.parameterTypes().size();
+			if (count == parameters || (member.isVarArgs() && count >= parameters - 1)) {
+				return noMatch(what, oracleWords);
+			}
+		}
+		return noMatch(what, oracleWords + heldNote());
 	}
 
 	// A native image reflects only on what its build registered and defines no class

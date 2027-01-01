@@ -19,8 +19,10 @@ modifiers, superclass and interfaces, so `.getName`, `.isInterface`, `.isAssigna
 `Class/forName` and a Java method taking a class answer the oracle's
 (`(.isAssignableFrom java.util.List (class []))` is `true`). Its declared members are the
 statics this front end answers (`clojure.lang.PersistentArrayMap/createAsIfByAssoc`, ...).
-Elsewhere (the wasm backends, a JVM program without interop, the native binary) it is a class
-value that prints, compares, hashes and answers `class?` the same way.
+Elsewhere (the wasm backends, a JVM program without interop) it is a class value that prints,
+compares, hashes and answers `class?` the same way. The native binary defines no class while a
+program runs: a JDK class is the host's own there, and a `clojure.lang` class, a type's and a
+function's are such values.
 
 A record or deftype answers its class, the value its name evaluates to (`user.R`, `str`
 `"class user.R"`), and where the host is that class is one defined for it: the oracle's

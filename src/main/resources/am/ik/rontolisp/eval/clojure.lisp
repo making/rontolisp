@@ -3074,8 +3074,7 @@
 
 (defun rontolisp::%clojure-class-value-p (x)
   "Whether X is a class value a program holds: a designator (an arm of the
-   class-designator family) or a host Class object, which crossing one into Java
-   answers where the host has the class (%clojure-designator-host)."
+   class-designator family) or a host Class object."
   (or (rontolisp::%clojure-designator-p x)
       (if (rontolisp::%clojure-host-class-name x) t nil)))
 
@@ -3174,9 +3173,9 @@
 (defun rontolisp::%clojure-designator-supers (c acc)
   "ACC plus the supers of the class designator C (%clojure-designator-class-bases:
    every base and its supers, as class values), the answer
-   %clojure-host-class-supers gives a host class object: a designator is one
-   where the host makes no class value (a native image), and a java: program may
-   hold both there."
+   %clojure-host-class-supers gives a host class object: a class the host makes
+   none of (a native image's clojure.lang class) is one, and a java: program
+   holds both there."
   (dolist (base (rontolisp::%clojure-designator-class-bases c))
     (if (not (c%h-mem? base acc))
         (setq acc
@@ -4225,45 +4224,22 @@
 
 (defvar rontolisp::%clojure-designator-handles
   (make-hash-table :test 'equal)
-  "Each class name a designator crossed into Java under, where the host has no
-   Class of it, to the handle it crossed as.")
-
-(defvar rontolisp::%clojure-designator-class-objects
-  (make-hash-table :test 'equal)
-  "Each class name a designator crossed into Java under to the host's Class of it,
-   or :none where the host has none.")
-
-(defun rontolisp::%clojure-designator-class-object (name)
-  "The host's Class named NAME, the object the oracle's class value is to Java, or
-   NIL where the host has none: a class of the program's own, a clojure.lang class
-   a native image makes no stub of, a name no class file answers. A host arm like
-   %clojure-host-class-named: a program with no java: operator gets a body
-   answering nil."
-  (let ((known (gethash name rontolisp::%clojure-designator-class-objects)))
-    (cond ((eq known :none) nil)
-          (known known)
-          (t (let ((c
-                    (handler-case (java:static "java.lang.Class" "forName" name)
-                      (error () nil))))
-               (setf (gethash name rontolisp::%clojure-designator-class-objects)
-                     (if c c :none))
-               c)))))
+  "Each class name a designator crossed into Java under to the handle it crossed
+   as.")
 
 (defun rontolisp::%clojure-designator-host (x)
-  "The Java object the class designator X is: the host's Class of its name where
-   the host has one (%clojure-designator-class-object) -- what the oracle hands
-   Java for a class value, so a member taking java.lang.Class takes it -- else one
-   java:handle per class name, spelled and equal by its toString (class and the
-   name, the oracle's Class's) and kept here, so a host map -- a WeakHashMap too
-   -- keys the class like the oracle's one Class object. Java hands a handle back
-   as the designator."
+  "The Java object the class designator X is, a class the host has no Class of (a
+   clojure.lang class, a type or a function where it makes none): one java:handle
+   per class name, spelled and equal by its toString (class and the name, the
+   oracle's Class's) and kept here, so a host map -- a WeakHashMap too -- keys
+   the class like the oracle's one Class object. Java hands a handle back as the
+   designator."
   (let ((name (car (cdr x))))
-    (or (rontolisp::%clojure-designator-class-object name)
-        (or (gethash name rontolisp::%clojure-designator-handles)
-            (setf (gethash name rontolisp::%clojure-designator-handles)
-                  (java:handle x (concatenate 'string "class " name)
-                               (rontolisp::%clojure-string-hash-code name) nil
-                               "java.lang.Class"))))))
+    (or (gethash name rontolisp::%clojure-designator-handles)
+        (setf (gethash name rontolisp::%clojure-designator-handles)
+              (java:handle x (concatenate 'string "class " name)
+                           (rontolisp::%clojure-string-hash-code name) nil
+                           "java.lang.Class")))))
 
 ;; X -- an atom, a deftype, a reify, a pattern, a var, or a value of no Java kind
 ;; -- as a java:handle equal only to itself, of the oracle's class
@@ -14066,8 +14042,10 @@
 ;; host's own; a clojure.lang class, which no host here has, is a stub class
 ;; (rontolisp::%host-stub-class) with the oracle's name, modifiers, superclass and
 ;; interfaces, so isAssignableFrom, supers and the reflection a library asks of a
-;; class are the host's. A class the host cannot make (a native image defines
-;; none at run time) is its designator there too. The kind keywords stay the
+;; class are the host's. A host that makes no class as it runs (a native image)
+;; answers a JDK class's own all the same, and a designator for a clojure.lang
+;; class, a type or a function: a class literal answers either as class does, so
+;; each class has one value, which keys a map. The kind keywords stay the
 ;; dispatch tags: class maps a value's tag to its class value
 ;; (%clojure-class-of), and the dispatcher, instance? and the class chains map a
 ;; class value back to the tag (%clojure-kind-of-class).
@@ -14186,9 +14164,8 @@
   "The host's stub class of the record, deftype or reify site NAME with FLAGS over
    Object and the INTERFACES its body names, each interface the host has neither
    stubbed first as an interface with no member; nil where the host makes no class
-   value (a native image defines none). A host arm like %clojure-host-class-named:
-   a program with no java: operator gets a body answering nil, so its tag is its
-   designator."
+   (a native image). A host arm like %clojure-host-class-named: a program with no
+   java: operator gets a body answering nil, so its tag is its designator."
   (if (rontolisp::%clojure-host-classes-p)
       (progn
         (dolist (each interfaces)
@@ -14212,13 +14189,13 @@
 
 (defvar rontolisp::%clojure-host-classes
   :unknown
-  "Whether the host makes class values (%clojure-host-classes-p), once asked.")
+  "Whether the host makes classes (%clojure-host-classes-p), once asked.")
 
 (defun rontolisp::%clojure-host-classes-p ()
-  "Whether the host makes class values: whether it defines a stub class, which a
-   native image does not (nor does it answer the reflection a class value's
-   readers ask), so every class value there is a designator -- one
-   representation for every class of a program."
+  "Whether the host makes a class while the program runs: a stub class, which a
+   native image defines none of, so the class value of a clojure.lang class, a
+   type or a function is its designator there. A class the host has is the
+   host's on either (%clojure-host-class-named)."
   (if (eq rontolisp::%clojure-host-classes :unknown)
       (setq rontolisp::%clojure-host-classes
             (if (rontolisp::%clojure-stub-class
@@ -14230,15 +14207,12 @@
 
 (defun rontolisp::%clojure-host-class-named (name)
   "The host's Class named NAME, nil where it has and makes none: a clojure.lang
-   class's stub (%clojure-stub-class), any other the host's Class/forName answer;
-   nil for every name where the host makes no class value
-   (%clojure-host-classes-p). A host arm like %clojure-host-class: a program with
-   no java: operator gets a body answering nil, so its class values are
-   designators."
-  (let ((known
-         (if (rontolisp::%clojure-host-classes-p)
-             (gethash name rontolisp::%clojure-host-classes-named)
-             :none)))
+   class's stub (%clojure-stub-class), nil where the host makes no class; any
+   other the host's Class/forName answer, what a class literal and a member of
+   the host answer too, so a class has one value, which keys a map or a set. A
+   host arm like %clojure-host-class: a program with no java: operator gets a
+   body answering nil, so its class values are designators."
+  (let ((known (gethash name rontolisp::%clojure-host-classes-named)))
     (cond ((eq known :none) nil)
           (known known)
           (t
@@ -14246,7 +14220,8 @@
                    (assoc name rontolisp::%clojure-lang-classes :test #'equal))
                   (c
                    (if row
-                       (rontolisp::%clojure-lang-stub row)
+                       (if (rontolisp::%clojure-host-classes-p)
+                           (rontolisp::%clojure-lang-stub row))
                        (handler-case (java:static "java.lang.Class" "forName"
                                                   name)
                          (error () nil)))))
@@ -14862,18 +14837,12 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 
 (defun rontolisp::%clojure-host-class-bases (c)
   "The bases of the host class object C, as host class objects: the host's
-   getSuperclass then getInterfaces; where the host makes no class value (a
-   native image, which registers neither for reflection) the rows' answer for
-   its name, as designators. A host arm like %clojure-host-class: a program
-   with no java: operator gets a body answering NIL, since no host class
+   getSuperclass then getInterfaces. A host arm like %clojure-host-class: a
+   program with no java: operator gets a body answering NIL, since no host class
    object exists there."
-  (if (rontolisp::%clojure-host-classes-p)
-      (let ((super (java:call c "getSuperclass")))
-        (append (if super (list super))
-                (coerce (java:call c "getInterfaces") 'list)))
-      (mapcar #'rontolisp::%clojure-class-value
-              (rontolisp::%clojure-designator-bases
-               (list :C%CLASS (java:call c "getName"))))))
+  (let ((super (java:call c "getSuperclass")))
+    (append (if super (list super))
+            (coerce (java:call c "getInterfaces") 'list))))
 
 (defun rontolisp::%clojure-dispatch-kind (v)
   "The run-time dispatch value V as the method tables key it: a class value of
@@ -14983,7 +14952,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "class's answer for the function F, what .getClass answers too: the class
    value of the class the oracle compiles it to (%clojure-fn-class-name), a
    subclass of clojure.lang.AFunction -- the host's stub of it where the host
-   makes class values (%clojure-host-fn-class), else its designator."
+   makes classes (%clojure-host-fn-class), else its designator."
   (let ((name (rontolisp::%clojure-fn-class-name f)))
     (setf (gethash name rontolisp::%clojure-fn-class-names) t)
     (or (rontolisp::%clojure-host-fn-class name) (list :C%CLASS name))))
@@ -14991,7 +14960,7 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-host-fn-class (name)
   "The host's class of a function whose oracle class is NAME: a stub of that
    name extending clojure.lang.AFunction, public and final like the oracle's,
-   one per name; nil where the host makes no class value. A host arm like
+   one per name; nil where the host makes no class. A host arm like
    %clojure-host-class-named: a program with no java: operator gets a body
    answering nil, so its function classes are designators."
   (if (rontolisp::%clojure-host-classes-p)

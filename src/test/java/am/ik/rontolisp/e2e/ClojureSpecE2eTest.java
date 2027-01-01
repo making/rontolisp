@@ -58,7 +58,9 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * reason) does not run on those legs -- a per-backend difference the front end keeps
  * (futures and promises refuse the call where no thread exists), pinned for the skipping
  * legs where the deviation already is. A skipped case must be self-contained: the other
- * legs never see the names it defines.
+ * legs never see the names it defines. The leg {@code native} is the native binary's
+ * interpreter, which {@link ClojureNativeLoweringE2eTest} runs the corpus on: it skips
+ * what an image cannot do.
  *
  * <p>
  * A case with a {@code host:} reason reaches a lowering verb over computed arguments as
@@ -104,6 +106,11 @@ class ClojureSpecE2eTest {
 
 		List<Case> on(String leg) {
 			return this.cases.stream().filter(c -> c.inCorpusOf(leg)).toList();
+		}
+
+		// The interpreter's cases but for what an image cannot do.
+		List<Case> onNativeInterpreter() {
+			return on("interpreter").stream().filter(c -> c.runsOn("native")).toList();
 		}
 
 		List<Case> jvmHosts() {
@@ -216,8 +223,7 @@ class ClojureSpecE2eTest {
 	}
 
 	// alone: the leg's containers of the cases it runs outside its corpus program
-	private static DynamicContainer backend(String leg, List<Case> cases, Callable<String> run,
-			List<DynamicNode> alone) {
+	static DynamicContainer backend(String leg, List<Case> cases, Callable<String> run, List<DynamicNode> alone) {
 		List<DynamicNode> tests = new ArrayList<>(alone);
 		List<String> actual;
 		try {
@@ -330,7 +336,7 @@ class ClojureSpecE2eTest {
 		}
 	}
 
-	private static Spec loadSpec() throws IOException {
+	static Spec loadSpec() throws IOException {
 		try (InputStream in = ClojureSpecE2eTest.class.getResourceAsStream(SPEC_RESOURCE)) {
 			if (in == null) {
 				throw new IOException("missing test resource: " + SPEC_RESOURCE);

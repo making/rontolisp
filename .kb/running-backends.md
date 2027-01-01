@@ -88,9 +88,9 @@ changing anything that can shift cross-backend output:
 
 A failure prints `[case '<name>' on <BACKEND>`; re-run step 2 only unless Java sources changed.
 `-Dtest=ClojureNativeLoweringE2eTest` with the same binary checks that it lowers the Clojure
-corpus (`clojure-spec.yaml`, the Clojure examples) to the IR this JVM does: the binary reads a
+corpus (`clojure-spec.yaml`, the Clojure examples) to the IR this JVM does -- the binary reads a
 host form's class from class files where the JVM reflects (`.kb/clojure-frontend.md`, "Host
-classes"); CI's native-image-verify job runs it.
+classes") -- and interprets the spec as the jar does; CI's native-image-verify job runs it.
 The corpus runs on each backend TWICE -- default and `--simd`, so the leg is `<BACKEND> --simd` --
 because `--simd` changes the packed-array REPRESENTATION and a matrix counting only backends misses
 half of every accelerated primitive (`.kb/vec.md`, "The E2E `--simd` axis").

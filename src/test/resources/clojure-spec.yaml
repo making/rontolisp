@@ -9,6 +9,10 @@
 # A clojure.test report's "FAIL in (...) (file:line)" suffix is compared as
 # (spec.clj:N): its file differs per leg and its line moves with every case above
 # it (ClojureLoweringTest pins the position itself).
+# skip: names a leg a case does not run on with why: interpreter, jvm, wasm,
+# wasm_component, or native, the native binary's interpreter
+# (ClojureNativeLoweringE2eTest), which runs what the interpreter does but for what
+# an image cannot do.
 cases:
   - name: identifiers-keep-their-case-and-mangle-behind-the-prefix
     source: |
@@ -2162,7 +2166,6 @@ cases:
       (println (try (.putAll "s" {:a 1}) (catch IllegalArgumentException e :iae)))
       (println (try (.putAll nil {:a 1}) (catch NullPointerException e :npe)))
       (println (try (.putAll (java.util.HashMap.) nil) (catch NullPointerException e :npe)))
-      (println (ex-message (try (.putAll (java.util.HashMap.) nil) (catch NullPointerException e e))))
       (println (try (.putAll (java.util.HashMap.) [:a 1]) (catch ClassCastException e :cce)))
     expected: |
       1 2 2
@@ -2175,7 +2178,6 @@ cases:
       :iae
       :npe
       :npe
-      Cannot invoke "java.util.Map.size()" because "m" is null
       :cce
   - name: object-construction-answers-a-fresh-token-where-the-host-is-not
     # (Object.) where the host is not (wasm) is a fresh uninterned symbol, so
@@ -15061,6 +15063,7 @@ cases:
     skip:
       wasm: no host class to reflect on; the next case pins the refusal
       wasm_component: no host class to reflect on; the next case pins the refusal
+      native: an image lists only the members its build registered, so the members of a class are a refusal
     source: |
       (require '[clojure.reflect :as reflect])
       (defn rh-norm [x]
@@ -15747,17 +15750,30 @@ cases:
       (prn (Double/valueOf 1.5) (map Double/valueOf ["1.5" "2.5"]))
       (prn [(dv-rfc NumberFormatException (Double/valueOf "abc")) (dv-rfc NumberFormatException (Double/valueOf "")) (dv-rfc NumberFormatException (Double/valueOf " "))])
       (prn (dv-rfc NullPointerException (Double/valueOf nil)))
-      (prn (try (Double/valueOf "abc") (catch NumberFormatException e (ex-message e))) (try (Double/valueOf "") (catch NumberFormatException e (ex-message e))) (try (Double/valueOf nil) (catch NullPointerException e (ex-message e))))
+      (prn (try (Double/valueOf "abc") (catch NumberFormatException e (ex-message e))) (try (Double/valueOf "") (catch NumberFormatException e (ex-message e))))
       (prn (map #(Double/parseDouble %) ["2.5" " 1e3 " "NaN" "0x1p3"]))
-      (prn [(dv-rfc ClassCastException (Double/parseDouble 5)) (dv-rfc ClassCastException (Double/parseDouble 2.5))] (try (Double/parseDouble "x") (catch NumberFormatException e (ex-message e))) (try (Double/parseDouble "") (catch NumberFormatException e (ex-message e))) (try (Double/parseDouble nil) (catch NullPointerException e (ex-message e))))
+      (prn [(dv-rfc ClassCastException (Double/parseDouble 5)) (dv-rfc ClassCastException (Double/parseDouble 2.5))] (try (Double/parseDouble "x") (catch NumberFormatException e (ex-message e))) (try (Double/parseDouble "") (catch NumberFormatException e (ex-message e))))
     expected: |
       (1.5 1000.0 ##NaN ##Inf ##-Inf 8.0 1.5 1.5 ##Inf 9.9E-324)
       1.5 (1.5 2.5)
       [:ok :ok :ok]
       :ok
-      "For input string: \"abc\"" "empty String" "Cannot invoke \"String.length()\" because \"in\" is null"
+      "For input string: \"abc\"" "empty String"
       (2.5 1000.0 ##NaN 8.0)
-      [:ok :ok] "For input string: \"x\"" "empty String" "Cannot invoke \"String.length()\" because \"in\" is null"
+      [:ok :ok] "For input string: \"x\"" "empty String"
+  - name: a-null-a-host-member-takes-is-refused-in-the-jvms-words
+    # The JVM composes the message of a NullPointerException it raises (JEP 358); a
+    # member answered where no host is refuses nil in the same words. Oracle-identical
+    # (clj 1.12.6, 2026-10-30).
+    skip:
+      native: an image composes no message for a NullPointerException it raises
+    source: |
+      (defmacro npe-words [form] `(try ~form (catch NullPointerException e# (ex-message e#))))
+      (prn (npe-words (.putAll (java.util.HashMap.) nil)))
+      (prn (npe-words (Double/valueOf nil)) (npe-words (Double/parseDouble nil)))
+    expected: |
+      "Cannot invoke \"java.util.Map.size()\" because \"m\" is null"
+      "Cannot invoke \"String.length()\" because \"in\" is null" "Cannot invoke \"String.length()\" because \"in\" is null"
   - name: parse-int-reads-like-the-host-static
     # (Integer/parseInt s 16) where no host is lowers to the portable reader:
     # an optional sign and hex digits (ASCII and fullwidth a-f, every Unicode
@@ -15938,6 +15954,8 @@ cases:
     # stores, .remove clears and the next .get computes again. The
     # interpreter and the JVM keep the host's ThreadLocal subclass and answer
     # the same lines. Oracle-identical (clj 1.12.6, 2026-10-21).
+    skip:
+      native: a subclass of ThreadLocal is a class defined while the program runs
     source: |
       (let [calls (atom 0) tl (proxy [ThreadLocal] [] (initialValue [] (swap! calls inc)))]
         (prn [(.get tl) (.get tl) @calls])
@@ -16063,8 +16081,7 @@ cases:
       (let [r (java.util.concurrent.atomic.AtomicReference. false)
             e (java.util.concurrent.atomic.AtomicReference.)]
         (prn (.get r) (.set r true) (.get r) (.get e) (str e) (str r))
-        (prn (.getAndSet r 1) (.compareAndSet r 1 2) (.compareAndSet r 1 3) (.get r))
-        (prn (.updateAndGet r (fn [v] [v])) (.getAndUpdate r count) (.get r)))
+        (prn (.getAndSet r 1) (.compareAndSet r 1 2) (.compareAndSet r 1 3) (.get r)))
       (defn read-reference [^java.util.concurrent.atomic.AtomicReference r] (.get r))
       (prn (read-reference (java.util.concurrent.atomic.AtomicReference. 42)))
       (let [l (java.util.ArrayList.)]
@@ -16078,11 +16095,21 @@ cases:
       :w nil 2 false nil true
       false nil true nil "null" "true"
       true true false 2
-      [2] [2] 1
       42
       true true 2 "a" :none (1 "a") [1 "a"] "[1, a]"
       true 1 "a" false
       true :x 1
+  - name: an-atomic-reference-updates-through-a-fn
+    # .updateAndGet and .getAndUpdate call the fn on the value held: the portable
+    # reference's where no host is, the host's through the fn as a UnaryOperator
+    # elsewhere. Oracle-identical (clj 1.12.6, 2026-11-09).
+    skip:
+      native: a fn taken as a UnaryOperator is a proxy, a class defined while the program runs
+    source: |
+      (let [r (java.util.concurrent.atomic.AtomicReference. 2)]
+        (prn (.updateAndGet r (fn [v] [v])) (.getAndUpdate r count) (.get r)))
+    expected: |
+      [2] [2] 1
   - name: a-linked-list-construction-is-a-mutable-list-where-the-host-is-not
     # (java.util.LinkedList.) where no host is (wasm) is the deftype of the
     # internal namespace rontolisp.internal.linked-list, loaded where the
@@ -17286,6 +17313,7 @@ cases:
     skip:
       wasm: no host object exists where no host is
       wasm_component: no host object exists where no host is
+      native: the image holds no java.awt
     source: |
       (def shf-p (java.awt.Point. 1 2))
       (prn (set! (.-x shf-p) 5) (.-x shf-p) (set! (. shf-p y) 7) (.-y shf-p))
@@ -19005,6 +19033,7 @@ cases:
     skip:
       wasm: a wasm module makes no host class, so a class value is its designator
       wasm_component: a wasm module makes no host class, so a class value is its designator
+      native: a type's class is defined while the program runs, so its class value is its designator
     source: |
       (ns spec.hostclass)
       (defrecord HR [a])
@@ -19107,6 +19136,7 @@ cases:
     skip:
       wasm: a wasm module makes no host object, so a java.awt.Point construction is a call-time refusal
       wasm_component: a wasm module makes no host object, so a java.awt.Point construction is a call-time refusal
+      native: the image holds no java.awt
     source: |
       (let [p (java.awt.Point. 3 4)] (println (.x p) (. p y) (.-x p) (.getX p)))
     expected: |

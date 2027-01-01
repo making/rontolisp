@@ -3350,21 +3350,30 @@ final class ClojureInteropLowering {
 	 * {@code getSuperclass} and {@code getInterfaces} ({@code parents},
 	 * {@code ancestors}, {@code bases}), {@code getSimpleName} and {@code toString}
 	 * ({@code .getSimpleName}, {@code str}), and its readers ({@code isEnum},
-	 * {@code isInterface}, {@code isAnnotation}, {@code getComponentType},
-	 * {@code asSubclass}). An image without them refused the call
-	 * ({@code MissingReflectionRegistrationError}), since a reflective invoke needs the
-	 * member registered however many classes the image holds.
+	 * {@code isInterface}, {@code isAnnotation}, {@code isArray}, {@code getModifiers},
+	 * the names, {@code getComponentType}, {@code asSubclass}). An image without them
+	 * refused the call ({@code MissingReflectionRegistrationError}), since a reflective
+	 * invoke needs the member registered however many classes the image holds. What lists
+	 * a class's members stays out, and {@code clojure.reflect} a refusal: an image lists
+	 * only the registered ones.
 	 * <p>
 	 * {@code java.lang.Throwable}'s readers are the runtime's exception path: what a host
 	 * exception printed or asked a message of answers ({@code clojure.lisp},
 	 * {@code %clojure-host-throwable}, {@code %clojure-host-string}), which an image
-	 * refusing them made a caught failure unusable.
+	 * refusing them made a caught failure unusable. {@code java.lang.Object}'s and
+	 * {@code java.lang.Enum}'s are any object's and any constant's, whatever the image
+	 * holds of its class: a member is called by the registered declaration it overrides
+	 * ({@code eval.JavaInterop}).
 	 */
 	static final Map<String, List<String>> HOST_STATIC_CLASSES = Map.of("java.lang.Class",
 			List.of("forName", "getName", "getSuperclass", "getInterfaces", "isAssignableFrom", "isInstance",
-					"isPrimitive", "isEnum", "isInterface", "isAnnotation", "getComponentType", "asSubclass",
-					"getSimpleName", "toString"),
-			"java.lang.System", List.of("getProperty"), "java.util.regex.Pattern", List.of(), "java.lang.Throwable",
+					"isPrimitive", "isEnum", "isInterface", "isAnnotation", "isArray", "getModifiers",
+					"getComponentType", "asSubclass", "getSimpleName", "getTypeName", "getCanonicalName",
+					"getPackageName", "toString"),
+			"java.lang.Enum", List.of("name", "ordinal"), "java.lang.Object",
+			List.of("getClass", "hashCode", "equals", "toString"), "java.lang.System",
+			List.of("getProperty", "setProperty", "getenv", "lineSeparator", "identityHashCode"),
+			"java.util.regex.Pattern", List.of(), "java.lang.Throwable",
 			List.of("getMessage", "getLocalizedMessage", "getCause", "toString"));
 
 	/**
@@ -3382,10 +3391,12 @@ final class ClojureInteropLowering {
 			"java.io.PrintStream", "java.io.PrintWriter", "java.lang.Boolean", "java.lang.Byte", "java.lang.Character",
 			"java.lang.Double", "java.lang.Float", "java.lang.Integer", "java.lang.Long", "java.lang.Math",
 			"java.lang.Short", "java.lang.StackTraceElement", "java.lang.String", "java.lang.StringBuffer",
-			"java.lang.StringBuilder", "java.lang.Thread", "java.net.URI", "java.net.URL", "java.sql.Timestamp",
-			"java.time.Duration", "java.time.Instant", "java.time.LocalDate", "java.time.LocalDateTime",
-			"java.time.LocalTime", "java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.Period",
-			"java.time.ZoneId", "java.time.ZoneOffset", "java.time.ZonedDateTime", "java.time.format.DateTimeFormatter",
+			"java.lang.StringBuilder", "java.lang.Thread", "java.math.BigDecimal", "java.math.BigInteger",
+			"java.net.URI", "java.net.URL", "java.sql.Timestamp", "java.time.Duration", "java.time.Instant",
+			"java.time.LocalDate", "java.time.LocalDateTime", "java.time.LocalTime", "java.time.OffsetDateTime",
+			"java.time.OffsetTime", "java.time.Period", "java.time.ZoneId", "java.time.ZoneOffset",
+			"java.time.ZonedDateTime", "java.time.format.DateTimeFormatter",
+			"java.time.format.DateTimeFormatterBuilder", "java.time.temporal.ChronoField",
 			"java.time.temporal.ChronoUnit", "java.util.ArrayDeque", "java.util.ArrayList", "java.util.Arrays",
 			"java.util.Calendar", "java.util.Collections", "java.util.Date", "java.util.GregorianCalendar",
 			"java.util.HashMap", "java.util.HashSet", "java.util.IdentityHashMap", "java.util.LinkedHashMap",
@@ -3394,6 +3405,22 @@ final class ClojureInteropLowering {
 			"java.util.TreeMap", "java.util.TreeSet", "java.util.UUID", "java.util.WeakHashMap",
 			"java.util.concurrent.CompletableFuture", "java.util.concurrent.FutureTask",
 			"java.util.concurrent.atomic.AtomicReference");
+
+	/**
+	 * The {@code java.util} interfaces {@link #HOST_CALLABLE_CLASSES}' methods answer an
+	 * object by, whose public members the image registers as those classes'. The object
+	 * is of a class no program names and the image holds no member of -- an
+	 * {@code ArrayList}'s iterator, a {@code HashMap}'s entry, what
+	 * {@code Collections/synchronizedMap} answers -- so a call of it is the interface's
+	 * ({@code compiler.ReflectiveJavaClasses}), as is one of a Clojure collection's Java
+	 * view. Spliterators and streams stay out: a stream's methods reach the whole stream
+	 * implementation.
+	 */
+	static final List<String> HOST_VIEW_INTERFACES = List.of("java.util.Collection", "java.util.Comparator",
+			"java.util.Deque", "java.util.Enumeration", "java.util.Iterator", "java.util.List",
+			"java.util.ListIterator", "java.util.Map", "java.util.Map$Entry", "java.util.NavigableMap",
+			"java.util.NavigableSet", "java.util.Queue", "java.util.SequencedCollection", "java.util.SequencedMap",
+			"java.util.SequencedSet", "java.util.Set", "java.util.SortedMap", "java.util.SortedSet");
 
 	/**
 	 * An instance call's host arm for a receiver of no known class where the host is not

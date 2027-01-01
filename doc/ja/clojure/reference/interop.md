@@ -4,7 +4,7 @@ interop は java: サーフェスへ低下し、インタプリタと JVM での
 
 ホスト形式の意味は、それが指すクラス（静的メソッドかフィールドか、throwable を例外として作るかホストオブジェクトとして作るか、インタフェースが宣言するメソッド）で決まるため、低下はそのクラスを読みます。GraalVM ネイティブバイナリはそれをクラスファイルから読みます。見つけた JDK（`JAVA_HOME`、なければ `PATH` 上の `java`）のものと、プログラムの Java クラスパスのものです。そのため jar と同じようにプログラムを低下させます。読める JDK がないときは自身のイメージが持つクラスから答えます。フロントエンドが自身のコードで指す JDK クラス（throwable クラス群、ホストなしレシーバ、値メソッドのホスト種別、時刻値の種別、`clojure.java.io` の API 型、`Object` と `Throwable`）を指すホスト形式は jar と同じように低下し、コンパイルは JDK が見つからない警告（`warning: no JDK found`）を出します。それ以外のクラスを指すプログラムは低下が変わることがあります。
 
-ネイティブバイナリが実行できるものは、低下できるものより少なくなります。ビルド時に登録した Java のクラスとメンバーしか持たず、プログラムの実行中にクラスを定義しないためです。登録していないメンバー、[proxy](proxy.md)、`Runnable`、`Callable`、`Comparator` 以外のインタフェースとして渡した fn、実装する Java のインタフェースとして渡した [deftype](deftype.md) や [reify](reify.md) は、`java -jar rontolisp-exec.jar` なら実行できることを示す例外を投げます。
+ネイティブバイナリが実行できるものは、低下できるものより少なくなります。ビルド時に登録した Java のクラスとメンバーしか持たず、プログラムの実行中にクラスを定義しないためです。持っているのは、プログラムがよく作るものと呼ぶもので、ラッパークラス、`String`、`Math`、`System`、`BigDecimal`、`BigInteger`、`java.util` のコレクションとそれが返すイテレーター・エントリ・ビュー、`java.time`、`java.io.File`、`URL`、`URI` です。登録していないメンバー、[proxy](proxy.md)、`Runnable`、`Callable`、`Comparator` 以外のインタフェースとして渡した fn、実装する Java のインタフェースとして渡した [deftype](deftype.md) や [reify](reify.md) は、`java -jar rontolisp-exec.jar` なら実行できることを示す例外を投げます。JVM が組み立てる `NullPointerException` のメッセージ（`Cannot invoke ... because ... is null`）は、そこでは `nil` です。
 
 | Name | Example | Result |
 |---|---|---|

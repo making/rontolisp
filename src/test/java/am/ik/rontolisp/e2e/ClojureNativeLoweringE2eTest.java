@@ -22,6 +22,7 @@ import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.testsupport.CliStack;
 import am.ik.rontolisp.testsupport.NativeBinary;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -126,22 +127,40 @@ class ClojureNativeLoweringE2eTest {
 	}
 
 	/**
+	 * The binary's interpreter prints what the other legs print for the corpus of
+	 * {@code clojure-spec.yaml}, but for the cases whose {@code skip:} says what an image
+	 * cannot do ({@code native}).
+	 */
+	@TestFactory
+	Stream<DynamicNode> theBinaryInterpretsTheSpec() throws Exception {
+		String binary = System.getProperty("rontolisp.binary");
+		assumeTrue(binary != null, "rontolisp.binary not set; skipping native-binary E2E");
+		Path bin = Path.of(binary).toAbsolutePath();
+		assumeTrue(Files.isExecutable(bin), () -> "not an executable binary: " + bin);
+		List<ClojureSpecE2eTest.Case> cases = ClojureSpecE2eTest.loadSpec().onNativeInterpreter();
+		Path file = workDir.resolve("spec-native.clj");
+		Files.writeString(file, ClojureSpecE2eTest.Spec.program(cases));
+		return Stream.of(ClojureSpecE2eTest.backend("NATIVE", cases, () -> runWithBinary(bin, file), List.of()));
+	}
+
+	/**
 	 * The binary's interpreter answers a Clojure program's host class walk as this JVM's
-	 * interpreter does (the {@code clojure-spec.yaml} runs reach no native leg). The
-	 * image makes no class value for a class of its own and answers no reflectively
-	 * invoked member of one it does not register, so a class literal and {@code class}
-	 * answer designators there beside the host's class objects: {@code isa?},
-	 * {@code parents}, {@code ancestors}, {@code class?} and {@code str} read both
-	 * (2026-11-27: the walk stopped on {@code Class.isAssignableFrom}). A class value
-	 * that crosses to a {@code java:} member is the host's Class of its name on either --
-	 * what Java takes where it takes a {@code java.lang.Class} -- and two of one class
-	 * are =, as the oracle's one Class object is.
+	 * interpreter does. The image defines no class while it runs, so the class value of a
+	 * {@code clojure.lang} class, a type or a function is a designator there beside the
+	 * host's class objects: {@code isa?}, {@code parents}, {@code ancestors},
+	 * {@code class?} and {@code str} read both (2026-11-27: the walk stopped on
+	 * {@code Class.isAssignableFrom}). A class the host has is its Class whatever answers
+	 * it -- a literal, {@code class}, {@code Class/forName} -- so it keys a map and a set
+	 * (2027-01-02: a literal's key missed the designator {@code class} answered, and the
+	 * lookup took its default).
 	 * <p>
 	 * A host class a program makes, calls or reads there answers as the JVM's: the image
 	 * registers the constructors, the members and the fields of the types a program names
 	 * ({@code ClojureInteropLowering.HOST_CALLABLE_CLASSES}), so a map takes an entry, a
 	 * static call parses, a caught exception prints its message, and a class value's
-	 * readers answer (2026-11-28: each of those stopped the run).
+	 * readers answer (2026-11-28: each of those stopped the run). An object of a class
+	 * the image holds no member of -- an iterator, an entry, what {@code Collections}
+	 * wraps, an enum constant -- answers by the declaration its member implements.
 	 */
 	@Test
 	void theBinaryWalksAHostClassAsTheJvmInterpreterDoes() throws Exception {
@@ -173,6 +192,28 @@ class ClojureNativeLoweringE2eTest {
 				(println (try (throw (java.lang.Exception. "boom")) (catch Exception e (str e))))
 				(println (.isEnum String) (.isInterface String) (.isAnnotation String))
 				(println (.getComponentType (class (byte-array 1))) (.asSubclass Integer Number))
+				(def keyed {String :string java.util.regex.Pattern :pattern java.util.Date :date java.io.File :file
+				            clojure.lang.Keyword :keyword})
+				(println (map (fn [x] (get keyed (type x) :miss)) ["a" #"x" (java.util.Date.) (java.io.File. "x") :k 1]))
+				(println (map #{java.util.regex.Pattern Long} (map class [#"x" 1 "a"])) (get {(class "a") 1} String))
+				(println (identical? String (class "a")) (= (hash String) (hash (class "a"))))
+				(println (count (distinct [String (class "a") (Class/forName "java.lang.String")])) (group-by class [1 "a" 2]))
+				(defmulti by-class class)
+				(defmethod by-class String [_] :s)
+				(println (by-class "a") (some? (get (methods by-class) (class "a"))) (case (.getName (class 1)) "java.lang.Long" :l))
+				(println (sort (map str (supers (class "a")))) (bases java.util.ArrayList))
+				(println (.isArray (class (byte-array 1))) (.getModifiers String) (.getCanonicalName String))
+				(def it (.iterator (java.util.ArrayList. [1 1.50M])))
+				(println (.hasNext it) (.next it) (.next it) (.hasNext it))
+				(doseq [e (.entrySet (java.util.TreeMap. {1 2 3 4}))] (println (.getKey e) (.getValue e)))
+				(def sm (java.util.Collections/synchronizedMap (java.util.HashMap.)))
+				(.put sm 1 2)
+				(println (.get sm 1) (.size sm) (.equals (java.util.Collections/emptyList) (java.util.ArrayList.)))
+				(prn (.subList (java.util.ArrayList. [1 2 3]) 0 2) (.keySet sm) (java.util.List/of 1 2) (map inc (.values sm)))
+				(println (try (Character/isWhitespace "x") (catch IllegalArgumentException e (ex-message e))))
+				(println (str java.util.concurrent.TimeUnit/SECONDS) (.name java.util.concurrent.TimeUnit/SECONDS))
+				(println (try (java.util.Objects/requireNonNull nil "none") (catch NullPointerException e (.getMessage e))))
+				(println (= (System/getenv "PATH") (get (System/getenv) "PATH")) (java.math.BigInteger. "12"))
 				(doseq [s ["https://u@h:8443/a/b?q=1#f" "http://h/" "jar:file:/x.jar!/a.txt"]]
 				  (let [u (java.net.URL. s)]
 				    (println (.getProtocol u) (.getHost u) (.getPort u) (.getPath u) (.getQuery u) (.getRef u) (str u))))
@@ -210,7 +251,7 @@ class ClojureNativeLoweringE2eTest {
 				(defmacro refusal [form]
 				  `(println (try ~form (catch Exception e# (str (.getName (class e#)) ": " (ex-message e#))))))
 				(refusal (reflect/reflect String))
-				(refusal (.isArray String))
+				(refusal (.isRecord String))
 				(refusal (.get (proxy [java.util.function.Supplier] [] (get [] 1))))
 				(refusal (.lastModified (proxy [java.io.File] ["x"] (lastModified [] 1))))
 				(refusal (.get (proxy [ThreadLocal] [] (initialValue [] 1))))
@@ -226,10 +267,10 @@ class ClojureNativeLoweringE2eTest {
 		String held = " (the native binary holds only the Java classes and members it was built with; "
 				+ "java -jar rontolisp-exec.jar has them all)";
 		String made = " is a class defined while the program runs, which the native binary cannot do" + jar;
-		assertThat(runWithBinary(bin, file).lines()).containsExactly(
-				unsupported + "calling java.lang.Class.isArray takes reflection the native binary was not built with"
-						+ jar,
-				unsupported + "calling java.lang.Class.isArray takes reflection the native binary was not built with"
+		assertThat(runWithBinary(bin, file).lines()).containsExactly(unsupported
+				+ "calling java.lang.Class.getDeclaredFields takes reflection the native binary was not built with"
+				+ jar,
+				unsupported + "calling java.lang.Class.isRecord takes reflection the native binary was not built with"
 						+ jar,
 				unsupported + "a proxy of java.util.function.Supplier" + made,
 				unsupported + "a subclass of java.io.File" + made,

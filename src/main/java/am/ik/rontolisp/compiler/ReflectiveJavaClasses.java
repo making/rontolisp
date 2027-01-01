@@ -6,6 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -59,6 +60,9 @@ public final class ReflectiveJavaClasses implements JavaClassLookup {
 	private final ConcurrentHashMap<String, Object> byName = new ConcurrentHashMap<>();
 
 	private static final Object ABSENT = new Object();
+
+	// A GraalVM native image, whose reflection answers what its build registered.
+	private static final boolean IN_IMAGE = System.getProperty("org.graalvm.nativeimage.imagecode") != null;
 
 	private static final int CACHE_LIMIT = 4096;
 
@@ -261,20 +265,27 @@ public final class ReflectiveJavaClasses implements JavaClassLookup {
 			List<Member> cached = this.methods.get(name);
 			if (cached == null) {
 				List<Member> candidates = new ArrayList<>();
-				// A native image answers a registered class's members and an unregistered
-				// one's none; the members it inherits still run on it, registered where
-				// they are declared (a host exception's Throwable.getMessage, whatever
-				// its class), so a class answering nothing is read through its
-				// superclasses.
+				// A native image answers a registered class's members, and of an
+				// unregistered one those it inherits from a registered one and does not
+				// override. A member it overrides still runs on it, registered where it
+				// is declared (a host exception's Throwable.getMessage, whatever its
+				// class; a map entry's Map.Entry.getKey, whose class is private), so the
+				// class is read through its superclasses and interfaces for the
+				// parameter lists it does not answer, which a JVM's getMethods() has.
 				for (Class<?> current = this.type; current != null
-						&& candidates.isEmpty(); current = current.getSuperclass()) {
+						&& (IN_IMAGE || candidates.isEmpty()); current = current.getSuperclass()) {
 					for (Method method : current.getMethods()) {
-						if (method.getName().equals(name)) {
+						if (method.getName().equals(name) && (current == this.type || lacks(candidates, method))) {
 							Method accessible = accessibleMethod(this.type, method);
 							if (accessible != null) {
 								candidates.add(new Member(accessible));
 							}
 						}
+					}
+				}
+				if (IN_IMAGE) {
+					for (Class<?> current = this.type; current != null; current = current.getSuperclass()) {
+						addImplemented(current, name, candidates);
 					}
 				}
 				cached = List.copyOf(candidates);
@@ -585,6 +596,65 @@ public final class ReflectiveJavaClasses implements JavaClassLookup {
 			}
 		}
 		return null;
+	}
+
+	// The instance methods of a name the interfaces of a class declare over a parameter
+	// list the candidates lack, added to them; an interface's static ones are no member
+	// of the class.
+	private static void addImplemented(Class<?> cls, String name, List<Member> candidates) {
+		for (Class<?> iface : cls.getInterfaces()) {
+			for (Method method : iface.getMethods()) {
+				if (method.getName().equals(name) && !Modifier.isStatic(method.getModifiers())
+						&& lacks(candidates, method) && method.trySetAccessible()) {
+					candidates.add(new Member(method));
+				}
+			}
+			addImplemented(iface, name, candidates);
+		}
+	}
+
+	private static boolean lacks(List<Member> candidates, Method method) {
+		for (Member candidate : candidates) {
+			if (Arrays.equals(candidate.executable().getParameterTypes(), method.getParameterTypes())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The other accessible declarations of an instance method a class has: what the
+	 * class, its superclasses and the interfaces of each answer under the method's name
+	 * and parameter types, the classes' first. An invocation of any of them on an
+	 * instance of the class runs the code the method's does.
+	 * @param receiver the class of the instance
+	 * @param method a public instance method the class has
+	 * @return the declarations, each once
+	 */
+	public static List<Method> declarations(Class<?> receiver, Method method) {
+		java.util.LinkedHashSet<Method> found = new java.util.LinkedHashSet<>();
+		for (Class<?> c = receiver; c != null; c = c.getSuperclass()) {
+			declaration(c, method, found);
+		}
+		for (Class<?> c = receiver; c != null; c = c.getSuperclass()) {
+			onInterfaces(c, method, found);
+		}
+		found.remove(method);
+		return List.copyOf(found);
+	}
+
+	private static void onInterfaces(Class<?> cls, Method method, java.util.Set<Method> found) {
+		for (Class<?> iface : cls.getInterfaces()) {
+			declaration(iface, method, found);
+			onInterfaces(iface, method, found);
+		}
+	}
+
+	private static void declaration(Class<?> cls, Method method, java.util.Set<Method> found) {
+		Method declared = accessibleDeclaration(cls, method);
+		if (declared != null && !Modifier.isStatic(declared.getModifiers())) {
+			found.add(declared);
+		}
 	}
 
 	private static @Nullable Method accessibleDeclaration(Class<?> cls, Method method) {

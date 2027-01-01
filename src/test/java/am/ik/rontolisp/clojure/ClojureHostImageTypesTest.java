@@ -1,5 +1,6 @@
 package am.ik.rontolisp.clojure;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,18 +26,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code ClojureInteropLowering.HOST_STATIC_CLASSES} (whose invoked members are
  * registered too, so macro-time evaluation runs them),
  * {@code ClojureValueMethodLowering}'s host kinds, {@code ClojureTimeValueLowering}'s
- * kinds, the decimal's {@code BigDecimal}, {@code ClojureIoLowering}'s API types,
- * {@code Object} and {@code Throwable}, the members a future's runtime reaches
- * ({@code ClojureFutureLowering.HOST_MEMBERS}) -- is registered as a type in
- * {@code reachability-metadata.json}, so the image answers every member query of it as a
- * JVM does. A class a program names outside them stays partial without a JDK.
+ * kinds, the decimal's {@code BigDecimal}, {@code ClojureClassBases.STREAM_SUPERS},
+ * {@code ClojureIoLowering}'s API types, {@code Object} and {@code Throwable}, the
+ * members a future's runtime reaches ({@code ClojureFutureLowering.HOST_MEMBERS}) -- is
+ * registered as a type in {@code reachability-metadata.json}, so the image answers every
+ * member query of it as a JVM does. A class a program names outside them stays partial
+ * without a JDK.
  * <p>
  * Each entry registers its public constructors and fields too, and the types a program
  * makes or calls ({@code HOST_CALLABLE_CLASSES}) their public methods: a program builds a
  * host class and calls it through the bridge's reflection, which answered no constructor
  * of a type registered without them ({@code java.util.HashMap}), refused one it answered
  * ({@code java.util.GregorianCalendar}), and refused the call of a member it resolved
- * ({@code Integer.parseInt}, {@code HashMap.put}, measured 2026-11-28).
+ * ({@code Integer.parseInt}, {@code HashMap.put}, measured 2026-11-28). The interfaces
+ * those methods answer an object by ({@code HOST_VIEW_INTERFACES}) register theirs, the
+ * object's own class being one the image holds no member of.
  * <p>
  * The one proxy registered is the object a function is where Java expects a
  * {@code Runnable}, a {@code Callable} or a {@code Comparator}: an image defines no proxy
@@ -105,8 +109,13 @@ class ClojureHostImageTypesTest {
 				assertThat(methods).as("methods of %s", entry).containsExactlyElementsOf(members);
 			}
 		}
+		List<String> called = new ArrayList<>(ClojureInteropLowering.HOST_CALLABLE_CLASSES);
+		called.addAll(ClojureInteropLowering.HOST_VIEW_INTERFACES);
 		assertThat(callable).as("the types registered with their members, in %s", METADATA)
-			.containsExactlyInAnyOrderElementsOf(ClojureInteropLowering.HOST_CALLABLE_CLASSES);
+			.containsExactlyInAnyOrderElementsOf(called);
+		assertThat(ClojureInteropLowering.HOST_VIEW_INTERFACES)
+			.as("the java.util interfaces a method of a callable class answers an object by")
+			.containsExactlyElementsOf(answeredInterfaces());
 		assertThat(registered).as("reflection types in %s", METADATA)
 			.containsExactlyInAnyOrderElementsOf(expectedHostTypes())
 			.doesNotHaveDuplicates();
@@ -123,10 +132,12 @@ class ClojureHostImageTypesTest {
 	 * The JDK classes the front end's lowering decisions read, on every target: the
 	 * {@code PARENTS} throwables and their parents, the hostless receivers, the host
 	 * statics macro-time evaluation invokes, the value methods' host kinds, the time
-	 * values' kinds, the io values' API types, {@code Object} and {@code Throwable}, and
-	 * the types a program makes or calls ({@code HOST_CALLABLE_CLASSES}). The
-	 * {@code clojure.lang} throwables of {@code PARENTS} are no JDK classes, so they stay
-	 * out: the image holds none of them.
+	 * values' kinds, the stream classes a value's {@code class} and its supers answer,
+	 * the io values' API types, {@code Object} and {@code Throwable}, and the types a
+	 * program makes or calls ({@code HOST_CALLABLE_CLASSES}) with the interfaces they
+	 * answer objects by ({@code HOST_VIEW_INTERFACES}). The {@code clojure.lang}
+	 * throwables of {@code PARENTS} are no JDK classes, so they stay out: the image holds
+	 * none of them.
 	 * @return the binary names, in name order
 	 */
 	private static List<String> expectedHostTypes() {
@@ -138,15 +149,33 @@ class ClojureHostImageTypesTest {
 		expected.addAll(ClojureInteropLowering.HOSTLESS_RECEIVERS);
 		expected.addAll(ClojureInteropLowering.HOST_STATIC_CLASSES.keySet());
 		expected.addAll(ClojureInteropLowering.HOST_CALLABLE_CLASSES);
+		expected.addAll(ClojureInteropLowering.HOST_VIEW_INTERFACES);
 		expected.addAll(ClojureFutureLowering.HOST_MEMBERS.keySet());
 		expected.addAll(ClojureValueMethodLowering.hostKindTypes());
 		expected.addAll(ClojureTimeValueLowering.kindHosts());
 		expected.add(ClojureDecimalLowering.HOST);
+		expected.addAll(ClojureClassBases.STREAM_SUPERS.keySet());
+		expected.addAll(ClojureClassBases.STREAM_SUPERS.values());
 		expected.addAll(ClojureIoLowering.hostApiTypes());
 		expected.add("java.lang.Object");
 		expected.add(ClojureThrowables.THROWABLE);
 		expected.removeIf(name -> !name.startsWith("java."));
 		return List.copyOf(expected);
+	}
+
+	/** The list's own rule: {@code java.util}'s, but for the spliterators. */
+	private static List<String> answeredInterfaces() {
+		TreeSet<String> answered = new TreeSet<>();
+		for (String type : ClojureInteropLowering.HOST_CALLABLE_CLASSES) {
+			for (Method method : java.util.Objects.requireNonNull(jdkClass(type)).getMethods()) {
+				Class<?> result = method.getReturnType();
+				if (result.isInterface() && result.getPackageName().equals("java.util")
+						&& !result.getName().startsWith("java.util.Spliterator")) {
+					answered.add(result.getName());
+				}
+			}
+		}
+		return List.copyOf(answered);
 	}
 
 	private static @Nullable Class<?> jdkClass(String name) {

@@ -2375,7 +2375,8 @@ refused, so load-time `def`s need these:
 **`class`, `type`, a class literal, `Class/forName` and `ns-map`'s imports answer ONE class value
 per class and program: the host's `java.lang.Class` where the program reaches the host (the
 interpreter; a JVM program naming a `java:` operator), the `(:C%CLASS name)` designator
-elsewhere (wasm; a JVM program naming none, where no Java API can tell them apart).** A core
+elsewhere (wasm; a JVM program naming none, where no Java API can tell them apart) and where a
+native image would have to define the class.** A core
 kind's dispatch tag stays a keyword; a record's, deftype's or reify site's is its class value
 ("Record and deftype class values"). `class` is `%clojure-class-of` over the tag `classTagForm`
 answers
@@ -2399,24 +2400,27 @@ real `Class` objects, so a class value of another shape would be unequal to them
   answers (`PersistentArrayMap/createAsIfByAssoc` ...), so reflection -- tools.analyzer.jvm's
   `validate` above all -- sees what a call can reach. `PersistentQueue` stays out: it is a
   deftype of the shipped `clojure.lang` namespace, whose class value is its tag.
-- Traps: a native image defines no class (`org.graalvm.nativeimage.imagecode`) and answers a
-  reflectively invoked member only where its build registered it, so a class value the host
-  makes none of is a designator (`%clojure-host-classes-p`, probed by defining the `IFn` stub).
+- Traps: a native image defines no class (`org.graalvm.nativeimage.imagecode`), so a
+  `clojure.lang` class, a type and a fn are designators there (`%clojure-host-classes-p`, probed
+  by defining the `IFn` stub). **A JDK class the image holds is its `Class` from every producer**
+  (`%clojure-host-class-named`), since a literal lowers to `Class/forName` on the binary as on the
+  jar. `class` answered a designator for it until 2027-01-02: `=`, `isa?`, `defmulti` and
+  protocols compare the two by name and agreed, but an `equal` table hashes them apart, so a
+  map, a set, `group-by`, `distinct`, `identical?`, `hash`, `memoize` and a lookup in `supers`,
+  `ancestors` or `methods` by a literal missed with no error.
+  An image answers a reflectively invoked member only where its build registered it:
   `java.lang.Class`'s walk members are registered (`HOST_STATIC_CLASSES`: `getSuperclass`,
   `getInterfaces`, `isAssignableFrom`, `isInstance`, `isPrimitive`, `getSimpleName`, `toString`
   beside `forName`/`getName`): without them the binary's interpreter stopped on each of
   `(isa? (class "a") ...)`, `parents`, `ancestors`, `class?` and `str` of a class literal
   (`MissingReflectionRegistrationError`; measured 2026-11-27, a refusal since 2027-01-02).
-  A `java:` program holds designators beside the host's class objects there (a
-  `class` call of a kind's value, a `clojure.lang` name, a fn's class), so the host walk reads
+  A `java:` program holds designators beside the host's class objects there (a `clojure.lang`
+  name, a type's, a fn's class), so the host walk reads
   a designator by the designator tables (`%clojure-designator-class-bases`), the way `supers`
   and `bases` already did: `isa?`, `parents` and `ancestors` answer it as the JVM's interpreter
-  answers the class. A designator that crosses to a `java:` member is the host's `Class` of its
-  name where the host has one (`%clojure-designator-class-object`: `Class/forName`), the object
-  the oracle hands Java, so a member taking `java.lang.Class` takes it -- measured 2026-11-27:
-  `(.isAssignableFrom Number (class 1))` was `RontoJavaHandle cannot be cast to
-  java.lang.Class`; a name the host has no class of (a program type, a `clojure.lang` class, a
-  class file the image lacks) keeps the handle. The rows are literal strings
+  answers the class. A designator crosses to a `java:` member as a handle
+  (`%clojure-designator-host`), which no member taking a `java.lang.Class` takes: the host has
+  no class of its name. The rows are literal strings
   (an interface list is one space-separated string), since on the JVM a string `format` builds
   is no `java.lang.String` and the runtime class reads quoted strings only.
 - **Readers**: a `Class/forName` of a `clojure.lang` row name answers the stub, one or three
@@ -2438,10 +2442,11 @@ real `Class` objects, so a class value of another shape would be unequal to them
   core fn's name is built (`concatenate`), and on the JVM a built string is a character vector,
   so `RontoStubClasses.text` reads one.
 - **`supers`/`bases`** (`%clojure-supers`/`%clojure-bases`): a host class by the host's
-  `getSuperclass`/`getInterfaces` (host arm `%clojure-host-class-bases`); a designator by
-  `%clojure-class-bases-text`, one line per class: the 106 stub rows' and 147 JDK classes' (the
-  closure of the stub rows' supertypes and of the classes `ClojureClassBases`/`ClojureThrowables`/
-  `ClojureValueClasses` name, read off the oracle by reflection), pinned by
+  `getSuperclass`/`getInterfaces` (host arm `%clojure-host-class-bases`; an image answers both in
+  full); a designator by `%clojure-class-bases-text`, one line per class: the 106 stub rows' and
+  147 JDK classes' (the closure of the stub rows' supertypes and of the classes
+  `ClojureClassBases`/`ClojureThrowables`/`ClojureValueClasses` name, read off the oracle by
+  reflection), pinned by
   `ClojureClassBasesTest#theDesignatorTableIsReflectionsAndTheStubRowsClosedUnderTheirBases`.
   One string, not a quoted list: as the two row lists `(println (bases Long))` was 63,275 B of
   wasm P1, as the string 56,374 (the printer of class values is 20 KB of it). A fn class
@@ -2494,10 +2499,11 @@ real `Class` objects, so a class value of another shape would be unequal to them
   `ClojureSessionTest#aSessionReadsAClassKeywordsSupersInALaterBuffer`,
   `JvmRuntimeClassFilesTest` (the stub classes travel); `supers`/`bases` and a fn's class:
   clojure-spec `parents-and-ancestors-of-a-class-add-its-java-supers` (all four,
-  oracle-identical), `ClojureClassBasesTest`; the native binary's walk of a class literal, a
-  fn's class and a designator beside the host's class objects, and a designator as a
-  `java.lang.Class` argument, as a receiver and as a returned class value:
-  `ClojureNativeLoweringE2eTest#theBinaryWalksAHostClassAsTheJvmInterpreterDoes`.
+  oracle-identical), `ClojureClassBasesTest`; the native binary's walk of a class literal and a
+  fn's class, a class value as a key, as a `java.lang.Class` argument, as a receiver and as a
+  returned value:
+  `ClojureNativeLoweringE2eTest#theBinaryWalksAHostClassAsTheJvmInterpreterDoes`, and the spec on
+  the binary (`#theBinaryInterpretsTheSpec`).
 
 ## Record and deftype class values
 
@@ -2533,11 +2539,10 @@ real `Class` objects, so a class value of another shape would be unequal to them
   row stored under the class, a `prefer-method` called as a value included (it normalizes both
   sides with `C%H-PREF-KEY`; without that the protocol interface tag did not meet the method key).
 - **Across the `java:` boundary** (interpreter, JVM): where the class value is the host's stub it
-  crosses as itself; a designator crosses as the host's `Class` of its name where the host has
-  one (`%clojure-designator-class-object`), so a member taking `java.lang.Class` takes it and a
-  Java map -- schema's `WeakHashMap` registry too -- keys the class like the oracle's one `Class`
-  object, else as one `java:handle` per class name (`%clojure-designator-handles`, class
-  `java.lang.Class`), which Java hands back as the designator. Two class values of one name are
+  crosses as itself; a designator as one `java:handle` per class name
+  (`%clojure-designator-handles`, class `java.lang.Class`), so a Java map -- schema's
+  `WeakHashMap` registry too -- keys the class like the oracle's one `Class` object, and Java
+  hands it back as the designator. Two class values of one name are
   `=` whichever representation they are in (`%clojure-class-value-p`), as the oracle's one
   `Class` object is, and a designator is a receiver of `java.lang.Class`'s members like a class
   literal (`ClojureValueMethodLowering`'s class kind).
@@ -3982,22 +3987,28 @@ a ThreadLocal); only `ClojureReflectedClasses` touches reflection.
   reflection answers, and its build registers the JDK classes the front end names in its own
   code -- `ClojureThrowables.PARENTS`, `ClojureInteropLowering.HOSTLESS_RECEIVERS`,
   `ClojureValueMethodLowering`'s host kinds, `ClojureTimeValueLowering`'s kinds,
-  `ClojureIoLowering`'s API types, `Object`, `Throwable` -- and the types a program makes or
+  `ClojureIoLowering`'s API types, `ClojureClassBases.STREAM_SUPERS`, `Object`, `Throwable` --
+  and the types a program makes or
   calls (`ClojureInteropLowering.HOST_CALLABLE_CLASSES`: the wrappers, `Math`, the containers,
-  the streams, the time and net values) as `reflection` types in `reachability-metadata.json`,
+  the streams, the time and net values) with the `java.util` interfaces their methods answer an
+  object by (`HOST_VIEW_INTERFACES`) as `reflection` types in `reachability-metadata.json`,
   so each answers every member query as a JVM does; `PARENTS`' `clojure.lang` throwables stay
   out (no host here holds them). A class outside the list stays partial without a JDK, and the
   binary warns when it finds none (`JavaClassPath.ClassFiles`). The list stays at what the
   front end names and what a program makes or calls, weighed for the web image the playground
-  downloads (3.6% of the binary for the `HOST_CALLABLE_CLASSES` half, measured 2026-11-28).
+  downloads (3.6% of the binary for the `HOST_CALLABLE_CLASSES` half, measured 2026-11-28). The view
+  interfaces, `BigInteger`, `BigDecimal`, `DateTimeFormatterBuilder` and the readers of `Object`,
+  `Enum`, `Class` and `System` took the binary from 273,287,576 to 273,942,936 bytes (+0.24%,
+  2027-01-02, GraalVM 25.0.5, Linux x86-64) and the playground's image from 66.55 to 67.08 MB, other
+  changes of the day included; the start of `(println 1)` stays within its spread (CPU medians 1.47
+  and 1.51 s, 41 runs each in turn beside other work).
 - Registering a type registers its members with it, not its supertypes': `allPublicConstructors`
   and `allPublicFields` on every entry (a program constructs and reads a host class through the
   bridge's reflection, which answered no constructor of `java.util.HashMap` and refused
   `java.util.GregorianCalendar`'s call, measured 2026-11-28, GraalVM 25.0.3, macOS aarch64), and
   `allPublicMethods` on `HOST_CALLABLE_CLASSES` (a map's `.put` or `Integer.parseInt` resolved
-  and then died, the same run). The bridge reads a class that answers no member through its
-  superclasses (`ReflectiveJavaClasses.Type.methods`), so a host exception outside the list still
-  answers `getMessage` where `Throwable` registers it.
+  and then died, the same run) and `HOST_VIEW_INTERFACES`. What the bridge makes of a class the
+  image holds no member of: `.kb/java-interop.md`, "What an image lacks".
 - `java.lang.Thread`'s entry is its own file,
   `src/main/resources/META-INF/native-image/am.ik.rontolisp/rontolisp-thread/reachability-metadata.json`, which
   the `-Pweb` build excludes (`--exclude-config` on the project jar): its public methods reach the
@@ -4017,11 +4028,12 @@ a ThreadLocal); only `ClojureReflectedClasses` touches reflection.
 - Pins: `ClojureClassFilesLoweringTest` (reflection vs class files over
   `e2e/ClojureLoweringCorpus`: the spec program, the manifest's Clojure examples, a host-form
   program, a no-JDK host-form program), `ClojureHostImageTypesTest` (the registered list
-  against the constants above, and each entry's constructors, fields and, for
-  `HOST_CALLABLE_CLASSES`, methods), `ClojureNativeLoweringE2eTest` (the binary's `--dump-ir`
+  against the constants above, `HOST_VIEW_INTERFACES` against what the callable classes' methods
+  answer, and each entry's constructors, fields and, for the callable ones, methods),
+  `ClojureNativeLoweringE2eTest` (the binary's `--dump-ir`
   vs this JVM's, CI's native-image-verify job; the no-JDK program again with the binary seeing
-  no JDK; the walk program, a map made and filled, a parsed static, a caught exception's
-  message, a class value's readers and `asSubclass` compared as runs).
+  no JDK; the walk program compared as runs; `clojure-spec.yaml` on the binary's interpreter, but
+  for the seven cases whose `skip: native:` says what an image cannot do).
 
 ## Java interop
 

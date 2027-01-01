@@ -30,6 +30,10 @@ Related, a class value or its tag elsewhere (`(def cls (class "a"))`):
   (`[java.lang.Long 3]`).
 - A list dispatch value, `(list (class x) 3)` from a function made outside, misses the vector key
   `[String 3]`, which it is `=` to.
+- With `(defmulti m class :default String)`, a value of no method misses the `String` method, its
+  default.
+- `(extenders P)` of a protocol extended to `String` and `(descendants h ::text)` of
+  `(derive (make-hierarchy) String ::text)` hold `:string`, so `(contains? (set ...) String)` is false.
 
 Plan: mark the `class` calls the dispatch mode lowers, keep the tag where the lowered form is the
 function's answer (a tail position, an element of a vector there) and lower a class value
