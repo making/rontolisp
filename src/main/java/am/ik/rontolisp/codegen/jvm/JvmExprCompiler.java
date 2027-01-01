@@ -2569,6 +2569,9 @@ final class JvmExprCompiler {
 			}
 			case LispNames.PROG1 -> JvmExprCompiler.compileExpr(LispMacroExpander.expandProg1(cons), ctx, className);
 			case LispNames.TIME -> JvmExprCompiler.compileExpr(LispMacroExpander.expandTime(cons), ctx, className);
+			case LispNames.TRACE -> JvmExprCompiler.compileExpr(LispMacroExpander.expandTrace(cons), ctx, className);
+			case LispNames.UNTRACE ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandUntrace(cons), ctx, className);
 			case LispNames.UNLESS -> compileExpansion(cons, LispMacroExpander.expandUnless(cons), ctx, className);
 			case LispNames.ONE_PLUS ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandOnePlus(cons), ctx, className);

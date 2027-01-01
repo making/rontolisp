@@ -51,6 +51,7 @@
 | `string-right-trim` | `(string-right-trim "x" "hixx")` | `"hi"` |
 | `read-line` | `(read-line)`, `(read-line stream)` | 標準入力(または入力ストリーム)から1行読み込み、文字列として返します。EOFでは `nil` |
 | `y-or-n-p` | `(y-or-n-p "Delete ~A?" f)` | 省略可能な `format` 制御文字列と `" (y or n) "` を出力し、標準入力から 1 **行**読んで、`y`/`Y` なら `t`、`n`/`N` なら `nil` を返し、それ以外は聞き直します。lite 版: CL はエコーなしで 1 文字を読み、入力の終端ではここでは `nil` を返します |
+| [`yes-or-no-p`](yes-or-no-p.md) | `(yes-or-no-p "Delete ~A?" f)` | `y-or-n-p` と同様、プロンプトは `" (yes or no) "` |
 | `peek-char` | `(peek-char nil s)`, `(peek-char t s)`, `(peek-char #\; s)` | ストリームの次の文字を消費せずに返します。`peek-type` が `nil` なら何も読み飛ばさず、`t` なら空白を、文字ならその文字までを読み飛ばします。返した文字はストリームに残ります。EOF では `end-of-file` を通知し、`eof-error-p` が `nil` の場合は `eof-value` を返します |
 | `read-char-no-hang` | `(read-char-no-hang s)` | 待たずに取得できる文字があればそれを返します。ストリームハンドルでは `read-char` と同じで、[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでは `rontolisp:stream-read-char-no-hang` にディスパッチします |
 | `unread-char` | `(unread-char c s)` | 直前に読み取った文字を押し戻し、次の読み取りが再びそれを返すようにします。`nil` を返します。[Gray ストリーム](../../guides/gray-streams.md)のインスタンスでもストリームハンドルでも、1 ストリームにつき 1 文字を保持します |
@@ -334,6 +335,8 @@
 | `user-homedir-pathname` | `(user-homedir-pathname)` | `HOME` を**ディレクトリ**パス名として返す(末尾は区切り文字)。変数が未設定なら `nil` |
 | `invoke-debugger` | `(invoke-debugger c)` | 条件を通知し決して戻らない -- 入り込めるデバッガはどのバックエンドにも無い |
 | `compile-file` `compile-file-pathname` | `(compile-file "x.lisp")` | 存在して通知する: rontolisp のプログラムは丸ごとコンパイルされる(fasl も、それを指すパス名も無い) |
+| [`room`](room.md) | `(room)` | `*standard-output*` にメモリ情報の 1 行を出力し `nil` を返します |
+| [`disassemble`](disassemble.md) | `(disassemble 'car)` | 関数指定子を確認し、`*standard-output*` にプレースホルダを出力し `nil` を返します |
 | `exp` | `(exp 0)` | `1.0`(どのバックエンドでも fdlibm: インタプリタ/JVM は `StrictMath.exp`、WASM は同じアルゴリズム) |
 | `log` | `(log 1)` | `0.0`(自然対数。どのバックエンドでも fdlibm) |
 | `sin` `cos` `tan` | `(sin 0)`, `(cos 0)` | `0.0`, `1.0`(どのバックエンドでも fdlibm) |
@@ -437,6 +440,7 @@
 | `file-position` | `(file-position s)` | ファイルストリームの位置（バイナリなら要素単位、文字ならバイト単位）、文字列ストリームの位置（文字単位）。第2引数を与えると位置を移動します。位置を判定できないストリームでは `nil` |
 | `file-length` | `(file-length s)` | ファイルストリームが開いているファイルのバイト長。他のストリームでは `nil` |
 | `file-write-date` | `(file-write-date "x.txt")` | ファイルの更新時刻をユニバーサルタイムで返します。判定できない場合は `nil` |
+| [`file-author`](file-author.md) | `(file-author "x.txt")` | どのバックエンドでも `nil`。ワイルドカードの pathspec は `file-error` をシグナルします |
 | `ensure-directories-exist` | `(ensure-directories-exist "logs/app.log")` | pathspec のディレクトリ部分を作成し、pathspec と、何かを作成したかどうかの2つの値を返します |
 | `delete-file` | `(delete-file "notes.txt")` | 指定したファイルを削除して `t` を返します。ファイルが残る場合は「そもそも無かった」場合も含めてシグナルを発生させます |
 | `rename-file` | `(rename-file "notes.txt" "notes.bak")` | ファイルをリネーム (移動) し、補完後の新しい名前 (パス名) と、リネーム前後の truename の3つの値を返します。新しい名前は元の名前とマージされるため、ファイル名だけを渡すとディレクトリはそのままで、型も省くと元の型が付きます。ファイルが元の場所に残る結果になった場合は「そもそも無かった」場合も含めてエラーになります |

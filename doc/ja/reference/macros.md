@@ -19,7 +19,9 @@
 | `prog1` | `(prog1 first body...)` | すべてのフォームを順に評価し、`first` の値を返します |
 | `multiple-value-prog1` | `(multiple-value-prog1 (floor 17 5) (cleanup))` | `prog1` と同様だが最初のフォームの全多値を返す |
 | `prog2` | `(prog2 first second body...)` | すべてのフォームを順に評価し、`second` の値を返します |
-| `time` | `(time form)` | `form` を評価し、経過実時間を標準出力に印字し(`; Elapsed real time: N ms`)、formの値をすべて返します。`N` はインタプリタ/JVMではミリ秒の整数、WASMではミリ秒の浮動小数点です |
+| `time` | `(time form)` | `form` を評価し、経過実時間を `*trace-output*` に印字し(`; Elapsed real time: N ms`)、formの値をすべて返します。`N` はインタプリタ/JVMではミリ秒の整数、WASMではミリ秒の浮動小数点です |
+| [`trace`](macros/trace.md) | `(trace name...)` | リテラルな関数名 (`f` または `(setf f)`) を包み、呼び出しと返り値を `*trace-output*` に出力します。引数なしの `(trace)` はトレース中の名前を古い順に返します |
+| [`untrace`](macros/untrace.md) | `(untrace name...)` | 名指したトレース中の関数を戻します。`(untrace)` はすべて戻します。`t` を返します |
 | `psetq` | `(psetq v1 e1 v2 e2 ...)` | 並列代入。いずれかの変数に代入する前にすべての右辺が評価されます。nilを返します |
 | `psetf` | `(psetf place1 e1 place2 e2 ...)` | `psetq` を `setf` プレースへ一般化したもの。プレースの部分式と値はすべて代入前に評価されます。nilを返します |
 | `block` | `(block name body...)` | 名前付きブロック。最後のフォームの値、またはマッチする `(return-from name v)` の値を返します。マッチはすべてのバックエンドでレキシカルなので、クロージャ内の `return-from` はソース上でそれを囲むブロックを抜けます |
