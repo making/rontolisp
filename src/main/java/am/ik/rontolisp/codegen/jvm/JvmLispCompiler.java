@@ -2106,6 +2106,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// (.kb/jvm-run-time-lowering.md, "Run time: the fragments").
 		if (this.fragment != null) {
 			seedLinkedClasses(closRegistry, this.fragment.linked().classes());
+			closRegistry.setLinksConditionReports(
+					this.fragment.linked().functions().containsKey(LispNames.CONDITION_REPORT_STR_INTERNAL));
 		}
 		// Whether a SIGINT reaches the program as the condition it names
 		// (JvmInterruptPoll).
@@ -2823,11 +2825,18 @@ public final class JvmLispCompiler implements LispCompiler {
 					(fn.getValue().wrapper() ? externalWrappers : externalFunctions).put(fn.getKey(), fn.getValue());
 				}
 			}
+			JvmLinkage.Function reports = linked.linked().functions().get(LispNames.CONDITION_REPORT_STR_INTERNAL);
+			if (reports != null && linkedNames.contains(LispNames.LINKED_CONDITION_REPORT_STR_INTERNAL)) {
+				externalFunctions.put(LispNames.LINKED_CONDITION_REPORT_STR_INTERNAL, reports);
+			}
 		}
 		// What a later fragment links against: the program's own functions (the
 		// wrappers this compile injects join them as wrappers, ownLinkTable), not its
 		// runtimes.
-		final Set<String> programDefunNames = Set.copyOf(userDefinedNames);
+		final Set<String> unlinkedRuntime = unlinkedRuntime(closRegistry);
+		Set<String> linkable = new HashSet<>(userDefinedNames);
+		linkable.removeAll(unlinkedRuntime);
+		final Set<String> programDefunNames = Set.copyOf(linkable);
 		userDefinedNames.addAll(externalFunctions.keySet());
 		// Whether the PROGRAM itself needs the concatenate 'string argument normalizer:
 		// computed here, before the wrappers are generated, and threaded into Ctx so the
@@ -3546,7 +3555,9 @@ public final class JvmLispCompiler implements LispCompiler {
 			JvmLinkage.Function fn = external.getValue();
 			String descriptor = "(" + "Ljava/lang/Object;".repeat(fn.paramCount()) + (fn.bounces() ? "I" : "")
 					+ ")Ljava/lang/Object;";
-			Utf8Entry nameUtf8 = cp.utf8Entry(mangleMethodName(external.getKey()));
+			Utf8Entry nameUtf8 = cp
+				.utf8Entry(mangleMethodName(LispNames.LINKED_CONDITION_REPORT_STR_INTERNAL.equals(external.getKey())
+						? LispNames.CONDITION_REPORT_STR_INTERNAL : external.getKey()));
 			Utf8Entry descUtf8 = cp.utf8Entry(descriptor);
 			// a notinline one's cell is its class's field, linked here
 			functions.put(external.getKey(),
@@ -7059,7 +7070,9 @@ public final class JvmLispCompiler implements LispCompiler {
 				// A fragment compiled later calls any function of the class by name, and
 				// the run-time half reads the class's link table and image.
 				for (DefunDecl defun : defuns) {
-					roots.add(mangleMethodName(defun.name));
+					if (!unlinkedRuntime.contains(defun.name)) {
+						roots.add(mangleMethodName(defun.name));
+					}
 				}
 				roots.add(JvmLinkage.TABLE_METHOD);
 				roots.add(JvmLinkage.IMAGE_METHOD);
@@ -7534,6 +7547,27 @@ public final class JvmLispCompiler implements LispCompiler {
 			registry.registerClass(new ClosRegistry.ClassInfo(entry.getKey(), link.superclasses(), link.cpl(),
 					List.of(), slots, new java.util.LinkedHashSet<>(link.ancestors())));
 		}
+	}
+
+	/**
+	 * The functions of a fragment no later one links to: the condition runtime each class
+	 * generates for its own signals. Its {@code %condition-report-str} is linked to only
+	 * where the fragment defines a condition class: any other knows no report the one it
+	 * falls back to does not, and would make that fallback a chain as long as the run's
+	 * verbs.
+	 */
+	private Set<String> unlinkedRuntime(ClosRegistry registry) {
+		if (this.fragment == null) {
+			return Set.of();
+		}
+		Set<String> before = this.fragment.linked().classes().keySet();
+		boolean definesCondition = registry.classes()
+			.values()
+			.stream()
+			.anyMatch(info -> info.ancestors().contains("CONDITION") && !before.contains(info.name()));
+		return definesCondition ? Set.of(LispNames.SIGNAL_TEXT_INTERNAL, LispNames.FORMAT_CONDITION_INTERNAL)
+				: Set.of(LispNames.SIGNAL_TEXT_INTERNAL, LispNames.FORMAT_CONDITION_INTERNAL,
+						LispNames.CONDITION_REPORT_STR_INTERNAL);
 	}
 
 	/**

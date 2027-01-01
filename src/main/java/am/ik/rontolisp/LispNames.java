@@ -12934,6 +12934,14 @@ public final class LispNames {
 	public static final String CONDITION_REPORT_STR_INTERNAL = "%CONDITION-REPORT-STR";
 
 	/**
+	 * The internal {@code (%linked-condition-report-str c)}: the
+	 * {@link #CONDITION_REPORT_STR_INTERNAL} of the classes compiled before this one,
+	 * which the one generated here hands a condition it has no report for
+	 * ({@link ClosRegistry#linksConditionReports()}).
+	 */
+	public static final String LINKED_CONDITION_REPORT_STR_INTERNAL = "%LINKED-CONDITION-REPORT-STR";
+
+	/**
 	 * The internal {@code (%signal-text c fallback)}: the text a signal of {@code c}
 	 * reports, a failing report's text included. A signal's message operand, which no
 	 * backend evaluates at the signal: each runs it where the text is read
