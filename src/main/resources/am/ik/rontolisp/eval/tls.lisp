@@ -55,13 +55,14 @@
                       :package %tls)
 
 (rontolisp:async-defun rontolisp::%tls-upgrade-f (fd host)
-  ;; Failure (handshake rejection, an entry that is not a connected socket, a
-  ;; handle already written to, its writes sent or still buffered) yields nil, the WASM error convention --
-  ;; matching the tcp family. The transform setup order is the sample
-  ;; application's: receive, send, then the handshake.
-  (let ((e (rontolisp::%sock-entry fd)))
-    (if (and e (= (rontolisp::%sock-e-kind e) 1)
-             (null (rontolisp::%sock-e-tx e))
+  ;; Failure (handshake rejection, a handle already written to, its writes sent
+  ;; or still buffered) yields nil, the WASM error convention -- matching the tcp
+  ;; family. The transform setup order is the sample application's: receive, send,
+  ;; then the handshake.
+  (let ((e
+         (or (rontolisp::%sock-of-kind fd 1)
+             (error "TLS-UPGRADE expects a connected socket handle"))))
+    (if (and (null (rontolisp::%sock-e-tx e))
              (= (rontolisp::%sock-e-out-fill e) 0))
         (handler-case (let* ((conn (%tls:connector-new))
                              (rp
@@ -98,7 +99,7 @@
                                 ;; The writes sockets.lisp buffers go out
                                 ;; paced from here on (why: "the output
                                 ;; buffer" there).
-                                (rontolisp::%sock-pace-output e)
+                                (rontolisp::%sock-set-pace e :idle)
                                 fd))))
           (rontolisp:wit-error (c)
             ;; The handshake's err arm carries an own<error> RESOURCE handle
