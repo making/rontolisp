@@ -100,6 +100,12 @@ class IterateE2eTest extends AsdfLibraryE2eSupport {
 			                   (slot-value tally 'total) (+ x (slot-value tally 'total)))
 			             (push x (slot-value tally 'seen))
 			             (finally (return (list (get 'tally 3) (slot-value tally 'total) (slot-value tally 'seen))))))
+			;; --- the restart of a correctable operator of a body ---
+			(print (handler-bind ((type-error (lambda (c) (store-value (if (eql (type-error-datum c) 0) "s" 1)))))
+			         (iter (with cell = (list 0))
+			               (for x in '(1 2))
+			               (check-type (car cell) string)
+			               (collect (ccase x (1 (list x (car cell))))))))
 			;; --- a nested iter feeding the named outer one ---
 			(print (iter outer (for i from 1 to 3)
 			             (iter (for j from 1 to i) (in outer (collect (list i j))))))
@@ -115,7 +121,8 @@ class IterateE2eTest extends AsdfLibraryE2eSupport {
 	private static final List<String> EXPECTED = List.of("(1 2 3 4 5)", "(10 9 8 7 6)", "(0 2 4)", "22", "24",
 			"((A B C) (B C) (C))", "(#\\a #\\b #\\c)", "3", "1", "2", "T", "4", "(1 2 3 4 5)", "110", "(1 4 9)",
 			"(7 8 9)", "30", "(1 2 3)", "(1 2 3)", "(:FIRST B C)", "(6 :INF :END)", "((NIL :EVEN NIL) (3 1))",
-			"(9 6 (3 2 1))", "((1 1) (2 1) (2 2) (3 1) (3 2) (3 3))", "((A . 1) (B . 2) (C . 3))");
+			"(9 6 (3 2 1))", "((1 \"s\") (1 \"s\"))", "((1 1) (2 1) (2 2) (3 1) (3 2) (3 3))",
+			"((A . 1) (B . 2) (C . 3))");
 
 	@Override
 	protected String systemDir() {

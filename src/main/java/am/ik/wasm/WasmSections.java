@@ -1244,6 +1244,20 @@ public final class WasmSections {
 		return result;
 	}
 
+	/** The signed LEB128 of up to 64 bits at a position. */
+	static long readS64(byte[] buf, int at) {
+		long result = 0;
+		int shift = 0;
+		int b;
+		do {
+			b = buf[at++];
+			result |= (b & 0x7fL) << shift;
+			shift += 7;
+		}
+		while (b < 0);
+		return shift < Long.SIZE && (b & 0x40) != 0 ? result | -1L << shift : result;
+	}
+
 	static void writeU(ByteArrayOutputStream out, int value) {
 		int v = value;
 		do {

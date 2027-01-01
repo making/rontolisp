@@ -918,7 +918,10 @@ the first method is defined or the program only CALLS the name (`synthesizeCalle
   `walkInstances` (`ClosRegistry.definesInstanceTypes`), so a program with only seeded conditions
   keeps its two-argument leaf. Pinned by ci-spec `print-object-nested`.
 - **`print-object`'s system method walks too** (`%print-object-default` -> `%pos-default`), but does
-  not route the instance it was handed (the STREAM-parameter recursion above). `%pos-defaults`
+  not route the instance it was handed (the STREAM-parameter recursion above). Of a condition it writes the report
+  under a nil `*print-escape*` (`ClosRegistry.printObjectDefaultReports`), which costs only a program that calls or
+  names `print-object` or has a method a condition runs that is not the last: `call-next-method`, `:before`,
+  `:after`, `:around`. `%pos-defaults`
   makes a cycle through a method end in `#` (SBCL exhausts the stack).
 - **A `print-object` method defined BELOW its first use renders the built-in text for the earlier
   print on all four backends** (pinned by the per-backend `*PrintObjectMethodDefinedBelowItsFirstUse`

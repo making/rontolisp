@@ -9,15 +9,15 @@ recorded beside it: raw is the target also where gzip grows (`.kb/size-measureme
 smaller module is also a shorter Cranelift compile, which is spring-di's start-up without
 wasmtime's cache.
 
-By the compiler's classes, `-o x.wasm` (raw / gzip -9), the tree with the eighth round and with the ninth
-(both 2026-12-31):
+By the compiler's classes, `-o x.wasm` (raw / gzip -9), the tree with the ninth round (2026-12-31) and with the
+tenth (2027-01-01, which is the default level's alone: in front of it that was 1,825,665 / 730,944):
 
-| flags | 2026-12-08 | the eighth round | the ninth round |
+| flags | 2026-12-08 | the ninth round | the tenth round |
 |---|---|---|---|
-| `--optimize=size` | 3,107,859 / 1,163,608 | 913,725 / 546,755 | 902,033 / 537,774 |
-| `--component --optimize=size` | 3,114,157 / 1,163,445 | 921,611 / 551,793 | 914,561 / 544,556 before the tables of runs |
-| default | 4,340,602 / 1,457,509 | 1,957,757 / 787,139 | 1,953,494 / 785,364 |
-| `--component` | 4,347,537 / 1,458,234 | 1,966,277 / 791,951 | not measured |
+| `--optimize=size` | 3,107,859 / 1,163,608 | 902,033 / 537,774 | 847,280 / 501,703 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 914,561 / 544,556 before the tables of runs | not measured |
+| default | 4,340,602 / 1,457,509 | 1,953,494 / 785,364 | 1,796,230 / 729,233 |
+| `--component` | 4,347,537 / 1,458,234 | not measured | not measured |
 
 Not measured with the tables of runs (`.kb/java-frontend.md`, "In a test position no tree"), to be done first: the
 two components, 132 of the 278 cases of `ci-spec.yaml` at the size level (from
@@ -69,11 +69,23 @@ their characters.
 
 ## Left at the default level
 
-1. **An `int` handed to and answered by a function unboxed** where the call is bound: a second entry of
-   `i64`, the boxed one a wrapper the shake drops where nothing dispatches to it. 3,441 trusted reads of
-   two blocks (19 B), 829 that leave, 2,711 boxes in line (22 B). At most 43,311 B when the module had
-   3,586 and 2,906 (a minimum cut over the direct calls, without the wrappers and the soundness),
-   29,788 with only the parameters read as integers. Not built.
+1. **What an integer still crosses in a box** (`am.ik.wasm.WasmRawIntegers`, `.kb/wasm-unboxed-locals.md`, "An
+   integer handed on as a number"; `tools/RawBlame.java`, 2027-01-01). A place one value keeps a reference, by where
+   that value comes from, with what its boxes and trusted reads weigh -- before the second bodies, which take back a
+   part of the parameters':
+   - **An `int` out of a field or an array, handed on as it was read** (`array.get` of an instance's slots): 12.4 KB at
+     88 parameters, 10.5 KB at 988 locals. The emitter knows the slot's type and writes the trusted read only where it
+     computes. To try: the read and the box where the slot is loaded, left to the cut to keep or to move.
+   - **The shadow of a dual local**: 7.4 KB at 443 locals, which the sentinel in front of them keeps references: fewer
+     dual locals, or the sentinel known for what no read behind the store sees.
+   - **What the generic arithmetic answers** (`_rat_add`, `_rat_sub`, `_limb_new`), a fused site's fallback: 13.6 KB at
+     733 places; with the counters of the run time's Lisp declared (4. below) it goes.
+   - **A cons's `car`**: 4.8 KB at 704 places.
+   - **A frame a handler or a `br_on_*` lands in**: 5.0 KB at 39 parameters.
+   - **What a cell holds**, a vector's length in its header or a variable a closure shares: 4.3 KB at 215 places,
+     1,482 B of it `_seq_len`'s answer, which is an `i31` whatever it measures.
+   An immutable global of a boxed `i64` is no number to the pass yet, and the JVM backend hands every `int` on in a
+   `Long`.
 2. **The speed paths** (`.kb/optimize-dead-code-elimination.md`, "The size level's calls, measured at the
    default level"):
    - **A slots read that stands**: 3,458 `local.get; ref.cast; struct.get` (31,122 B) and 1,171 behind a cast

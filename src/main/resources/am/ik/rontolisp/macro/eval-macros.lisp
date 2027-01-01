@@ -2989,6 +2989,22 @@
 
 (defun %eval-row-%definition (args env) (cadr (car args)))
 
+(defun %eval-row-%check-type (args env)
+  `(check-type ,(car args) ,(cadr (cadr args)) ,@(cdddr args)))
+
+(defun %eval-row-%assert (args env)
+  `(assert ,(car args) ,(cdr (cadr args)) ,@(cddr args)))
+
+(defun %eval-row-%ccase (args env)
+  `(ccase ,(car args) ,@(%eval-walked-keys (cdr args))))
+
+(defun %eval-row-%ctypecase (args env)
+  `(ctypecase ,(car args) ,@(%eval-walked-keys (cdr args))))
+
+(defun %eval-walked-keys (args)
+  (mapcar (lambda (clause) (cons (car clause) (cddr clause)))
+          (%eval-walked-clauses args)))
+
 ;; (name form option...) of each 'name form option... of ARGS, an option a keyword and
 ;; its form.
 (defun %eval-walked-names (args)

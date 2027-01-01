@@ -6,7 +6,7 @@
 
 `form` が(マクロを介したものも含めて)`error`、`cerror`、`signal`、`warn` の呼び出しであれば、各リスタートはそれがシグナルするコンディションと関連付けられます。`find-restart` と `compute-restarts` は、別のコンディションに対してはそれらを見つけません([`with-condition-restarts`](with-condition-restarts.md))。
 
-`--no-gc` を除くすべてのバックエンドでサポートされます(`--no-gc` は従来どおり主フォームのみへの簡易展開を保ちます)。リスタートシステムを使うプログラムは wasm-GC バックエンドでは EH モードでコンパイルされます。lite の相違点: リスタートオブジェクトは `#<RESTART ...>` ではなく素のリストとして印字されます。
+`--no-gc` を除くすべてのバックエンドでサポートされます(`--no-gc` は従来どおり主フォームのみへの簡易展開を保ちます)。リスタートシステムを使うプログラムは wasm-GC バックエンドでは EH モードでコンパイルされます。`:report` は文字列か、ストリームを受け取る関数で、[`princ`](../functions/princ.md) がそのリスタートに対して書くものです([`find-restart`](../functions/find-restart.md))。
 
 ```lisp
 (restart-case (+ 1 2)

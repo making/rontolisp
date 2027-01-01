@@ -4153,6 +4153,33 @@ public final class LispNames {
 	public static final String RESTART_BIND_INTERNAL = "%RESTART-BIND";
 
 	/**
+	 * {@code macroexpand-1}'s answer for {@link #CHECK_TYPE}:
+	 * {@code (%check-type place 'type "The value of place" [string])}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String CHECK_TYPE_INTERNAL = "%CHECK-TYPE";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #ASSERT}:
+	 * {@code (%assert test (list place...) datum argument...)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String ASSERT_INTERNAL = "%ASSERT";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #CCASE}:
+	 * {@code (%ccase place 'keys #'(lambda () . body)...)}, folded back like
+	 * {@link #HANDLER_CASE_INTERNAL}.
+	 */
+	public static final String CCASE_INTERNAL = "%CCASE";
+
+	/**
+	 * {@code macroexpand-1}'s answer for {@link #CTYPECASE}, as {@link #CCASE_INTERNAL}
+	 * is that for a {@code ccase}.
+	 */
+	public static final String CTYPECASE_INTERNAL = "%CTYPECASE";
+
+	/**
 	 * {@code macroexpand-1}'s answer for a {@code setf} only the program explains:
 	 * {@code (%setf 'accessor argument... value)}, folded back like
 	 * {@link #HANDLER_CASE_INTERNAL}.

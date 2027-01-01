@@ -3008,10 +3008,13 @@ public final class LispEvaluator {
 		// symbol reaches it through the quote, any other value would come back here.
 		this.globalEnv.defineFunction(LispNames.MAKE_CONDITION_RUNTIME,
 				new LispFunction(LispNames.MAKE_CONDITION_RUNTIME, args -> {
-					if (!(args.get(0) instanceof LispSymbol)) {
-						return eval(LispMacroExpander.designatorTypeErrorForm(args.get(0)), this.globalEnv);
+					// a class is the type its name is
+					LispVal type = args.get(0) instanceof LispInstance meta && meta.slotCount() > 0
+							&& this.closRegistry.isClassMetaobject(meta) ? meta.slot(0) : args.get(0);
+					if (!(type instanceof LispSymbol)) {
+						return eval(LispMacroExpander.designatorTypeErrorForm(type), this.globalEnv);
 					}
-					return evalQuotedPlistCall(LispNames.MAKE_CONDITION, args.subList(0, 1), args.get(1));
+					return evalQuotedPlistCall(LispNames.MAKE_CONDITION, List.of(type), args.get(1));
 				}));
 		// The designator resolves here, as resolveChangeClassDesignator resolves a
 		// computed one: anything but a symbol (nil included) would re-enter this
@@ -4370,7 +4373,11 @@ public final class LispEvaluator {
 					requireSingleArg(LispNames.PRINT_OBJECT_DEFAULT_INTERNAL, args);
 					// A direct call can be this program's first use of the printer.
 					ensurePrintObjectRuntimeLoaded(printControlsInEffect());
-					return eval(LispMacroExpander.expandPrintObjectDefault(quoteValue(args.get(0)), true),
+					boolean reports = this.closRegistry.routesConditionReports();
+					if (reports) {
+						ensureConditionReportRuntimeLoaded();
+					}
+					return eval(LispMacroExpander.expandPrintObjectDefault(quoteValue(args.get(0)), true, reports),
 							this.globalEnv);
 				}));
 		this.globalEnv.defineFunction(LispNames.PRINT_CASED_TYPE_NAME_INTERNAL,
@@ -9015,7 +9022,7 @@ public final class LispEvaluator {
 			throw new LispEvalException(LispNames.GO + ": no enclosing tagbody holds the tag " + signal.tag);
 		}
 		catch (ThrowSignal signal) {
-			if (nestedInDebugger() || caughtOutside(signal)) {
+			if (nestedInDebugger() || catchHolds(signal.tag())) {
 				throw signal;
 			}
 			throw new LispEvalException(unmatchedThrowMessage(signal));
@@ -9834,7 +9841,8 @@ public final class LispEvaluator {
 	 */
 	public String prin1ToStringRouted(LispVal value) {
 		boolean routed = !LispMacroExpander.printObjectTags(this.closRegistry).isEmpty()
-				|| this.closRegistry.routesConditionReports() || printControlsInEffect();
+				|| this.closRegistry.routesConditionReports() || this.closRegistry.printsRestarts()
+				|| printControlsInEffect();
 		if (!routed) {
 			return value.print();
 		}
@@ -10213,7 +10221,7 @@ public final class LispEvaluator {
 			throw new LispEvalException(LispNames.GO + ": no enclosing tagbody holds the tag " + signal.tag);
 		}
 		catch (ThrowSignal signal) {
-			if (nestedInDebugger() || caughtOutside(signal)) {
+			if (nestedInDebugger() || catchHolds(signal.tag())) {
 				throw signal;
 			}
 			throw new LispEvalException(unmatchedThrowMessage(signal));
@@ -13122,8 +13130,9 @@ public final class LispEvaluator {
 	private @Nullable LispVal rareOperatorExpansion(LispCons cons, Environment env, String name) {
 		switch (name) {
 			case LispNames.HANDLER_CASE_INTERNAL, LispNames.HANDLER_BIND_INTERNAL, LispNames.RESTART_CASE_INTERNAL,
-					LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL, LispNames.DEFUN_INTERNAL,
-					LispNames.DEFINITION_INTERNAL:
+					LispNames.RESTART_BIND_INTERNAL, LispNames.CHECK_TYPE_INTERNAL, LispNames.ASSERT_INTERNAL,
+					LispNames.CCASE_INTERNAL, LispNames.CTYPECASE_INTERNAL, LispNames.SETF_INTERNAL,
+					LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL:
 				// macroexpand-1's answer for a natively-run CL macro, as a walker emits
 				// it
 				return builtinMacroExpansion(cons,
@@ -14115,10 +14124,12 @@ public final class LispEvaluator {
 			}
 			if (expanded != form && LispMacroExpander.isSignal(expanded)) {
 				return LispMacroExpander.expandRestartCase(
-						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true);
+						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true,
+						ClosRegistry.RestartRecord.WHOLE);
 			}
 		}
-		return builtinMacroExpansion(cons, restartCase -> LispMacroExpander.expandRestartCase(restartCase, true),
+		return builtinMacroExpansion(cons,
+				restartCase -> LispMacroExpander.expandRestartCase(restartCase, true, ClosRegistry.RestartRecord.WHOLE),
 				false);
 	}
 
@@ -19229,7 +19240,8 @@ public final class LispEvaluator {
 		synchronized (this.libraryLoadLock) {
 			boolean controls = printControls || this.printObjectRuntimeControls;
 			java.util.List<String> tags = LispMacroExpander.printObjectTags(this.closRegistry);
-			int stamp = tags.hashCode() * 4 + (this.closRegistry.routesConditionReports() ? 1 : 0) + (controls ? 2 : 0);
+			int stamp = tags.hashCode() * 8 + (this.closRegistry.routesConditionReports() ? 1 : 0) + (controls ? 2 : 0)
+					+ (this.closRegistry.printsRestarts() ? 4 : 0);
 			if (stamp == this.printObjectRuntimeStamp) {
 				return;
 			}
@@ -19255,7 +19267,7 @@ public final class LispEvaluator {
 	 */
 	private void ensurePrintObjectRuntimeLoadedIfRouted(boolean printControls) {
 		if (!LispMacroExpander.printObjectTags(this.closRegistry).isEmpty()
-				|| this.closRegistry.routesConditionReports()) {
+				|| this.closRegistry.routesConditionReports() || this.closRegistry.printsRestarts()) {
 			ensurePrintObjectRuntimeLoaded(printControls);
 		}
 	}
@@ -19315,6 +19327,7 @@ public final class LispEvaluator {
 				return;
 			}
 			this.restartRuntimeLoaded = true;
+			this.closRegistry.setPrintsRestarts(true);
 			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms(true)) {
 				eval(form, this.globalEnv);
 			}
@@ -19324,7 +19337,8 @@ public final class LispEvaluator {
 					userDefinedNames.add(name);
 				}
 			}
-			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true)) {
+			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true,
+					ClosRegistry.RestartRecord.WHOLE)) {
 				eval(form, this.globalEnv);
 			}
 		}
@@ -20560,23 +20574,24 @@ public final class LispEvaluator {
 		if (noErrorClause != null) {
 			List<LispVal> clauseParts = clauseBoundByLet(noErrorClause.toList());
 			Environment clauseEnv = new Environment(env);
-			// Bind the protected form's full value list to the :no-error variable list,
-			// missing values as nil and surplus values dropped -- the same shape
-			// multiple-value-bind uses (.kb/multiple-values.md, "handler-case's :no-error
-			// clause is
-			// a multiple-value consumer"). The variable list here is the
-			// required-only shape: any other lambda list was rewritten before
+			// The clause is a function of the protected form's values: each variable
+			// takes
+			// one, and there are no others. The variable list here is the required-only
+			// shape: any other lambda list was rewritten before
 			// (LispMacroExpander.expandNoErrorLambdaList).
-			if (clauseParts.get(1) instanceof LispCons varList) {
-				List<LispVal> varVals = varList.toList();
-				for (int i = 0; i < varVals.size(); i++) {
-					LispVal varVal = varVals.get(i);
-					if (!(varVal instanceof LispSymbol sym)) {
-						throw new LispEvalException(
-								LispNames.HANDLER_CASE + " :no-error variable must be a symbol: " + varVal.print());
-					}
-					clauseEnv.define(sym.name(), i < allValues.size() ? allValues.get(i) : LispNil.INSTANCE);
+			List<LispVal> varVals = clauseParts.get(1) instanceof LispCons varList ? varList.toList() : List.of();
+			for (LispVal varVal : varVals) {
+				if (!(varVal instanceof LispSymbol)) {
+					throw new LispEvalException(
+							LispNames.HANDLER_CASE + " :no-error variable must be a symbol: " + varVal.print());
 				}
+			}
+			if (varVals.size() != allValues.size()) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						ClosRegistry.arityMessage(varVals.size(), false, allValues.size()));
+			}
+			for (int i = 0; i < varVals.size(); i++) {
+				clauseEnv.define(((LispSymbol) varVals.get(i)).name(), allValues.get(i));
 			}
 			LispVal result = LispNil.INSTANCE;
 			for (int i = 2; i < clauseParts.size(); i++) {

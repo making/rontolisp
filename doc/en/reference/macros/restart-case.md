@@ -6,7 +6,7 @@ Evaluates `form` with one **restart** established per clause for its dynamic ext
 
 When `form` is a call of `error`, `cerror`, `signal` or `warn`, possibly through macros, the restarts are associated with the condition it signals: `find-restart` and `compute-restarts` do not find them for another condition ([`with-condition-restarts`](with-condition-restarts.md)).
 
-Supported on every backend except `--no-gc`, which keeps the historical lowering to the primary form. A restart-system program compiles in EH mode on the wasm-GC backends. Lite deviation: a restart object prints as a plain list rather than `#<RESTART ...>`.
+Supported on every backend except `--no-gc`, which keeps the historical lowering to the primary form. A restart-system program compiles in EH mode on the wasm-GC backends. `:report` is a string or a function of a stream, and is what [`princ`](../functions/princ.md) writes for the restart ([`find-restart`](../functions/find-restart.md)).
 
 ```lisp
 (restart-case (+ 1 2)

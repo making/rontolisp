@@ -170,7 +170,9 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   not hold. The merge dropped it, the peepholes then made `i32.const 0; if` of it, and the arm behind
   stayed, with all it makes counted as reachable (`ch03/mnist-show.lisp` 48,231 -> 44,433). The block
   goes with it where it does nothing else (`Walk.inert`): pure instructions, a cast or a field read no
-  value there makes trap, branches that stay inside.
+  value there makes trap, branches that stay inside. **Trap: an `if`'s value starts with its test**, not
+  with the `if`: a decided `ref.eq` of one left the test on the stack, an invalid module
+  (`WasmRefTypeFolderTest#decidesAnIdentityTestAgainstASingletonGlobal`).
 - **A guard of a copy refines the local the copy was read from** (2026-12-24, `Walk.copiedFrom`):
   `(let ((t x)) (if t ..))` tests `t`, and what the guard says holds for `x` as it was read for the
   copy, so a later test of `x` is decided. Three conditions make every path to the guard run through
