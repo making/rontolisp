@@ -146,9 +146,20 @@ final class Values {
 		}
 	}
 
+	// The same where the time of day is asked for, which infinity has none of.
+	private static Moment clock(String text) throws SQLException {
+		Moment moment = moment(text);
+		if (moment.endless() != 0) {
+			throw Failures.data("The value has no time of day: " + text);
+		}
+		return moment;
+	}
+
 	static Date date(String text) throws SQLException {
 		try {
-			return Date.valueOf(moment(text).local().toLocalDate());
+			Moment moment = moment(text);
+			long endless = moment.endless();
+			return endless != 0 ? new Date(endless) : Date.valueOf(moment.local().toLocalDate());
 		}
 		catch (DateTimeException ex) {
 			throw Failures.data("The value is no date: " + text, ex);
@@ -157,15 +168,16 @@ final class Values {
 
 	static Time time(String text) throws SQLException {
 		try {
-			Moment moment = moment(text);
+			Moment moment = clock(text);
 			// A text with no date has a time.
 			LocalTime time = moment.date != null ? moment.local().toLocalTime()
 					: moment.offset == null ? Objects.requireNonNull(moment.time)
 							: moment.timeOfDay()
 								.withOffsetSameInstant(ZoneId.systemDefault().getRules().getOffset(Instant.EPOCH))
 								.toLocalTime();
-			// Time.valueOf keeps the seconds; the milliseconds are added to them.
-			return new Time(Time.valueOf(time.withNano(0)).getTime() + time.getNano() / 1_000_000);
+			// Time.valueOf keeps the seconds; the milliseconds are added to them. The
+			// nanosecond more is the one the end of a day is after the last time of it.
+			return new Time(Time.valueOf(time.withNano(0)).getTime() + (time.getNano() + 1) / 1_000_000);
 		}
 		catch (DateTimeException ex) {
 			throw Failures.data("The value is no time: " + text, ex);
@@ -174,7 +186,9 @@ final class Values {
 
 	static Timestamp timestamp(String text) throws SQLException {
 		try {
-			return Timestamp.valueOf(moment(text).local());
+			Moment moment = moment(text);
+			long endless = moment.endless();
+			return endless != 0 ? new Timestamp(endless) : Timestamp.valueOf(moment.local());
 		}
 		catch (DateTimeException ex) {
 			throw Failures.data("The value is no timestamp: " + text, ex);
@@ -188,6 +202,9 @@ final class Values {
 	static Date date(String text, ZoneId zone) throws SQLException {
 		try {
 			Moment moment = moment(text);
+			if (moment.endless() != 0) {
+				return new Date(moment.endless());
+			}
 			LocalDate date = moment.offset == null ? moment.date
 					: moment.instant().atZoneSameInstant(zone).toLocalDate();
 			if (date == null) {
@@ -202,16 +219,13 @@ final class Values {
 
 	static Time time(String text, ZoneId zone) throws SQLException {
 		try {
-			Moment moment = moment(text);
+			Moment moment = clock(text);
 			if (moment.offset != null && moment.date == null) {
 				return time(text);
 			}
-			LocalTime time = moment.offset == null ? moment.time
-					: moment.instant().atZoneSameInstant(zone).toLocalTime();
-			if (time == null) {
-				throw new DateTimeException("a date alone has no time");
-			}
-			return new Time(LocalDate.EPOCH.atTime(time).atZone(zone).toInstant().toEpochMilli());
+			LocalTime time = moment.date == null ? Objects.requireNonNull(moment.time) : moment.offset == null
+					? moment.local().toLocalTime() : moment.instant().atZoneSameInstant(zone).toLocalTime();
+			return new Time(LocalDate.EPOCH.atTime(time).plusNanos(1).atZone(zone).toInstant().toEpochMilli());
 		}
 		catch (DateTimeException ex) {
 			throw Failures.data("The value is no time: " + text, ex);
@@ -221,6 +235,9 @@ final class Values {
 	static Timestamp timestamp(String text, ZoneId zone) throws SQLException {
 		try {
 			Moment moment = moment(text);
+			if (moment.endless() != 0) {
+				return new Timestamp(moment.endless());
+			}
 			return Timestamp
 				.from(moment.offset != null ? moment.instant().toInstant() : moment.local().atZone(zone).toInstant());
 		}
@@ -282,7 +299,7 @@ final class Values {
 				return moment(text).local().toLocalDate();
 			}
 			if (asked == LocalTime.class) {
-				Moment moment = moment(text);
+				Moment moment = clock(text);
 				return moment.date != null ? moment.local().toLocalTime() : Objects.requireNonNull(moment.time);
 			}
 			if (asked == LocalDateTime.class) {
@@ -298,7 +315,7 @@ final class Values {
 				return moment(text).instant().toInstant();
 			}
 			if (asked == OffsetTime.class) {
-				return moment(text).timeOfDay();
+				return clock(text).timeOfDay();
 			}
 		}
 		catch (DateTimeException | IllegalArgumentException ex) {
@@ -340,14 +357,35 @@ final class Values {
 	 * instant into a column with a time zone and the wall's fields into one without.
 	 */
 	static String text(Timestamp timestamp) {
-		LocalDateTime local = timestamp.toLocalDateTime();
-		ZoneOffset offset = ZoneId.systemDefault().getRules().getOffset(timestamp.toInstant());
-		return Moment.text(local.atOffset(offset));
+		return text(timestamp, false);
+	}
+
+	// A timestamp, or its date alone. The year of a java.sql class is the one of its era,
+	// which ends with the first of January of the Julian calendar's first year.
+	private static String text(Timestamp timestamp, boolean day) {
+		long millis = timestamp.getTime();
+		String text = Moment.text(millis);
+		if (text == null) {
+			LocalDateTime local = timestamp.toLocalDateTime();
+			ZoneOffset offset = ZoneId.systemDefault().getRules().getOffset(timestamp.toInstant());
+			text = day ? Moment.text(local.toLocalDate()) : Moment.text(local.atOffset(offset));
+			if (millis + offset.getTotalSeconds() * 1000L < -62_135_769_600_000L) {
+				text += " BC";
+			}
+		}
+		return text;
 	}
 
 	/** A timestamp with the offset of a zone that is not where the program runs. */
 	static String text(Timestamp timestamp, ZoneId zone) {
-		return Moment.text(timestamp.toInstant().atZone(zone).toOffsetDateTime());
+		String endless = Moment.text(timestamp.getTime());
+		return endless != null ? endless : Moment.text(timestamp.toInstant().atZone(zone).toOffsetDateTime());
+	}
+
+	/** A date on the wall of a zone that is not where the program runs. */
+	static String text(Date date, ZoneId zone) {
+		String endless = Moment.text(date.getTime());
+		return endless != null ? endless : Moment.text(Instant.ofEpochMilli(date.getTime()).atZone(zone).toLocalDate());
 	}
 
 	/**
@@ -418,7 +456,7 @@ final class Values {
 			return decimal.toPlainString();
 		}
 		if (value instanceof Date date) {
-			return Moment.text(date.toLocalDate());
+			return text(new Timestamp(date.getTime()), true);
 		}
 		if (value instanceof Time time) {
 			return Moment.text(time.toLocalTime().plusNanos(Math.floorMod(time.getTime(), 1000L) * 1_000_000L));

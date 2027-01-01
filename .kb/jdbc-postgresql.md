@@ -72,7 +72,16 @@ Java library: `.kb/java-frontend-provenance.md`).
   front of the server and a changed table cannot break it. A server-side named statement
   after n runs is `.todo/l23`.
 - **A `Statement` goes through the simple query as it is**, so its text may hold several
-  commands, each a result of `getMoreResults`. No JDBC escape (`{fn ..}`) is read.
+  commands, each a result of `getMoreResults`.
+- **The escapes of JDBC are read after `setEscapeProcessing(true)`** (`Escapes`), not by
+  default as JDBC and pgjdbc have it: read by default they are in every program that runs a
+  statement (`Hello` 151,717 -> 159,833 B raw, 88,923 -> 95,681 `gzip -9`), asked for they
+  are in no other (+34 B of `Hello`). The call is the default's to another driver, so one
+  source serves both. A `PreparedStatement` reads its own at the call, where JDBC has the
+  call too late: its parameters are numbered by then, so a function's form may move an
+  argument or write it twice. A function of the server's own name goes as it is, as do an
+  unknown name and an unknown brace, for the server to refuse. `CONVERT` is not read
+  (`supportsConvert` is false), nor is `{call ..}`.
 - **All rows are read with their result**: a result set walks both ways
   (`TYPE_SCROLL_INSENSITIVE`), holds over a commit, and updates nothing. **Under a fetch
   size they come in pieces** (`Pieces`, `PortalResultSet`) where pgjdbc's documentation has
@@ -108,6 +117,18 @@ Java library: `.kb/java-frontend-provenance.md`).
 - **`timestamptz` and `timetz` read as `java.sql.Timestamp` / `Time` and report
   `Types.TIMESTAMP` / `TIME`**: a program moving from pgjdbc casts `getObject` to those.
   `getObject(i, OffsetDateTime.class)` and the other `java.time` classes are asked by class.
+- **`infinity` and `24:00:00` are ends of Java's ranges**, both ways, as pgjdbc has them:
+  the `MAX` and `MIN` of `LocalDate`, `LocalDateTime`, `OffsetDateTime`, `LocalTime.MAX`, and
+  in `java.sql` the milliseconds 9223372036825200000 and -9223372036832400000 (measured), with
+  a `Calendar` too. They are told apart before anything is computed of them: rontolisp's
+  `Timestamp.toLocalDateTime` refuses a region's zone in the last three years of a `long`.
+  Infinity has no time of day (22000). A `Date` or a `Timestamp` before the first year gets
+  its `BC` from its milliseconds: `toLocalDate` and `toLocalDateTime` have the year of the
+  era. Cost: +322 B raw, +282 `gzip -9` where dates are read and written
+  (`examples/java/jdbc`), none elsewhere.
+- **A `Calendar` is its time zone** (`getDate(int, Calendar)` and the five others): the fields
+  are the ISO calendar's there, so before 1582-10-15 the milliseconds are not those of
+  `getDate(int)` or of pgjdbc (the Julian calendar's); what one writes the other reads back.
 - **A batch of a prepared statement is one group**: Parse once for each run of rows of the
   same types, Bind and Execute a row, one Sync -- one round trip, one transaction of the
   server's. A refusal undoes the rows before it, and every count of the
@@ -155,7 +176,8 @@ Java library: `.kb/java-frontend-provenance.md`).
   An array type and its element's number are a table of the types the driver tells apart
   (`TypeId.arrays`); any other type is asked of `pg_type` once a connection
   (`PostgresConnection.type`), so the first `getColumnType` of an enum, an `inet`, .. costs a
-  round trip, as pgjdbc's does (`getObject` asks only of a text that starts as an array's).
+  round trip, as pgjdbc's does (`getObject` asks only of a text that starts as an array's),
+  and so does the first `getColumnTypeName` (`typeName`: SQL most programs do without).
   An array is a type another names as its `typarray`: `int2vector` and `oidvector` are not.
   `getArray()` is a Java array of
   `getObject`'s class for the element, `Short[]` for an `int2[]` (pgjdbc's), `Integer[][]` for
@@ -216,7 +238,7 @@ Java library: `.kb/java-frontend-provenance.md`).
 `PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 54 literals through both
 (the text, the class of `getObject`, the `Types` constant, the type name; of an array the
 elements, their type and the rows of `getResultSet`) and has both send 21 arrays of the
-program's; they agree but:
+program's and the ends of the ranges; they agree but:
 
 | | here | pgjdbc |
 |---|---|---|
@@ -225,6 +247,9 @@ program's; they agree but:
 | an element of an `xml[]`, a `box[]`; an enum's constant | `String`; `OTHER` | `PGobject`, `PGbox`; `VARCHAR` |
 | `setObject` of a `Time[]` / a `Timestamp[]` | `time[]` / the server's to tell | `timetz[]` / `timestamptz[]` |
 | a `Timestamp` in a `timestamptz[]` | the instant | the wall's fields on the session's wall |
+| a date or a time as a class of another type's (`date` as `LocalDateTime`, `24:00` as `LocalTime` of a `timetz`) | what it has of it | refused |
+| `getTime` of `timetz '24:00+00'` | the time of day on 1970-01-01 | the next day's |
+| `{fn locate(a, b, start)}`, `dayname` and `monthname`, `second`, `timestampdiff` | the place in `b`, no blank behind, a whole number, whole units | one more, blanks up to nine, with its fraction, one field of the interval |
 
 `PostgresDriverTest#theMetadataBesidePgjdbc` asks both every fact of `DatabaseMetaData`
 (each method without an argument, and with the constants it takes) and the catalog's
@@ -236,7 +261,8 @@ sequence, an enum and a composite type, functions, a procedure, grants). They ag
 | | here | pgjdbc | why |
 |---|---|---|---|
 | `allTablesAreSelectable`, `allProceduresAreCallable` | false | true | the catalog lists what the user may not reach |
-| the functions of `{fn ..}`, `supportsStoredProcedures`, `..UsingCallSyntax` | none, false | lists, true | no escape is read |
+| the functions of `{fn ..}` | also `rand`, `insert`, `locate`, `right`, `extract`, `timestampdiff`, .. | | the server has them |
+| `supportsStoredProcedures`, `..UsingCallSyntax` | false | true | no `{call ..}` |
 | `getExtraNameCharacters`, `getProcedureTerm` | `$`, `procedure` | empty, `function` | "Identifiers and Key Words"; the server has procedures |
 | `own{Updates,Deletes,Inserts}AreVisible` | false | true | a result set updates nothing |
 | `getMaxColumnsInSelect`, `getMaxConnections`, `getMaxRowSize` | 1664, `max_connections`, 0 | 0, 8192, 1 GB | "PostgreSQL Limits" |
@@ -268,8 +294,8 @@ A client certificate, `sslfactory`, GSS and SSPI logins, more than one host,
 `CallableStatement`, COPY (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused
 after its rows are dropped; a prepared one goes as a simple query, since the server passes
 over the Sync an extended query sent before its CopyFail and the driver waited for ever),
-LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer, JDBC
-escapes: `.todo/l23`.
+LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer:
+`.todo/l23`.
 
 ## Compiled by rontolisp (measured 2026-11-22, Xeon E5-2697A v4, wasmtime 49, PostgreSQL 17)
 

@@ -617,7 +617,9 @@ own" is a number of our own, not a JDK's.
   streams, strings, generics): JLS 14.11.1, 14.11.1.1, 14.11.3 and 14.30.2 for a switch and a
   record pattern, 4.10.4, 15.13.1, 15.25.3, 15.28.1, 18.2.1, 18.5.2.1 and 18.5.3 for what an
   arm, a method reference and a written parameter say, `String.transform`'s documentation;
-  the answers of a JDK 25 to the programs of our own generators (`fuzz/`).
+  the answers of a JDK 25 to the programs of our own generators (`fuzz/`). **The seventh round's**
+  (several files, a program's own generic types, collectors and gatherers): JLS 6.6.1, 8.4.8.1, 8.4.8.2,
+  14.11.1.1, 15.12.2.6 and 18.5.2, and the same generators' answers.
 - **l66 generic types, records, parameters, member annotations**:
   `Annotation`'s `equals` and `hashCode` as specified; JVMS 4.7.9.1 for a signature's text;
   JLS 9.6.4.1 for `@Target`, 9.7.5 for a container. The JDK's signatures and annotations in

@@ -1,0 +1,185 @@
+select {d '2027-01-02'}
+    -> select DATE '2027-01-02'
+    = Date 2027-01-02
+select {t '03:04:05'}
+    -> select TIME '03:04:05'
+    = Time 03:04:05
+select {ts '2027-01-02 03:04:05.5'}
+    -> select TIMESTAMP '2027-01-02 03:04:05.5'
+    = Timestamp 2027-01-02 03:04:05.5
+select {D '2027-01-02'}
+    -> select DATE '2027-01-02'
+    = Date 2027-01-02
+select { d '2027-01-02' }
+    -> select { d '2027-01-02' }
+    = REFUSED 42601
+select {d'2027-01-02'}
+    -> select DATE '2027-01-02'
+    = Date 2027-01-02
+select {fn now()}
+    -> select now()
+    = Timestamp now
+select { fn now() }
+    -> select { fn now() }
+    = REFUSED 42601
+select {FN NOW()}
+    -> select NOW()
+    = Timestamp now
+select {fn ucase('abc')}
+    -> select upper('abc')
+    = String ABC
+select {fn ucase({fn lcase('ABC')})}
+    -> select upper(lower('ABC'))
+    = String ABC
+select a.x from {oj (values (1)) a(x) left outer join (values (1)) b(x) on a.x = b.x}
+    -> select a.x from (values (1)) a(x) left outer join (values (1)) b(x) on a.x = b.x
+    = Integer 1
+select 'a_b' like 'a\_b' {escape '\'}
+    -> select 'a_b' like 'a\_b' ESCAPE '\'
+    = Boolean true
+select 'a_b' like 'a|_b' {escape '|'}
+    -> select 'a_b' like 'a|_b' ESCAPE '|'
+    = Boolean true
+select '{d ''x''}'
+    -> select '{d ''x''}'
+    = String {d 'x'}
+select "{fn now()}" from (select 1 as "{fn now()}") t
+    -> select "{fn now()}" from (select 1 as "{fn now()}") t
+    = Integer now
+select 1 /* {fn now()} */
+    -> select 1 /* {fn now()} */
+    = Integer now
+select 1 -- {fn now()}
+    -> select 1 -- {fn now()}
+    = Integer now
+select $${d '2027-01-02'}$$
+    -> select $${d '2027-01-02'}$$
+    = String {d '2027-01-02'}
+select '{1,2}'::int[]
+    -> select '{1,2}'::int[]
+    = PgArray {1,2}
+select array_to_string('{1,2}'::int[], '{d')
+    -> select array_to_string('{1,2}'::int[], '{d')
+    = String 1{d2
+select {x 1}
+    -> select {x 1}
+    = REFUSED 42601
+select {d 'not'}
+    -> select DATE 'not'
+    = REFUSED 22007
+select {fn nosuch(1)}
+    -> select nosuch(1)
+    = REFUSED 42883
+select {fn upper('a')}
+    -> select upper('a')
+    = String A
+select {d '2027-01-02'
+    -> select DATE '2027-01-02'
+    = Date 2027-01-02
+select {fn now()
+    -> select now()
+    = Timestamp now
+select {limit 1}
+    -> select {limit 1}
+    = REFUSED 42601
+select g from generate_series(1, 3) g {limit 1}
+    -> select g from generate_series(1, 3) g {limit 1}
+    = REFUSED 42601
+{call now()}
+    -> {call now()}
+    = REFUSED 42601
+{? = call now()}
+    -> {$1 = call now()}
+    = REFUSED 42601
+escape processing off: REFUSED 42601
+prepared ab t
+prepared limit REFUSED 42601
+abs(-5)   ->   abs(-5)   =   Integer [5]
+acos(1)   ->   acos(1)   =   Double [0.0]
+asin(0)   ->   asin(0)   =   Double [0.0]
+atan(0)   ->   atan(0)   =   Double [0.0]
+atan2(0, 1)   ->   atan2(0, 1)   =   Double [0.0]
+ceiling(1.2)   ->   ceil(1.2)   =   BigDecimal [2]
+cos(0)   ->   cos(0)   =   Double [1.0]
+cot(1)   ->   cot(1)   =   Double [0.6420926159343306]
+degrees(0)   ->   degrees(0)   =   Double [0.0]
+exp(0)   ->   exp(0)   =   Double [1.0]
+floor(1.7)   ->   floor(1.7)   =   BigDecimal [1]
+log(1)   ->   ln(1)   =   Double [0.0]
+log10(100)   ->   log(100)   =   Double [2.0]
+mod(7, 3)   ->   mod(7, 3)   =   Integer [1]
+pi()   ->   pi()   =   Double [3.141592653589793]
+power(2, 3)   ->   pow(2, 3)   =   Double [8.0]
+radians(0)   ->   radians(0)   =   Double [0.0]
+rand()   ->   rand()   =   REFUSED 42883
+rand(5)   ->   rand(5)   =   REFUSED 42883
+round(1.25, 1)   ->   round(1.25, 1)   =   BigDecimal [1.3]
+sign(-3)   ->   sign(-3)   =   Double [-1.0]
+sin(0)   ->   sin(0)   =   Double [0.0]
+sqrt(4)   ->   sqrt(4)   =   Double [2.0]
+tan(0)   ->   tan(0)   =   Double [0.0]
+truncate(1.29, 1)   ->   trunc(1.29, 1)   =   BigDecimal [1.2]
+ascii('A')   ->   ascii('A')   =   Integer [65]
+char(65)   ->   chr(65)   =   String [A]
+char_length('abc')   ->   char_length('abc')   =   Integer [3]
+character_length('abc')   ->   character_length('abc')   =   Integer [3]
+concat('a', 'b')   ->   ('a'|| 'b')   =   String [ab]
+difference('a', 'b')   ->   difference('a', 'b')   =   REFUSED 42883
+insert('abcdef', 2, 3, 'XY')   ->   overlay('abcdef' placing  'XY' from  2 for  3)   =   String [aXYef]
+lcase('AbC')   ->   lower('AbC')   =   String [abc]
+left('abcdef', 2)   ->   substring('abcdef' for  2)   =   String [ab]
+length('abc ')   ->   length(trim(trailing from 'abc '))   =   Integer [3]
+length('  abc  ')   ->   length(trim(trailing from '  abc  '))   =   Integer [5]
+locate('c', 'abcabc')   ->   position('c' in  'abcabc')   =   Integer [3]
+locate('c', 'abcabc', 4)   ->   ( 4*sign(position('c' in substring( 'abcabc' from  4)))+position('c' in substring( 'abcabc' from  4)))   =   Double [7.0]
+locate('z', 'abc')   ->   position('z' in  'abc')   =   Integer [0]
+ltrim('  a ')   ->   trim(leading from '  a ')   =   String [a ]
+octet_length('abc')   ->   octet_length('abc')   =   Integer [3]
+position('b' in 'abc')   ->   position('b' in 'abc')   =   Integer [2]
+repeat('ab', 3)   ->   repeat('ab', 3)   =   String [ababab]
+replace('abab', 'b', 'x')   ->   replace('abab', 'b', 'x')   =   String [axax]
+right('abcdef', 2)   ->   substring('abcdef' from (length('abcdef')+1- 2))   =   String [ef]
+rtrim(' a  ')   ->   trim(trailing from ' a  ')   =   String [ a]
+soundex('a')   ->   soundex('a')   =   REFUSED 42883
+space(3)   ->   repeat(' ',3)   =   String [   ]
+substring('abcdef', 2, 3)   ->   substr('abcdef', 2, 3)   =   String [bcd]
+ucase('AbC')   ->   upper('AbC')   =   String [ABC]
+database()   ->   current_database()   =   String [postgres]
+ifnull(null, 'x')   ->   coalesce(null, 'x')   =   String [x]
+user()   ->   user   =   String [postgres]
+curdate()   ->   current_date   =   Date []
+current_date()   ->   current_date()   =   REFUSED 42601
+current_time()   ->   current_time()   =   REFUSED 42601
+current_timestamp()   ->   current_timestamp()   =   REFUSED 42601
+curtime()   ->   current_time   =   Time []
+now()   ->   now()   =   Timestamp []
+dayname({d '2027-01-02'})   ->   to_char(DATE '2027-01-02','Day')   =   String [Saturday ]
+dayofmonth({d '2027-01-02'})   ->   extract(day from DATE '2027-01-02')   =   BigDecimal [2]
+dayofweek({d '2027-01-02'})   ->   extract(dow from DATE '2027-01-02')+1   =   BigDecimal [7]
+dayofyear({d '2027-02-02'})   ->   extract(doy from DATE '2027-02-02')   =   BigDecimal [33]
+extract(year from {d '2027-01-02'})   ->   extract(year from DATE '2027-01-02')   =   BigDecimal [2027]
+hour({t '03:04:05'})   ->   extract(hour from TIME '03:04:05')   =   BigDecimal [3]
+minute({t '03:04:05'})   ->   extract(minute from TIME '03:04:05')   =   BigDecimal [4]
+month({d '2027-01-02'})   ->   extract(month from DATE '2027-01-02')   =   BigDecimal [1]
+monthname({d '2027-01-02'})   ->   to_char(DATE '2027-01-02','Month')   =   String [January  ]
+quarter({d '2027-05-02'})   ->   extract(quarter from DATE '2027-05-02')   =   BigDecimal [2]
+second({t '03:04:05'})   ->   extract(second from TIME '03:04:05')   =   BigDecimal [5.000000]
+week({d '2027-01-04'})   ->   extract(week from DATE '2027-01-04')   =   BigDecimal [1]
+year({d '2027-01-02'})   ->   extract(year from DATE '2027-01-02')   =   BigDecimal [2027]
+timestampadd(SQL_TSI_DAY, 3, {ts '2027-01-02 03:04:05'})   ->   (CAST( 3||' day' as interval)+ TIMESTAMP '2027-01-02 03:04:05')   =   Timestamp [2027-01-05 03:04:05.0]
+timestampadd(SQL_TSI_MONTH, 3, {ts '2027-01-02 03:04:05'})   ->   (CAST( 3||' month' as interval)+ TIMESTAMP '2027-01-02 03:04:05')   =   Timestamp [2027-04-02 03:04:05.0]
+timestampadd(SQL_TSI_QUARTER, 1, {ts '2027-01-02 03:04:05'})   ->   (CAST(( 1::int * 3) || ' month' as interval)+ TIMESTAMP '2027-01-02 03:04:05')   =   Timestamp [2027-04-02 03:04:05.0]
+timestampadd(SQL_TSI_FRAC_SECOND, 3, {ts '2027-01-02 03:04:05'})   ->    0A000   =   REFUSED 0A000
+timestampdiff(SQL_TSI_DAY, {ts '2027-01-02 03:04:05'}, {ts '2027-01-05 03:04:04'})   ->   extract( day from ( TIMESTAMP '2027-01-05 03:04:04'- TIMESTAMP '2027-01-02 03:04:05'))   =   BigDecimal [2]
+timestampdiff(SQL_TSI_HOUR, {ts '2027-01-02 03:04:05'}, {ts '2027-01-05 03:04:04'})   ->   extract( hour from ( TIMESTAMP '2027-01-05 03:04:04'- TIMESTAMP '2027-01-02 03:04:05'))   =   BigDecimal [23]
+timestampdiff(SQL_TSI_MONTH, {ts '2027-01-02 03:04:05'}, {ts '2027-05-01 03:04:04'})   ->    42601   =   REFUSED 42601
+timestampdiff(SQL_TSI_FRAC_SECOND, {ts '2027-01-02 03:04:05'}, {ts '2027-01-02 03:04:06'})   ->    0A000   =   REFUSED 0A000
+convert('12', SQL_INTEGER)   ->   convert('12', SQL_INTEGER)   =   REFUSED 42703
+convert(12, SQL_VARCHAR)   ->   convert(12, SQL_VARCHAR)   =   REFUSED 42703
+convert('2027-01-02', SQL_DATE)   ->   convert('2027-01-02', SQL_DATE)   =   REFUSED 42703
+convert('1.5', DOUBLE)   ->   convert('1.5', DOUBLE)   =   REFUSED 42703
+abs,acos,asin,atan,atan2,ceiling,cos,cot,degrees,exp,floor,log,log10,mod,pi,power,radians,round,sign,sin,sqrt,tan,truncate
+ascii,char,concat,lcase,left,length,ltrim,repeat,rtrim,space,substring,ucase,replace
+database,ifnull,user
+curdate,curtime,dayname,dayofmonth,dayofweek,dayofyear,hour,minute,month,monthname,now,quarter,second,week,year,timestampadd
+false false true true

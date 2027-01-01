@@ -1,0 +1,46 @@
+    static class Two<A, B> { A a; B b; Two(A a, B b) { this.a = a; this.b = b; } } static class Swap<X, Y> extends Two<Y, X> { Swap(X x, Y y) { super(y, x); } X first() { return b; } } static class Same<T> extends Two<T, T> { Same(T t) { super(t, t); } } static class Named<T> extends Two<String, T> { Named(String n, T t) { super(n, t); } } static class Lists<T> extends Two<List<T>, T> { Lists(T t) { super(List.of(t), t); } }
+    interface Conv<A, B> { B to(A a); default <C> Conv<A, C> then(Conv<? super B, ? extends C> o) { return a -> o.to(to(a)); } } interface IntConv<B> extends Conv<Integer, B> { } interface Str extends Conv<Object, String> { default String twice(Object o) { return to(to(o)); } }
+    sealed interface Msg<T> permits Text, Num, Many { } record Text(String s) implements Msg<String> { } record Num<N extends Number>(N n) implements Msg<N> { } record Many<T>(List<Msg<T>> l) implements Msg<List<T>> { }
+====
+    static Object f@@(Two<?, ?> t) { return switch (t) { case Swap<?, ?> s -> "swap" + s.first() + s.a; case Same<?> s -> "same" + s.a; case Named<?> n -> n.a.length() + "named" + n.b; case Lists<?> l -> "lists" + l.a.size(); default -> "two" + t.a + t.b; }; }
+=> f@@(new Swap<>(1, 2)) + "" + f@@(new Same<>(3)) + f@@(new Named<>("nm", 4)) + f@@(new Lists<>(5)) + f@@(new Two<>(6, 7))
+--
+    static Object f@@(Two<? extends Number, ? extends CharSequence> t) { if (t instanceof Swap<? extends CharSequence, ? extends Number> s) return s.first().length() + s.a.intValue(); return t.a.intValue() * t.b.length(); }
+=> f@@(new Swap<>("abc", 2)) + "" + f@@(new Two<>(2.5, "xy"))
+--
+    static <T extends Comparable<T>> Object f@@(Two<String, T> t) { if (t instanceof Named<T> n) return n.a + n.b.compareTo(n.b); return t.b; }
+=> f@@(new Named<>("q", 3)) + "" + f@@(new Two<>("z", "y"))
+--
+    static <T> T f@@(Two<List<T>, T> t) { if (t instanceof Lists<T> l) return l.a.get(0); return t.b; }
+=> f@@(new Lists<>("abc")).length() + f@@(new Two<>(List.of(1), 2)).intValue()
+--
+    static Object f@@(Two<? extends List<?>, ?> t) { return t instanceof Lists<?> l ? l.a.get(0) + "" + l.b : t.a.size(); }
+=> f@@(new Lists<>("abc")) + "" + f@@(new Two<>(List.of(1), 2))
+--
+    static Object go@@() { IntConv<String> c = i -> "n" + i; Conv<Integer, Integer> d = c.then(String::length); Str s = o -> "[" + o + "]"; Conv<Integer, String> e = c.then(s); return d.to(1234) + e.to(5) + s.twice(1) + ((Conv<Integer, String>) c).to(7) + Stream.of(1, 2).map(c::to).toList(); }
+=> go@@()
+--
+    static <T> String f@@(Msg<T> m) { return switch (m) { case Text t -> "t" + t.s(); case Num<?> n -> "n" + n.n().intValue(); case Many<?> l -> l.l().stream().map(x -> f@@(x)).collect(Collectors.joining(",", "(", ")")); }; }
+=> f@@(new Text("a")) + f@@(new Num<>(2.5)) + f@@(new Many<>(List.of(new Num<>(1), new Num<>(2)))) + f@@(new Many<>(List.of(new Many<>(List.of(new Text("z"))))))
+--
+    static String g@@(Msg<String> m) { return switch (m) { case Text(var s) -> s; }; }
+=> "" + g@@(new Text("only"))
+--
+    static class Rev@@<T extends Comparable<? super T>> implements Comparator<T> { public int compare(T a, T b) { return b.compareTo(a); } } static class Ci@@ implements Comparator<String> { public int compare(String a, String b) { return a.compareToIgnoreCase(b); } }
+=> Stream.of("b", "A", "c").sorted(new Ci@@()).toList() + "" + Stream.of("b", "A", "c").sorted(new Rev@@<>()).toList() + Stream.of("b", "A", "c").sorted(new Ci@@().reversed()).toList() + Stream.of("b", "A", "bb").sorted(new Ci@@().thenComparing(new Rev@@<String>())).toList() + new TreeMap<>(new Rev@@<Integer>()) {{ put(1, "a"); put(2, "b"); }}
+--
+    static abstract class Shape@@<S extends Shape@@<S>> implements Comparable<S> { abstract double area(); @SuppressWarnings("unchecked") S me() { return (S) this; } public int compareTo(S o) { return Double.compare(area(), o.area()); } <R> R visit(Function<? super S, ? extends R> f) { return f.apply(me()); } } static class Sq@@ extends Shape@@<Sq@@> { double s; Sq@@(double s) { this.s = s; } double area() { return s * s; } }
+=> Collections.max(List.of(new Sq@@(2), new Sq@@(3))).s + new Sq@@(2).visit(x -> x.s) + Stream.of(new Sq@@(3), new Sq@@(1)).sorted().map(x -> x.visit(y -> "s" + y.s)).toList().toString()
+--
+    static class Tbl@@<R extends Comparable<R>, C extends Comparable<C>, V> { final Map<R, Map<C, V>> m = new TreeMap<>(); Tbl@@<R, C, V> put(R r, C c, V v) { m.computeIfAbsent(r, k -> new TreeMap<>()).put(c, v); return this; } Map<C, V> row(R r) { return m.getOrDefault(r, Map.of()); } Map<R, V> col(C c) { var o = new TreeMap<R, V>(); m.forEach((r, cs) -> Optional.ofNullable(cs.get(c)).ifPresent(v -> o.put(r, v))); return o; } <W> Tbl@@<C, R, W> flip(Function<? super V, ? extends W> f) { var t = new Tbl@@<C, R, W>(); m.forEach((r, cs) -> cs.forEach((c, v) -> t.put(c, r, f.apply(v)))); return t; } Stream<Map.Entry<R, Map.Entry<C, V>>> cells() { return m.entrySet().stream().flatMap(e -> e.getValue().entrySet().stream().map(c -> Map.entry(e.getKey(), c))); } }
+=> new Tbl@@<String, Integer, Double>().put("a", 1, 1.5).put("a", 2, 2.5).put("b", 1, 3.5).flip(v -> v.intValue()).row(1) + "" + new Tbl@@<String, Integer, Double>().put("a", 1, 1.5).put("b", 1, 3.5).col(1) + new Tbl@@<String, Integer, Double>().put("a", 1, 1.5).put("b", 2, 3.5).cells().map(e -> e.getKey() + e.getValue().getKey() + e.getValue().getValue()).toList()
+--
+    static class Nd@@<K, V> implements Map.Entry<K, V> { final K k; V v; Nd@@(K k, V v) { this.k = k; this.v = v; } public K getKey() { return k; } public V getValue() { return v; } public V setValue(V n) { V o = v; v = n; return o; } @Override public boolean equals(Object o) { return o instanceof Map.Entry<?, ?> e && Objects.equals(k, e.getKey()) && Objects.equals(v, e.getValue()); } @Override public int hashCode() { return Objects.hashCode(k) ^ Objects.hashCode(v); } }
+=> new Nd@@<>("a", 1).equals(Map.entry("a", 1)) + "" + Map.entry("a", 1).equals(new Nd@@<>("a", 1)) + Stream.of(new Nd@@<>("b", 1), new Nd@@<>("a", 2)).sorted(Map.Entry.comparingByKey()).map(e -> e.setValue(9)).toList() + Map.ofEntries(new Nd@@<>("k", 2)) + Set.of(Map.entry("a", 1)).contains(new Nd@@<>("a", 1)) + Stream.of(new Nd@@<>("b", 1)).collect(Collectors.toMap(Nd@@::getKey, Nd@@::getValue))
+--
+    static class Ml@@<T> extends AbstractList<T> { final List<? extends T> a, b; Ml@@(List<? extends T> a, List<? extends T> b) { this.a = a; this.b = b; } public T get(int i) { return i < a.size() ? a.get(i) : b.get(i - a.size()); } public int size() { return a.size() + b.size(); } } static class Cs@@ implements CharSequence { final String s; Cs@@(String s) { this.s = s; } public char charAt(int i) { return s.charAt(s.length() - 1 - i); } public int length() { return s.length(); } public CharSequence subSequence(int i, int j) { return new Cs@@(s.substring(s.length() - j, s.length() - i)); } public String toString() { return new StringBuilder(s).reverse().toString(); } }
+=> new Ml@@<Number>(List.of(1), List.of(2.5)) + "" + new Ml@@<>(List.of("a"), List.of("b")).indexOf("b") + new Ml@@<Object>(List.of(1), List.of("x")).stream().map(Object::toString).toList() + String.join("-", new Cs@@("abc"), "z") + new Cs@@("abc").chars().sum() + new StringBuilder(new Cs@@("xyz")).append(new Cs@@("12"), 0, 1) + "cba".contentEquals(new Cs@@("abc")) + new Cs@@("hello").subSequence(1, 3)
+--
+    interface Repo@@<T, K> { Optional<T> find(K k); List<T> all(); T save(T t); default T need(K k) { return find(k).orElseThrow(() -> new NoSuchElementException("no " + k)); } } record User@@(int id, String n) { } static class Mem@@<T, K extends Comparable<K>> implements Repo@@<T, K> { final TreeMap<K, T> m = new TreeMap<>(); final Function<? super T, ? extends K> key; Mem@@(Function<? super T, ? extends K> key) { this.key = key; } public Optional<T> find(K k) { return Optional.ofNullable(m.get(k)); } public List<T> all() { return List.copyOf(m.values()); } public T save(T t) { m.put(key.apply(t), t); return t; } }
+    static Object go@@() { Repo@@<User@@, Integer> r = new Mem@@<>(User@@::id); r.save(new User@@(2, "b")); r.save(new User@@(1, "a")); String s = r.all().stream().map(User@@::n).collect(Collectors.joining()) + r.need(2).n(); try { r.need(5); } catch (NoSuchElementException e) { s += e.getMessage(); } return s + r.find(1).map(User@@::n).orElse("?"); }
+=> go@@()

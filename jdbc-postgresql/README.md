@@ -43,13 +43,17 @@ nothing needs where the classes run.
 - **Statements**: a `Statement` runs its text as it is and may hold several commands; a
   `PreparedStatement` sends its parameters apart from the text, typed by their setters;
   batches, the rows written (`RETURN_GENERATED_KEYS`, column names), `setMaxRows`,
-  `setQueryTimeout` (the server's `statement_timeout`), `cancel()`.
+  `setQueryTimeout` (the server's `statement_timeout`), `cancel()`. JDBC's escapes
+  (`{d '2027-01-02'}`, `{fn ucase(name)}`, `{limit 5}`, ..) are read by a statement after
+  `setEscapeProcessing(true)`, and not before: the server refuses a brace.
 - **Results**: every row is read with its result, or, under `setFetchSize(n)` inside a
   transaction (`setAutoCommit(false)`) and for a result set that moves forward only, `n`
   rows at a time, which is all the program then holds; those rows end with the transaction.
-  A result set walks forward or both ways and updates nothing. Values are read as the `java.lang`, `java.math`, `java.sql`,
-  `java.time` and `java.util.UUID` classes; a type of the server's own (json, an interval)
-  is its text.
+  A result set walks forward or both ways and updates nothing. Values are read as the
+  `java.lang`, `java.math`, `java.sql`, `java.time` and `java.util.UUID` classes; a type of
+  the server's own (json, an interval) is its text. `infinity` is `LocalDate.MAX`,
+  `LocalDateTime.MAX` or `OffsetDateTime.MAX` (`-infinity` the `MIN`) and the time `24:00:00`
+  `LocalTime.MAX`, read and written.
 - **Arrays** of every type and of any number of dimensions: `getArray` and `getObject`
   answer a `java.sql.Array`, whose `getArray()` is a Java array of the elements' class
   (`Integer[]`, `String[]`, `Integer[][]` for two dimensions). `createArrayOf` takes the
@@ -64,14 +68,14 @@ nothing needs where the classes run.
   `getSQLKeywords`, ...) and every question of the catalog: the tables, their columns, keys,
   indexes and privileges, the functions and procedures with their parameters, the types
   (`getTypeInfo`) and the ones a program makes (`getUDTs`, `getAttributes`);
-  `ResultSetMetaData` tells a column's table and schema, whether it is nullable and whether the server numbers
-  it (an identity or a serial column).
+  `ResultSetMetaData` tells a column's table and schema, whether it is nullable and whether
+  the server numbers it (an identity or a serial column).
 - **`PostgresDataSource`**: a `javax.sql.DataSource` with the bean properties `url`,
   `user` and `password`, for a pool or a container that is given a class name.
 
 Not there yet: a client certificate (`sslcert`, `sslkey`), `sslfactory`,
-`sslhostnameverifier`, `CallableStatement`, COPY, LISTEN / NOTIFY, large
-objects, updatable result sets, JDBC escapes. Each is refused where it is asked for
+`sslhostnameverifier`, `CallableStatement` (`{call ..}`), COPY, LISTEN / NOTIFY, large
+objects, updatable result sets. Each is refused where it is asked for
 (`SQLFeatureNotSupportedException`) rather than ignored.
 
 A connection is used by one thread at a time; `Statement.cancel()` and `Connection.abort()`

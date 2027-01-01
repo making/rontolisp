@@ -612,6 +612,47 @@ class PostgresDriverTest {
 				compare(differences, what + " made", taken(here, array[0], array[1]), taken(there, array[0], array[1]));
 				compare(differences, what + " as it is", taken(here, null, array[1]), taken(there, null, array[1]));
 			}
+			// What is past every date and the end of a day, and what is before the first
+			// year: as each class that has it, and written back from it.
+			Object[][] moments = { { "date 'infinity'", Date.class, LocalDate.class },
+					{ "date '-infinity'", Date.class, LocalDate.class },
+					{ "timestamp '-infinity'", Timestamp.class, LocalDateTime.class },
+					{ "timestamptz 'infinity'", Timestamp.class, OffsetDateTime.class },
+					{ "time '24:00:00'", Time.class, LocalTime.class },
+					{ "date '0044-03-15 BC'", Date.class, LocalDate.class },
+					{ "timestamp '0044-03-15 10:00:00 BC'", Timestamp.class, LocalDateTime.class } };
+			for (Object[] moment : moments) {
+				for (int i = 1; i < moment.length; i++) {
+					compare(differences, moment[0] + " as " + moment[i],
+							again(here, (String) moment[0], (Class<?>) moment[i]),
+							again(there, (String) moment[0], (Class<?>) moment[i]));
+				}
+			}
+			// The escapes of JDBC, once they are asked for.
+			String day = "{d '2027-01-02'}";
+			String stamp = "{ts '2027-01-02 03:04:05.5'}";
+			String[] escapes = { day, "{t '03:04:05'}", stamp, "'a_b' like 'a|_b' {escape '|'}", "'{d}'", "{fn log(1)}",
+					"{fn round(1.25, 1)}", "{fn truncate(-1.29, 1)}", "{fn char(65)}", "{fn concat('a', 'b')}",
+					"{fn insert('abcdef', 2, 3, 'XY')}", "{fn ucase({fn lcase('Ab')})}", "{fn length(' a ')}",
+					"{fn locate('c', 'abcabc')}", "{fn locate('c', 'abcabc', 4)}", "{fn locate('a', 'abc', 2)}",
+					"{fn space(2)}", "{fn database()}", "{fn ifnull(null, 'x')}", "{fn user()}", "{fn curdate()}",
+					"{fn dayname(" + day + ")}", "{fn monthname(" + day + ")}", "{fn dayofmonth(" + day + ")}",
+					"{fn dayofweek(" + day + ")}", "{fn dayofyear(" + day + ")}", "{fn year(" + day + ")}",
+					"{fn quarter(" + day + ")}", "{fn month(" + day + ")}", "{fn week(" + day + ")}",
+					"{fn hour(" + stamp + ")}", "{fn minute(" + stamp + ")}", "{fn second(" + stamp + ")}",
+					"{fn timestampadd(SQL_TSI_QUARTER, 1, " + stamp + ")}",
+					"{fn timestampadd(SQL_TSI_HOUR, -4, " + stamp + ")}",
+					"{fn timestampdiff(SQL_TSI_HOUR, " + day + ", " + stamp + ")}",
+					"{fn timestampdiff(SQL_TSI_HOUR, {d '2026-12-31'}, " + stamp + ")}" };
+			String escaped = "select " + String.join(", ", escapes)
+					+ " from {oj (values (1)) a(x) left join (values (1)) b(x) on a.x = b.x}";
+			mine.setEscapeProcessing(true);
+			try (ResultSet a = mine.executeQuery(escaped); ResultSet b = theirs.executeQuery(escaped)) {
+				assertThat(a.next() && b.next()).isTrue();
+				for (int column = 1; column <= escapes.length; column++) {
+					compare(differences, escapes[column - 1], a.getString(column), b.getString(column));
+				}
+			}
 			mine.execute("drop type mood");
 		}
 		assertThat(differences).containsExactly(
@@ -637,7 +678,13 @@ class PostgresDriverTest {
 				"timestamptz Timestamp[][2026-11-22 08:06:00.25] made: {\"2026-11-21 23:06:00.25+00\"} timestamp with"
 						+ " time zone[] / {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]",
 				"timestamptz Timestamp[][2026-11-22 08:06:00.25] as it is: {\"2026-11-22 08:06:00.25+09:00\"} text /"
-						+ " {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]");
+						+ " {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]",
+				// A place in the whole string, a name with no blanks behind it, a field
+				// and a difference as whole numbers of their unit.
+				"{fn locate('c', 'abcabc', 4)}: 6 / 7", "{fn dayname({d '2027-01-02'})}: Saturday / Saturday ",
+				"{fn monthname({d '2027-01-02'})}: January / January  ",
+				"{fn second({ts '2027-01-02 03:04:05.5'})}: 5 / 5.500000",
+				"{fn timestampdiff(SQL_TSI_HOUR, {d '2026-12-31'}, {ts '2027-01-02 03:04:05.5'})}: 51 / 3");
 	}
 
 	private static String className(Object value) {
@@ -669,6 +716,23 @@ class PostgresDriverTest {
 			try (ResultSet rows = select.executeQuery()) {
 				assertThat(rows.next()).isTrue();
 				return rows.getString(1) + " " + rows.getString(2);
+			}
+		}
+	}
+
+	// A moment read as a class, and what the server makes of it again.
+	private static String again(Connection connection, String moment, Class<?> as) throws SQLException {
+		String type = moment.substring(0, moment.indexOf(' '));
+		try (PreparedStatement select = connection.prepareStatement("select " + moment + ", (?::" + type + ")::text")) {
+			select.setNull(1, Types.NULL);
+			try (ResultSet rows = select.executeQuery()) {
+				assertThat(rows.next()).isTrue();
+				Object value = rows.getObject(1, as);
+				select.setObject(1, value);
+				try (ResultSet again = select.executeQuery()) {
+					assertThat(again.next()).isTrue();
+					return (value instanceof java.util.Date date ? date.getTime() : value) + " " + again.getString(2);
+				}
 			}
 		}
 	}
@@ -786,6 +850,27 @@ class PostgresDriverTest {
 			try (PreparedStatement insert = connection.prepareStatement("delete from items where id = 1")) {
 				assertThat(insert.getMetaData()).isNull();
 			}
+
+			// The escapes of JDBC are the server's to refuse until they are asked for.
+			assertThatThrownBy(() -> statement.executeQuery("select {fn ucase('a')}"))
+				.isInstanceOf(SQLSyntaxErrorException.class);
+			statement.setEscapeProcessing(true);
+			assertThatThrownBy(() -> statement.executeQuery("select {fn ucase('a')")).hasMessageContaining("no end");
+			statement.addBatch("insert into items (name) values ({fn ucase('eta')})");
+			assertThat(statement.executeBatch()).containsExactly(1);
+			try (PreparedStatement select = connection
+				.prepareStatement("select {fn timestampdiff(SQL_TSI_MONTH, min(i), max(i))}, {fn concat(?, 'b')}"
+						+ " from (values ({d '2026-01-31'}), ({d '2027-03-01'})) t(i) {limit ?}")) {
+				select.setEscapeProcessing(true);
+				select.setString(1, "a");
+				select.setInt(2, 1);
+				try (ResultSet rows = select.executeQuery()) {
+					assertThat(rows.next()).isTrue();
+					assertThat(rows.getInt(1)).isEqualTo(13);
+					assertThat(rows.getString(2)).isEqualTo("ab");
+				}
+			}
+			assertThat(connection.nativeSQL("select {fn ucase(?)}, '{'")).isEqualTo("select upper($1), '{'");
 		}
 	}
 
@@ -1345,13 +1430,15 @@ class PostgresDriverTest {
 				"getSQLKeywords lacks [connection, content, document, generated, mapping, restrict, server, standalone,"
 						+ " strip, version, whitespace, wrapper, xml, xmlattributes, xmlconcat, xmlelement, xmlforest,"
 						+ " xmlnamespaces, xmlparse, xmlpi, xmlroot, xmlserialize]",
-				// No escape is read, so no function of {fn ..} and no {call ..}.
-				"getNumericFunctions:  / abs,acos,asin,atan,atan2,ceiling,cos,cot,degrees,exp,floor,log,log10,mod,pi,"
+				// Every function of {fn ..} the server has; no {call ..}.
+				"getNumericFunctions: " + Escapes.NUMERIC
+						+ " / abs,acos,asin,atan,atan2,ceiling,cos,cot,degrees,exp,floor,log,log10,mod,pi,"
 						+ "power,radians,round,sign,sin,sqrt,tan,truncate",
-				"getStringFunctions:  / ascii,char,concat,lcase,left,length,ltrim,repeat,rtrim,space,substring,ucase,"
+				"getStringFunctions: " + Escapes.STRING
+						+ " / ascii,char,concat,lcase,left,length,ltrim,repeat,rtrim,space,substring,ucase,"
 						+ "replace",
-				"getSystemFunctions:  / database,ifnull,user",
-				"getTimeDateFunctions:  / curdate,curtime,dayname,dayofmonth,dayofweek,dayofyear,hour,minute,month,"
+				"getTimeDateFunctions: " + Escapes.TIME_DATE
+						+ " / curdate,curtime,dayname,dayofmonth,dayofweek,dayofyear,hour,minute,month,"
 						+ "monthname,now,quarter,second,week,year,timestampadd",
 				"supportsStoredProcedures: false / true", "supportsStoredFunctionsUsingCallSyntax: false / true",
 				// A name not quoted may hold a dollar sign; the server has procedures.

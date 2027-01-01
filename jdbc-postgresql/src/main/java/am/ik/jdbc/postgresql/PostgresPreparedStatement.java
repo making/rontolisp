@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class PostgresPreparedStatement extends PostgresStatement implements PreparedStatement {
 
-	private final Sql sql;
+	private Sql sql;
 
 	// Whether the rows the statement writes are asked for.
 	private final boolean answering;
@@ -64,6 +64,15 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 		this.values = new String[written.parameters];
 		this.types = new int[written.parameters];
 		this.given = new boolean[written.parameters];
+	}
+
+	/** Reads the escapes of JDBC in the text, before it is first sent. */
+	@Override
+	public void setEscapeProcessing(boolean enable) throws SQLException {
+		super.setEscapeProcessing(enable);
+		if (enable) {
+			this.sql = this.sql.read(new Escapes());
+		}
 	}
 
 	// Running.
@@ -335,10 +344,7 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 			setDate(parameter, x);
 		}
 		else {
-			set(parameter,
-					Moment.text(
-							Instant.ofEpochMilli(x.getTime()).atZone(calendar.getTimeZone().toZoneId()).toLocalDate()),
-					TypeId.DATE);
+			set(parameter, Values.text(x, calendar.getTimeZone().toZoneId()), TypeId.DATE);
 		}
 	}
 

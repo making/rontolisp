@@ -1,0 +1,50 @@
+    static class Cell<T> { T v; Cell(T v) { this.v = v; } T get() { return v; } } static class Tagged<T> extends Cell<T> { Tagged(T v) { super(v); } }
+    record Som<T>(T v) { }
+====
+    static Object f@@(List<? extends Cell<? extends Supplier<? extends CharSequence>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Tagged<>(() -> "abc"), new Tagged<>(() -> "abc")))
+--
+    static Object f@@(List<? extends Cell<? extends Supplier<? extends CharSequence>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Cell<>(() -> "abc"), new Cell<>(() -> "abc")))
+--
+    static Object f@@(List<? extends Cell<Supplier<String>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Tagged<>(() -> "abc"), new Tagged<>(() -> "abc")))
+--
+    static Object f@@(List<Cell<Supplier<String>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Tagged<>(() -> "abc"), new Tagged<>(() -> "abc")))
+--
+    static Object f@@(List<Cell<Supplier<String>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Tagged<>(() -> "abc"), new Cell<>(() -> "abc")))
+--
+    static <A extends CharSequence> Object f@@(List<Cell<Supplier<A>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Cell<>(() -> "abc"), new Cell<>(() -> "abc")))
+--
+    static <A extends CharSequence> Object f@@(List<? extends Cell<? extends Supplier<A>>> l) { return l.get(0).v.get().length(); }
+=> f@@(List.of(new Cell<>(() -> "abc"), new Cell<>(() -> "abc")))
+--
+    static <A extends CharSequence> Object f@@(Cell<Supplier<A>> l) { return l.v.get().length(); }
+=> f@@(new Cell<>(() -> "abc"))
+--
+    static <A> A f@@(Cell<? extends Supplier<? extends A>> l) { return l.v.get(); }
+=> f@@(new Cell<>(() -> "abc")).length()
+--
+    static <A> A f@@(List<? extends Supplier<? extends A>> l) { return l.get(0).get(); }
+=> f@@(List.of(() -> "abc", () -> "b")).length()
+--
+    static <A> List<A> f@@(Map<String, Supplier<A>> l) { return l.values().stream().map(Supplier::get).toList(); }
+=> f@@(Map.of("a", () -> "abc", "b", () -> "abc")).get(0).length()
+--
+    static <A, B> List<B> f@@(List<Function<? super A, ? extends B>> l, A a) { return l.stream().<B>map(g -> g.apply(a)).toList(); }
+=> f@@(List.of(x -> x + 1, x -> x * 2), 5).get(1).intValue() + f@@(List.of(s -> s.length(), String::hashCode), "a").size()
+--
+    static <A> A f@@(Supplier<? extends List<? extends Supplier<A>>> l) { return l.get().get(0).get(); }
+=> f@@(() -> List.of(() -> "abc", () -> "b")).length() + f@@(() -> { return List.of(() -> 5); }).intValue()
+--
+    static <A, B> List<B> f@@(List<A> l, Function<? super A, ? extends Map<String, ? extends Function<? super A, ? extends B>>> f) { var r = new ArrayList<B>(); for (A a : l) for (var g : f.apply(a).values()) r.add(g.apply(a)); return r; }
+=> f@@(List.of(1, 2), x -> Map.of("k" + x, y -> y * 10)).get(1).intValue() + f@@(List.of("a"), x -> Map.of()).size()
+--
+    static <A, B> Stream<B> f@@(Stream<A> l, Function<? super A, ? extends Stream<Supplier<B>>> f) { return l.flatMap(f).map(Supplier::get); }
+=> f@@(Stream.of(1, 2), x -> Stream.of(() -> x, () -> x * 10)).mapToInt(x -> x).sum()
+--
+    record Lazy@@<T>(Supplier<? extends T> s) { <R> Lazy@@<R> then(Function<? super T, Lazy@@<R>> f) { return new Lazy@@<>(() -> f.apply(s.get()).s().get()); } static <T> Lazy@@<T> of(Supplier<? extends T> s) { return new Lazy@@<>(s); } }
+=> Lazy@@.of(() -> 4).then(x -> new Lazy@@<>(() -> "a".repeat(x))).then(s -> Lazy@@.of(() -> s.length() + 1)).s().get()
