@@ -44,7 +44,9 @@ by this body, for its size alone:
 2. A string, a number and a character have no slot either: `_hash` answers of what they hold, and otherwise on the JVM
    and in the interpreter. A number of their content is allowed for them, the same one on every backend.
 3. The start-up image (`.kb/startup-image.md`): the start-up is evaluated by the interpreter, where `%identity-hash` is
-   the host's, another in each build, and `%java-identities` is frozen as the table it is, while a slot is 0 in the
-   module. Either a module whose start-up numbered an object keeps the table, or the image writes the slots;
-   `StartupFold.identityNumbers` reads the table.
-4. The Spring Workers and spring-di are not measured with it. No program may grow.
+   the host's, another in each build, so it is barred there (`src/test/resources/startup-barred-builtins.txt`) and the
+   body above loses the image: hello-mvcfn-spring is 1,138,246 / 675,646, from 410,823 / 282,231. `%java-identities` is
+   frozen as the table it is, while a slot is 0 in the module. Either a module whose start-up numbered an object keeps
+   the table, or the image writes the slots; `StartupFold.identityNumbers` reads the table.
+4. No program may grow: spring-di is 847,156 / 501,625 with the body above, from 847,181 / 501,607; the rest-controller
+   and the Boot Worker are not measured.
