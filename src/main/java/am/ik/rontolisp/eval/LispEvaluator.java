@@ -13178,9 +13178,9 @@ public final class LispEvaluator {
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
 			case LispNames.TRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandTrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandTrace(call, this::isUserMacro));
 			case LispNames.UNTRACE:
-				return builtinMacroExpansion(cons, LispMacroExpander::expandUntrace);
+				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandUntrace(call, this::isUserMacro));
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -14363,10 +14363,49 @@ public final class LispEvaluator {
 		// report may name it (ConditionTrace): a library's function never does.
 		boolean sourced = LispTrees.anyCons(blockForm, form -> form instanceof LocatedCons);
 		body.add(blockForm);
-		this.globalEnv.defineFunction(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body),
-				env, funcName, sourced, readPackageOf(env)));
+		bindDefinition(funcName, new LispLambda(expanded.required(), expanded.rest(), List.copyOf(body), env, funcName,
+				sourced, readPackageOf(env)));
 		recordDefinition(funcName, source, parts);
 		return singleValue(nameForm);
+	}
+
+	/**
+	 * Gives a name the function a definition form made: what its wrapper calls while the
+	 * name is traced, as {@code %trace-defined} does on the compile paths.
+	 * @param name the defined name
+	 * @param function its function
+	 */
+	private void bindDefinition(String name, LispVal function) {
+		LispCons traced = tracedFunction(name);
+		if (traced != null) {
+			traced.setCdr(function);
+		}
+		else {
+			this.globalEnv.defineFunction(name, function);
+		}
+	}
+
+	/** The function of a name's definition: behind the wrapper of a traced name. */
+	private @Nullable LispVal definedFunction(String name) {
+		LispCons traced = tracedFunction(name);
+		return traced != null ? traced.cdr() : this.globalEnv.lookupFunctionOrNull(name);
+	}
+
+	/**
+	 * The {@code (wrapper . function)} of a name's entry in the trace table
+	 * ({@link LispNames#TRACED_FUNCTIONS_VAR}), where the wrapper is the name's function.
+	 */
+	private @Nullable LispCons tracedFunction(String name) {
+		LispVal entries = this.globalEnv.lookupOrNull(LispNames.TRACED_FUNCTIONS_VAR);
+		for (; entries instanceof LispCons rest; entries = rest.cdr()) {
+			if (rest.car() instanceof LispCons entry && entry.car() instanceof LispSymbol key
+					&& key.name().equals(name)) {
+				return entry.cdr() instanceof LispCons named && named.cdr() instanceof LispCons read
+						&& read.cdr() instanceof LispCons cell
+						&& cell.car() == this.globalEnv.lookupFunctionOrNull(name) ? cell : null;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -14777,11 +14816,11 @@ public final class LispEvaluator {
 	 */
 	private void regenerateDispatcher(String genericName, Environment env) {
 		LispVal dispatcher = this.genericDispatchers.get(genericName);
-		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
-		if (dispatcher == null || current == dispatcher) {
+		if (dispatcher == null || definedFunction(genericName) == dispatcher) {
 			defineDispatcher(genericName, env);
 			return;
 		}
+		LispVal current = this.globalEnv.lookupFunctionOrNull(genericName);
 		this.globalEnv.defineFunction(genericName, dispatcher);
 		defineDispatcher(genericName, env);
 		if (current == null) {
@@ -15026,7 +15065,7 @@ public final class LispEvaluator {
 		defineNoApplicableMethodSignal(env);
 		boolean producerWasMethoded = this.methodedProducerDispatch.containsKey(genericName);
 		String fallback = builtinDefaultMethodFor(genericName);
-		LispVal previous = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal previous = definedFunction(genericName);
 		// The dispatcher is a defun whose lambda list is the dispatch's: the generic
 		// keeps
 		// the one its definition wrote.
@@ -15043,21 +15082,21 @@ public final class LispEvaluator {
 			// The name answers its generic function METAOBJECT (the generic-function
 			// protocol bound it): the metaobject stays the name's function and calls the
 			// new dispatcher.
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			int staticSlot = metaobject.layout().slotNames().indexOf("%STATIC");
 			if (dispatcher != null && staticSlot >= 0) {
 				metaobject.setSlot(staticSlot, dispatcher);
-				this.globalEnv.defineFunction(genericName, metaobject);
+				bindDefinition(genericName, metaobject);
 			}
 		}
 		installGrayOwnableDefault(genericName);
-		LispVal installed = this.globalEnv.lookupFunctionOrNull(genericName);
+		LispVal installed = definedFunction(genericName);
 		if (installed != null) {
 			this.genericDispatchers.put(genericName, installed);
 		}
 		String alias = this.methodedProducerDispatch.get(genericName);
 		if (alias != null) {
-			LispVal dispatcher = this.globalEnv.lookupFunctionOrNull(genericName);
+			LispVal dispatcher = definedFunction(genericName);
 			if (dispatcher != null) {
 				this.globalEnv.defineFunction(alias, dispatcher);
 			}
@@ -17739,13 +17778,12 @@ public final class LispEvaluator {
 	LispVal functionValue(String name, String genericKey) {
 		if (this.closRegistry.findNormalizedGeneric(genericKey) != null) {
 			LispVal dispatcher = this.genericDispatchers.get(name);
-			if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
-				// Its metaobject calls the current dispatcher, and is what find-method
-				// and
-				// remove-method take.
-				return metaobject;
-			}
 			if (dispatcher == null || dispatcher == this.globalEnv.lookupFunctionOrNull(name)) {
+				if (dispatcher instanceof LispInstance metaobject && isGenericFunctionMetaobject(metaobject)) {
+					// Its metaobject calls the current dispatcher, and is what
+					// find-method and remove-method take.
+					return metaobject;
+				}
 				return this.genericFunctionValues.computeIfAbsent(name, generic -> new LispFunction(generic, args -> {
 					LispVal current = this.genericDispatchers.get(generic);
 					return apply(current != null ? current : resolveFunction(generic), args, this.globalEnv);
