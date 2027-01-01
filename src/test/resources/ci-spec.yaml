@@ -8698,7 +8698,7 @@ cases:
       (print (mapcar (lambda (s) (multiple-value-list (read-from-string s)))
                      (list "a`b" "a,b" "1`b" "12,b" ":a,b" "a1,000" "|a`b|`c" "\\,x,y" "1/2`x" "1/3,000" "1.5,5" "1e5`x")))
       (print (mapcar (lambda (s) (multiple-value-list (read-from-string s)))
-                     (list "#x10(1)" "#b10\"s\"" "#o17'a" "#16rff(1)" "#*101(1)" "#3*101\"s\"" "#\\a(1)" "#\\Space\"s\""
+                     (list "#x10(1)" "#b10\"s\"" "#o17'a" "#16rff(1)" "#*101(1)" "#3*101\"s\"" "#\\a(1)" "#\\Newline\"s\""
                            "(#x10(1))" "#+(or) #x1(a) b")))
       (print (let ((v (multiple-value-list (read-from-string "#:foo(1)")))) (list (symbol-name (car v)) (cadr v))))
       (print (let ((*read-suppress* t))
@@ -8711,7 +8711,7 @@ cases:
       (ABC 3)
       ((A) 3)
       ((A 1) (A 1) (1 1) (12 2) (:A 2) (A1 2) (|a`b| 5) (|,X| 3) (1/2 3) (1/3 3) (1.5 3) (100000.0 3))
-      ((16 4) (2 4) (15 4) (255 6) (#*101 5) (#*101 6) (#\a 3) (#\Space 7) ((16 (1)) 9) ((A) 14))
+      ((16 4) (2 4) (15 4) (255 6) (#*101 5) (#*101 6) (#\a 3) (#\Newline 9) ((16 (1)) 9) ((A) 14))
       ("FOO" 5)
       ((NIL 4) (NIL 5) (NIL 1))
       (16 (1) A #\`)
@@ -35077,7 +35077,7 @@ cases:
         (set-dispatch-macro-character #\$ #\?
           (lambda (s c n) (declare (ignore c))
             (let ((d (read s t nil t)))
-              (if *read-suppress* nil (list 'quote (list n d (peek-char nil s nil nil)))))))
+              (if *read-suppress* nil (list 'quote (list n d (eql (peek-char nil s nil nil) #\Space)))))))
         (set-macro-character #\] (get-macro-character #\)))
         (set-macro-character #\[ (lambda (s c) (declare (ignore c)) (cons 'list (read-delimited-list #\] s t)))))
       (print (list $(1 2) $\a $x10 $2(7) $+common-lisp 1 $-common-lisp 2 $| a #| b |# |# 3 '$:foo))
@@ -35095,7 +35095,7 @@ cases:
       (:KEPT (:BANG IN) (4 5) (A B) (:Q 3 2) :STAYS :LAST)
       ((FOO |foo| |Foo|) !FOO "[X]" T)
       (#(1 2) #\a 16 #(7 7) 1 3 #:FOO)
-      ((NIL ABC #\Space) (3 (X Y) #\Space) #2A((1 2) (3 4)) "a\"b")
+      ((NIL ABC T) (3 (X Y) T) #2A((1 2) (3 4)) "a\"b")
       ("AbC" "!" "foo bar" "Ab cD" "12" "" "ab")
       (:KEPT)
   - name: a-reader-macro-reads-into-the-compiling-image
