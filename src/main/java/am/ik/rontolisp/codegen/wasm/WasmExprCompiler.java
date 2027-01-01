@@ -1957,11 +1957,12 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandDefineSetfExpander(cons), ctx, tail);
 			case LispNames.DEFINE_COMPILER_MACRO ->
 				compileExpansion(LispMacroExpander.expandDefineCompilerMacro(cons), ctx, tail);
-			case LispNames.RESTART_CASE -> compileExpansion(
-					LispMacroExpander.expandRestartCase(cons, ctx.closRegistry.associatesRestarts()), ctx, tail);
+			case LispNames.RESTART_CASE -> compileExpansion(LispMacroExpander.expandRestartCase(cons,
+					ctx.closRegistry.associatesRestarts(), ctx.closRegistry.restartRecord()), ctx, tail);
 			case LispNames.WITH_CONDITION_RESTARTS ->
 				compileExpansion(LispMacroExpander.expandWithConditionRestarts(cons), ctx, tail);
-			case LispNames.RESTART_BIND -> compileExpansion(LispMacroExpander.expandRestartBind(cons), ctx, tail);
+			case LispNames.RESTART_BIND -> compileExpansion(
+					LispMacroExpander.expandRestartBind(cons, ctx.closRegistry.restartRecord()), ctx, tail);
 			case LispNames.WITH_SIMPLE_RESTART ->
 				compileExpansion(LispMacroExpander.expandWithSimpleRestart(cons), ctx, tail);
 			case LispNames.MAKE_CONDITION ->

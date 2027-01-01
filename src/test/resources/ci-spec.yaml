@@ -21775,6 +21775,20 @@ cases:
                  (with-condition-restarts *ci-rs-mine* (list (find-restart 'store-value))
                    (list (store-value 1 *ci-rs-other*) (store-value 2 *ci-rs-mine*)))
                (store-value (v) v)))
+      ;; what is not active, by its name or as the object, is a control-error
+      (print (mapcar (lambda (ci-rs-invoke)
+                       (handler-case (funcall ci-rs-invoke) (control-error (c) (princ-to-string c))))
+                     (let ((ci-rs-left (restart-case (find-restart 'ci-ask) (ci-ask () nil))))
+                       (list (lambda () (invoke-restart 'ci-ask 1))
+                             (lambda () (invoke-restart-interactively 'ci-ask))
+                             (lambda () (handler-case (invoke-restart ci-rs-left) (control-error () :left)))
+                             #'muffle-warning #'abort))))
+      ;; princ writes a restart's report, or its name where it has none, prin1 no report
+      (print (restart-case (mapcar (lambda (ci-rs-r) (format nil "~a|~s" ci-rs-r ci-rs-r))
+                                   (mapcar #'find-restart '(ci-ask ci-told ci-written)))
+               (ci-ask () nil)
+               (ci-told () :report "told" nil)
+               (ci-written () :report (lambda (s) (format s "written ~a" 1)) nil)))
     expected: |
       (:RECONNECTED 42)
       3
@@ -21801,6 +21815,8 @@ cases:
       ((((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (NIL 0)) T NIL) (((T 1) (NIL 0)) NIL NIL) (((T 1) (T 1)) NIL NIL))
       :FREE
       2
+      ("No active restart: CI-ASK" "No active restart: CI-ASK" :LEFT "No active restart: MUFFLE-WARNING" "No active restart: ABORT")
+      ("CI-ASK|#<RESTART CI-ASK>" "told|#<RESTART CI-TOLD>" "written 1|#<RESTART CI-WRITTEN>")
   # The correctable family establishes a store-value restart in restart mode:
   # ccase/ctypecase store into the keyform place, check-type/assert into the
   # place, and re-test in a retry loop (.kb/error-handling.md).

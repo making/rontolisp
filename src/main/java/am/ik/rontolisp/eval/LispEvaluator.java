@@ -9860,7 +9860,8 @@ public final class LispEvaluator {
 	 */
 	public String prin1ToStringRouted(LispVal value) {
 		boolean routed = !LispMacroExpander.printObjectTags(this.closRegistry).isEmpty()
-				|| this.closRegistry.routesConditionReports() || printControlsInEffect();
+				|| this.closRegistry.routesConditionReports() || this.closRegistry.printsRestarts()
+				|| printControlsInEffect();
 		if (!routed) {
 			return value.print();
 		}
@@ -14138,10 +14139,12 @@ public final class LispEvaluator {
 			}
 			if (expanded != form && LispMacroExpander.isSignal(expanded)) {
 				return LispMacroExpander.expandRestartCase(
-						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true);
+						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true,
+						ClosRegistry.RestartRecord.WHOLE);
 			}
 		}
-		return builtinMacroExpansion(cons, restartCase -> LispMacroExpander.expandRestartCase(restartCase, true),
+		return builtinMacroExpansion(cons,
+				restartCase -> LispMacroExpander.expandRestartCase(restartCase, true, ClosRegistry.RestartRecord.WHOLE),
 				false);
 	}
 
@@ -19252,7 +19255,8 @@ public final class LispEvaluator {
 		synchronized (this.libraryLoadLock) {
 			boolean controls = printControls || this.printObjectRuntimeControls;
 			java.util.List<String> tags = LispMacroExpander.printObjectTags(this.closRegistry);
-			int stamp = tags.hashCode() * 4 + (this.closRegistry.routesConditionReports() ? 1 : 0) + (controls ? 2 : 0);
+			int stamp = tags.hashCode() * 8 + (this.closRegistry.routesConditionReports() ? 1 : 0) + (controls ? 2 : 0)
+					+ (this.closRegistry.printsRestarts() ? 4 : 0);
 			if (stamp == this.printObjectRuntimeStamp) {
 				return;
 			}
@@ -19278,7 +19282,7 @@ public final class LispEvaluator {
 	 */
 	private void ensurePrintObjectRuntimeLoadedIfRouted(boolean printControls) {
 		if (!LispMacroExpander.printObjectTags(this.closRegistry).isEmpty()
-				|| this.closRegistry.routesConditionReports()) {
+				|| this.closRegistry.routesConditionReports() || this.closRegistry.printsRestarts()) {
 			ensurePrintObjectRuntimeLoaded(printControls);
 		}
 	}
@@ -19338,6 +19342,7 @@ public final class LispEvaluator {
 				return;
 			}
 			this.restartRuntimeLoaded = true;
+			this.closRegistry.setPrintsRestarts(true);
 			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms(true)) {
 				eval(form, this.globalEnv);
 			}
@@ -19347,7 +19352,8 @@ public final class LispEvaluator {
 					userDefinedNames.add(name);
 				}
 			}
-			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true)) {
+			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true,
+					ClosRegistry.RestartRecord.WHOLE)) {
 				eval(form, this.globalEnv);
 			}
 		}

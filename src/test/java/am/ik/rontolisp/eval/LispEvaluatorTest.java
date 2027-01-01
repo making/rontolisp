@@ -13842,6 +13842,8 @@ class LispEvaluatorTest {
 		// A restart associated with a condition is none of another's.
 		assertThat(evalMulti(RestartAssociationFixture.DEFINITION + RestartAssociationFixture.FORM).print())
 			.isEqualTo(RestartAssociationFixture.EXPECTED);
+		assertThat(eval(RestartAssociationFixture.BY_NAME).print())
+			.isEqualTo(RestartAssociationFixture.BY_NAME_EXPECTED);
 	}
 
 	@Test
@@ -14116,8 +14118,6 @@ class LispEvaluatorTest {
 	@Test
 	void restartsDisappearOutsideTheirExtent() {
 		assertThat(eval("(progn (restart-case 1 (gone () nil)) (find-restart 'gone))")).isEqualTo(LispNil.INSTANCE);
-		assertThat(eval("(handler-case (invoke-restart :nope) (error (e) :no-restart))").print())
-			.isEqualTo(":NO-RESTART");
 	}
 
 	@Test

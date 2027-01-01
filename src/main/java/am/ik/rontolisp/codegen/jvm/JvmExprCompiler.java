@@ -1561,12 +1561,12 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDefineSetfExpander(cons), ctx, className);
 			case LispNames.DEFINE_COMPILER_MACRO ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDefineCompilerMacro(cons), ctx, className);
-			case LispNames.RESTART_CASE -> JvmExprCompiler.compileExpr(
-					LispMacroExpander.expandRestartCase(cons, ctx.closRegistry.associatesRestarts()), ctx, className);
+			case LispNames.RESTART_CASE -> JvmExprCompiler.compileExpr(LispMacroExpander.expandRestartCase(cons,
+					ctx.closRegistry.associatesRestarts(), ctx.closRegistry.restartRecord()), ctx, className);
 			case LispNames.WITH_CONDITION_RESTARTS ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithConditionRestarts(cons), ctx, className);
-			case LispNames.RESTART_BIND ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandRestartBind(cons), ctx, className);
+			case LispNames.RESTART_BIND -> JvmExprCompiler.compileExpr(
+					LispMacroExpander.expandRestartBind(cons, ctx.closRegistry.restartRecord()), ctx, className);
 			case LispNames.WITH_SIMPLE_RESTART ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithSimpleRestart(cons), ctx, className);
 			case LispNames.MAKE_CONDITION -> JvmExprCompiler

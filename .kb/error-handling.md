@@ -924,7 +924,7 @@ lowering.
   `setq` restored by an `unwind-protect` cleanup; per thread ([threads.md](threads.md), "What a thread
   keeps of its own") and per suspended frame ([async-await.md](async-await.md), "The eager part is a
   call"). A special `let` would work now too; the `setq` shape stays because it is pinned cross-backend.
-- **The restart transfer rides `catch`/`throw`** with a FRESH cons tag (`(list '%restart)`): `eq`
+- **The restart transfer rides `catch`/`throw`** with a FRESH cons tag (`(list nil)`): `eq`
   identity, no collision, crosses functions, runs cleanups, passes `handler-case` uncaught.
 - **Clause bodies are compiled INLINE in the dispatch, never wrapped in a lambda** -- postmodern's
   `transaction.lisp` `(go start)` must stay a plain goto/br.
@@ -933,6 +933,16 @@ lowering.
   WASM eval runtime into every restart program. A
   literal `(typep x 'restart)` and a `restart` specializer test that head (`makeTypeTest`);
   `class-of`/`type-of` still answer `cons`, a computed `restart` type spec nil.
+- **What no code of the program's can ask for is left out of it** (`ClosRegistry.RestartRecord`): where
+  `find-restart` and `compute-restarts` are only tested, invoked and asked for a name (`HeldRestarts`, the places
+  counted) and no form runs at run time, a restart is `(name . invoker)` and `%restart-clusters%` one flat list of
+  them; the functions that tell restarts apart keep the record, without the report. What `restart-bind` takes such a
+  function from is evaluated still. A name built at run time (`(funcall (intern "FIND-RESTART") 'x)`) meets a
+  consistent record, and prints it as a list. Clojure programs, the one linked mode, are in no restart mode: a
+  fragment in one would need its host's record.
+- **A restart prints as one**: `princ` its report or its name, `prin1` `#<RESTART NAME>`, an arm of `%pos-walk`
+  (`ClosRegistry.printsRestarts`) in a program `HeldRestarts` finds to hand one on. Ungated it cost every program that
+  names `find-restart` 658 B.
 - **`%run-handlers` walks the clusters and, per CLHS, rebinds the global to the REMAINING clusters
   while a cluster runs**; a handler that returns declines.
 - **The signal hook** (`signalHook`): `(%run-handlers <instance>)` BEFORE the terminal, so handlers run
@@ -1019,8 +1029,15 @@ products -- that is why the gate is a separate surface scan.**
   interpreter re-expands per evaluation so later signals pick the hook up.
 - `FreeVarAnalyzer` expands all four macros; `expandHandlerBindForAnalysis` substitutes `t` for clause
   type tests.
-- Lite deviations (on the doc pages): restart records print as plain lists, `:report` is rendered only by
-  `rontolisp --swank`'s debugger ([swank.md](swank.md)).
+- **No active restart is a `control-error`**, "No active restart: NAME", signalled like any other `error` so that the
+  handlers run there. **Trap: the text is `(%string-concat ... (%princ-piece r))`.** With `:format-arguments` the
+  smallest program that invokes a restart grew 15,591 -> 90,198 B (the runtime format renderer), with
+  `(format nil ...)` to 17,813 (its value is a mutable string).
+- Sizes (2027-01-01, `--optimize=size`, raw / gzip -9), with the smaller records: that program 15,591 / 7,620 ->
+  15,436 / 7,630, one that invokes the restart it finds 15,610 / 7,630 -> 15,455 / 7,644. Of the 59 rows of the size
+  report the 13 with restarts got 25 to 158 B smaller, -1,003 / -364 together (gzip of three +4 to +52), the others
+  kept their bytes: hello-clack 136,502 / 76,999 -> 136,445 / 76,960, hello-ningle 457,437 / 235,902 -> 457,412 /
+  235,849.
 
 ### Which restarts a condition sees
 `find-restart`, `compute-restarts` and the functions named after a restart leave out, for a condition, a restart

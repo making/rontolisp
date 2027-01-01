@@ -25364,6 +25364,8 @@ class WasmLispCompilerIntegrationTest {
 		assertThat(
 				compileAndRun(RestartAssociationFixture.DEFINITION + "(print " + RestartAssociationFixture.FORM + ")"))
 			.isEqualTo(RestartAssociationFixture.EXPECTED);
+		assertThat(compileAndRun("(print " + RestartAssociationFixture.BY_NAME + ")"))
+			.isEqualTo(RestartAssociationFixture.BY_NAME_EXPECTED);
 	}
 
 	@Test

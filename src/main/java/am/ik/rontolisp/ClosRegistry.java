@@ -2941,6 +2941,12 @@ public final class ClosRegistry {
 	/** See {@link #associatesRestarts()}. */
 	private boolean associatesRestarts;
 
+	/** See {@link #restartRecord()}. */
+	private RestartRecord restartRecord = RestartRecord.WHOLE;
+
+	/** See {@link #printsRestarts()}. */
+	private boolean printsRestarts;
+
 	private Set<String> renderedSignalOperators = Set.of();
 
 	/**
@@ -4319,15 +4325,59 @@ public final class ClosRegistry {
 		return this.associatesRestarts;
 	}
 
+	/** What the record of an established restart holds. */
+	public enum RestartRecord {
+
+		/** {@code (%restart name invoker report interactive test . conditions)}. */
+		WHOLE,
+
+		/**
+		 * The same with no report: no form of the program gets hold of a restart, and the
+		 * restart functions read none.
+		 */
+		UNREPORTED,
+
+		/** {@code (name . invoker)}: nor do they tell restarts of a name apart. */
+		NAMED
+
+	}
+
 	/**
-	 * Records what {@link #continuesAssertions()} and {@link #associatesRestarts()}
-	 * answer.
+	 * What the record of an established restart holds. The interpreter's holds it all.
+	 * @return the record
+	 */
+	public RestartRecord restartRecord() {
+		return this.restartRecord;
+	}
+
+	/**
+	 * Records what {@link #continuesAssertions()}, {@link #associatesRestarts()} and
+	 * {@link #restartRecord()} answer.
 	 * @param continuesAssertions the answer of the first
 	 * @param associatesRestarts the answer of the second
+	 * @param restartRecord the answer of the third
 	 */
-	public void setRestartUse(boolean continuesAssertions, boolean associatesRestarts) {
+	public void setRestartUse(boolean continuesAssertions, boolean associatesRestarts, RestartRecord restartRecord) {
 		this.continuesAssertions = continuesAssertions;
 		this.associatesRestarts = associatesRestarts;
+		this.restartRecord = restartRecord;
+	}
+
+	/**
+	 * Whether the printing operators write a restart as one, not as the list it is: some
+	 * form of the program but the restart functions may get hold of one.
+	 * @return whether they do
+	 */
+	public boolean printsRestarts() {
+		return this.printsRestarts;
+	}
+
+	/**
+	 * Records {@link #printsRestarts()}.
+	 * @param printsRestarts whether the printing operators write a restart as one
+	 */
+	public void setPrintsRestarts(boolean printsRestarts) {
+		this.printsRestarts = printsRestarts;
 	}
 
 	/**
