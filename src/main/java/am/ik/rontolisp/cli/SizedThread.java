@@ -24,9 +24,10 @@ final class SizedThread {
 	/**
 	 * The stack of the thread the CLI runs on, and an embedder's compile with it:
 	 * comfortably more than the 8 MiB the most generous platform gives the first thread,
-	 * since the interpreter's recursion depth is the program's.
+	 * since the interpreter's recursion depth is the program's. The same default every
+	 * thread the interpreter starts gets ({@code .kb/interpreter-stack.md}).
 	 */
-	static final long WORKER_STACK_BYTES = 16L << 20;
+	static final long WORKER_STACK_BYTES = am.ik.rontolisp.eval.LispEvaluator.DEFAULT_THREAD_STACK_BYTES;
 
 	private SizedThread() {
 	}

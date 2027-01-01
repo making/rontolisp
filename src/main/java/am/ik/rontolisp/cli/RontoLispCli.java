@@ -849,6 +849,7 @@ public final class RontoLispCli {
 			List<String> commandLine, SourceStandards standards, boolean warnJavaReflection,
 			JavaClassPath javaClassPath) {
 		LispEvaluator evaluator = new LispEvaluator(out, in);
+		evaluator.setStackBytes(this.stackBytes);
 		evaluator.setWarnOnJavaReflection(warnJavaReflection);
 		evaluator.setSystemPath(systemPath);
 		evaluator.setDeclaredFeatures(declaredFeatures);
@@ -1359,6 +1360,7 @@ public final class RontoLispCli {
 			@Nullable String entryFile, List<String> commandLine, @Nullable String sourceLanguage,
 			SourceStandards standards, boolean warnJavaReflection, JavaClassPath javaClassPath) {
 		LispEvaluator evaluator = new LispEvaluator(this.out, this.in);
+		evaluator.setStackBytes(this.stackBytes);
 		evaluator.setWarnOnJavaReflection(warnJavaReflection);
 		// java: and a Clojure host form see the program's Java class path, which the
 		// jars of a Clojure program's dependencies join as it lowers.

@@ -51,8 +51,11 @@ public final class JavaLibrary {
 	 */
 	private enum Variant {
 
-		/** A target with threads: the interpreter and the JVM. */
+		/** A target with threads: the interpreter. */
 		HOST(Features.INTERPRETER),
+
+		/** A target with threads: the JVM backend. */
+		HOST_JVM(Features.JVM),
 
 		/** One stack, nothing of the host's to wait for but the time: Preview 1. */
 		ONE_STACK(Features.WASM),
@@ -124,7 +127,7 @@ public final class JavaLibrary {
 
 		static Variant of(Features target) {
 			if (!target.contains("rontolisp-wasm")) {
-				return HOST;
+				return target.contains("rontolisp-jvm") ? HOST_JVM : HOST;
 			}
 			if (target.contains(Features.ONE_THREAD)) {
 				return target.contains("rontolisp-reactor") ? REACTOR_ONE_THREAD
@@ -209,7 +212,7 @@ public final class JavaLibrary {
 		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone, boolean monitors,
 				boolean named) {
 			List<String> uses = new ArrayList<>();
-			if (monitors || this == HOST) {
+			if (monitors || this == HOST || this == HOST_JVM) {
 				uses.add(MONITORS_FEATURE);
 			}
 			if (groups) {

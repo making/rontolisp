@@ -1815,11 +1815,32 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * The stack of a program's threads and of the CLI's worker when neither
+	 * {@code --stack} nor an embedder names one ({@code .kb/interpreter-stack.md}).
+	 */
+	public static final long DEFAULT_THREAD_STACK_BYTES = 16L << 20;
+
+	/**
+	 * The stack of the threads {@code rontolisp:make-thread} and a Java program's
+	 * platform threads start: {@code --stack}'s size ({@link #setStackBytes}).
+	 */
+	private long threadStackBytes = DEFAULT_THREAD_STACK_BYTES;
+
+	/**
 	 * Why {@code rontolisp:make-thread} starts no thread for now, or {@code null} when it
 	 * does. A host with one stack sets it around what cannot run there as its threads run
 	 * elsewhere: the browser's Java session ({@link PlaygroundRepl}).
 	 */
 	private volatile @Nullable String threadsRefused;
+
+	/**
+	 * Sets the stack size a thread this evaluator starts is given: the CLI's
+	 * {@code --stack} ({@code .kb/interpreter-stack.md}).
+	 * @param bytes the stack size in bytes
+	 */
+	public void setStackBytes(long bytes) {
+		this.threadStackBytes = bytes;
+	}
 
 	/**
 	 * Makes {@code rontolisp:make-thread} signal instead of starting a thread, or start
@@ -4651,58 +4672,18 @@ public final class LispEvaluator {
 		// bindings from its spawner. They are undone all the same: the playground runs
 		// the function on the spawner's own thread.
 		String makeThreadName = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.MAKE_THREAD);
-		this.globalEnv.defineFunction(makeThreadName, new LispFunction(makeThreadName, args -> {
-			if (args.isEmpty() || args.size() > 3) {
-				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
-						LispNames.MAKE_THREAD + " expects 1 to 3 arguments, got " + args.size());
+		this.globalEnv.defineFunction(makeThreadName,
+				new LispFunction(makeThreadName, args -> spawnThread(args, false)));
+		String makeVirtualThreadName = LispNames.MAKE_VIRTUAL_THREAD_INTERNAL_QUALIFIED;
+		this.globalEnv.defineFunction(makeVirtualThreadName,
+				new LispFunction(makeVirtualThreadName, args -> spawnThread(args, true)));
+		String overflowConditionName = LispNames.OVERFLOW_CONDITION_P_INTERNAL_QUALIFIED;
+		this.globalEnv.defineFunction(overflowConditionName, new LispFunction(overflowConditionName, args -> {
+			if (args.size() != 1) {
+				throw new LispEvalException(
+						LispNames.OVERFLOW_CONDITION_P_INTERNAL + " expects 1 argument, got " + args.size());
 			}
-			String refused = this.threadsRefused;
-			if (refused != null) {
-				throw new LispEvalException(refused);
-			}
-			LispVal fn = args.get(0);
-			List<String> bindingNames = new ArrayList<>();
-			List<LispVal> bindingValues = new ArrayList<>();
-			if (args.size() >= 2) {
-				LispVal cur = args.get(1);
-				while (cur instanceof LispCons cons) {
-					if (!(cons.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol sym)) {
-						throw new LispEvalException(LispNames.MAKE_THREAD
-								+ " expects an alist of (symbol . value) bindings, got " + args.get(1).print());
-					}
-					bindingNames.add(sym.name());
-					bindingValues.add(pair.cdr());
-					cur = cons.cdr();
-				}
-				if (!(cur instanceof LispNil)) {
-					throw new LispEvalException(LispNames.MAKE_THREAD
-							+ " expects an alist of (symbol . value) bindings, got " + args.get(1).print());
-				}
-			}
-			if (!bindingNames.isEmpty()) {
-				// Like progv, a bound name need not be proclaimed special, so reads must
-				// consult the dynamic store even when specialVars is empty.
-				this.progvUsed = true;
-			}
-			String spawnerPackage = this.packageResolver.currentPackageName();
-			return AsyncRuntime.spawnThread(() -> {
-				try {
-					return withOwnPackage(spawnerPackage, () -> {
-						for (int i = 0; i < bindingNames.size(); i++) {
-							pushBinding(bindingNames.get(i), bindingValues.get(i));
-						}
-						try {
-							return apply(fn, List.of(), this.globalEnv);
-						}
-						finally {
-							unbindDynamic(bindingNames);
-						}
-					});
-				}
-				finally {
-					programThreadEnded();
-				}
-			}, args.size() == 3 ? args.get(2) : LispNil.INSTANCE, this::programThreadStarting);
+			return isOverflowCondition(args.get(0)) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}));
 		String joinThreadName = PackageRegistry.qualify(LispNames.RONTOLISP_PKG, LispNames.JOIN_THREAD);
 		this.globalEnv.defineFunction(joinThreadName, new LispFunction(joinThreadName, args -> {
@@ -15365,10 +15346,10 @@ public final class LispEvaluator {
 			builtin = loadPreludeDefinition(genericName);
 		}
 		String internal = LispMacroExpander.builtinDefaultMethodName(genericName);
-		if (LispNames.CHANGE_CLASS.equals(genericName)) {
+		LispVal systemMethod = LispMacroExpander.systemMethod(genericName, genericName, LispNames.FIND_CLASS);
+		if (systemMethod != null) {
 			// No function is bound to the name: its calls expand.
-			eval(LispMacroExpander.changeClassSystemMethod(internal, genericName, LispNames.FIND_CLASS),
-					this.globalEnv);
+			eval(systemMethod, this.globalEnv);
 		}
 		else if (builtin == null
 				|| !(builtin instanceof LispFunction || builtin == this.preludeDefinitions.get(genericName))) {
@@ -22180,6 +22161,83 @@ public final class LispEvaluator {
 	}
 
 	// The single-argument thread-handle check shared by the thread primitives.
+	/**
+	 * The body of {@code rontolisp:make-thread} and
+	 * {@code rontolisp::%make-virtual-thread}: a plain thread of the evaluator's stack
+	 * size, or a virtual thread none can be given ({@code .kb/interpreter-stack.md}).
+	 */
+	private LispThread spawnThread(List<LispVal> args, boolean virtual) {
+		if (args.isEmpty() || args.size() > 3) {
+			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+					LispNames.MAKE_THREAD + " expects 1 to 3 arguments, got " + args.size());
+		}
+		String refused = this.threadsRefused;
+		if (refused != null) {
+			throw new LispEvalException(refused);
+		}
+		LispVal fn = args.get(0);
+		List<String> bindingNames = new ArrayList<>();
+		List<LispVal> bindingValues = new ArrayList<>();
+		if (args.size() >= 2) {
+			LispVal cur = args.get(1);
+			while (cur instanceof LispCons cons) {
+				if (!(cons.car() instanceof LispCons pair) || !(pair.car() instanceof LispSymbol sym)) {
+					throw new LispEvalException(LispNames.MAKE_THREAD
+							+ " expects an alist of (symbol . value) bindings, got " + args.get(1).print());
+				}
+				bindingNames.add(sym.name());
+				bindingValues.add(pair.cdr());
+				cur = cons.cdr();
+			}
+			if (!(cur instanceof LispNil)) {
+				throw new LispEvalException(LispNames.MAKE_THREAD
+						+ " expects an alist of (symbol . value) bindings, got " + args.get(1).print());
+			}
+		}
+		if (!bindingNames.isEmpty()) {
+			// Like progv, a bound name need not be proclaimed special, so reads must
+			// consult the dynamic store even when specialVars is empty.
+			this.progvUsed = true;
+		}
+		String spawnerPackage = this.packageResolver.currentPackageName();
+		Supplier<LispVal> body = () -> {
+			try {
+				return withOwnPackage(spawnerPackage, () -> {
+					for (int i = 0; i < bindingNames.size(); i++) {
+						pushBinding(bindingNames.get(i), bindingValues.get(i));
+					}
+					try {
+						return apply(fn, List.of(), this.globalEnv);
+					}
+					finally {
+						unbindDynamic(bindingNames);
+					}
+				});
+			}
+			finally {
+				programThreadEnded();
+			}
+		};
+		LispVal name = args.size() == 3 ? args.get(2) : LispNil.INSTANCE;
+		return virtual ? AsyncRuntime.spawnVirtualThread(body, name, this::programThreadStarting)
+				: AsyncRuntime.spawnThread(body, name, this::programThreadStarting, this.threadStackBytes);
+	}
+
+	/**
+	 * Whether a condition is the one a {@link StackOverflowError} landing synthesized
+	 * ({@link #overflowCondition()}): the Java front end's boundary reports it as the
+	 * {@code StackOverflowError} a JDK reports while it stays a {@code simple-error} to a
+	 * Common Lisp clause ({@code .kb/error-handling.md}).
+	 */
+	private boolean isOverflowCondition(LispVal condition) {
+		for (LispVal held : this.overflowConditions.get().values()) {
+			if (held == condition) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static LispThread requireThread(String fn, List<LispVal> args) {
 		if (args.size() != 1) {
 			throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,

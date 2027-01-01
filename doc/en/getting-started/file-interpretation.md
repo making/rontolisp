@@ -72,6 +72,11 @@ Ask for more with `--stack`, in MiB:
 rontolisp --stack 64 deep.lisp
 ```
 
+The threads a program starts on the interpreter get the same stack size: a Java program's
+`Thread`, its pools and `CompletableFuture`, a Lisp `make-thread`, a Clojure `future` or
+`agent`. A Java virtual thread takes none and keeps the host's
+([Java deviations](../java/deviations.md#threads)).
+
 A program deeper than its stack stops with `error: stack overflow (--stack <MiB> raises
 the limit)` and exit status 1; the cure is this flag or an iterative formulation of the
 recursion. At the REPL the same overflow is reported and the session goes on with

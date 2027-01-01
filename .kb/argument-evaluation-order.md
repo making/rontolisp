@@ -37,15 +37,27 @@ argument of the place bound to a temp in a `let*` in front of the expansion; tem
   - The variable of a string place goes through `ownString` under an operator that can store a character
     ([string-write-runtime.md](string-write-runtime.md)).
   - The analysis passes have no `Ctx` to ask and take every variable for one a call assigns: they bind a superset.
-  - Left (2027-01-01): `pop`, `pushnew` and `(setf (getf place k) v)` read a place of the program's own accessor twice,
-    SBCL once.
+- **The place itself is read once where an accessor of the program reads it** (`hasProgramAccessor`), by `pop` and
+  `(setf (getf place k) v)` from a temporary. A standard accessor's second read shows nothing, and a temporary for it can
+  cost bytes (raw, size / speed level: `(pop (getf ..))` +11 / -111, `(setf (getf (aref ..) k) v)` +6 / -19). `pushnew`
+  names its place three times and reads any place but a variable and a `slot-value` once.
+  - `slot-value` runs the program's `slot-unbound` or `slot-missing` method. `(setf (getf (slot-value ..) k) v)` reads it
+    once (-7 / -199), `pop` and `pushnew` twice. At the size level the sites share the read as a function, and one site
+    less inlines it again: once is +28 for `pop` in `examples/console/roman.lisp`, -1, +5 and +18 for `pushnew` in the
+    examples with rove (-12 and -91 at speed).
+  - `pushnew`, `(setf (getf ..))` and `remf` store only where the place's list becomes another, SBCL always: a slot's
+    writer called with the value the slot holds costs a CLOS program 265 to 276 bytes. The compiled eval's `pushnew` row
+    is an `adjoin`, stored always (-51 to +17 at size, a `let` of the value +34 to +71).
+  - What 1,856 generated forms, compiled and in `eval`, still answer otherwise than SBCL (2027-01-01): that store, the
+    order of `rotatef`'s reads (ours left to right), a `rotatef` of one place, which evaluates nothing, a global symbol
+    macro's subforms on the interpreter, and in the compiled `eval` the program's own places and `the` inside a place.
 - **`incf`/`decf` evaluate the delta and `remf` the indicator BEFORE the place is read** (`steppedValue`, `expandRemf`:
   `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`). The compiled eval's rows alike (`%eval-step-place`,
-  `%eval-row-remf`). Not taken:
-  `pushnew` over `(get s 'k default)` stores nothing back when the default holds the item already.
+  `%eval-row-remf`). `pushnew`'s keyword values run before the read too (CLHS 5.1.3; SBCL and the eval row: after it).
 - **A `define-modify-macro` macro's call is `(%modify place 'function argument...)`** (`expandModify`), its arguments
   treated as `incf`'s delta. `UserMacroExpander` lowers it where the macro expands, the place's own macro call
-  expanded first (its arguments are no subforms), so no pass behind it and no backend meets the operator; the
+  expanded first (its arguments are no subforms) and a symbol macro read as the place it names (`namedPlace`; as a
+  variable it evaluated that place's subforms twice), so no pass behind it and no backend meets the operator; the
   interpreter dispatches it as `incf`, and the compiled eval has a row, which a macro the program carries needs too.
   `uiop:appendf` and `uiop:latest-timestamp-f` are such calls.
   A user place goes through its setf expansion ([user-setf-places.md](user-setf-places.md)). ci-spec

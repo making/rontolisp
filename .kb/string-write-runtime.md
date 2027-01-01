@@ -77,9 +77,18 @@ all four -- at compile time on the three compile paths, at run time in the inter
 - **Limits, not silent**: the place must be a VARIABLE, and an alias taken before the FIRST write
   keeps the literal (`(let* ((s "abc") (a s)) (setf (schar s 0) #\Z) (list s a))` is
   `("Zbc" "abc")` on all four, 2026-11-25).
-- **Silent** (2027-01-01): `rotatef`, `shiftf`, `psetf`, `(setf (values ...))` and a `define-modify-macro` macro lose
-  the write where a call answers the literal (`(rotatef (char (car l) 0) (char (car l) 1))`; `setf` signals), and a
-  form the compiled `eval` runs loses every write into one (`%eval-store-char`).
+- **A `char`/`schar` place whose string a call answers signals under every operator** (`rotatef`, `shiftf`, `psetf`,
+  `(setf (values ...))`, `%modify`, a setf expansion), as under `setf`: a temporary is no variable to give the copy
+  (`isPlaceTemp`, `UserPlaces.ofBuiltinPlace`). 10 to 19 bytes a program. Pin: ci-spec `string-literal-write-cross-backend`.
+- **Silent still** (2027-01-01), since saying it costs programs that store no character:
+  - an `aref`, `elt` or `row-major-aref` place of such a temporary, and of a variable in a setf expansion. The compare and
+    the signal: +2 to +35 raw with `aref`, +132 to +208 where the program catches errors, +94 to +179 with `elt`; the
+    variable's copy +20 to +31. **Trap: `%aset` alone there is 160 to 670 bytes smaller and refuses a literal, but the JVM
+    and wasm let it store a non-character in a string**, and the next `print` of it is a `ClassCastException` or a
+    `cast failure`. `setf` of such a place is that store today (`(setf (aref (car l) 0) 1)`, `l` holding a string), and a
+    literal there traps on wasm.
+  - a form the compiled `eval` runs (`%eval-store-char`, `-aref`, `-elt`). The signal: -19 to +98 raw at size, +72 to +123
+    at speed; the copy given to the variable: +43 to +144, +115 to +373.
 
 ### The BULK writes
 **Invariant: a DESTRUCTIVE BULK operation whose target is a string literal -- `replace`, `fill`,

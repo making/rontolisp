@@ -82,6 +82,7 @@ public final class InternalCallShapes {
 			add(rows, internal(name), 0, 0);
 		}
 		add(rows, LispNames.READ_LINE_PAIR_INTERNAL, 0, 1);
+		add(rows, internal(LispNames.MAKE_VIRTUAL_THREAD_INTERNAL), 1, 3);
 		add(rows, LispNames.OBJ_TAG, 1, 2);
 		add(rows, LispNames.PEEK_CHAR_INTERNAL, 0, 3);
 		add(rows, LispNames.QUIET_VALUES_INTERNAL, 0, NativeCallShapes.UNBOUNDED);
@@ -125,7 +126,7 @@ public final class InternalCallShapes {
 				LispNames.INFLATE_MESSAGE_INTERNAL, LispNames.INFLATE_NEW_INTERNAL, LispNames.INFLATE_PHASE_INTERNAL,
 				LispNames.INFLATE_REMAINING_INTERNAL, LispNames.OCTETS_TO_STRING_INTERNAL,
 				LispNames.OCTETS_TO_STRING_PACKED_INTERNAL, LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
-				LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
+				LispNames.OVERFLOW_CONDITION_P_INTERNAL, LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
 			add(rows, internal(name), 1, 1);
 		}
 		for (String name : new String[] { LispNames.ARRAY_JAVA_COMPONENT, LispNames.FIND_SYMBOL_STATUS,

@@ -10048,6 +10048,28 @@ public final class LispNames {
 	public static final String MAKE_THREAD = "MAKE-THREAD";
 
 	/**
+	 * The internal {@code rontolisp::%make-virtual-thread} primitive: a virtual thread
+	 * for a Java program's {@code Thread.ofVirtual()}, which no stack size can be given
+	 * ({@code .kb/interpreter-stack.md}).
+	 */
+	public static final String MAKE_VIRTUAL_THREAD_INTERNAL = "%MAKE-VIRTUAL-THREAD";
+
+	/** The canonical spelling of {@code rontolisp::%make-virtual-thread}. */
+	public static final String MAKE_VIRTUAL_THREAD_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ MAKE_VIRTUAL_THREAD_INTERNAL;
+
+	/**
+	 * The internal {@code rontolisp::%overflow-condition-p} primitive: whether a
+	 * condition is the one a {@code StackOverflowError} landing synthesized
+	 * ({@code .kb/error-handling.md}).
+	 */
+	public static final String OVERFLOW_CONDITION_P_INTERNAL = "%OVERFLOW-CONDITION-P";
+
+	/** The canonical spelling of {@code rontolisp::%overflow-condition-p}. */
+	public static final String OVERFLOW_CONDITION_P_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::"
+			+ OVERFLOW_CONDITION_P_INTERNAL;
+
+	/**
 	 * The {@code rontolisp:join-thread} function: blocks until the thread's function
 	 * returns and yields its value; an error the thread died on is re-signaled in the
 	 * joiner.

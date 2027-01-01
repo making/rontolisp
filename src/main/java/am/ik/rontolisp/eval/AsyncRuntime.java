@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 
 import am.ik.rontolisp.LispFuture;
 import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispThread;
 import am.ik.rontolisp.LispVal;
 
@@ -101,20 +102,51 @@ final class AsyncRuntime {
 	}
 
 	/**
-	 * Spawns a plain (non-async) virtual thread running the given body:
-	 * {@code rontolisp:make-thread}. Unlike {@link #run(Function)} there is no
-	 * eager-start handoff -- the caller resumes immediately, because a spawned body (a
-	 * server accept loop, say) may neither await nor complete. Kept HERE so the browser
-	 * playground's wholesale substitution of this class covers thread creation too (Web
-	 * Image has no threads; the substituted spawn runs the body synchronously to
+	 * Spawns a plain (non-async) platform thread of the given stack size running the
+	 * given body: {@code rontolisp:make-thread} and a Java program's threads on the
+	 * interpreter ({@code .kb/interpreter-stack.md}). Unlike {@link #run(Function)} there
+	 * is no eager-start handoff -- the caller resumes immediately, because a spawned body
+	 * (a server accept loop, say) may neither await nor complete. Kept HERE so the
+	 * browser playground's wholesale substitution of this class covers thread creation
+	 * too (Web Image has no threads; the substituted spawn runs the body synchronously to
 	 * completion). The new thread's {@link #currentThreadHandle()} is the handle returned
 	 * here, so a spawned body finds itself {@code eq} to what its spawner holds.
 	 * @param body the zero-argument thread function
 	 * @param name the thread's name ({@code nil} for none)
 	 * @param starting told the thread before it starts, which it may refuse by throwing
+	 * @param stackBytes the thread's stack size
 	 * @return the thread handle carrying the thread and its result future
 	 */
-	static LispThread spawnThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting) {
+	static LispThread spawnThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting, long stackBytes) {
+		CompletableFuture<LispVal> result = new CompletableFuture<>();
+		LispThread[] self = new LispThread[1];
+		String threadName = name instanceof LispString text ? text.value() : "rontolisp-thread";
+		Thread thread = new Thread(null, () -> {
+			CURRENT_THREAD_HANDLE.set(self[0]);
+			try {
+				result.complete(body.get());
+			}
+			catch (Throwable ex) {
+				result.completeExceptionally(ex);
+			}
+		}, threadName, stackBytes);
+		thread.setDaemon(true);
+		self[0] = new LispThread(thread, result, name);
+		starting.accept(thread);
+		thread.start();
+		return self[0];
+	}
+
+	/**
+	 * Spawns a plain (non-async) virtual thread running the given body: a Java program's
+	 * {@code Thread.ofVirtual()}, which no stack size can be given
+	 * ({@code .kb/interpreter-stack.md}). Everything else is {@link #spawnThread}'s.
+	 * @param body the zero-argument thread function
+	 * @param name the thread's name ({@code nil} for none)
+	 * @param starting told the thread before it starts, which it may refuse by throwing
+	 * @return the thread handle carrying the thread and its result future
+	 */
+	static LispThread spawnVirtualThread(Supplier<LispVal> body, LispVal name, Consumer<Thread> starting) {
 		CompletableFuture<LispVal> result = new CompletableFuture<>();
 		LispThread[] self = new LispThread[1];
 		Thread thread = Thread.ofVirtual().unstarted(() -> {
