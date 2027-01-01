@@ -13,6 +13,7 @@
 // 1991-2026 Unicode, Inc. Notice: THIRD-PARTY-NOTICES.txt, "Unicode".
 package java.time.format;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Set;
 
@@ -189,9 +190,29 @@ final class ZoneNames {
 
     /**
      * Whether a JDK writes the name of a zone's daylight time at a second: where its
-     * rules say so (what is given), but in the spans its entry holds.
+     * rules say so, but in the spans its entry holds.
      */
-    static boolean daylight(boolean daylight, String id, long second) {
+    static boolean daylight(ZoneId zone, long second) {
+        boolean daylight = zone.getRules().isDaylightSavings(Instant.ofEpochSecond(second));
+        String[] entry = written(zone.getId());
+        String spans = entry == null ? "" : entry[5];
+        for (int at = 0; at < spans.length();) {
+            int comma = spans.indexOf(',', at);
+            int end = spans.indexOf(',', comma + 1);
+            end = end < 0 ? spans.length() : end;
+            if (second >= number(spans, at, comma) && (end == comma + 1 || second < number(spans, comma + 1, end))) {
+                return !daylight;
+            }
+            at = end + 1;
+        }
+        return daylight;
+    }
+
+    /**
+     * {@link #daylight} of a zone whose rules are not at hand: what they say is given. Its
+     * own loop, so that a formatter of java.time is no byte larger for it.
+     */
+    static boolean daylightWritten(boolean daylight, String id, long second) {
         String[] entry = written(id);
         String spans = entry == null ? "" : entry[5];
         for (int at = 0; at < spans.length();) {
