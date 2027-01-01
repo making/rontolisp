@@ -291,7 +291,7 @@ final class WasmBulkRuntimeBuilder {
 	/**
 	 * What the bodies read of the module they are built into.
 	 *
-	 * @param identityHash whether a cons and a cell carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param charvecPossible whether the module can hold a mutable character vector
 	 * @param speed whether the module trades bytes for speed
 	 * @param pairsJoined whether the halves of a surrogate pair meeting at a seam are the
@@ -315,8 +315,8 @@ final class WasmBulkRuntimeBuilder {
 	 * @param boundsOperator the operator register where an element access reports its
 	 * bound ({@link WasmArrayCompiler#reportsBounds}), else -1
 	 */
-	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
-			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
+	record Flags(IdentitySlots identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined,
+			boolean internLive, int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, WasmInstanceLayouts.Names bareNames, int operatorGlobal,
 			int pushRow, int pushExtendRow, int sentinelGlobal, int typedArrayCodes, boolean extensionAsked,
 			int boundsOperator) {
@@ -715,7 +715,7 @@ final class WasmBulkRuntimeBuilder {
 
 	// struct.new TYPE_CELL over the header, the storage and the meta cons on the stack.
 	private static void emitCellOverFields(Asm a, Flags flags) {
-		if (flags.identityHash()) {
+		if (flags.identityHash().objects()) {
 			a.i32(0);
 		}
 		a.structNew(CELL);

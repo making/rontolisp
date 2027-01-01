@@ -1864,7 +1864,7 @@ final class WasmBigIntRuntimeBuilder {
 	// the operator register the signal clears, or -1. unread: nothing reads a report
 	// (Ctx.unreadReports), so the signal carries no text.
 	static byte[] buildBigAshBody(WasmLispCompiler.StringTable.@Nullable StringEntry tooLargePrefix, int operatorGlobal,
-			boolean identityHash, boolean unread) {
+			IdentitySlots identityHash, boolean unread) {
 		BodyWriter b = new BodyWriter();
 		WasmWriter w = b.w;
 		// params 0=x, 1=count. locals: 2=c (i32), 3=va (i64)
@@ -1971,7 +1971,7 @@ final class WasmBigIntRuntimeBuilder {
 	// prints it. The operator register the call set is cleared first, since the throw
 	// skips the clear after the call.
 	private static void emitTooLargeThrow(WasmWriter w, WasmLispCompiler.StringTable.StringEntry prefix,
-			int operatorGlobal, boolean identityHash) {
+			int operatorGlobal, IdentitySlots identityHash) {
 		if (operatorGlobal >= 0) {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(0);

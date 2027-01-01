@@ -494,7 +494,7 @@ final class WasmStartupDecoder {
 		// kind 0, a cons
 		b.nil();
 		b.nil();
-		WasmEmitHelper.emitNewCons(b.w, ctx.usesIdentityHashTables);
+		WasmEmitHelper.emitNewCons(b.w, ctx.identitySlots);
 		b.op(Instruction.END);
 		b.gc(Instruction.ARRAY_SET, WasmLispCompiler.TYPE_HASH_BUCKETS);
 		passEnd(b, j);
@@ -784,7 +784,7 @@ final class WasmStartupDecoder {
 		b.i32(24);
 		b.op(Instruction.I32_SHR_U);
 		b.gc(Instruction.ARRAY_NEW, WasmLispCompiler.TYPE_HASH_BUCKETS);
-		if (ctx.usesIdentityHashTables) {
+		if (ctx.identitySlots.objects()) {
 			b.i32(0);
 		}
 		b.gc(Instruction.STRUCT_NEW, ctx.instanceTypeIndex);

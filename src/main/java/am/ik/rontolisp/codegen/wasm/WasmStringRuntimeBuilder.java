@@ -3781,11 +3781,11 @@ final class WasmStringRuntimeBuilder {
 	 * its length, and a whole-string consumer reads the string back
 	 * ({@link #buildCharvecToStrBody}); the first store pays for the character vector
 	 * ({@link WasmArrayRuntimeBuilder#buildArrSetBody}).
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body (signature {@code ((ref null eq)) -> (ref null eq)},
 	 * TYPE_CALLABLE_BASE + 0)
 	 */
-	static byte[] buildStrToCvBody(boolean identityHash) {
+	static byte[] buildStrToCvBody(IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: str = 0. No locals.
@@ -4128,14 +4128,14 @@ final class WasmStringRuntimeBuilder {
 	 * {@code " for list of length N"}, finding a short list during the copy walk itself
 	 * and counting the whole list only on the way to the report, by {@code _seq_len}: a
 	 * dotted list is its type-error.
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param ehMode whether the module is in EH mode
 	 * @param boundsForLength {@code " for string of length "}, interned before this body
 	 * is built (like {@code WasmOperandTypes.Texts}), non-null exactly when
 	 * {@code ehMode}
 	 * @return the function body
 	 */
-	static byte[] buildSubseqBody(boolean identityHash, boolean ehMode,
+	static byte[] buildSubseqBody(IdentitySlots identityHash, boolean ehMode,
 			WasmLispCompiler.StringTable.@Nullable StringEntry boundsForLength) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -4244,7 +4244,7 @@ final class WasmStringRuntimeBuilder {
 	// behind it. A valid range pays the two tests in front of the walk and nothing per
 	// cell.
 	private static void emitSubseqList(WasmWriter w, int node, int head, int tail, int newc, int startIdx, int endIdx,
-			int ii, boolean identityHash) {
+			int ii, IdentitySlots identityHash) {
 		w.write(Instruction.BLOCK, 0x40); // refused
 		// startIdx < 0 || (end given && startIdx > endIdx): refused
 		get(w, startIdx);
@@ -5977,13 +5977,13 @@ final class WasmStringRuntimeBuilder {
 	 * @param typeError the type-error shape, or null for the instance-less payload
 	 * @param integerName the interned {@code INTEGER} symbol, non-null with
 	 * {@code typeError}
-	 * @param identityHash whether a cons carries the identity-hash field
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body
 	 */
 	static byte[] buildSubseqBadBody(WasmLispCompiler.StringTable.@Nullable StringEntry prefix,
 			WasmLispCompiler.StringTable.@Nullable StringEntry comma,
 			WasmOperandTypes.@Nullable TypeErrorShape typeError,
-			WasmLispCompiler.StringTable.@Nullable StringEntry integerName, boolean identityHash) {
+			WasmLispCompiler.StringTable.@Nullable StringEntry integerName, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		if (prefix == null || comma == null) {

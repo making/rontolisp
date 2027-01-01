@@ -574,7 +574,7 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * With a new binding on the stack: it joins {@code $fenv} and, in a module with
 	 * cells, its name's cell.
 	 */
-	private static void emitPrependBinding(WasmWriter w, boolean identityHash, int bindLocal, int offLocal,
+	private static void emitPrependBinding(WasmWriter w, IdentitySlots identityHash, int bindLocal, int offLocal,
 			int publishFuncIndex) {
 		if (publishFuncIndex >= 0) {
 			w.write(Instruction.TEE_LOCAL);
@@ -677,7 +677,7 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * working (eager compilation cannot be undone). Returns the symbol, like CL. A new
 	 * binding goes to the name's cell ({@link WasmFunctionCells}).
 	 */
-	static byte[] buildFmakunbound(boolean identityHash, int publishFuncIndex) {
+	static byte[] buildFmakunbound(IdentitySlots identityHash, int publishFuncIndex) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int SYM = 0, OFF = 1, BIND = 2;
@@ -749,7 +749,7 @@ final class WasmSymbolApiRuntimeBuilder {
 	 * {@code _fmakunbound}'s non-name tolerance. A new binding goes to the name's cell
 	 * ({@link WasmFunctionCells}).
 	 */
-	static byte[] buildSetSymbolFunction(boolean identityHash, int publishFuncIndex) {
+	static byte[] buildSetSymbolFunction(IdentitySlots identityHash, int publishFuncIndex) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int SYM = 0, VALUE = 1, OFF = 2, BIND = 3;
