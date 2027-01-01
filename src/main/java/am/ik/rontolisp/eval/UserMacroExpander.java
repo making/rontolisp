@@ -2621,7 +2621,10 @@ public final class UserMacroExpander {
 	 * <p>
 	 * A definition that is NOT top level (inside a {@code let}, a {@code defun} body) is
 	 * an error rather than a silent no-op: the reference it means to serve is elsewhere
-	 * in the program, and nothing here could scope the substitution to its body.
+	 * in the program, and nothing here could scope the substitution to its body. One that
+	 * repeats the definition in force changes nothing and answers its name (global-vars
+	 * defines the symbol macro at top level, for the compiler, and again where it binds
+	 * the variable).
 	 * @param form the expanded top-level form
 	 * @param into the definitions, by resolved name, to add to
 	 * @param macroEval the macro-time evaluator
@@ -2630,7 +2633,7 @@ public final class UserMacroExpander {
 	 */
 	@Nullable private static LispVal harvestSymbolMacros(LispVal form, java.util.Map<String, LispVal> into,
 			LispEvaluator macroEval) {
-		LispVal stripped = stripSymbolMacroDefinitions(form, into, macroEval);
+		LispVal stripped = withoutRepeatedSymbolMacros(stripSymbolMacroDefinitions(form, into, macroEval), into);
 		if (nestedDefineSymbolMacro(stripped)) {
 			throw new IllegalArgumentException(
 					LispNames.DEFINE_SYMBOL_MACRO + " must be a top-level form: " + form.print());
@@ -3011,6 +3014,29 @@ public final class UserMacroExpander {
 			}
 		}
 		return changed ? properList(kept) : form;
+	}
+
+	/**
+	 * A form in which every {@code define-symbol-macro} that says again what its name is
+	 * known to stand for is the name it answers.
+	 */
+	@Nullable private static LispVal withoutRepeatedSymbolMacros(@Nullable LispVal form,
+			java.util.Map<String, LispVal> known) {
+		if (form == null || !usesDefineSymbolMacro(form)) {
+			return form;
+		}
+		return CallSiteWalk.walk(form, (call, head) -> {
+			if (LispNames.MACROLET.equals(head.unqualifiedName())) {
+				return call;
+			}
+			if (!LispNames.DEFINE_SYMBOL_MACRO.equals(head.unqualifiedName())) {
+				return null;
+			}
+			LispSymbol defined = LispMacroExpander.defineSymbolMacroName(call);
+			LispVal expansion = known.get(defined.name());
+			return expansion != null && expansion.print().equals(call.toList().get(2).print())
+					? properList(List.of(new LispSymbol(LispNames.QUOTE), defined)) : call;
+		});
 	}
 
 	/**

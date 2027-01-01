@@ -18999,6 +18999,19 @@ cases:
       (print (list (symbol-macrolet ((ci-dsm-x 5)) ci-dsm-pair)
                    (with-accessors ((ci-dsm-x ci-dsm-d-x)) (make-instance 'ci-dsm-d) ci-dsm-pair)
                    (with-slots ((ci-dsm-x x)) (make-instance 'ci-dsm-d) ci-dsm-pair)))
+      ;; One definition says twice what the name stands for, the second time below the
+      ;; top level (global-vars).
+      (defmacro ci-dsm-global (name value)
+        `(progn
+           (define-symbol-macro ,name (symbol-value ',name))
+           (unless (boundp ',name)
+             (setf (symbol-value ',name) ,value)
+             (define-symbol-macro ,name (symbol-value ',name)))
+           ',name))
+      (eval-when (:compile-toplevel :load-toplevel :execute)
+        (ci-dsm-global *ci-dsm-made* (list 1 2)))
+      (defun ci-dsm-grow () (push 0 *ci-dsm-made*) (length *ci-dsm-made*))
+      (print (list (ci-dsm-grow) *ci-dsm-made*))
       ;; A case key spelling the name is data (serapeum's internal definitions).
       (defun ci-dsm-kind (x) (case (car x) (define-symbol-macro :dsm) (t :other)))
       (print (list (ci-dsm-kind '(define-symbol-macro a b)) (ci-dsm-kind '(x))))
@@ -19033,6 +19046,7 @@ cases:
       "at 44"
       7
       ((5 10) (3 6) (3 6))
+      (3 (0 1 2))
       (:DSM :OTHER)
       (45 45 45)
       (5 5)
