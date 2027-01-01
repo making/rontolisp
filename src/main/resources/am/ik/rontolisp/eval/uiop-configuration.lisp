@@ -232,9 +232,7 @@
                (uiop/configuration:resolve-relative-location (car %rl-tail)
                 :ensure-directory (and (or (cdr %rl-tail) %rl-dirp) t)
                 :wilden (and %rl-wilden (null (cdr %rl-tail))))))
-          (when %rl-sub
-            (setq %rl-path
-                  (uiop/pathname:merge-pathnames* %rl-sub %rl-path))))))))
+          (when %rl-sub (setq %rl-path (merge-pathnames %rl-sub %rl-path))))))))
 
 (defun uiop/configuration:location-designator-p (%ldp-x)
   (flet ((%ldp-absolute (%ldp-c)

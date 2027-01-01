@@ -295,6 +295,11 @@ variable holds `#P""` and for a file stream (merged when it was opened), else `m
   `probe-file`, which merges.
 - A `file-error` carries the merged path; `load`'s and `ensure-directories-exist`'s the designator as
   given, which the latter also answers.
+- `uiop:merge-pathnames*` merges with the variable where its defaults are omitted, and where either
+  argument is nil answers the other as it is (SBCL's uiop). A nil is known only when it runs, so the two
+  tests cost a program that computes an argument 6..11 B (2027-01-02; 32 B around `uiop:subpathname`);
+  a call inside uiop whose arguments cannot be nil is a plain `merge-pathnames`. The folder folds a call
+  without defaults only where the program cannot rebind the variable.
 - `CompileTimePathnameFolder` bundles a RELATIVE `with-open-file` literal only where the program
   cannot rebind the variable; a top-level literal `load` ignores it (`.kb/load-inliner.md`).
 - On WASM without a working directory a truename is relative, so under a relative default what

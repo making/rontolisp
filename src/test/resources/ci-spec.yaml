@@ -16738,13 +16738,15 @@ cases:
     # ensure-directories-exist (which answers the name it was given) and what uiop
     # builds over them. A file stream's path was merged when it was opened, and an error
     # of open carries the merged one. The same names stand in the working directory,
-    # where nothing may be touched.
+    # where nothing may be touched. uiop:merge-pathnames* merges with the variable too, and
+    # answers the other argument as it is where one is nil.
     source: |
       (defvar *dpd-root* (truename ""))
       (defvar *dpd-sub* (merge-pathnames "ci-dpd/" *dpd-root*))
       (defun dpd-rel (p) (and p (enough-namestring p *dpd-root*)))
       (defun dpd-write (path text)
         (with-open-file (s path :direction :output :if-exists :supersede) (write-line text s) (dpd-rel s)))
+      (defun dpd-under (name &rest defaults) (apply #'uiop:merge-pathnames* name defaults))
       (ensure-directories-exist *dpd-sub*)
       (print (list (dpd-write "dpd.txt" "cwd") (dpd-write "dpd-cwd.txt" "cwd") (dpd-write "dpd.lisp" "(print :cwd)")))
       (let ((*default-pathname-defaults* *dpd-sub*) (direction :input))
@@ -16761,7 +16763,9 @@ cases:
         (load "dpd.lisp")
         (print (mapcar #'dpd-rel (multiple-value-list (rename-file "dpd.lisp" "dpd-new.lisp"))))
         (print (list (integerp (file-write-date "dpd-new.lisp")) (delete-file "dpd-new.lisp") (probe-file "dpd-new.lisp")))
-        (print (multiple-value-list (ensure-directories-exist "made/x.txt"))))
+        (print (multiple-value-list (ensure-directories-exist "made/x.txt")))
+        (print (list (dpd-rel (uiop:merge-pathnames* "m.txt")) (dpd-rel (dpd-under "m.txt")) (dpd-rel (dpd-under nil))
+                     (uiop:merge-pathnames* "m.txt" nil) (dpd-under "m.txt" nil) (dpd-under nil "b/"))))
       (print (uiop:with-pathname-defaults (*dpd-sub*)
                (list (uiop:read-file-line "dpd.txt") (and (uiop:delete-file-if-exists "dpd.txt") t)
                      (uiop:delete-file-if-exists "dpd-cwd.txt"))))
@@ -16777,6 +16781,7 @@ cases:
       ("ci-dpd/dpd-new.lisp" "ci-dpd/dpd.lisp" "ci-dpd/dpd-new.lisp")
       (T T NIL)
       ("made/x.txt" T)
+      ("ci-dpd/m.txt" "ci-dpd/m.txt" "ci-dpd/" "m.txt" "m.txt" "b/")
       ("sub" T NIL)
       ("ci-dpd/made/" "dpd.txt" "dpd-cwd.txt" "dpd.lisp" NIL)
   - name: runtime-absolute-path-open-probe-and-load

@@ -55,8 +55,7 @@
              (if (or (stringp entry) (pathnamep entry)) entry (eval entry))))
         (when defaults
           (let ((file
-                 (uiop/pathname:merge-pathnames*
-                  (concatenate 'string name ".asd")
+                 (merge-pathnames (concatenate 'string name ".asd")
                   (uiop/pathname:ensure-directory-pathname defaults))))
             (when (probe-file file) (return file))))))))
 
