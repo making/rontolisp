@@ -386,18 +386,6 @@ public final class ClojureLowering {
 	final Set<String> hostExceptionClassesEmitted = new LinkedHashSet<>();
 
 	/**
-	 * The var keys whose top-level root reader a {@code #'} site under a shadowing local
-	 * already hoisted (see {@link ClojureVarLowering#varOf}).
-	 */
-	final Set<String> varRootReaders = new HashSet<>();
-
-	/**
-	 * The var keys whose top-level root writer an {@code alter-var-root} site under a
-	 * shadowing local already hoisted (see {@link ClojureVarLowering#rootSetterOf}).
-	 */
-	final Set<String> varRootWriters = new HashSet<>();
-
-	/**
 	 * Whether every {@code #'} site of a value-cell var registers its root setter: the
 	 * program holds an {@code alter-var-root} of a var it does not spell as {@code #'x}
 	 * (or takes {@code alter-var-root} as a value), found by the pre-scan or, inside a
@@ -1931,10 +1919,19 @@ public final class ClojureLowering {
 	final Set<String> dynamicVars = new HashSet<>();
 
 	/**
-	 * The {@link #dynamicVars} an earlier pass found, less the ones a {@code declare} of
-	 * this one proclaimed special since.
+	 * The {@link #dynamicVars} an earlier pass found, less the ones a form of this one
+	 * proclaimed special since ({@link #proclaimsDynamic}).
 	 */
 	final Set<String> seededDynamicVars = new HashSet<>();
+
+	/**
+	 * Notes a {@code ^:dynamic} var a form defines or declares.
+	 * @param key the var key
+	 * @return whether the form is the first of this pass to
+	 */
+	boolean proclaimsDynamic(String key) {
+		return this.dynamicVars.add(key) | this.seededDynamicVars.remove(key);
+	}
 
 	/**
 	 * The vars a {@code with-redefs} replaces, by var key, as the pass before this one
@@ -2027,9 +2024,16 @@ public final class ClojureLowering {
 	 * rebinding the special. Filled by the pre-scan of every datum, nested definitions
 	 * included: the special proclamation is program-wide, so a var defined below a local
 	 * counts. A macro expansion adds none, since a symbol carries no metadata through
-	 * one.
+	 * one. The names of {@link #shadowedCells} the passes before found join them.
 	 */
 	final Set<String> shadowedSpecials = new HashSet<>(Set.of("*out*", "*in*", "*agent*"));
+
+	/**
+	 * The vars of {@code user} a form defines, reads or stores the root of where a local
+	 * of the name stands: the var's symbol is the local's, so the program lowers again
+	 * with every local of the name renamed ({@link #localSym}).
+	 */
+	final Set<String> shadowedCells = new LinkedHashSet<>();
 
 	/**
 	 * The vars a {@code defmulti} defined, by var key, until another definition of the
@@ -2310,8 +2314,9 @@ public final class ClojureLowering {
 	 * once). An extension to a walked class of a protocol whose dispatchers lowered
 	 * without the walk leaves it in {@link #walkMisses} the same way, so only the
 	 * protocols extended to one walk, and a computed {@code alter-var-root} the pre-scan
-	 * could not see (a macro expansion's) turns {@link #rootSetters} on. The second pass
-	 * reuses the first's resolved source path.
+	 * could not see (a macro expansion's) turns {@link #rootSetters} on. A var of
+	 * {@code user} named where a local of its name stands renames the local
+	 * ({@link #shadowedCells}). The second pass reuses the first's resolved source path.
 	 */
 	static List<LispVal> lower(List<LispVal> datums, @Nullable ClojureReader reader,
 			@Nullable ClojureMacroEvaluator macroEvaluator, ClojureFiles files, boolean hostTarget,
@@ -2377,6 +2382,7 @@ public final class ClojureLowering {
 		boolean threadBinders = false;
 		boolean open = false;
 		Set<String> dynamicSeed = new HashSet<>();
+		Set<String> renamedLocals = new LinkedHashSet<>();
 		Set<String> inPlace = new HashSet<>();
 		ClojureMacroEvaluator macroEvaluator = macroEvaluators.get();
 		ClojureWholeDecisions decisions = start;
@@ -2388,11 +2394,12 @@ public final class ClojureLowering {
 			threadBinders = start.threadBinders();
 			open = start.open();
 			dynamicSeed.addAll(start.dynamics());
+			renamedLocals.addAll(start.renamedLocals());
 		}
 		while (true) {
 			if (compiledTarget && open && decisions == null) {
 				decisions = ClojureWholeDecisions.of(redefinable, walking, guards, rootSetters, threadBinders, open,
-						dynamicSeed);
+						dynamicSeed, renamedLocals);
 				macroEvaluator = macroEvaluators.get();
 				sourcePath = null;
 			}
@@ -2407,6 +2414,7 @@ public final class ClojureLowering {
 			lowering.walkingProtocols.addAll(walking);
 			lowering.dynamicVars.addAll(dynamicSeed);
 			lowering.seededDynamicVars.addAll(dynamicSeed);
+			lowering.shadowedSpecials.addAll(renamedLocals);
 			guards.forEach((protocol, tests) -> lowering.interfaceGuards.put(protocol, new LinkedHashSet<>(tests)));
 			lowering.reach = runTimeTarget && !open ? new ClojureRunTime.Reach(lowering.mappedCoreVars) : null;
 			List<LispVal> forms = null;
@@ -2431,6 +2439,7 @@ public final class ClojureLowering {
 			boolean dynamics = lowering.capturedDynamics >= 0
 					&& lowering.dynamicVars.size() != lowering.capturedDynamics
 					&& dynamicSeed.addAll(lowering.dynamicVars);
+			boolean renames = renamedLocals.addAll(lowering.shadowedCells);
 			boolean placed = lowering.late != null && inPlace.addAll(lowering.late.misses());
 			boolean opens = forms == null
 					|| runTimeTarget && !open && ClojureRunTime.reachesAny(forms, lowering.mappedCoreVars);
@@ -2443,8 +2452,8 @@ public final class ClojureLowering {
 					named |= lowering.globals.get(name) == Kind.FUNCTION && redefinable.add(name);
 				}
 			}
-			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !placed && !opens
-					&& !named) {
+			if (forms != null && !redefs && !walks && !guarded && !setters && !binders && !dynamics && !renames
+					&& !placed && !opens && !named) {
 				return new Whole(forms, open ? lowering : null, open ? decisions : null);
 			}
 			sourcePath = lowering.sourcePath;
@@ -3859,6 +3868,7 @@ public final class ClojureLowering {
 
 	/** A name of the current namespace is about to be a definition's. */
 	private void aboutToIntern(String name) {
+		noteShadowedCell(varKey(this.currentNs, name));
 		if (this.late != null) {
 			this.late.changing(this.currentNs, varName(name));
 		}
@@ -4389,21 +4399,43 @@ public final class ClojureLowering {
 		if (key != null && this.globals.get(key) == Kind.FUNCTION && this.defnCounts.getOrDefault(key, 0) > 1) {
 			return currentDefnSym(key);
 		}
-		return key != null ? varSym(key) : ClojureLowerUtil.idSym(name);
+		return key != null ? cellSym(key) : ClojureLowerUtil.idSym(name);
 	}
 
 	/**
-	 * The symbol a local of this name binds and reads: its own mangled name, or, when
-	 * that name is a special variable's ({@link #shadowedSpecials}), the name behind a
-	 * lone-{@code %} suffix no identifier spells, so the local binds lexically and a
-	 * function called in its scope still reads the var. Every binding site of a local
-	 * (parameters, {@code let}, {@code loop}, destructuring, {@code letfn}, ...) and
-	 * {@link #symOf} go through here.
+	 * {@link #varSym} where a form in reach of locals names the var.
+	 * @param key the var key
+	 * @return the symbol
+	 */
+	LispSymbol cellSym(String key) {
+		noteShadowedCell(key);
+		return varSym(key);
+	}
+
+	/** Notes the var where a local has its symbol ({@link #shadowedCells}). */
+	private void noteShadowedCell(String key) {
+		if (!this.incremental && key.startsWith("user/")) {
+			String name = key.substring("user/".length());
+			if (!this.shadowedSpecials.contains(name) && isLocal(name)) {
+				this.shadowedCells.add(name);
+			}
+		}
+	}
+
+	/**
+	 * The symbol a local of this name binds and reads: its own mangled name, or the name
+	 * behind a lone-{@code %} suffix no identifier spells when that name is a special
+	 * variable's or a var's the program names in the local's scope
+	 * ({@link #shadowedSpecials}), so the local binds lexically and the var stays in
+	 * reach. What cannot lower again renames every local but a gensym, which no var's
+	 * symbol is ({@link #varName}). Every binding site of a local (parameters,
+	 * {@code let}, {@code loop}, destructuring, {@code letfn}, ...) and {@link #symOf} go
+	 * through here.
 	 * @param name the local's plain name
 	 * @return the symbol
 	 */
 	LispSymbol localSym(String name) {
-		if (this.shadowedSpecials.contains(name)) {
+		if (this.incremental ? !name.startsWith("#:") : this.shadowedSpecials.contains(name)) {
 			return new LispSymbol(mangle(name) + "%local");
 		}
 		return ClojureLowerUtil.idSym(name);

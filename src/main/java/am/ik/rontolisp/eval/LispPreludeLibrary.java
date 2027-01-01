@@ -25,6 +25,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.Version;
+import am.ik.rontolisp.compiler.PathnameDefaults;
 import am.ik.rontolisp.compiler.StreamOperandChecks;
 import am.ik.rontolisp.compiler.TerminalDesignators;
 import am.ik.rontolisp.macro.CallSiteWalk;
@@ -1469,6 +1470,16 @@ public final class LispPreludeLibrary {
 				      (if (%fpn-walk %fpn-p)
 				          (%file-error %fpn-path (format nil "wild pathname ~A" %fpn-p))
 				          %fpn-p))))
+				""");
+		// The path a file operator acts on: its designator merged with
+		// *default-pathname-defaults* (compiler.PathnameDefaults). Once only, or a
+		// relative default would name sub/sub/f: a file stream's path was merged when
+		// it was opened.
+		SOURCES.put(LispNames.DEFAULTED_PATH_INTERNAL, """
+				(defun %defaulted-path (%dp-path)
+				  (if (or (string= (namestring *default-pathname-defaults*) "") (streamp %dp-path))
+				      %dp-path
+				      (merge-pathnames %dp-path)))
 				""");
 		SOURCES.put(LispNames.LOGICAL_PATHNAME_P_INTERNAL, """
 				(defun %logical-pathname-p (%lpp-x)
@@ -7418,6 +7429,14 @@ public final class LispPreludeLibrary {
 	private static final Map<String, String> LOGICAL_SOURCES = new LinkedHashMap<>();
 
 	static {
+		// A logical namestring has no directory to append: the physical paths merge.
+		LOGICAL_SOURCES.put(LispNames.DEFAULTED_PATH_INTERNAL, """
+				(defun %defaulted-path (%dp-path)
+				  (let ((%dp-d (%physical-namestring *default-pathname-defaults*)))
+				    (if (or (string= %dp-d "") (streamp %dp-path))
+				        %dp-path
+				        (merge-pathnames (%physical-namestring %dp-path) %dp-d))))
+				""");
 		LOGICAL_SOURCES.put(LispNames.PROBE_FILE, """
 				(defun probe-file (%pf-path)
 				  (let ((%pf-t (%probe-truename (%absolute-path (%file-path-namestring %pf-path)))))
@@ -7972,14 +7991,16 @@ public final class LispPreludeLibrary {
 	 * @param expandsPlaces whether a form its {@code eval} runs can name a place a setf
 	 * expander defines
 	 * @param copiesRandomStates whether it can make a random-state of another
+	 * @param mergesPaths whether its file operators merge their path with
+	 * {@code *default-pathname-defaults*} ({@link PathnameDefaults})
 	 */
 	private record Variant(boolean readtables, boolean writesMacros, boolean writesCompilerMacros,
 			java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames, boolean checksPathnameKeywords,
 			boolean makesPackages, String typeName, LispLayout.Keys slotKeys, boolean namesSavedSlots,
-			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates) {
+			boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates, boolean mergesPaths) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, VALUES_SOURCES.keySet(), true, true, true,
-				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true);
+				true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -7997,7 +8018,8 @@ public final class LispPreludeLibrary {
 					logicalPathnames, mayHaveWildPathname(spelled), mayMisspellPathnameKeywords(spelled),
 					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
 					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT),
-					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled));
+					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled),
+					spelled.rebindsPathnameDefaults());
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -8040,6 +8062,9 @@ public final class LispPreludeLibrary {
 				source = savingSlotsSource(String.valueOf(source == null ? SOURCES.get(key) : source),
 						this.namesSavedSlots, this.runsSavingForms);
 			}
+			if (this.mergesPaths && MERGING_FILE_OPERATORS.contains(key)) {
+				source = mergingSource(key, String.valueOf(source == null ? SOURCES.get(key) : source));
+			}
 			return source;
 		}
 
@@ -8055,6 +8080,34 @@ public final class LispPreludeLibrary {
 					: MEMBER_NAMES.computeIfAbsent(source, text -> symbolNames(formsFor(name), false));
 		}
 
+	}
+
+	/** The file operators defined here, {@code directory}'s merge being its own. */
+	private static final java.util.Set<String> MERGING_FILE_OPERATORS = java.util.Set.of(LispNames.PROBE_FILE,
+			LispNames.TRUENAME, LispNames.DELETE_FILE, LispNames.RENAME_FILE, LispNames.ENSURE_DIRECTORIES_EXIST);
+
+	/**
+	 * A file operator that acts on its first argument merged with
+	 * {@code *default-pathname-defaults*} ({@link LispNames#DEFAULTED_PATH_INTERNAL}):
+	 * {@code (defun NAME (P ...) (let ((P (%defaulted-path P))
+	 * (*default-pathname-defaults* #P"")) BODY))}, so that what BODY calls merges nothing
+	 * a second time and an error carries the merged path, as SBCL's does.
+	 * {@code ensure-directories-exist} answers the path as given and reports it so.
+	 */
+	private static String mergingSource(String key, String source) {
+		int open = source.indexOf('(', source.indexOf('(') + 1);
+		int close = source.indexOf(')', open);
+		String path = source.substring(open + 1, close).split(" ")[0];
+		if (LispNames.ENSURE_DIRECTORIES_EXIST.equals(key)) {
+			String read = "namestring " + path + ")";
+			if (!source.contains(read)) {
+				throw new IllegalStateException(key + " lost the path it reads: " + read);
+			}
+			return source.replace(read, "namestring (%defaulted-path " + path + "))");
+		}
+		return source.substring(0, close + 1) + "\n  (let ((" + path + " (%defaulted-path " + path
+				+ ")) (*default-pathname-defaults* #P\"\"))" + source.substring(close + 1, source.lastIndexOf(')'))
+				+ "))";
 	}
 
 	/**
@@ -8346,6 +8399,12 @@ public final class LispPreludeLibrary {
 		// the front end of a program that loads an ASDF system: hundreds of entries,
 		// almost all of them absent, times a program of tens of thousands of conses.
 		SymbolCensus census = SymbolCensus.of(resolved);
+		List<LispVal> settled = PathnameDefaults.settle(resolved, census, canonical);
+		if (settled != resolved) {
+			program = canonical ? PathnameDefaults.settle(program, census, true) : settled;
+			resolved = settled;
+			census = SymbolCensus.of(resolved);
+		}
 		java.util.Set<String> programDefines = new java.util.HashSet<>();
 		for (LispVal form : resolved) {
 			String definedHere = defunName(form);
@@ -8700,6 +8759,12 @@ public final class LispPreludeLibrary {
 		}
 		if (LispNames.FILE_PATH_NAMESTRING_INTERNAL.equals(entry)) {
 			return spelled.spells(LispNames.LOGICAL_PATHNAME_TRANSLATIONS) || mayHaveWildPathname(spelled);
+		}
+		// %defaulted-path: the compiled open, load and file-write-date hand it their
+		// path, inside the expression compilers, where it is in the program.
+		if (LispNames.DEFAULTED_PATH_INTERNAL.equals(entry)) {
+			return spelled.spellsAny(LispNames.OPEN, LispNames.WITH_OPEN_FILE, LispNames.LOAD,
+					LispNames.FILE_WRITE_DATE) && spelled.rebindsPathnameDefaults();
 		}
 		// %write-to-string-keyed: called only from the #'write-to-string wrapper the
 		// compilers inject after this pass, and needed only where that value can be
@@ -9836,6 +9901,12 @@ public final class LispPreludeLibrary {
 					}
 				}
 			}
+		}
+
+		/** {@link PathnameDefaults#rebinds}. */
+		boolean rebindsPathnameDefaults() {
+			return walkedAny("pathname-defaults", forms -> PathnameDefaults.rebinds(forms, this.canonical),
+					PathnameDefaults.names());
 		}
 
 		/** Whether the program opens a stream of a literal wide element type. */

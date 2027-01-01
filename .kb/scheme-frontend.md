@@ -258,9 +258,11 @@ body finds its record in `internalRecords` by datum identity.
 0.9.15's `(module-exports (find-module 'scheme.<lib>))`. Traps: `read` is `read` alone
 (every port procedure, `eof-object`, `read-char`, `read-line` ... is `base`, as in R7RS);
 `load` is the Common Lisp `load` (inlined on the compile path, run-time on the interpreter,
-read as Scheme either way). `SchemeLibraryLowering.IMPORTABLE_LIBRARIES` are the R7RS ones;
-a file with no import merges all of them. Keywords carry a library too (`SYNTAX` `base`,
-`LAZY_SYNTAX` `lazy`, `CASE_LAMBDA_SYNTAX` `case-lambda`, `SICP_SYNTAX` `sicp`).
+read as Scheme either way), in the binding that keeps a Common Lisp program's
+`*default-pathname-defaults*` out of it, as the file ports are (`.kb/pathnames.md`).
+`SchemeLibraryLowering.IMPORTABLE_LIBRARIES` are the R7RS ones; a file with no import merges all
+of them. Keywords carry a library too (`SYNTAX` `base`, `LAZY_SYNTAX` `lazy`,
+`CASE_LAMBDA_SYNTAX` `case-lambda`, `SICP_SYNTAX` `sicp`).
 
 `sicp` (constants via `SchemeLowering.Constant` over `SchemeBuiltins.constants()`, since they
 are values, not procedures) is no R7RS library, so no import names it: the no-import branch

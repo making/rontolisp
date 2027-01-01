@@ -24,7 +24,7 @@ rontolisp prog.lisp -o Prog.class   # (load "lib.lisp") is inlined; cube compile
 rontolisp prog.lisp -o prog.wasm
 ```
 
-Only a top-level `load` with a literal path is inlined; a `load` whose path is computed, or one nested inside another form, stays a runtime call and needs `--dynamic` (above) for the compiler to accept calls into the loaded code. The interpreter is unaffected -- it always loads at runtime -- and the include resolves paths the same way the runtime `load` does: a relative path resolves against the directory of the file doing the load (the entry file for a top-level `load`), so a program can be compiled or run from any working directory and still find its companion files.
+Only a top-level `load` with a literal path is inlined; a `load` whose path is computed, or one nested inside another form, stays a runtime call and needs `--dynamic` (above) for the compiler to accept calls into the loaded code. The interpreter is unaffected -- it always loads at runtime -- and the include resolves paths the same way the runtime `load` does: a relative path resolves against the directory of the file doing the load (the entry file for a top-level `load`), so a program can be compiled or run from any working directory and still find its companion files. The one difference is [`*default-pathname-defaults*`](../reference/functions/merge-pathnames.md): the include happens before the program can give the variable a value, so it is not merged into the path.
 
 One computed path counts as literal: a path built from the loading file's own location. Standard Common Lisp resolves a relative `load` against the working directory, so a program that must also run on another Common Lisp names its files relative to `*load-truename*`:
 
