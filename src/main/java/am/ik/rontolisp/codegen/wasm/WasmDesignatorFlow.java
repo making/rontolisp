@@ -209,6 +209,9 @@ final class WasmDesignatorFlow {
 		/** Something not followed here is in it, a symbol for all this knows. */
 		private boolean anything;
 
+		/** A symbol a form quotes is in it. */
+		private boolean quoted;
+
 		/** The parameter it is, of its unit. */
 		private @Nullable Parameter parameter;
 
@@ -311,6 +314,18 @@ final class WasmDesignatorFlow {
 	private final Map<LispCons, Lambda> lambdas = new IdentityHashMap<>();
 
 	private final Map<Integer, Lambda> compiledLambdas = new HashMap<>();
+
+	/** The functions whose value is one {@link #keeps} was told of, or no symbol. */
+	private final Set<String> answersKept = new HashSet<>();
+
+	/**
+	 * A function of the runtime's own Lisp hands back what a structure keeps, and every
+	 * value stored there was marked ({@link #keeps}).
+	 * @param function the function's name
+	 */
+	void answersKept(String function) {
+		this.answersKept.add(function);
+	}
 
 	/**
 	 * A variable is bound to a form's value.
@@ -582,7 +597,7 @@ final class WasmDesignatorFlow {
 		Place called = new Place(unit, "the form");
 		called.told = true;
 		flow(designator, called, Set.of(), ctx);
-		if (called.anything || !called.from.isEmpty() || !called.cellsRead.isEmpty()) {
+		if (called.anything || called.quoted || !called.from.isEmpty() || !called.cellsRead.isEmpty()) {
 			unit.sites.add(new Site(designator, called));
 		}
 	}
@@ -677,40 +692,62 @@ final class WasmDesignatorFlow {
 	record Running(Set<String> functions, boolean applies) {
 	}
 
+	/** The symbols that may arrive at the calls of a module. */
+	enum Arrival {
+
+		/** None: every site that can run calls a function the program writes out. */
+		NONE,
+		/** Those a form of the program quotes. */
+		QUOTED,
+		/** Any, one made of the data a run reads included. */
+		ANY
+
+	}
+
 	/**
-	 * Whether a symbol may arrive at a site.
+	 * What symbols may arrive at a site.
 	 * @param compiled the compiled functions
-	 * @return {@code false} only where every site that can run calls a function the
-	 * program writes out
+	 * @return the most a site that can run may be handed
 	 */
-	boolean symbolArrives(Collection<WasmLispCompiler.WasmFunctionInfo> compiled) {
+	Arrival symbolArrives(Collection<WasmLispCompiler.WasmFunctionInfo> compiled) {
 		Reached reached = reach(compiled, Set.of());
 		Set<Unit> running = reached.running();
 		Set<Unit> values = reached.values();
 		boolean report = Boolean.getBoolean("rontolisp.debug.dispatchgate");
-		boolean arrives = false;
+		Arrival arrival = Arrival.NONE;
 		Set<Question> asked = new HashSet<>();
 		for (Unit unit : running) {
 			for (Site site : unit.sites) {
-				Place symbol = mayHoldSymbol(site.called(), running, values, asked);
-				if (symbol == null) {
+				Source source = mayHoldSymbol(site.called(), running, values, asked);
+				if (source == null) {
 					continue;
 				}
-				if (!report) {
-					return true;
+				if (arrival != Arrival.ANY) {
+					arrival = source.symbols();
 				}
-				arrives = true;
-				asked.clear();
-				System.err.println("[dispatch-gate] a symbol may arrive at\t" + site.designator().print() + "\tin\t"
-						+ unit.name + "\tby\t" + symbol.name + "\tof\t" + symbol.unit.name);
+				if (report) {
+					asked.clear();
+					System.err.println("[dispatch-gate] " + source.symbols() + " symbol may arrive at\t"
+							+ site.designator().print() + "\tin\t" + unit.name + "\tby\t" + source.place().name
+							+ "\tof\t" + source.place().unit.name);
+				}
+				else if (arrival == Arrival.ANY) {
+					return arrival;
+				}
 			}
 		}
-		return arrives;
+		return arrival;
 	}
 
-	// The first place on the way back from a call that may hold a symbol, or null.
-	private static @Nullable Place mayHoldSymbol(Place called, Set<Unit> running, Set<Unit> values,
+	/** A place a call's function may come from, and the symbols it may be. */
+	private record Source(Place place, Arrival symbols) {
+	}
+
+	// The first place on the way back from a call that may hold any symbol, else one that
+	// holds a quoted one, or null.
+	private static @Nullable Source mayHoldSymbol(Place called, Set<Unit> running, Set<Unit> values,
 			Set<Question> asked) {
+		Source quoted = null;
 		Deque<Question> open = new ArrayDeque<>();
 		open.add(Question.value(called));
 		while (!open.isEmpty()) {
@@ -720,12 +757,15 @@ final class WasmDesignatorFlow {
 			}
 			Place place = question.place();
 			if (place.anything || !place.told) {
-				return place;
+				return new Source(place, Arrival.ANY);
+			}
+			if (place.quoted) {
+				quoted = new Source(place, Arrival.QUOTED);
 			}
 			if (place.parameter != null) {
 				Collection<Place> passed = place.parameter.function().passed(place.parameter.index(), running, values);
 				if (passed == null) {
-					return place;
+					return new Source(place, Arrival.ANY);
 				}
 				for (Place argument : passed) {
 					open.add(question.of(argument));
@@ -743,7 +783,7 @@ final class WasmDesignatorFlow {
 				}
 				case CELL -> {
 					if (!place.cellsRead.isEmpty() || !place.arguments.isEmpty()) {
-						return place;
+						return new Source(place, Arrival.ANY);
 					}
 					for (KeyCell cell : place.cells) {
 						open.add(new Question(cell.list(), Asked.ARGUMENT, cell.key(), cell.twin()));
@@ -751,7 +791,7 @@ final class WasmDesignatorFlow {
 				}
 				case ARGUMENT -> {
 					if (!place.cellsRead.isEmpty() || !place.cells.isEmpty() || !place.from.isEmpty()) {
-						return place;
+						return new Source(place, Arrival.ANY);
 					}
 					Place argument = place.arguments.get(question.key());
 					if (argument != null) {
@@ -764,7 +804,7 @@ final class WasmDesignatorFlow {
 				}
 			}
 		}
-		return null;
+		return quoted;
 	}
 
 	// The surplus of a call, which the callee's rest list holds: keyword arguments, a
@@ -826,7 +866,10 @@ final class WasmDesignatorFlow {
 			}
 			case LispNames.LAMBDA -> comesTo(cons, to);
 			case LispNames.QUOTE, LispNames.UNSPELLED_QUOTE -> {
-				if (last instanceof LispCons || last instanceof LispSymbol) {
+				if (last instanceof LispSymbol && LispNames.QUOTE.equals(head.name())) {
+					to.quoted = true;
+				}
+				else if (last instanceof LispCons || last instanceof LispSymbol) {
 					to.holdsAnything();
 				}
 			}
@@ -892,7 +935,11 @@ final class WasmDesignatorFlow {
 					to.holdsAnything();
 				}
 			}
-			default -> to.holdsAnything();
+			default -> {
+				if (!this.answersKept.contains(head.name())) {
+					to.holdsAnything();
+				}
+			}
 		}
 	}
 

@@ -1824,6 +1824,10 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   method and `~/name/` write to one of their own). A special variable, a byte write and a read stay
   checked.
 - **Interpreter**: `LispEvaluator.checkStreamOperand`.
+- **A defun of the implementation's own has no check on the compile paths** (the caller's site checked
+  its stream), which the interpreter makes wherever the operator runs. A library function given the
+  program's stream must read it in an exported function's body, not in a helper
+  (`usocket:wait-for-input`).
 - **The stream nil stands for** -- `(princ 1)`, `(princ 1 n)` with `n` nil at run time,
   `(funcall #'princ 1)` -- is the value of `*standard-output*` or `*standard-input*`, which may have been
   closed since it was bound. In a program that can build a stream value and binds or assigns one of the

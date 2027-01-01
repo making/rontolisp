@@ -12,6 +12,7 @@ import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
+import am.ik.rontolisp.ReadFailure;
 import am.ik.rontolisp.SourceLocation;
 import org.jspecify.annotations.Nullable;
 
@@ -650,12 +651,7 @@ public final class LispLexer {
 				int arrayRank = -1;
 				if (probe < this.input.length()
 						&& (this.input.charAt(probe) == 'A' || this.input.charAt(probe) == 'a')) {
-					try {
-						arrayRank = Integer.parseInt(this.input.substring(this.pos + 1, probe));
-					}
-					catch (NumberFormatException overflow) {
-						throw err("Invalid array rank: " + this.input.substring(this.pos, probe));
-					}
+					arrayRank = sharpArgument(probe);
 					// A rank-0 literal is #0A<datum> -- no parens to consume, the reader
 					// takes the next object whole. Every other rank opens with '('.
 					if (arrayRank > 0 && !(probe + 1 < this.input.length() && this.input.charAt(probe + 1) == '(')) {
@@ -675,13 +671,7 @@ public final class LispLexer {
 					// same value the ironclad form evaluates to now that make-array
 					// packs those element types; any other width reads as a plain
 					// vector literal.
-					int width;
-					try {
-						width = Integer.parseInt(this.input.substring(this.pos + 1, probe));
-					}
-					catch (NumberFormatException overflow) {
-						throw err("Invalid packed width: " + this.input.substring(this.pos, probe));
-					}
+					int width = sharpArgument(probe);
 					add(tokens, width == 8 || width == 16 || width == 32 ? new Token.IntVectorOpen(width)
 							: new Token.VectorOpen(), tokenStart);
 					this.pos = probe + 2;
@@ -690,14 +680,7 @@ public final class LispLexer {
 						&& (this.input.charAt(probe) == 'L' || this.input.charAt(probe) == 'l')) {
 					// #nL: iterate's numbered-argument lambda with the arity spelled
 					// out. Lowered by the reader over the datum that follows.
-					int nArgs;
-					try {
-						nArgs = Integer.parseInt(this.input.substring(this.pos + 1, probe));
-					}
-					catch (NumberFormatException overflow) {
-						throw err("Invalid #L argument count: " + this.input.substring(this.pos, probe));
-					}
-					add(tokens, new Token.SharpL(nArgs), tokenStart);
+					add(tokens, new Token.SharpL(sharpArgument(probe)), tokenStart);
 					this.pos = probe + 1;
 				}
 				else if (probe < this.input.length()
@@ -707,18 +690,16 @@ public final class LispLexer {
 					// infix argument and must be 2..36 -- an out-of-range one is a read
 					// error rather than a symbol, because no symbol spelling can reach
 					// here.
-					int radix;
-					try {
-						radix = Integer.parseInt(this.input.substring(this.pos + 1, probe));
-					}
-					catch (NumberFormatException overflow) {
-						throw err("Invalid radix: " + this.input.substring(this.pos, probe + 1));
-					}
+					int radix = sharpArgument(probe);
 					if (radix < 2 || radix > 36) {
 						throw err("Radix must be between 2 and 36: " + this.input.substring(this.pos, probe + 1));
 					}
 					add(tokens, readRadixNumber(radix, probe + 1, this.input.substring(this.pos, probe + 1)),
 							tokenStart);
+				}
+				else if (probe < this.input.length() && this.input.charAt(probe) == '(') {
+					add(tokens, new Token.VectorOpen(sharpArgument(probe)), tokenStart);
+					this.pos = probe + 1;
 				}
 				else if (probe < this.input.length() && this.input.charAt(probe) == '*') {
 					// #n*... is a bit-vector literal of length n (CLHS 2.4.8.4): the
@@ -728,13 +709,7 @@ public final class LispLexer {
 					// LAST bit to fill (#5*010 is 0 1 0 0 0). Zero bits with n > 0
 					// (#1* X) is a read error -- there is no last bit to repeat;
 					// #0* is the empty vector.
-					int length;
-					try {
-						length = Integer.parseInt(this.input.substring(this.pos + 1, probe));
-					}
-					catch (NumberFormatException overflow) {
-						throw err("Invalid bit-vector length: " + this.input.substring(this.pos, probe + 1));
-					}
+					int length = sharpArgument(probe);
 					int bitsStart = probe + 1;
 					int bitsEnd = bitsStart;
 					while (bitsEnd < this.input.length()
@@ -846,6 +821,17 @@ public final class LispLexer {
 				add(tokens, readSymbol(), tokenStart);
 			}
 		}
+	}
+
+	// The decimal argument between the # at the scan and `probe`, a label's excepted (it
+	// may
+	// be any size): the compiled readers refuse the same ones.
+	private int sharpArgument(int probe) {
+		java.math.BigInteger argument = new java.math.BigInteger(this.input.substring(this.pos + 1, probe));
+		if (argument.bitLength() > ReadFailure.ARGUMENT_BITS) {
+			throw err("Invalid # argument: " + this.input.substring(this.pos, probe));
+		}
+		return argument.intValue();
 	}
 
 	// A # whose sub-character (at `sub`, behind any decimal argument) the standard syntax
@@ -1104,14 +1090,16 @@ public final class LispLexer {
 				&& this.pos + 1 < this.input.length() && isDigit(this.input.charAt(this.pos + 1))) {
 			int slash = this.pos;
 			this.pos++; // consume '/'
-			consumeDigitsWithGrouping();
+			while (this.pos < this.input.length() && isDigit(this.input.charAt(this.pos))) {
+				this.pos++;
+			}
 			// If a symbol character follows the denominator digits (e.g., "1/2x",
 			// "1/2/3"), treat the entire token as a symbol.
 			if (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
 				return readSymbol(start - sign.length());
 			}
 			String numerator = stripGrouping(this.input.substring(start, slash));
-			String denominator = stripGrouping(this.input.substring(slash + 1, this.pos));
+			String denominator = this.input.substring(slash + 1, this.pos);
 			return new Token.RatioToken(new java.math.BigInteger(numerator), new java.math.BigInteger(denominator));
 		}
 		// Trailing decimal point: "1." is the DECIMAL INTEGER 1 (CLHS 2.3.1) --
@@ -1239,13 +1227,16 @@ public final class LispLexer {
 		return err("Invalid digits after " + marker + ": " + this.input.substring(start, end));
 	}
 
+	// The grouping is decimal: under another *read-base* a comma ends the token.
 	private void consumeDigitsWithGrouping() {
+		boolean decimal = this.syntax == null || this.syntax.readBase() == 10;
 		while (this.pos < this.input.length()) {
 			char c = this.input.charAt(this.pos);
 			if (isDigit(c)) {
 				this.pos++;
 			}
-			else if (c == ',' && this.pos + 1 < this.input.length() && isDigit(this.input.charAt(this.pos + 1))) {
+			else if (decimal && c == ',' && this.pos + 1 < this.input.length()
+					&& isDigit(this.input.charAt(this.pos + 1))) {
 				this.pos++; // consume grouping separator between digits
 			}
 			else {
@@ -1858,7 +1849,25 @@ public final class LispLexer {
 	 * @throws LispReadException when the input holds no complete datum
 	 */
 	public static int datumEnd(String input, Features features, @Nullable UnaryOperator<LispVal> readTimeEval) {
+		return datumEnd(input, features, readTimeEval, null);
+	}
+
+	/**
+	 * {@link #datumEnd(String, Features, UnaryOperator)} under a syntax other than the
+	 * standard one. A reader macro function of the program is called, as a suppressed
+	 * read calls it.
+	 * @param input the source text
+	 * @param features the features the {@code #+}/{@code #-} conditionals test
+	 * @param readTimeEval replaces the {@code (%read-eval datum)} markers of a feature
+	 * expression by their values, or {@code null} to refuse such a guard
+	 * @param syntax the syntax, or {@code null} for the standard one
+	 * @return the index of the first character the read did not consume
+	 * @throws LispReadException when the input holds no complete datum
+	 */
+	public static int datumEnd(String input, Features features, @Nullable UnaryOperator<LispVal> readTimeEval,
+			@Nullable ReadSyntax syntax) {
 		LispLexer lexer = new LispLexer(input, features, ReadEvalMode.SKIP_UNREADABLE, null, readTimeEval);
+		lexer.setSyntax(syntax);
 		lexer.skipDatum();
 		int end = lexer.pos;
 		if (end < input.length() && Character.isWhitespace(input.charAt(end))) {
@@ -2131,12 +2140,16 @@ public final class LispLexer {
 				skipDatum();
 				return true;
 			}
-			// #2A(...) and friends: skip the symbol-shaped prefix, then a directly
-			// following list (a glued '(' only occurs in array literals here) or a
-			// directly following string (#P"..." -- without this the namestring would
-			// surface as a datum of its own).
+			// A token of its own (#x1f, #3r12, #*101, #:g): what is glued to it is the
+			// next datum.
+			boolean token = isSharpToken(this.pos + 1, afterArg);
 			this.pos++;
 			skipTokenRaw();
+			if (token) {
+				return true;
+			}
+			// #2A(...), #3(...), #S(...) and friends: a list or a string directly behind
+			// the symbol-shaped prefix belongs to it.
 			if (this.pos < this.input.length() && this.input.charAt(this.pos) == '(') {
 				skipDelimitedList();
 			}
@@ -2150,10 +2163,28 @@ public final class LispLexer {
 		return true;
 	}
 
+	// Whether the # syntax whose argument spans [from, sub) is a token alone: a radix
+	// rational (but #bf16(, a packed array's), a bit vector, an uninterned symbol.
+	private boolean isSharpToken(int from, int sub) {
+		if (sub >= this.input.length()) {
+			return false;
+		}
+		return switch (this.input.charAt(sub)) {
+			case 'x', 'X', 'o', 'O', ':' -> from == sub;
+			case 'b', 'B' -> from == sub && !this.input.regionMatches(true, sub, "bf16(", 0, 5);
+			case 'r', 'R' -> from < sub;
+			case '*' -> true;
+			default -> false;
+		};
+	}
+
 	// Skips the rest of a token, whose escapes (CLHS 2.1.4.6, 2.1.4.7) hold characters
 	// that would end it. Text ending inside one leaves the position at its end: the
 	// read of that text is what reports it.
 	private void skipTokenRaw() {
+		if (this.syntax == null || this.syntax.entry(',') == null) {
+			skipGroupedDigits();
+		}
 		while (this.pos < this.input.length() && isSymbolChar(this.input.charAt(this.pos))) {
 			char c = this.input.charAt(this.pos);
 			boolean standard = this.syntax == null || this.syntax.entry(c) == null;
@@ -2169,6 +2200,20 @@ public final class LispLexer {
 			}
 		}
 		this.pos = Math.min(this.pos, this.input.length());
+	}
+
+	// The integer part of a number at the scan whose digits a comma groups (readNumber).
+	private void skipGroupedDigits() {
+		int start = this.pos;
+		if (start < this.input.length() && (this.input.charAt(start) == '-' || this.input.charAt(start) == '+')) {
+			this.pos++;
+		}
+		if (this.pos < this.input.length() && isDigit(this.input.charAt(this.pos))) {
+			consumeDigitsWithGrouping();
+		}
+		else {
+			this.pos = start;
+		}
 	}
 
 	// Skips a balanced (...) list at the raw character level, honoring strings,

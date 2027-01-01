@@ -115,18 +115,16 @@ honored or signalled, never misread.**
   list (2026-12-04; JVM 0.11 ms, wasm 0.05 ms compiled), and a program that leaves a library's
   readtable current calls `read-from-string` on plain text. A `read` off a stream is not
   shortened: the source reader's recursive read takes the whitespace behind its datum.
-- **Cost** (2026-12-04, wasm P1 / JVM class, before -> after): a program that changes no
-  readtable is byte-identical on P1, component and JVM; one that reads at run time +98 B / +91
-  B (the backquote refusal below); one that names the readtable API without changing one and
-  reading +762 B / +445 B (with the dispatcher's `reader-error`). A gated program pays the
-  `funcall` of a run-time value with two and three arguments in a program that reads, which
-  keeps every built-in of those arities callable by name ([error-handling.md](error-handling.md)):
-  `(set-macro-character ...)` + `(read-from-string ...)` alone 40,415 -> 418,056 / 82,868 ->
-  531,762; with a one-argument `funcall` already there 153,537 -> 416,480 / 453,612 -> 512,051; a
-  `(setf readtable-case)` + `read-from-string` 210,880 -> 420,994 / 400,180 -> 534,197;
-  `examples/asdf/ironclad-demo.lisp` (its `#@` readtable is current while its files load)
-  1,663,545 -> 1,702,146 B wasm (+2.3%), 426,142 -> 438,102 B jar. Speed, 2,000 reads of a
-  50-character list under a readtable: JVM 0.11 ms each, wasm 0.05 ms, the interpreter 1 ms.
+- **Cost** (wasm P1 / JVM class): a program that changes no readtable is byte-identical on P1,
+  component and JVM (2026-12-04); one that names the readtable API without changing one and
+  reading +762 B / +445 B (the dispatcher's `reader-error`). A gated program carries this reader
+  and the scanner: `(set-macro-character ...)` + `(read-from-string ...)` is 97,939 / 461,899 B
+  against 27,532 / 59,900 B of the read alone (2027-01-02). On wasm the macro functions are
+  followed like any function value, so no built-in stays for its name
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A name keeps a wasm
+  function only while a symbol can arrive at a call"); the JVM has no such flow and keeps every
+  built-in of two and three arguments callable by name. Speed, 2,000 reads of a 50-character
+  list under a readtable: JVM 0.11 ms each, wasm 0.05 ms, the interpreter 1 ms (2026-12-04).
 - **A backquote where a datum starts is refused by the emitted readers** under every readtable
   (`ReadFailure.BACKQUOTE_MESSAGE`; JVM `_readAtom`, wasm `_read_expr`): the token scan answered
   the symbol `` |`| `` and left the rest. The interpreter expands it.
@@ -295,7 +293,8 @@ honored or signalled, never misread.**
   per dispatch character: 26.5 s to load named-readtables. The port walks
   `%readtable-macro-entries` (the table plus the standard macro characters): 0.43 s.
 - `swank:*readtable-alist*` exists (nil) on the interpreter: the swank package always does,
-  so `in-readtable`'s `%frob-swank-readtable-alist` reaches it (`(boundp nil)` is true).
+  so `in-readtable`'s `%frob-swank-readtable-alist` reaches it (`(boundp nil)` is true). A compiled
+  program has it where it loads `swank` (the shim's). Pinned by `NamedReadtablesE2eTest`.
 - Load on the interpreter: named-readtables, cl-interpol (`#?"..."`, 9.7 s with cl-unicode),
   cl-annot (`enable-annot-syntax`, `@export`), cl-syntax, cl-csv (since h35's `.asd` as Lisp),
   and (h58, 2026-10-31, output = SBCL 2.2.9) jonathan (`parse`/`to-json`) and parenscript (`ps`).

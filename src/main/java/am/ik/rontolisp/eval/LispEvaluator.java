@@ -1077,6 +1077,19 @@ public final class LispEvaluator {
 	private final java.util.Deque<AsdLoadScope> asdLoads = new java.util.ArrayDeque<>();
 
 	/**
+	 * What {@code .asd} files pushed onto {@code *features*}, printed: on the list for
+	 * every source, and hidden from the next {@code .asd}, whose systems must not depend
+	 * on which other files were loaded before it.
+	 */
+	private final Set<String> asdFeatures = new HashSet<>();
+
+	/**
+	 * Takes what a {@code .asd} leaves the sources in a compile path's build image
+	 * ({@link #setAsdContributions}), {@code null} in a program's own.
+	 */
+	private java.util.function.@Nullable Consumer<AsdContribution> asdContributions;
+
+	/**
 	 * The systems already loaded by {@code asdf:load-system} (loading again is a no-op).
 	 * Insertion-ordered so {@code asdf:registered-systems} answers deterministically.
 	 */
@@ -1117,6 +1130,9 @@ public final class LispEvaluator {
 
 	/** The systems currently being loaded, for {@code :depends-on} cycle detection. */
 	private final java.util.Deque<String> loadingSystems = new java.util.ArrayDeque<>();
+
+	/** The systems whose plan the load under way has read ({@link #readPlan}). */
+	private final Set<String> plannedSystems = new HashSet<>();
 
 	/**
 	 * Extra directories searched for {@code NAME.asd} files by {@code asdf:load-system},
@@ -6430,6 +6446,20 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Pushes onto {@code *features*} the names it does not hold, as {@code pushnew} does.
+	 * @param names the feature names, without the leading colon
+	 */
+	void pushFeatures(List<String> names) {
+		Set<String> held = printedFeatures(currentFeatures());
+		for (String name : names) {
+			LispSymbol feature = new LispSymbol(":" + name);
+			if (held.add(feature.print())) {
+				setSpecialValue(LispNames.FEATURES_VAR, new LispCons(feature, currentFeatures()));
+			}
+		}
+	}
+
+	/**
 	 * Replaces every {@code (%read-eval datum)} marker in a form with the value of
 	 * evaluating the datum in the global environment -- the {@code #.} read-time-eval
 	 * semantics. The value is substituted raw (not quoted), matching CL: a
@@ -8185,9 +8215,8 @@ public final class LispEvaluator {
 			noteImageSystem(name, requested, null, false);
 			return;
 		}
-		AsdfSystems.LispSystem located = this.asdfSystems.get(name);
-		if (located == null) {
-			AsdfSystems.LocatedAsd asd = null;
+		AsdfSystems.LocatedAsd asd = null;
+		if (!this.asdfSystems.containsKey(name)) {
 			try {
 				asd = locateAsd(name, requiredBy);
 			}
@@ -8195,45 +8224,14 @@ public final class LispEvaluator {
 				signalMissingSystem(name, requiredBy, ex.detail());
 				return;
 			}
-			located = this.asdfSystems.get(name);
-			if (located == null && asd != null) {
-				// Each system the .asd defines is registered the moment it is defined.
-				// .asd forms read upcased like all source; AsdfSystems matches clause
-				// keywords case-insensitively and coerce-names (downcases) system
-				// designators.
-				loadAsdDefinitions(AsdfSystems.primarySystemName(name), asd,
-						defined -> this.asdfSystems.putIfAbsent(defined.name(), defined));
-				located = this.asdfSystems.get(name);
-				if (located == null) {
-					// A NAME/SUB of a :package-inferred-system: the .asd declares no
-					// components, so the name is answered from the file it points at.
-					AsdfSystems.inferPackageInferredSystems(name, this.asdfSystems, this.asdfSystemPackages,
-							this.sourceLoader, this.features);
-					located = this.asdfSystems.get(name);
-				}
-				if (located == null) {
-					throw new LispEvalException(asd.path() + " does not define system '" + name + "'");
-				}
-			}
-			if (located == null) {
-				throw new LispEvalException("The search for system '" + name + "' registered no system");
-			}
 		}
-		String systemDir = located.baseDir();
-		AsdfSystems.LispSystem system = AsdfSystems.resolveWeakDependencies(located, this.asdfSystems,
-				weakName -> searchFinds(weakName, systemDir));
+		AsdfSystems.LispSystem system = definitionOf(name, asd);
 		this.loadingSystems.addLast(name);
 		// A dependency's .asd lookup resolves against the system's base directory, not
 		// the caller's.
 		this.loadDirStack.addLast(system.baseDir());
 		try {
-			// :defsystem-depends-on first: real ASDF loads those while the .asd is READ,
-			// so they precede the system's own dependencies (they are not sideway
-			// dependencies of it -- component-sideway-dependencies never lists them).
-			for (String dependency : system.defsystemDependsOn()) {
-				this.requiringSystem = name;
-				loadSystem(dependency);
-			}
+			readPlan(system);
 			for (String dependency : system.dependsOn()) {
 				this.requiringSystem = name;
 				loadSystem(dependency);
@@ -8251,10 +8249,94 @@ public final class LispEvaluator {
 		finally {
 			this.loadDirStack.removeLast();
 			this.loadingSystems.removeLast();
+			if (this.loadingSystems.isEmpty()) {
+				this.plannedSystems.clear();
+			}
 		}
 		this.loadedSystems.add(name);
 		noteImageSystem(name, requested, system.metadata().sourceFile(), !system.files().isEmpty());
 		installIroncladNative();
+	}
+
+	/**
+	 * Reads the definitions a system depends on, and loads what reads each
+	 * ({@code :defsystem-depends-on}), ahead of the first source of the load: real ASDF
+	 * plans a load before it performs any of it, so what a {@code .asd} leaves the image
+	 * is there for every source. A dependency the search does not find is left to the
+	 * load, which signals it where it needs it: a source loaded before that may define
+	 * it.
+	 */
+	private void readPlan(AsdfSystems.LispSystem system) {
+		if (!this.plannedSystems.add(system.name())) {
+			return;
+		}
+		// These are not sideway dependencies of the system
+		// (component-sideway-dependencies never lists them).
+		for (String definer : system.defsystemDependsOn()) {
+			this.requiringSystem = system.name();
+			loadSystem(definer);
+		}
+		for (String dependency : system.dependsOn()) {
+			if (this.loadedSystems.contains(dependency) || this.loadingSystems.contains(dependency)
+					|| BuiltinSystems.isBuiltin(dependency) || ShimLibraries.refusalReason(dependency) != null) {
+				continue;
+			}
+			AsdfSystems.LocatedAsd asd = null;
+			if (!this.asdfSystems.containsKey(dependency)) {
+				try {
+					asd = locateAsd(dependency, system.name());
+				}
+				catch (AsdfSystems.SystemNotFoundException | LispEvalException ex) {
+					continue;
+				}
+			}
+			AsdfSystems.LispSystem definition = definitionOf(dependency, asd);
+			this.loadingSystems.addLast(dependency);
+			this.loadDirStack.addLast(definition.baseDir());
+			try {
+				readPlan(definition);
+			}
+			finally {
+				this.loadDirStack.removeLast();
+				this.loadingSystems.removeLast();
+			}
+		}
+	}
+
+	/**
+	 * The definition of a system, its weak dependencies resolved: the registered one, or
+	 * the one its {@code .asd} gives, which registers each system the moment it defines
+	 * it.
+	 * @param name the system
+	 * @param asd the file the search found, or {@code null} for a registered system
+	 * @return the definition
+	 */
+	private AsdfSystems.LispSystem definitionOf(String name, AsdfSystems.@Nullable LocatedAsd asd) {
+		AsdfSystems.LispSystem located = this.asdfSystems.get(name);
+		if (located == null && asd != null) {
+			// .asd forms read upcased like all source; AsdfSystems matches clause
+			// keywords case-insensitively and coerce-names (downcases) system
+			// designators.
+			loadAsdDefinitions(AsdfSystems.primarySystemName(name), asd,
+					defined -> this.asdfSystems.putIfAbsent(defined.name(), defined));
+			located = this.asdfSystems.get(name);
+			if (located == null) {
+				// A NAME/SUB of a :package-inferred-system: the .asd declares no
+				// components, so the name is answered from the file it points at.
+				AsdfSystems.inferPackageInferredSystems(name, this.asdfSystems, this.asdfSystemPackages,
+						this.sourceLoader, this.features);
+				located = this.asdfSystems.get(name);
+			}
+			if (located == null) {
+				throw new LispEvalException(asd.path() + " does not define system '" + name + "'");
+			}
+		}
+		if (located == null) {
+			throw new LispEvalException("The search for system '" + name + "' registered no system");
+		}
+		String systemDir = located.baseDir();
+		return AsdfSystems.resolveWeakDependencies(located, this.asdfSystems,
+				weakName -> searchFinds(weakName, systemDir));
 	}
 
 	/**
@@ -8366,6 +8448,15 @@ public final class LispEvaluator {
 	 */
 	public AsdfSystems.AsdImage asdImage() {
 		return AsdLoadScope::new;
+	}
+
+	/**
+	 * Has every {@code .asd} this evaluator loads as a compile path's build image say
+	 * what it leaves the sources, as its load ends.
+	 * @param contributions takes each, in the order the files end
+	 */
+	public void setAsdContributions(java.util.function.Consumer<AsdContribution> contributions) {
+		this.asdContributions = contributions;
 	}
 
 	/**
@@ -8526,12 +8617,13 @@ public final class LispEvaluator {
 
 	/**
 	 * A compile path's BUILD image: the evaluator its {@code .asd} files are loaded into
-	 * at compile time, whose state never reaches the program. It shares the compile
-	 * path's registry, so a {@code find-system} in a file sees what the compile path
-	 * registered and a system a file loads is registered where the compile path splices
-	 * it from; it reads every source with the TARGET's features and starts
-	 * {@code *features*} at the target's list, so a {@code .asd} decides for the program
-	 * it is compiled into, not for this interpreter.
+	 * at compile time, whose state never reaches the program but for what those files
+	 * leave the sources ({@link #setAsdContributions}). It shares the compile path's
+	 * registry, so a {@code find-system} in a file sees what the compile path registered
+	 * and a system a file loads is registered where the compile path splices it from; it
+	 * reads every source with the TARGET's features and starts {@code *features*} at the
+	 * target's list, so a {@code .asd} decides for the program it is compiled into, not
+	 * for this interpreter.
 	 * @param out where the files' output goes (a {@code warn} goes to the error output)
 	 * @param target the compile target's reader features
 	 * @param loader the loader the compile path reads through
@@ -8579,6 +8671,17 @@ public final class LispEvaluator {
 		return printed;
 	}
 
+	/** A {@code *features*} list without what {@code .asd} files pushed onto it. */
+	private LispVal withoutAsdFeatures(LispVal features) {
+		List<LispVal> kept = new ArrayList<>();
+		for (LispVal cell = features; cell instanceof LispCons cons; cell = cons.cdr()) {
+			if (!this.asdFeatures.contains(cons.car().print())) {
+				kept.add(cons.car());
+			}
+		}
+		return consList(kept);
+	}
+
 	/**
 	 * The feature names {@code *features*} holds beyond {@code before}
 	 * ({@link #printedFeatures}), oldest first, downcased as {@code Features} spells
@@ -8624,6 +8727,14 @@ public final class LispEvaluator {
 		private final List<String> loaded = new ArrayList<>();
 
 		/**
+		 * The features the systems the file loaded pushed ({@link #loadOutsideTheFile}).
+		 */
+		private final Set<String> featuresOfLoaded = new HashSet<>();
+
+		/** What tells {@link #asdContributions} of the file, in a build image. */
+		private final AsdContribution.@Nullable Recorder recorder;
+
+		/**
 		 * Whether a system the file asked for is loading ({@link #loadOutsideTheFile}).
 		 */
 		private boolean loadingForTheFile;
@@ -8636,8 +8747,10 @@ public final class LispEvaluator {
 			this.depth = LispEvaluator.this.loadingSystems.size();
 			this.packageAtOpen = LispEvaluator.this.packageResolver.currentPackageName();
 			String truename = LispEvaluator.this.sourceLoader.canonicalPath(asdPath);
-			LispVal features = currentFeatures();
+			LispVal features = withoutAsdFeatures(currentFeatures());
 			this.featuresAtOpen = printedFeatures(features);
+			this.recorder = LispEvaluator.this.asdContributions == null ? null
+					: new AsdContribution.Recorder(LispEvaluator.this, asdPath);
 			// Nothing below throws, so close() undoes exactly what is pushed here.
 			// Relative to the file, like a loaded source: a (load "x") in it, and the
 			// first search directory of a system it loads.
@@ -8671,33 +8784,37 @@ public final class LispEvaluator {
 		/**
 		 * Loads a system the file asked for OUTSIDE the file's bindings, as the plan the
 		 * compile paths splice it from loads it: in the package that was current when the
-		 * file opened -- not the file's own, which only the image has (SBCL reads a
-		 * component without an {@code in-package} in the {@code .asd}'s package) -- and
-		 * with what that system pushes onto {@code *features*} the image's, as from any
-		 * load, so it stays when the file is done. The file sees the pushes too, from
-		 * then on.
+		 * file opened -- not the file's own (SBCL reads a component without an
+		 * {@code in-package} in the {@code .asd}'s package) -- and with what that system
+		 * pushes onto {@code *features*} the image's, as from any load, so it stays when
+		 * the file is done. The file sees the pushes too, from then on, but for what
+		 * another {@code .asd} pushed.
 		 */
 		void loadOutsideTheFile(Runnable load) {
 			LispVal bound = currentFeatures();
 			String filePackage = LispEvaluator.this.packageResolver.currentPackageName();
 			LispEvaluator.this.dynamicBindings.pop(LispNames.FEATURES_VAR);
+			leaveFeatures(bound);
 			LispEvaluator.this.packageResolver.setCurrentPackage(this.packageAtOpen);
-			LispVal before = currentFeatures();
+			Set<String> had = printedFeatures(currentFeatures());
 			this.loadingForTheFile = true;
 			try {
-				load.run();
+				if (this.recorder == null) {
+					load.run();
+				}
+				else {
+					this.recorder.loading(load);
+				}
 			}
 			finally {
 				this.loadingForTheFile = false;
 				LispEvaluator.this.packageResolver.setCurrentPackage(filePackage);
-				Set<String> had = new HashSet<>();
-				for (LispVal cell = before; cell instanceof LispCons cons; cell = cons.cdr()) {
-					had.add(cons.car().print());
-				}
 				List<LispVal> added = new ArrayList<>();
-				for (LispVal cell = currentFeatures(); cell instanceof LispCons cons; cell = cons.cdr()) {
+				for (LispVal cell = withoutAsdFeatures(currentFeatures()); cell instanceof LispCons cons; cell = cons
+					.cdr()) {
 					if (!had.contains(cons.car().print())) {
 						added.add(cons.car());
+						this.featuresOfLoaded.add(cons.car().print());
 					}
 				}
 				LispVal rebound = bound;
@@ -8708,13 +8825,41 @@ public final class LispEvaluator {
 			}
 		}
 
+		/**
+		 * Leaves what the file's forms have pushed on the image's own {@code *features*},
+		 * which real ASDF reads every later source with, the file's binding undone.
+		 * @param bound the value of that binding
+		 * @return the features, oldest first
+		 */
+		private List<LispVal> leaveFeatures(LispVal bound) {
+			List<LispVal> own = new ArrayList<>();
+			for (LispVal cell = bound; cell instanceof LispCons cons; cell = cons.cdr()) {
+				String feature = cons.car().print();
+				if (!this.featuresAtOpen.contains(feature) && !this.featuresOfLoaded.contains(feature)) {
+					own.add(0, cons.car());
+				}
+			}
+			Set<String> held = printedFeatures(currentFeatures());
+			for (LispVal feature : own) {
+				if (held.add(feature.print())) {
+					setSpecialValue(LispNames.FEATURES_VAR, new LispCons(feature, currentFeatures()));
+					LispEvaluator.this.asdFeatures.add(feature.print());
+				}
+			}
+			return own;
+		}
+
 		AsdfSystems.LispSystem defineNested(LispCons form) {
 			return this.nestedDefsystems.apply(form);
 		}
 
 		@Override
 		public void eval(LispVal form) {
-			LispEvaluator.this.eval(resolveReadTimeEvalInCode(form));
+			LispVal evaluated = resolveReadTimeEvalInCode(form);
+			LispEvaluator.this.eval(evaluated);
+			if (this.recorder != null) {
+				this.recorder.evaluated(evaluated);
+			}
 		}
 
 		@Override
@@ -8743,11 +8888,17 @@ public final class LispEvaluator {
 		@Override
 		public void close() {
 			LispEvaluator.this.asdLoads.removeLastOccurrence(this);
+			LispVal bound = currentFeatures();
 			LispEvaluator.this.dynamicBindings.pop(LispNames.FEATURES_VAR);
+			List<LispVal> features = leaveFeatures(bound);
 			LispEvaluator.this.dynamicBindings.pop(LispNames.LOAD_TRUENAME_VAR);
 			LispEvaluator.this.dynamicBindings.pop(LispNames.LOAD_PATHNAME_VAR);
 			LispEvaluator.this.packageResolver.popPackage();
 			LispEvaluator.this.loadDirStack.removeLast();
+			java.util.function.Consumer<AsdContribution> contributions = LispEvaluator.this.asdContributions;
+			if (this.recorder != null && contributions != null) {
+				contributions.accept(this.recorder.contribution(features));
+			}
 		}
 
 	}
@@ -10728,7 +10879,7 @@ public final class LispEvaluator {
 	 * The current value of a standard special variable -- the printer controls, the
 	 * reader controls -- dynamic binding first, global default behind it.
 	 */
-	private @Nullable LispVal currentSpecialValue(String name) {
+	@Nullable LispVal currentSpecialValue(String name) {
 		return this.dynamicBindings.isBound(name) ? this.dynamicBindings.get(name) : this.globalEnv.lookupOrNull(name);
 	}
 

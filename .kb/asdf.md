@@ -58,8 +58,8 @@ an absent name stops the whole file at READ, even on a line never reached (prove
 read with the features widened by what the file pushed so far, as CL's `load` (cl-pdf's zlib guard).
 Interpreter: the image is the program's evaluator. Compile path: `LispEvaluator.buildImage` (created on
 the first `.asd` only), reading with the TARGET's features and SHARING `ctx.systems()` /
-`ctx.systemPackages()`; nothing reaches the program but the recorded plan. A file opens
-(`LispEvaluator.AsdLoadScope`) in `asdf-user`, `*load-pathname*` set, `*features*` BOUND.
+`ctx.systemPackages()`; the program gets the recorded plan and what the file leaves the sources (below).
+A file opens (`LispEvaluator.AsdLoadScope`) in `asdf-user`, `*load-pathname*` set, `*features*` BOUND.
 - **Recognized by SHAPE, before anything runs**: `defsystem` in any package spelling (`parseDefsystem`
   on the RAW form, so a test-op body keeps unresolved symbols); `register-system-packages`; a
   component-class `defclass`; `defmethod` (ignored except the `source-file-type` pre-pass); `progn` and
@@ -76,18 +76,49 @@ the first `.asd` only), reading with the TARGET's features and SHARING `ctx.syst
 - **Everything else is EVALUATED** (`AsdLoad.eval`; an unreadable `#.` fails naming it): package
   headers, `warn`, `find-system` (downloads nothing: cl-containers' `asdf-system-connections` probe
   answers nil), defuns/defvars, `error` (the library's own message), feature pushes however computed.
-- **A push is the FILE's declaration**: undone when the file closes; `AsdLoad.pushedFeatures` is merged
-  into every system defined AFTER it. Deviation from real CL (SBCL keeps the push): the determinism
-  decision. A `#+` ABOVE a push does not see it.
+- **A push** is merged into every system the file defines AFTER it (`AsdLoad.pushedFeatures`; a `#+`
+  ABOVE it does not see it) and stays for the sources (below), but no other `.asd` sees it: a file opens
+  with the live list less `asdFeatures`, so its own `pushnew` of the name still counts. Deviation from
+  SBCL, whose next `.asd` sees it: the determinism decision.
 - **A system the file's own forms load** (`AsdLoadScope.isOwnForm`, `takeLoadedSystems`) leads the
   `:defsystem-depends-on` of every later system in the file (`withEarlierLoads`), so compile paths
   splice it ahead, matching the interpreter, which loads it OUTSIDE the file's bindings
-  (`loadOutsideTheFile`). SBCL reads a component without `in-package` in the `.asd`'s package; compile
-  paths cannot (the package lives in the build image), so every backend uses the caller's. Real ASDF
+  (`loadOutsideTheFile`). SBCL reads a component without `in-package` in the `.asd`'s package; a compile
+  path's program has that package only where a source names it, so every backend uses the caller's. Real ASDF
   refuses a system the reading `.asd` itself defines (circular), so a fixture's tool system lives in
   its own `.asd`.
 - **An `asdf:defsystem` that EVALUATION reaches** (inside `when`, from a macro) is recorded via
   `evalDefsystem`, from the RESOLVED form.
+
+### What a `.asd` leaves the sources (2027-01-02)
+Real ASDF has one image, and reads every `.asd` of a load, each one's `:defsystem-depends-on` loaded on
+the way, before the first source: every source, macro and run-time form sees every push, those below the
+`defsystem` included, and every package (SBCL 2.2.9).
+- **Order** (`readPlan`, in `LispEvaluator` and `LoadInliner` alike): a load reads the definitions its
+  systems depend on, depth first, and loads the definers of each where it has read it; then the sources.
+  A dependency the search misses is left to the load, as a source loaded before it may define it.
+- **Features**: on the interpreter `AsdLoadScope.leaveFeatures` puts them on the live list. A compile path
+  splices `(%asdf-features NAME...)` where it loaded the file (`FeaturePushes.ofAsd`): the reads after it
+  take it as an announcement, the macro-time pass pushes it, and `lowerLoadContextMarkers` makes it
+  `pushnew` forms where the program asks what `*features*` holds (a form naming it, other than a top-level
+  push of a literal), nothing elsewhere.
+- **Packages**, on a compile path (`AsdContribution`, recorded in the build image): ahead of the first form
+  that names one -- a qualifier, a symbol, a string -- goes the `defpackage` that makes it as the file left
+  it, then what the file's top-level forms defined in it, prunable as a system's: a variable with the value
+  it ended with where that has a literal form, anything else as written. Not there: a package the program
+  makes itself (the program's is the one), one no form names (`find-package` of a computed name answers
+  nil), a definition in a package the file did not make (5 of the 341 releases below have one, no source
+  names it).
+- **Divergences from SBCL**: `:if-feature` on another file's push is decided at parse; a definer nothing in
+  the file needs a class of loads behind the whole file, so it sees the pushes below the `defsystem`, and
+  the rest of the file does not see its.
+- Over the 341 releases of dist 2026-01-01, 88 make 145 packages in a `.asd`, two name one in a source
+  (stefil `:use`, toot `:import-from`), and 26 push 42 literal features.
+- Size: a program that asks nothing keeps its bytes (every size-report row). The two ningle Workers carry
+  the run-time reader, whose `#+` asks, so fast-io's push: 457,090 -> 457,070 and 458,991 -> 458,971
+  (gzip -9 235,987 -> 235,965 and 237,139 -> 237,125).
+- Pinned by `LoadContextE2eTest` (all four), `LoadInlinerTest#whatAnAsdLeavesIsInAProgramOnlyWhereASourceAsks`,
+  `AsdfSystemsTest#anAnnouncedFeatureReachesTheSystemsDefinedAfterItAndNoOtherAsd`.
 
 ### Options
 - `:components` in ASDF's PLAN order (`LispSystem.files`; `placeComponent`): definition order, each
@@ -748,7 +779,7 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
   - As SBCL on all four: 1am, 3bmd, 3d-vectors, access, array-utils, arrow-macros, binding-arrows,
     bit-smasher, caveman2, check-it, cl-algebraic-data-type, cl-annot, cl-ansi-text, cl-ascii-table,
     cl-conspack, cl-cont, cl-csv, cl-date-time-parser, cl-difflib, cl-dot, cl-heap, cl-interpol, cl-jpeg,
-    cl-mock, cl-pdf, cl-punch, cl-qrencode, cl-slug, cl-strings, cl-unification, clingon, clsql,
+    cl-mock, cl-pdf, cl-punch, cl-qrencode, cl-slug, cl-strings, cl-unification, clingon, closure-html, clsql,
     collectors, command-line-arguments, common-doc, contextl, cxml, defstar, drakma, fare-quasiquote,
     fiasco, function-cache, group-by, in-nomine, infix-math, jsown, kmrcl, lass, lisp-unit, log4cl,
     lquery, map-bind, metabang-bind, mk-string-metrics, num-utils, optima, parenscript, plump,
@@ -757,12 +788,13 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     websocket-driver, xmls, yacc, zpng.
   - The same but for a time, an object's address, SBCL's line wrapping or the one float type: html-template,
     hu.dwim.def, hu.dwim.stefil, ieee-floats, jonathan, lisp-unit2, parachute, parse-float, prove, puri,
-    shasht, yason. cl-jpeg times two quantizers while it compiles and keeps the faster, so its bytes may
+    shasht, stefil, yason. cl-jpeg times two quantizers while it compiles and keeps the faster, so its bytes may
     be SBCL's other ones.
   - Interpreter and JVM: chanl, lparallel, sento, verbose (threads), lisp-binary (`ffi:`), osicat (cffi);
     xpath's wasm was not run (its compile takes 7 minutes of CPU).
-  - Interpreter: cl-markup, djula, fiveam ([eval-runtime.md](eval-runtime.md), "Not carried"), stefil
-    (its `.asd` defines a package its sources use), generic-cl (not compiled; loads in 135 s).
+  - Interpreter: cl-markup, djula, fiveam ([eval-runtime.md](eval-runtime.md), "Not carried"),
+    generic-cl (not compiled; loads in 135 s).
+  - Loaded on all four and no more: buildnode, toot.
   - hunchentoot and easy-routes load and compile for the JVM; serving stops at `wait-for-input` on a
     listener ([tcp-sockets.md](tcp-sockets.md)).
 - **cl-unification** (cache, all four, as SBCL 2.2.9). Needed a component type spelled as the class
@@ -1148,10 +1180,10 @@ image already has.
 Measured over the 339 cached, 41 vendored and 8 bundled `.asd` files (`Features.INTERPRETER`,
 `Features.JVM`):
 - **Plans**: every file the old data parse took produces IDENTICAL systems; 6 more load; 0 regressions.
-- **Determinism**: leaving pushes in `*features*` changed 187 of 233 plans in alphabetical load order
-  (cl-json.asd's `(pushnew :cl-json *features*)` reached every later file). Hence the binding: a push is
-  the file's declaration. `find-system` answers registered systems only, so the cache's CONTENTS never
-  decide a plan, but load ORDER can.
+- **Determinism**: letting one `.asd` see another's pushes changed 187 of 233 plans in alphabetical load
+  order (cl-json.asd's `(pushnew :cl-json *features*)` reached every later file). Hence a push reaches the
+  sources and no other `.asd`. `find-system` answers registered systems only, so the cache's CONTENTS
+  never decide a plan, but load ORDER can.
 - **Startup**: first evaluator in a JVM 370-630 ms (class loading the macro-time evaluator pays anyway),
   warm 3-11 ms + asdf runtime 20-60 ms; per file 0.5 ms parsed vs 1.7 ms loaded. A compile whose systems
   are all built in or inline creates no build image.

@@ -36,6 +36,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.StructLiteralFolder;
+import am.ik.rontolisp.reader.FeaturePushes;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 
@@ -66917,20 +66918,26 @@ public final class LispMacroExpander {
 	 * run this before their package-resolution pass -- which is why the emitted names are
 	 * spelled {@code cl:}-qualified: a spliced file's forms sit inside its own
 	 * {@code in-package}, and a bare name would re-qualify into that package.
+	 *
+	 * <p>
+	 * The {@code (%asdf-features FEATURE...)} marker of a loaded {@code .asd}'s pushes
+	 * goes the same way: one {@code pushnew} of each where a form of the program asks
+	 * what {@code *features*} holds, which a push of a literal name alone does not.
 	 * @param program the top-level forms, after the splice chain
 	 * @return the program with the load-context brackets lowered (or removed)
 	 */
 	public static List<LispVal> lowerLoadContextMarkers(List<LispVal> program) {
 		boolean bracketed = false;
+		boolean featured = false;
 		for (LispVal form : program) {
-			if (isLoadContextMarker(form, LispNames.BEGIN_FILE) || isLoadContextMarker(form, LispNames.END_FILE)) {
-				bracketed = true;
-				break;
-			}
+			bracketed |= isLoadContextMarker(form, LispNames.BEGIN_FILE)
+					|| isLoadContextMarker(form, LispNames.END_FILE);
+			featured |= FeaturePushes.isOfAsd(form);
 		}
-		if (!bracketed) {
+		if (!bracketed && !featured) {
 			return program;
 		}
+		boolean features = featured && program.stream().anyMatch(LispMacroExpander::asksWhatFeaturesHolds);
 		// The gate: the variables the program READS. Computed over the whole program
 		// (the marker payloads are strings, so they cannot answer for themselves), and
 		// per variable, so a program reading only *load-truename* carries no
@@ -66974,6 +66981,17 @@ public final class LispMacroExpander {
 				emitLoadContext(out, assigned, entered);
 				continue;
 			}
+			if (FeaturePushes.isOfAsd(form)) {
+				if (features) {
+					for (String feature : FeaturePushes.announced(form)) {
+						out.add(listToCons(List.of(
+								new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.PUSHNEW)),
+								new LispSymbol(":" + feature),
+								new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.FEATURES_VAR)))));
+					}
+				}
+				continue;
+			}
 			if (isLoadContextMarker(form, LispNames.END_FILE)) {
 				if (!open.isEmpty()) {
 					open.removeLast();
@@ -67008,6 +67026,18 @@ public final class LispMacroExpander {
 					new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, name)),
 					values == null ? LispNil.INSTANCE : values[i])));
 		}
+	}
+
+	/**
+	 * Whether a top-level form mentions {@code *features*} but for pushing literal names
+	 * onto it.
+	 */
+	private static boolean asksWhatFeaturesHolds(LispVal form) {
+		if (form instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol op
+				&& (LispNames.PROGN.equals(op.unqualifiedName()) || LispNames.EVAL_WHEN.equals(op.unqualifiedName()))) {
+			return cons.toList().stream().anyMatch(LispMacroExpander::asksWhatFeaturesHolds);
+		}
+		return usesSymbol(form, LispNames.FEATURES_VAR) && !FeaturePushes.isLiteralPush(form);
 	}
 
 	/** Whether the form is the named bare load-context marker. */
