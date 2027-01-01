@@ -16,6 +16,19 @@ and the JDK harness: `.todo/artefacts/k87-java-library-java-text-beyond-messagef
 (`JavaIntrinsics.TELLING`): a new member that takes a pattern tells it there. Left, by what
 programs name:
 
+## First: the names of regions in a program that names no `z`
+
+- rest-controller, whose own source has no date format, grew 1,127,936 / 696,142 ->
+  1,131,265 / 699,643 (raw / gzip -9, 2027-01-02) when `SimpleDateFormat` came to write a
+  region's name. A program whose own source gives no such pattern is to stay as it was; what
+  answers `SimpleDateFormat.regions()` yes there is not found. Measured, each alone:
+  `JavaIntrinsics.dateRegions` without `reaches(ZONE_NAMED)` 1,131,289 / 699,801; a pattern
+  given by reflection (`JavaLowering.reflectionTells`) not counted as the program's own, the
+  same bytes. Not measured: the two together, and `JavaClasses.ownMessageComputed`. If no
+  sign holds, take the names out again (`z` of a region refused, as before).
+- Not measured with the names: spring-boot-webmvc, spring-di, the size report's Java rows and
+  the Java examples.
+
 ## Of the date formats
 
 - `Calendar.getDisplayName` and `getDisplayNames` (refused by name): programs ask a month's

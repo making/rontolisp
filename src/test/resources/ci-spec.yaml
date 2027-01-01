@@ -48473,6 +48473,7 @@ standalone:
                     (stp '(not integer) 'number)
                     (stp '(satisfies oddp) 'number)
                     (stp '(and) 'number)
+                    ;; An enumeration is below a type when each element is of it.
                     (stp '(member 1 2) 'number)
                     (stp '(eql 1) 'number)
                     ;; An (or ...) sub is decided branch by branch ahead of an (or ...)
@@ -48485,7 +48486,7 @@ standalone:
                     (subtypep 'rational '(or ratio integer))
                     (stp 'rational '(or integer float)))))
     stdout: |
-      ((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL T T T T T NIL))
+      ((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL T T T T T T T NIL))
   # simple-vector/simple-array/simple-string are lattice EDGES, not aliases: the
   # reverse direction answers nil, as SBCL 2.2.9's does on this very program --
   # except group 3's 2nd and 4th, where base-string stays an alias because there
