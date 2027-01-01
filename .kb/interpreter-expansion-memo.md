@@ -91,7 +91,8 @@ What an entry stays valid for:
   other's. A macro that reads another macro or a global while expanding keeps its first answer,
   as before.
 - A walk of a whole form (`expandedPerSite`: `flet`/`labels`, the slot macros) holds while the
-  macro table is as it was: `macroTableEpoch` moves on a `defmacro`, a run-time `macrolet` and an
+  macro table is as it was: `macroTableEpoch` moves on a `defmacro`, a `define-symbol-macro`, a
+  run-time `macrolet` and an
   `fmakunbound`, not on the bindings a walk makes for the extent of a `macrolet` body it expands
   (`pushLocalMacro`): what the walk answers already holds wherever it is reached. While such a walk
   is under way (`withLocalMacros`, `localMacroDepth`) a walk reached keeps nothing.

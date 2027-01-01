@@ -12244,8 +12244,7 @@ public final class LispEvaluator {
 									result = singleValue(evalSlotValue(cons, env));
 									break frame;
 								case LispNames.WITH_SLOTS:
-									next = expandSlotVariables(cons, env, form -> LispMacroExpander
-										.expandWithSlots(form, this.globalSymbolMacros.keySet()));
+									next = expandSlotVariables(cons, env, LispMacroExpander::expandWithSlots);
 									break dispatch;
 								case LispNames.WITH_ACCESSORS:
 									next = expandSlotVariables(cons, env, LispMacroExpander::expandWithAccessors);
@@ -17346,7 +17345,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The expansion of a {@code symbol-macrolet} the interpreter is about to run: its
-	 * user macros expanded with the names in scope, then the substitution every backend
+	 * user macros expanded with the names in scope and the global symbol macros in it
+	 * replaced, whose expansions may name them, then the substitution every backend
 	 * shares, once per call site like {@link #expandUserMacro}, whose memo drops with the
 	 * macro table the answer depends on.
 	 */
@@ -17354,11 +17354,29 @@ public final class LispEvaluator {
 			java.util.function.Function<LispCons, LispVal> substitution) {
 		return expandedPerSite(cons, () -> {
 			refuseMisshapen(cons);
-			LispVal walked = expandAllAtSite(cons, env);
+			LispVal walked = withoutGlobalSymbolMacros(expandAllAtSite(cons, env), env);
 			// A walk that substituted the names itself (an expansion that is a user setf
 			// place) answered the progn they became.
 			return walked instanceof LispCons form && form.car() == cons.car() ? substitution.apply(form) : walked;
 		});
+	}
+
+	/**
+	 * A walked form with the global symbol macros replaced that no binding of {@code env}
+	 * shadows, the user macros in their expansions expanded.
+	 */
+	private LispVal withoutGlobalSymbolMacros(LispVal walked, Environment env) {
+		if (this.globalSymbolMacros.isEmpty()
+				|| !SymbolCensus.apart(List.of(walked)).holdsAny(this.globalSymbolMacros::containsKey)) {
+			return walked;
+		}
+		java.util.Map<String, LispVal> visible = new java.util.HashMap<>();
+		this.globalSymbolMacros.forEach((name, expansion) -> {
+			if (env.lookupOrNull(name) == null) {
+				visible.put(name, expandAllAtSite(expansion, env));
+			}
+		});
+		return LispMacroExpander.substituteGlobalSymbolMacros(walked, visible);
 	}
 
 	/**

@@ -20,6 +20,8 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
   `#'call-next-method` and `#'next-method-p` as values.
 - Re-evaluating a `defgeneric` removes its inline `:method`s first (`GenericInfo.inlineMethodKeys`,
   CLHS defgeneric).
+- A method's body stands in a block of the generic's name, one of a `(setf place)` in a block of the
+  place's. ci-spec `clos-setf-methods-and-setf-generic`.
 
 ## Lambda-list congruence (CLHS 7.6.4)
 `ClosRegistry.LambdaListShape`; `incongruenceWith` answers SBCL's sentence or null.
@@ -785,8 +787,7 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   under cl-environments' walker generic-cl's `remove-from-lazy-seq` compiled a bare unbound `TAIL`
   otherwise. ci-spec `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
 - **`with-slots` binds a variable to an entry-time read only where the substituted body still
-  mentions it** (a macrolet template, any quoted data; `mentionsBesideReads`), or, on the interpreter,
-  where a global symbol macro stands in the body, whose expansion may. A dead one is not free: a
+  mentions it** (a macrolet template, any quoted data; `mentionsBesideReads`). A dead one is not free: a
   two-slot body is 2,308 -> 2,171 bytes without them (gzip 1,380 -> 1,312), hello-ningle's Worker
   461,681 -> 460,209 (236,769 -> 236,080), httpbin-ningle's component 660,111 -> 658,661. Under the
   slot-access protocol it is also a call the program sees (ci-spec `slot-access-protocol-methods`).

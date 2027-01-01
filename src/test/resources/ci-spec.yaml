@@ -14706,7 +14706,11 @@ cases:
     source: |
       (defclass csm-a () ((x :initarg :x :accessor csm-val)))
       (defclass csm-b () ((log :initform nil :reader csm-log)))
-      (defmethod (setf csm-val) (new (b csm-b)) (setf (slot-value b 'log) (list :wrote new)) new)
+      ;; The block of a method's body has the name of the place.
+      (defmethod (setf csm-val) (new (b csm-b))
+        (setf (slot-value b 'log) (list :wrote new))
+        (return-from csm-val new)
+        (setf (slot-value b 'log) :late))
       (let ((a (make-instance 'csm-a :x 1))
             (b (make-instance 'csm-b)))
         (setf (csm-val a) 2)
@@ -14714,7 +14718,9 @@ cases:
         (print (list (csm-val a) (csm-log b))))
       (defclass csm-box () ((v :initform 0 :reader csm-content)))
       (defgeneric (setf csm-content) (new box)
-        (:method (new (b csm-box)) (setf (slot-value b 'v) new)))
+        (:method (new (b csm-box))
+          (return-from csm-content (setf (slot-value b 'v) new))
+          (setf (slot-value b 'v) :late)))
       (let ((b (make-instance 'csm-box)))
         (setf (csm-content b) 9)
         (funcall #'(setf csm-content) 11 b)
@@ -18904,6 +18910,13 @@ cases:
       (print (handler-case (assert nil (ci-dsm-slot0) "at ~A" ci-dsm-slot0)
                (error (c) (princ-to-string c))))
       (print (let ((ci-dsm-slot0 7)) ci-dsm-slot0))
+      ;; An expansion may name a symbol macro of the form around it.
+      (defmacro ci-dsm-twice () '(* 2 ci-dsm-x))
+      (define-symbol-macro ci-dsm-pair (list ci-dsm-x (ci-dsm-twice)))
+      (defclass ci-dsm-d () ((x :initform 3 :accessor ci-dsm-d-x)))
+      (print (list (symbol-macrolet ((ci-dsm-x 5)) ci-dsm-pair)
+                   (with-accessors ((ci-dsm-x ci-dsm-d-x)) (make-instance 'ci-dsm-d) ci-dsm-pair)
+                   (with-slots ((ci-dsm-x x)) (make-instance 'ci-dsm-d) ci-dsm-pair)))
       ;; A case key spelling the name is data (serapeum's internal definitions).
       (defun ci-dsm-kind (x) (case (car x) (define-symbol-macro :dsm) (t :other)))
       (print (list (ci-dsm-kind '(define-symbol-macro a b)) (ci-dsm-kind '(x))))
@@ -18937,6 +18950,7 @@ cases:
       (44 #(44 0 0))
       "at 44"
       7
+      ((5 10) (3 6) (3 6))
       (:DSM :OTHER)
       (45 45 45)
       (5 5)

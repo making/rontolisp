@@ -285,7 +285,7 @@ public final class LispMacroExpander {
 			case LispNames.ETYPECASE -> expandEtypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.CTYPECASE -> expandCtypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true, java.util.Set.of());
+			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
 			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
 			case LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_BIND, LispNames.NTH_VALUE ->
 				expandMultipleValuesForWalker(cons, sym.name());
@@ -32264,18 +32264,7 @@ public final class LispMacroExpander {
 	 * @return the expanded expression
 	 */
 	public static LispVal expandWithSlots(LispCons cons) {
-		return expandWithSlots(cons, java.util.Set.of());
-	}
-
-	/**
-	 * {@link #expandWithSlots(LispCons)} where symbol macros may still stand in the body,
-	 * whose expansion may name a slot variable.
-	 * @param cons the with-slots expression
-	 * @param unexpanded the names of the symbol macros
-	 * @return the expanded expression
-	 */
-	public static LispVal expandWithSlots(LispCons cons, java.util.Set<String> unexpanded) {
-		return expandWithSlots(cons, false, unexpanded);
+		return expandWithSlots(cons, false);
 	}
 
 	// (let ((OBJ instance)) (symbol-macrolet ((var expansion)...) body...)).
@@ -32287,7 +32276,7 @@ public final class LispMacroExpander {
 				concatForms(List.of(new LispSymbol(LispNames.SYMBOL_MACROLET), listToCons(bindings)), body)));
 	}
 
-	private static LispVal expandWithSlots(LispCons cons, boolean forWalker, java.util.Set<String> unexpanded) {
+	private static LispVal expandWithSlots(LispCons cons, boolean forWalker) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3) {
 			throw new IllegalArgumentException(
@@ -32335,13 +32324,11 @@ public final class LispMacroExpander {
 		// GENERATED at run time in the body (a macrolet template): reads only -- a write
 		// from generated code updates the local copy; textual writes went through the
 		// substitution. Nothing else reads it, so it stands only for a variable the body
-		// still mentions, or that a symbol macro standing there may.
-		if (unexpanded.isEmpty() || !SymbolCensus.apart(body).holdsAny(unexpanded::contains)) {
-			letBindings.removeIf(binding -> {
-				String variable = ((LispSymbol) ((LispCons) binding).car()).name();
-				return body.stream().noneMatch(form -> mentionsBesideReads(form, variable, objVar));
-			});
-		}
+		// still mentions.
+		letBindings.removeIf(binding -> {
+			String variable = ((LispSymbol) ((LispCons) binding).car()).name();
+			return body.stream().noneMatch(form -> mentionsBesideReads(form, variable, objVar));
+		});
 		boolean declared = !body.isEmpty() && isDeclareForm(body.get(0));
 		LispVal inner = letBindings.isEmpty() && !declared ? prognOrNil(body)
 				: listToCons(concatForms(List.of(new LispSymbol(LispNames.LET),
@@ -32608,9 +32595,10 @@ public final class LispMacroExpander {
 	 * Substitutes the GLOBAL symbol macros of {@code macros} through one form -- the
 	 * {@code define-symbol-macro} half of the same shadow-aware walk
 	 * {@link #expandSymbolMacrolet(LispCons)} runs over a lexical body, so a global and a
-	 * lexical symbol macro behave identically. The interpreter never calls it (it
-	 * consults its table at the reference itself); the compile path does, once per
-	 * top-level form, after {@code UserMacroExpander} has expanded every user macro.
+	 * lexical symbol macro behave identically. The compile path calls it once per
+	 * top-level form, after {@code UserMacroExpander} has expanded every user macro; the
+	 * interpreter, which consults its table at the reference itself, where a lexical
+	 * symbol macro an expansion may name is about to be substituted.
 	 * @param form one top-level form, already macro-expanded and resolved: a key of
 	 * {@code macros} is the name as the resolver spells it
 	 * @param macros the active global name -> expansion table (empty is a no-op)
@@ -33864,10 +33852,12 @@ public final class LispMacroExpander {
 		//
 		// The method body establishes a block named after the GENERIC (not the
 		// internal %<generic>--mN defun), so (return-from <generic> v) inside a
-		// defmethod exits the method, as in CL (scanner-style code relies on it).
+		// defmethod exits the method, as in CL (scanner-style code relies on it). The
+		// one of a (setf place) is named after the place.
+		String place = ClosRegistry.setfPlaceOfFunctionName(generic.name());
 		List<LispVal> blockParts = new java.util.ArrayList<>();
 		blockParts.add(new LispSymbol(LispNames.BLOCK));
-		blockParts.add(new LispSymbol(generic.name()));
+		blockParts.add(new LispSymbol(place != null ? place : generic.name()));
 		int auxAt = sectionStart(tail, LispNames.LAMBDA_AUX);
 		OriginalArguments originals = new OriginalArguments(paramNames, optionalForwards, methodRestVar,
 				auxAt < tail.size() ? tail.subList(auxAt + 1, tail.size()) : List.of(), body);

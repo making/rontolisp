@@ -92,7 +92,9 @@ is never referenced, only stored into by one macro and read by a later one).
 
 - Interpreter: `LispEvaluator.globalSymbolMacros` (written by `DEFINE-SYMBOL-MACRO` in
   `evalConsRareOperator`); `evalSymbolRef` consults it only after `env.lookupOrNull` is empty,
-  `evalSetq` rewrites to `(setf expansion value)`. `symbol-value` does not see the name.
+  `evalSetq` rewrites to `(setf expansion value)`. `symbol-value` does not see the name. In a
+  `symbol-macrolet`, `with-slots` or `with-accessors` body it is replaced before the lexical names are
+  (`withoutGlobalSymbolMacros`): its expansion may name one, which no environment holds.
 - Compile paths: `UserMacroExpander.harvestSymbolMacros` runs per top-level form after `expandAll`,
   registers and REMOVES definitions reachable through `progn`/`eval-when`; `Session.emitted`
   substitutes each form emitted after that. Activated by `usesDefineSymbolMacro`. A form a compiled
