@@ -1,0 +1,35 @@
+    sealed interface Ex<T> { } record IntL(int v) implements Ex<Integer> { } record BoolL(boolean v) implements Ex<Boolean> { } record Add(Ex<Integer> l, Ex<Integer> r) implements Ex<Integer> { } record If<T>(Ex<Boolean> c, Ex<T> t, Ex<T> e) implements Ex<T> { } record Eq<A>(Ex<A> a, Ex<A> b) implements Ex<Boolean> { } record Pr<A, B>(Ex<A> a, Ex<B> b) implements Ex<Map.Entry<A, B>> { }
+    sealed interface Msg<T> permits Text, Num, Many { } record Text(String s) implements Msg<String> { } record Num<N extends Number>(N n) implements Msg<N> { } record Many<T>(List<Msg<T>> l) implements Msg<List<T>> { }
+    record Two<A, B>(A a, B b) { } sealed interface Opt<T> { } record Som<T>(T v) implements Opt<T> { } record Non<T>() implements Opt<T> { }
+====
+    static int f@@(Ex<Integer> e) { return switch (e) { case IntL(int v) -> v; case Add(var l, var r) -> f@@(l) + f@@(r); case If<Integer>(var c, var t, var x) -> g@@(c) ? f@@(t) : f@@(x); }; }
+    static boolean g@@(Ex<Boolean> e) { return switch (e) { case BoolL b -> b.v(); case If<Boolean> i -> g@@(i.c()) ? g@@(i.t()) : g@@(i.e()); case Eq<?> q -> q.a().equals(q.b()); }; }
+=> f@@(new Add(new IntL(2), new If<>(new Eq<>(new IntL(1), new IntL(1)), new IntL(5), new IntL(7))))
+--
+    static String f@@(Msg<String> m) { return switch (m) { case Text(var s) -> s; }; }
+=> "" + f@@(new Text("only"))
+--
+    static String f@@(Msg<Integer> m) { return switch (m) { case Num<Integer>(var n) -> "n" + (n + 1); }; }
+=> "" + f@@(new Num<>(4))
+--
+    static String f@@(Msg<List<String>> m) { return switch (m) { case Many<String>(var l) -> "m" + l.size(); }; }
+=> "" + f@@(new Many<>(List.of(new Text("a"))))
+--
+    static String f@@(Msg<? extends Number> m) { return switch (m) { case Num<? extends Number>(var n) -> "n" + n.intValue(); }; }
+=> "" + f@@(new Num<>(4.5))
+--
+    static <N extends Number> String f@@(Msg<N> m) { return switch (m) { case Num<N>(var n) -> "n" + n.intValue(); case Text t -> "t"; case Many<?> x -> "m"; }; }
+=> "" + f@@(new Num<>(4.5))
+--
+    @SuppressWarnings("unchecked") static <T> T ev@@(Ex<T> e) { return switch (e) { case IntL i -> (T) (Object) i.v(); case BoolL b -> (T) (Object) b.v(); case Add a -> (T) (Object) (ev@@(a.l()) + ev@@(a.r())); case If<T> i -> ev@@(i.c()) ? ev@@(i.t()) : ev@@(i.e()); case Eq<?> q -> (T) (Object) ev@@(q.a()).equals(ev@@(q.b())); case Pr<?, ?> p -> (T) Map.entry(ev@@(p.a()), ev@@(p.b())); }; }
+=> ev@@(new If<>(new Eq<>(new Add(new IntL(1), new IntL(2)), new IntL(3)), new Pr<>(new IntL(9), new BoolL(true)), new Pr<>(new IntL(8), new BoolL(false))))
+--
+    static String f@@(Opt<? extends Opt<String>> o) { return switch (o) { case Som<? extends Opt<String>>(Som<String>(var s)) -> s; case Som<? extends Opt<String>>(Non<String>()) -> "inner"; case Non<? extends Opt<String>>() -> "outer"; }; }
+=> f@@(new Som<>(new Som<>("x"))) + f@@(new Som<>(new Non<>())) + f@@(new Non<Opt<String>>())
+--
+    static String f@@(Opt<? extends Opt<? extends CharSequence>> o) { return switch (o) { case Som(Som(var s)) -> "" + s.length(); case Som(Non()) -> "inner"; case Non() -> "outer"; }; }
+=> f@@(new Som<>(new Som<>("xy"))) + f@@(new Som<>(new Non<String>())) + f@@(new Non<Opt<String>>())
+--
+
+    static String f@@(Two<Opt<Integer>, ? extends Msg<Integer>> o) { return switch (o) { case Two<Opt<Integer>, ? extends Msg<Integer>>(Som<Integer>(var i), Num<Integer>(var n)) -> "" + (i + n); case Two<Opt<Integer>, ? extends Msg<Integer>>(Non<Integer>(), var m) -> "none" + m; }; }
+=> f@@(new Two<>(new Som<>(3), new Num<>(4))) + f@@(new Two<>(new Non<>(), new Num<>(4)))

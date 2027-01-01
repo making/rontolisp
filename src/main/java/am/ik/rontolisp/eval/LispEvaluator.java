@@ -3,6 +3,7 @@ package am.ik.rontolisp.eval;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -1764,6 +1765,15 @@ public final class LispEvaluator {
 	}
 
 	/**
+	 * Whether the program's standard stream with that descriptor is the process's own
+	 * rather than a capture the evaluator was given. Standard error always is
+	 * ({@code Environment} writes {@code System.err}).
+	 */
+	private boolean ownStandard(long fd) {
+		return (fd == 0) ? this.givenIn == System.in : (fd == 1) ? this.givenOut == System.out : fd == 2;
+	}
+
+	/**
 	 * The evaluator's output stream with a mute switch. Only one thing uses it: a
 	 * compiler-macro body runs at EXPANSION time, and its diagnostics (cl-utilities'
 	 * {@code partition} compiler macros {@code warn} before declining) are a property of
@@ -2853,31 +2863,10 @@ public final class LispEvaluator {
 			boolean errorp = args.size() < 2 || !(args.get(1) instanceof LispNil);
 			LispVal override = args.get(0) instanceof LispSymbol named
 					? this.closRegistry.findClassOverride(named.name()) : null;
-			if (override != null && !(override instanceof LispNil)) {
-				return override;
+			if (override == null) {
+				return findDefinedClass(args.get(0), errorp);
 			}
-			if (override == null && args.get(0) instanceof LispSymbol sym) {
-				this.closRegistry.ensureMopClassesSeededFor(sym.name());
-				LispVal metaobject = this.closRegistry.classMetaobject(sym.name());
-				if (metaobject == null) {
-					// The built-in classes (integer, string, ..., t) exist too, so
-					// (eq (class-of 42) (find-class 'integer)) holds.
-					metaobject = this.closRegistry.builtinClassMetaobject(sym.name());
-				}
-				if (metaobject != null) {
-					return metaobject;
-				}
-			}
-			else if (args.get(0) instanceof LispTrue) {
-				// (find-class t) -- T the class of everything; the reader yields the
-				// boolean, not a symbol.
-				return java.util.Objects.requireNonNull(this.closRegistry.builtinClassMetaobject("T"));
-			}
-			if (errorp) {
-				throw new LispEvalException(LispNames.FIND_CLASS + ": there is no class named "
-						+ (args.get(0) instanceof LispSymbol s ? s.name() : args.get(0).print()));
-			}
-			return LispNil.INSTANCE;
+			return override instanceof LispNil ? noClassNamed(args.get(0), errorp) : override;
 		}));
 		// The generic-function protocol's operators load its runtime at the first call;
 		// its definitions replace these.
@@ -3719,12 +3708,17 @@ public final class LispEvaluator {
 					if (!(args.get(0) instanceof LispInteger fd)) {
 						return LispNil.INSTANCE;
 					}
-					long n = fd.value();
-					boolean own = (n == 0) ? this.givenIn == System.in
-							: (n == 1) ? this.givenOut == System.out : n == 2;
-					return own && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) n) ? LispTrue.INSTANCE
-							: LispNil.INSTANCE;
+					return ownStandard(fd.value()) && am.ik.rontolisp.runtime.RontoTerminal.isTerminal((int) fd.value())
+							? LispTrue.INSTANCE : LispNil.INSTANCE;
 				}));
+		// %own-standard-p: whether a subprocess sharing that descriptor reads or writes
+		// where the program does (uiop:launch-program); a capture takes a copy instead.
+		String ownStandardP = PackageRegistry.qualifyInternal(LispNames.RONTOLISP_PKG,
+				LispNames.OWN_STANDARD_P_INTERNAL);
+		this.globalEnv.defineFunction(ownStandardP,
+				new LispFunction(ownStandardP,
+						args -> ownStandard(Environment.requireIndex(LispNames.OWN_STANDARD_P_INTERNAL, args.get(0)))
+								? LispTrue.INSTANCE : LispNil.INSTANCE));
 		// %host-getcwd: the working-directory namestring the SourceLoader resolves a
 		// relative path against (user.dir for the filesystem loader), nil where it has
 		// none -- an in-memory loader, as WASI programs have preopened directories and no
@@ -11438,15 +11432,11 @@ public final class LispEvaluator {
 				eval(form, this.globalEnv);
 			}
 			// The interpreter's (re)finalization hook, (%mop-class-finalized class
-			// previous): the class precedence lists the run-time dispatch memoized are
-			// computed afresh; a redefinition updates the instances in evalDefclass. The
+			// previous); a redefinition updates the instances in evalDefclass. The
 			// compile paths generate their own
 			// (LispMacroExpander.mopClassFinalizedDefun).
 			this.globalEnv.defineFunction(MOP_CLASS_FINALIZED, new LispFunction(MOP_CLASS_FINALIZED, args -> {
-				if (this.closRegistry.dynamicClasses()) {
-					eval(new LispCons(new LispSymbol(LispNames.SETQ), new LispCons(new LispSymbol(DYNAMIC_CPLS),
-							new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))), this.globalEnv);
-				}
+				forgetClassPrecedenceLists();
 				return LispNil.INSTANCE;
 			}));
 			// A forward-referenced class defined at last, in place. The compile paths
@@ -11455,6 +11445,64 @@ public final class LispEvaluator {
 					new LispFunction(MOP_CHANGE_METACLASS,
 							args -> apply(resolveFunction(LispNames.CHANGE_CLASS_RUNTIME),
 									List.of(args.get(0), args.get(1), LispNil.INSTANCE), this.globalEnv)));
+		}
+	}
+
+	/**
+	 * The metaobject of the class {@code name} was defined as; {@code find-class}'s
+	 * answer where no {@code (setf find-class)} gave another.
+	 */
+	private LispVal findDefinedClass(LispVal name, boolean errorp) {
+		if (name instanceof LispSymbol sym) {
+			this.closRegistry.ensureMopClassesSeededFor(sym.name());
+			LispVal metaobject = this.closRegistry.classMetaobject(sym.name());
+			if (metaobject == null) {
+				// The built-in classes (integer, string, ..., t) exist too, so
+				// (eq (class-of 42) (find-class 'integer)) holds.
+				metaobject = this.closRegistry.builtinClassMetaobject(sym.name());
+			}
+			if (metaobject != null) {
+				return metaobject;
+			}
+		}
+		else if (name instanceof LispTrue) {
+			// (find-class t) -- T the class of everything; the reader yields the
+			// boolean, not a symbol.
+			return java.util.Objects.requireNonNull(this.closRegistry.builtinClassMetaobject("T"));
+		}
+		return noClassNamed(name, errorp);
+	}
+
+	private static LispVal noClassNamed(LispVal name, boolean errorp) {
+		if (errorp) {
+			throw new LispEvalException(LispNames.FIND_CLASS + ": there is no class named "
+					+ (name instanceof LispSymbol s ? s.name() : name.print()));
+		}
+		return LispNil.INSTANCE;
+	}
+
+	/**
+	 * Makes the run-time dispatch compute the class precedence lists it memoized afresh,
+	 * and what it answered by them: after every definition of a class or a structure.
+	 */
+	private void forgetClassPrecedenceLists() {
+		if (this.closRegistry.dynamicClasses()) {
+			eval(new LispCons(new LispSymbol(LispNames.SETQ),
+					new LispCons(new LispSymbol(DYNAMIC_CPLS), new LispCons(LispNil.INSTANCE, LispNil.INSTANCE))),
+					this.globalEnv);
+		}
+		forgetEffectiveMethods();
+	}
+
+	/**
+	 * Makes the run-time dispatch forget what it answered so far (the generic-function
+	 * protocol's {@code %gf-forget}): after every definition of a dispatcher, too.
+	 * {@code %gf-table-set} does it for a method added or removed.
+	 */
+	private void forgetEffectiveMethods() {
+		LispVal forget = this.closRegistry.gfProtocol() ? this.globalEnv.lookupFunctionOrNull("%GF-FORGET") : null;
+		if (forget != null) {
+			apply(forget, List.of(), this.globalEnv);
 		}
 	}
 
@@ -11468,6 +11516,17 @@ public final class LispEvaluator {
 	private static final String GF_GENERIC_NAMES = "%GF-GENERIC-NAMES";
 
 	private static final String GF_STATIC_LAMBDA_LIST = "%GF-STATIC-LAMBDA-LIST";
+
+	/** generic-functions.lisp's constructor of a generic function's metaobject. */
+	private static final String GF_MAKE = "%GF-MAKE";
+
+	/**
+	 * The function each generic function's metaobject was made with, or the dispatcher a
+	 * definition put in its place ({@link #defineDispatcher}): what else
+	 * {@code set-funcallable-instance-function} installed stays.
+	 */
+	private final Map<LispVal, LispVal> metaobjectDispatchers = java.util.Collections
+		.synchronizedMap(new java.util.IdentityHashMap<>());
 
 	/** generic-functions.lisp's metaobject of a method a defmethod defined. */
 	private static final String GF_STATIC_METHOD = "%GF-STATIC-METHOD";
@@ -11847,9 +11906,16 @@ public final class LispEvaluator {
 			for (String name : GenericFunctions.ENTRY_NAMES) {
 				this.globalEnv.undefineFunction(name);
 			}
-			for (LispVal form : GenericFunctions.forms(true)) {
+			for (LispVal form : GenericFunctions.forms(true, true)) {
 				eval(form, this.globalEnv);
 			}
+			LispVal make = resolveFunction(GF_MAKE);
+			this.globalEnv.defineFunction(GF_MAKE, new LispFunction(GF_MAKE, args -> {
+				LispVal metaobject = apply(make, args, this.globalEnv);
+				this.metaobjectDispatchers.put(metaobject,
+						java.util.Objects.requireNonNull(((LispInstance) metaobject).funcallableFunction()));
+				return metaobject;
+			}));
 			// The methods only a dispatcher knows; the compile paths generate this
 			// (LispMacroExpander.staticMethodsForm).
 			this.globalEnv.defineFunction(GF_STATIC_METHODS, new LispFunction(GF_STATIC_METHODS, args -> {
@@ -11969,7 +12035,11 @@ public final class LispEvaluator {
 				return;
 			}
 			this.closRegistry.enableDynamicClasses();
-			for (LispVal form : DynamicClasses.forms()) {
+			// What the dispatchers call for a specializer: the class a name was defined
+			// as, whatever (setf find-class) has find-class answer.
+			this.globalEnv.defineFunction(LispNames.FIND_CLASS_INTERNAL, new LispFunction(LispNames.FIND_CLASS_INTERNAL,
+					args -> findDefinedClass(args.get(0), !(args.get(1) instanceof LispNil))));
+			for (LispVal form : DynamicClasses.forms(false)) {
 				eval(form, this.globalEnv);
 			}
 			for (ClosRegistry.GenericInfo generic : List.copyOf(this.closRegistry.generics().values())) {
@@ -13162,6 +13232,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.TRACE:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandTrace);
+			case LispNames.UNTRACE:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandUntrace);
 			case LispNames.FIFTH:
 				if (cons.properLength() != 2) {
 					break;
@@ -14497,6 +14571,7 @@ public final class LispEvaluator {
 				regenerateDispatcher(generic.name(), env);
 			}
 		}
+		forgetClassPrecedenceLists();
 		// defstruct returns the structure name, like Common Lisp.
 		return cons.toList().get(1);
 	}
@@ -14577,6 +14652,7 @@ public final class LispEvaluator {
 		finally {
 			this.classDefinitionDepth--;
 		}
+		forgetClassPrecedenceLists();
 		if (this.classDefinitionDepth == 0) {
 			updateObsoleteInstances();
 		}
@@ -14865,8 +14941,7 @@ public final class LispEvaluator {
 	/**
 	 * What a {@code defgeneric} answers: the generic function (CLHS), {@code #'name}'s
 	 * value, or its metaobject once the generic-function protocol is loaded -- but of a
-	 * top-level form, whose value only a REPL reads and whose calls a metaobject would
-	 * slow down.
+	 * top-level form, whose value only a REPL reads.
 	 */
 	private LispVal definedGenericFunction(LispCons defgeneric, String name) {
 		return this.gfProtocolLoaded && defgeneric != this.topLevelForm.get()
@@ -15028,9 +15103,14 @@ public final class LispEvaluator {
 			int staticSlot = metaobject.layout().slotNames().indexOf("%STATIC");
 			if (dispatcher != null && staticSlot >= 0) {
 				metaobject.setSlot(staticSlot, dispatcher);
+				if (this.metaobjectDispatchers.get(metaobject) == metaobject.funcallableFunction()) {
+					metaobject.setSlot(metaobject.cellCount() + LispLayout.FUNCALLABLE_CELL, dispatcher);
+					this.metaobjectDispatchers.put(metaobject, dispatcher);
+				}
 				this.globalEnv.defineFunction(genericName, metaobject);
 			}
 		}
+		forgetEffectiveMethods();
 		installGrayOwnableDefault(genericName);
 		LispVal installed = this.globalEnv.lookupFunctionOrNull(genericName);
 		if (installed != null) {
@@ -22779,6 +22859,15 @@ public final class LispEvaluator {
 						builtinFailureMessage(builtIn.name(), raw));
 				wrapped.initCause(raw);
 				throw signalPoint(wrongCountOr(builtIn, args, wrapped), env, builtIn, args);
+			}
+			catch (UncheckedIOException raw) {
+				// A stream the host fails -- a full device, a pipe nobody reads -- is an
+				// error under the host's own sentence, as in a compiled class.
+				IOException failure = raw.getCause();
+				String message = failure == null ? null : failure.getMessage();
+				LispEvalException wrapped = new LispEvalException(message != null ? message : raw.toString());
+				wrapped.initCause(raw);
+				throw signalPoint(wrapped, env, builtIn, args);
 			}
 		}
 		if (function instanceof LispLambda lambda) {

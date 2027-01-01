@@ -17,9 +17,9 @@ import am.ik.rontolisp.eval.SourceStandards;
 import am.ik.rontolisp.reader.Features;
 
 /**
- * Four LEGS BATCH WORKDIR [NAME...]: the programs of a batch file ("//// Name" before each) under this JDK and on the legs
- * named by the letters of LEGS: i interpreter, j JVM class, w wasm Preview 1, s wasm at size, c component; the lines that
- * differ. Compiled against the tree's classes and run beside them:
+ * Four LEGS BATCH WORKDIR [NAME...]: the programs of a batch file ("//// Name" before each; "//== a/b/C.java" before each file of a
+ * program of several, the first the one it starts at) under this JDK and on the legs named by the letters of LEGS: i interpreter,
+ * j JVM class, w wasm Preview 1, s wasm at size, c component; the lines that differ. Compiled against the tree's classes and run beside them:
  * {@code javac -cp target/classes:jspecify.jar -d OUT Four.java},
  * {@code java --add-modules jdk.incubator.vector -cp OUT:target/classes am.ik.rontolisp.cli.Four ijw batch.txt work}.
  */
@@ -27,7 +27,75 @@ public class Four {
 
 	static final PrintStream OUT = System.out;
 
-	record Program(String name, String source) {
+	/** The files by their paths below the program's directory, the one it starts at first. */
+	record Program(String name, LinkedHashMap<String, String> files) {
+
+		Program(String name, String source) {
+			this(name, new LinkedHashMap<>());
+			String path = name + ".java";
+			StringBuilder text = new StringBuilder();
+			for (String line : source.split("\n", -1)) {
+				if (line.startsWith("//== ")) {
+					if (!text.toString().isBlank()) {
+						this.files.put(path, text.toString());
+					}
+					path = line.substring(5).trim();
+					text.setLength(0);
+				}
+				else {
+					text.append(line).append('\n');
+				}
+			}
+			this.files.put(path, text.toString());
+		}
+
+		String main() {
+			return this.files.keySet().iterator().next();
+		}
+
+		String source() {
+			return this.files.get(main());
+		}
+
+		/** The binary name of the class it starts at. */
+		String entry() {
+			return main().substring(0, main().length() - 5).replace('/', '.');
+		}
+
+		/** The simple name of it. */
+		String simple() {
+			return entry().substring(entry().lastIndexOf('.') + 1);
+		}
+
+		/** Takes the test of a number out of every file. */
+		void drop(String number) {
+			for (Map.Entry<String, String> each : this.files.entrySet()) {
+				String[] ls = each.getValue().split("\n", -1);
+				StringBuilder kept = new StringBuilder();
+				boolean out = false;
+				for (int i = 0; i < ls.length; i++) {
+					if (ls[i].trim().equals("//<<" + number)) {
+						out = true;
+					}
+					if (!out && !ls[i].endsWith("//==" + number)) {
+						kept.append(ls[i]).append(i < ls.length - 1 ? "\n" : "");
+					}
+					if (ls[i].trim().equals("//>>" + number)) {
+						out = false;
+					}
+				}
+				each.setValue(kept.toString());
+			}
+		}
+
+		void write(Path dir) throws IOException {
+			for (Map.Entry<String, String> file : this.files.entrySet()) {
+				Path path = dir.resolve(file.getKey());
+				Files.createDirectories(path.getParent());
+				Files.writeString(path, file.getValue());
+			}
+		}
+
 	}
 
 	record Ended(String out, String note) {
@@ -99,25 +167,25 @@ public class Four {
 	}
 
 	static Ended jdk(Program p, Path dir) throws Exception {
-		Path file = dir.resolve(p.name + ".java");
 		Files.createDirectories(dir.resolve("classes"));
-		Files.writeString(file, p.source);
+		p.write(dir);
 		ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
-		int status = ToolProvider.getSystemJavaCompiler()
-			.run(null, diagnostics, diagnostics, "-Xlint:none", "-proc:none", "-d", dir.resolve("classes").toString(),
-					file.toString());
+		List<String> args = new ArrayList<>(List.of("-Xlint:none", "-proc:none", "-d", dir.resolve("classes").toString()));
+		p.files.keySet().forEach(path -> args.add(dir.resolve(path).toString()));
+		int status = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, args.toArray(String[]::new));
 		if (status != 0) {
 			return new Ended("", "javac: " + diagnostics.toString(StandardCharsets.UTF_8));
 		}
-		return loaded(dir.resolve("classes"), p.name, "jdk");
+		return loaded(dir.resolve("classes"), p.entry(), "jdk");
 	}
 
 	/** The program without the tests ("//<<n" .. "//>>n", "//==n") the front end refuses, each refusal said. */
-	static Program settled(Program p, Path dir) {
-		String file = dir.resolve(p.name + ".java").toString();
+	static Program settled(Program p, Path dir) throws IOException {
 		for (int round = 0; round < 60; round++) {
 			String said;
-			String source = p.source;
+			p.write(dir);
+			String file = dir.resolve(p.main()).toString();
+			String source = p.source();
 			try {
 				LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]));
 				said = within("lower-" + p.name, 120, 256L << 20, () -> {
@@ -128,15 +196,21 @@ public class Four {
 			catch (Exception e) {
 				said = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage());
 			}
-			java.util.regex.Matcher at = java.util.regex.Pattern.compile("\\.java:(\\d+):(\\d+): ").matcher(said);
+			java.util.regex.Matcher at = java.util.regex.Pattern.compile("([\\w./-]*\\.java):(\\d+):(\\d+): ").matcher(said);
 			if (said.isEmpty() || !at.find()) {
 				if (!said.isEmpty()) {
 					OUT.println("REFUSED " + p.name + " " + cut(said));
 				}
 				return p;
 			}
-			String[] lines = p.source.split("\n", -1);
-			int line = Integer.parseInt(at.group(1)) - 1;
+			String path = p.main();
+			for (String each : p.files.keySet()) {
+				if (at.group(1).endsWith("/" + each) || at.group(1).equals(each)) {
+					path = each;
+				}
+			}
+			String[] lines = p.files.get(path).split("\n", -1);
+			int line = Integer.parseInt(at.group(2)) - 1;
 			int from = line;
 			int to = line;
 			while (from >= 0 && !lines[from].trim().matches("//<<\\d+")) {
@@ -146,24 +220,69 @@ public class Four {
 				to++;
 			}
 			if (from < 0 || to == lines.length) {
-				OUT.println("REFUSED " + p.name + " outside a test: " + cut(said));
+				OUT.println("REFUSED " + p.name + " outside a test: " + cut(said) + "\n    " + cut(line < lines.length ? lines[line].trim() : ""));
 				return p;
 			}
 			String number = lines[from].trim().substring(4);
-			OUT.println("REFUSED " + p.name + " t" + number + ": " + said.substring(at.end()) + "\n    " + cut(lines[line].trim()) + "\n    column " + at.group(2));
-			StringBuilder kept = new StringBuilder();
-			for (int i = 0; i < lines.length; i++) {
-				if ((i < from || i > to) && !lines[i].endsWith("//==" + number)) {
-					kept.append(lines[i]).append(i < lines.length - 1 ? "\n" : "");
+			OUT.println("REFUSED " + p.name + " t" + number + " " + (p.files.size() > 1 ? path + " " : "") + said.substring(at.end()) + "\n    " + cut(lines[line].trim()) + "\n    column " + at.group(3));
+			p.drop(number);
+		}
+		return p;
+	}
+
+	/** The program without the tests javac refuses; null where it refuses what is in none. */
+	static Program tidied(Program p, Path dir, Map<String, Integer> said) throws IOException {
+		JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
+		for (int round = 0; round < 40; round++) {
+			p.write(dir);
+			DiagnosticCollector<JavaFileObject> found = new DiagnosticCollector<>();
+			Path classes = dir.resolve("tidy");
+			Files.createDirectories(classes);
+			try (StandardJavaFileManager files = javac.getStandardFileManager(found, Locale.ENGLISH, StandardCharsets.UTF_8)) {
+				List<Path> paths = p.files.keySet().stream().map(dir::resolve).toList();
+				if (javac.getTask(new StringWriter(), files, found, List.of("-Xlint:none", "-proc:none", "-Xmaxerrs", "100000", "-d", classes.toString()), null,
+						files.getJavaFileObjectsFromPaths(paths)).call()) {
+					return p;
 				}
 			}
-			p = new Program(p.name, kept.toString());
+			Set<String> numbers = new LinkedHashSet<>();
+			for (Diagnostic<? extends JavaFileObject> d : found.getDiagnostics()) {
+				if (d.getKind() != Diagnostic.Kind.ERROR) {
+					continue;
+				}
+				String path = d.getSource() == null ? "" : dir.relativize(Path.of(d.getSource().toUri())).toString();
+				String[] lines = p.files.getOrDefault(path, "").split("\n", -1);
+				int from = (int) d.getLineNumber() - 1;
+				while (from >= 0 && from < lines.length && !lines[from].trim().matches("//<<\\d+") && !lines[from].trim().matches("//>>\\d+")) {
+					from--;
+				}
+				String text = d.getMessage(Locale.ENGLISH).replace("\n", " | ");
+				String called = d.getLineNumber() > 0 && d.getLineNumber() <= lines.length ? lines[(int) d.getLineNumber() - 1] : "";
+				java.util.regex.Matcher use = java.util.regex.Pattern.compile("//==(\\d+)$").matcher(called);
+				if (from >= 0 && from < lines.length && lines[from].trim().startsWith("//<<")) {
+					numbers.add(lines[from].trim().substring(4));
+					said.merge(text.replaceAll("\\b[a-zA-Z_]+\\d+\\b", "X").replaceAll("^(.{0,90}).*", "$1"), 1, Integer::sum);
+				}
+				else if (use.find()) {
+					numbers.add(use.group(1));
+				}
+				else {
+					OUT.println("JAVAC " + p.name + " outside a test: " + path + ":" + d.getLineNumber() + " " + cut(text) + "\n    " + cut(called.trim()));
+					return null;
+				}
+			}
+			if (numbers.isEmpty()) {
+				OUT.println("JAVAC " + p.name + " failed without a word");
+				return null;
+			}
+			numbers.forEach(p::drop);
+			said.merge("dropped", numbers.size(), Integer::sum);
 		}
 		return p;
 	}
 
 	static Ended interpreted(Program p, Path dir) {
-		Path file = dir.resolve(p.name + ".java");
+		Path file = dir.resolve(p.main());
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try {
 			String note = within("lisp-" + p.name, 120, 256L << 20, () -> {
@@ -172,7 +291,7 @@ public class Four {
 				evaluator.setCommandLineArguments(List.of(file.toString()));
 				try {
 					for (LispVal form : SourceLanguage.forFile(file.toString(), null)
-						.read(p.source, Features.INTERPRETER, file.toString(), SourceStandards.DEFAULT,
+						.read(p.source(), Features.INTERPRETER, file.toString(), SourceStandards.DEFAULT,
 								evaluator.sourceLoader())) {
 						evaluator.eval(form);
 					}
@@ -215,15 +334,15 @@ public class Four {
 	}
 
 	static Ended leg(char leg, Program p, Path dir) throws Exception {
-		Path file = dir.resolve(p.name + ".java");
+		Path file = dir.resolve(p.main());
 		switch (leg) {
 			case 'i':
 				return interpreted(p, dir);
 			case 'j': {
 				Path classes = dir.resolve("jvm");
 				Files.createDirectories(classes);
-				String note = compiled(file, classes.resolve(p.name + ".class"));
-				return note.isEmpty() ? ended(new ProcessBuilder("java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", classes.toString(), p.name), dir, leg) : new Ended("", note);
+				String note = compiled(file, classes.resolve(p.simple() + ".class"));
+				return note.isEmpty() ? ended(new ProcessBuilder("java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", classes.toString(), p.simple()), dir, leg) : new Ended("", note);
 			}
 			default: {
 				Path module = dir.resolve(p.name + "-" + leg + ".wasm");
@@ -263,6 +382,8 @@ public class Four {
 		Set<String> only = new HashSet<>(Arrays.asList(args).subList(3, args.length));
 		int differing = 0;
 		int count = 0;
+		int tests = 0;
+		Map<String, Integer> said = new TreeMap<>();
 		for (Program p : read(batch)) {
 			if (!only.isEmpty() && !only.contains(p.name)) {
 				continue;
@@ -270,8 +391,14 @@ public class Four {
 			count++;
 			Path dir = work.resolve(p.name).toAbsolutePath();
 			Files.createDirectories(dir);
+			if (Boolean.getBoolean("tidy")) {
+				p = tidied(p, dir, said);
+				if (p == null) {
+					continue;
+				}
+			}
 			p = settled(p, dir);
-			long t0 = System.nanoTime();
+			tests += (int) p.files.values().stream().flatMap(String::lines).filter(l -> l.trim().matches("//<<\\d+")).count();
 			Ended jdk = jdk(p, dir);
 			Files.writeString(dir.resolve("jdk.txt"), jdk.out + (jdk.note.isEmpty() ? "" : "\n[" + jdk.note + "]\n"));
 			boolean bad = false;
@@ -316,7 +443,8 @@ public class Four {
 				OUT.println("DIFF " + p.name + report);
 			}
 		}
-		OUT.println(differing + " of " + count + " programs differ");
+		said.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(12).forEach(e -> OUT.println("javac " + e.getValue() + " " + e.getKey()));
+		OUT.println(differing + " of " + count + " programs differ, " + tests + " tests");
 		System.exit(0);
 	}
 

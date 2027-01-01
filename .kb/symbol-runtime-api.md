@@ -935,3 +935,25 @@ the matching pairs in `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest
 
 Function-count pins (ci-spec + LispEvaluatorTest + JvmLispCompilerTest x2 +
 WasmLispCompilerIntegrationTest) move with each group of new built-ins.
+
+## `trace` / `untrace` (2027-01-01)
+- Both are CL macros (`CL_MACROS`, `macro-function` non-nil) expanding in place to the
+  prelude `%trace-*` entries (one `SOURCES` entry per helper: the interpreter loads by
+  name) and literal `(setf (symbol-function 'key) ...)` writes. `key` is the name symbol or
+  `%setf-<place>` (`setfFunctionName`); a `(setf name)` display name is kept only for the
+  table and output. The writes are literal by key so `%set-symbol-function` never needs
+  `%function-name`.
+- `RedefinedDefuns.names` scans `(trace ...)`/`(untrace ...)` literal names and adds them to
+  the written set: the definition is moved to the run-time function namespace, so direct
+  calls, calls from other functions, `funcall` and self-recursion all read the wrapper.
+  Retracing restores the saved original first (`%trace-original`) so a second trace never
+  nests wrappers; `untrace` restores and forgets. A program naming neither macro is
+  byte-identical.
+- Output on `*trace-output*` (SBCL 2.2.9 shape): `2*(depth+1)` spaces, `depth: (name
+  args...)` (~S) and `depth: name returned values` (~S per value); depth is the dynamic
+  `%trace-depth%` (a `defvar` in the wrapper entry). `(trace)` answers the traced display
+  names oldest first; `trace` returns the names it traced; `untrace` answers `t` and warns
+  for a name not traced.
+- Residuals: adding a method/redfining an eval'd generic after tracing it leaves the new
+  dispatcher unwrapped (`trace.14`); builtins compiled as intrinsics are not intercepted;
+  tracing a function only reached through `_eval`/load sees the namespace.

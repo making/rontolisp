@@ -1,0 +1,36 @@
+    @SuppressWarnings("unchecked") static <T> T cast(Object o) { return (T) o; }
+    static String show(Object o) { return "o" + o; } static String show(char[] i) { return "c" + i.length; } static String show(int i) { return "i" + i; } static String show(String s) { return "s" + s; } static String show(List<?> l) { return "l" + l.size(); }
+====
+=> String.valueOf(Optional.of(1).map(x -> cast(x)).orElse("x"))
+--
+=> String.valueOf(Optional.of(1).map(x -> cast(x)).get())
+--
+=> String.valueOf(Stream.of(1, 2).map(x -> cast(x)).findFirst().get())
+--
+=> new StringBuilder().append(Stream.of(1, 2).map(x -> cast(x)).findFirst().get()).append(Stream.of(1, 2).map(x -> cast(x)).toList().get(1))
+--
+=> show(Stream.of(1, 2).map(x -> cast(x)).toList())
+--
+=> show(Stream.of(1, 2).map(x -> cast(x)).toList().get(0))
+--
+    static Object go@@() { for (var x : Stream.of(1, 2).map(y -> cast(y)).toList()) return show(x); return ""; }
+=> go@@()
+--
+    static Object go@@() { var s = new ArrayList<String>(); Stream.of(1, 2).map(y -> cast(y)).forEach(y -> s.add(show(y))); return s; }
+=> go@@()
+--
+    static Object go@@() { var s = new ArrayList<String>(); CompletableFuture.supplyAsync(() -> cast(1)).thenAccept(y -> s.add(show(y))).join(); return s; }
+=> go@@()
+--
+    static Object go@@() { Supplier<String> s = () -> show(Optional.empty().orElse("z")); return s.get(); }
+=> go@@()
+--
+    static Object go@@() { return show(Map.of().getOrDefault("a", "b")) + show(new ArrayList<>().size()) + show(List.of().stream().findFirst().orElse(null)); }
+=> go@@()
+--
+    static Object go@@() { return show(Collections.emptyList().stream().map(x -> x).findFirst().orElse("q")); }
+=> go@@()
+--
+=> show(Stream.empty().reduce((a, b) -> a).orElse("q")) + show(Optional.empty().or(() -> Optional.of("a")).get())
+--
+=> show(new HashMap<>().computeIfAbsent("a", k -> k)) + show(new HashMap<>(Map.of("k", 1)).get("k")) + show(new ArrayDeque<>(List.of(1)).peek())

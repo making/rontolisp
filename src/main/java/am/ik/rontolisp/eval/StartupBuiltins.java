@@ -149,10 +149,10 @@ final class StartupBuiltins {
 	 * interpreter's own: the working directory, the random state, a limit.
 	 */
 	private static final Set<String> VARIABLES = Set.of("*STANDARD-OUTPUT*", "*ERROR-OUTPUT*", "*STANDARD-INPUT*",
-			"*FEATURES*", "*PRINT-ARRAY*", "*PRINT-BASE*", "*PRINT-CASE*", "*PRINT-CIRCLE*", "*PRINT-ESCAPE*",
-			"*PRINT-GENSYM*", "*PRINT-LENGTH*", "*PRINT-LEVEL*", "*PRINT-LINES*", "*PRINT-MISER-WIDTH*",
-			"*PRINT-PPRINT-DISPATCH*", "*PRINT-PRETTY*", "*PRINT-RADIX*", "*PRINT-READABLY*", "*PRINT-RIGHT-MARGIN*",
-			"%PP-PRETTY", "%PP-STREAMS", "*", "+", "/");
+			"*TRACE-OUTPUT*", "*FEATURES*", "*PRINT-ARRAY*", "*PRINT-BASE*", "*PRINT-CASE*", "*PRINT-CIRCLE*",
+			"*PRINT-ESCAPE*", "*PRINT-GENSYM*", "*PRINT-LENGTH*", "*PRINT-LEVEL*", "*PRINT-LINES*",
+			"*PRINT-MISER-WIDTH*", "*PRINT-PPRINT-DISPATCH*", "*PRINT-PRETTY*", "*PRINT-RADIX*", "*PRINT-READABLY*",
+			"*PRINT-RIGHT-MARGIN*", "%PP-PRETTY", "%PP-STREAMS", "*", "+", "/");
 
 	/**
 	 * The operators the interpreter evaluates itself, calling no built-in function, and

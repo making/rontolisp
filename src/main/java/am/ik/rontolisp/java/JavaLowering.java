@@ -6134,6 +6134,18 @@ final class JavaLowering implements JavaEmitter.Context {
 		return !found.isEmpty() ? found : this.unit.staticOnDemand().stream().filter(brings).toList();
 	}
 
+	/**
+	 * The static methods several static imports bring, one that a class under its own
+	 * hides among them left out (JLS 8.4.8.2).
+	 */
+	private List<Method> unhidden(List<Method> imported) {
+		return imported.stream()
+			.filter(method -> imported.stream()
+				.noneMatch(other -> other.owner != method.owner && other.owner.isSubclassOf(method.owner)
+						&& signatureIn(other.owner, method).equals(other.signature())))
+			.toList();
+	}
+
 	/** The instance of a class around the one the lowering stands in, or {@code null}. */
 	private @Nullable LispVal enclosing(JavaClass wanted) {
 		if (this.staticContext) {
@@ -6393,11 +6405,32 @@ final class JavaLowering implements JavaEmitter.Context {
 	/**
 	 * Whether a method of a class runs for the one of its signature declared above it: a
 	 * private one does for none, and one of package access is overridden in its package
-	 * alone (JLS 8.4.8.1), so a program's method takes over no hook of a library class.
+	 * alone (JLS 8.4.8.1), so a program's method takes over no hook of a library class --
+	 * or by one overriding a method between them that overrides it.
 	 */
 	private boolean takesOver(Method candidate, Method method) {
-		return candidate == method || (!candidate.isPrivate && (access(method) != 1
-				|| Objects.equals(this.classes.packageOf(candidate.owner), this.classes.packageOf(method.owner))));
+		if (candidate == method) {
+			return true;
+		}
+		if (candidate.isPrivate) {
+			return false;
+		}
+		if (access(method) != 1
+				|| Objects.equals(this.classes.packageOf(candidate.owner), this.classes.packageOf(method.owner))) {
+			return true;
+		}
+		String signature = signatureIn(candidate.owner, method);
+		for (JavaClass type = candidate.owner.superclass; type != null
+				&& type != method.owner; type = type.superclass) {
+			for (Method between : type.methods) {
+				if (!between.isStatic && !between.isPrivate && between.name.equals(method.name)
+						&& signatureIn(candidate.owner, between).equals(signature) && takesOver(candidate, between)
+						&& takesOver(between, method)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** What a compiler checks of {@code @FunctionalInterface}: the type is one. */
@@ -10958,7 +10991,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		JavaClass found = this.classes.find(name, this.currentClass, this.unit, expression.pos());
 		if (found != null) {
-			this.classes.accessible(found, this.unit, expression.pos());
+			this.classes.accessible(found, name, this.unit, expression.pos());
 			this.classes.used(found);
 		}
 		else if (this.classes.unknownClass(name, this.currentClass, this.unit,
@@ -12596,7 +12629,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 				// a field may be given its value ahead of this(..) or super(..)
 				Typed object = assigning && this.early && select.target() instanceof This
-						? new Typed(THIS, this.currentClass.self()) : expression(select.target(), null);
+						? new Typed(THIS, this.currentClass.self()) : standalone(select.target());
 				List<Typed> elements = object.type() instanceof ArrayType && this.currentMethod != null
 						&& this.currentMethod.told != null && select.name().equals("length")
 								? this.spread.get(object.form()) : null;
@@ -12670,7 +12703,7 @@ final class JavaLowering implements JavaEmitter.Context {
 						!stable && !assigning);
 			}
 			case Index index: {
-				Typed array = expression(index.array(), null);
+				Typed array = standalone(index.array());
 				if (!(array.type() instanceof ArrayType type)) {
 					throw error(index.pos(), "array required, but " + array.type() + " found");
 				}
@@ -14371,6 +14404,11 @@ final class JavaLowering implements JavaEmitter.Context {
 					// does
 					LispVal start = statementMark(written.pos());
 					List<LispVal> forms = new ArrayList<>(patterned(() -> {
+						if (inferring && needsTarget(written)) {
+							// a function of a function, x -> y -> x + y, tells the call
+							// itself what the inner one gives (JLS 18.2.1)
+							return List.of(deferred(written, wanted, Objects.requireNonNull(inference), true).form());
+						}
 						if (inferring) {
 							Typed value = found(written, wanted, Objects.requireNonNull(inference));
 							if (value.type() == Primitive.VOID) {
@@ -14455,12 +14493,22 @@ final class JavaLowering implements JavaEmitter.Context {
 		JavaType hint = (written instanceof Call || (written instanceof New creation && creation.type().diamond()))
 				&& wanted instanceof Variable variable && inference.variables.contains(variable.parameter())
 						? inference.foundBound(variable.parameter()) : null;
-		if (hint == null) {
+		if (hint == null && !(mayNeedTarget(written) && wanted instanceof ClassType)) {
 			Typed value = expression(written, null);
 			List<Typed> results = this.choices.get(value.form());
 			return results == null ? value : expression(written, boxesAbove(results));
 		}
 		Standing standing = standing();
+		if (hint == null) {
+			try {
+				return expression(written, null);
+			}
+			catch (LispReadException failed) {
+				// List.of(() -> 1) given for a Supplier<List<Supplier<T>>>
+				restore(standing);
+				return deferred(written, wanted, inference, true);
+			}
+		}
 		try {
 			return expression(written, hint);
 		}
@@ -14525,7 +14573,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			// a class's constructor of a parameter a bound says the type of:
 			// LinkedHashSet::new for C extends Collection<T>, T found, makes a
 			// LinkedHashSet<T> (JLS 18.2.1)
-			hint = inference.foundBound(variable.parameter());
+			hint = inference.foundBound(variable.parameter(), true);
 		}
 		List<LispVal> parameters = new ArrayList<>();
 		List<Expression> arguments = new ArrayList<>();
@@ -15350,7 +15398,7 @@ final class JavaLowering implements JavaEmitter.Context {
 	private Typed deferred(Expression argument, JavaType parameter, Inference inference, boolean chosen) {
 		JavaType target = JavaTypes.substitute(parameter, inference.solution(false));
 		if (!(argument instanceof Lambda) && !(argument instanceof JavaSyntax.MethodReference)) {
-			JavaType wanted = JavaTypes.substitute(parameter, inference.solution(true));
+			JavaType wanted = inference.wanted(parameter);
 			if (argument instanceof Conditional || argument instanceof JavaSyntax.Switch) {
 				// each of its operands says what it is
 				this.waiting = new Waiting(parameter, inference);
@@ -15427,6 +15475,9 @@ final class JavaLowering implements JavaEmitter.Context {
 		Map<TypeParameter, JavaType> known = inference.solution(false);
 		List<Map<TypeParameter, JavaType>> tried = new ArrayList<>(List.of(known));
 		Descriptor written = functional(parameter);
+		if (written != null) {
+			inference.taken(written.parameters());
+		}
 		Map<TypeParameter, JavaType> open = written == null ? null
 				: inference.returning(known, written.returnType(), written.parameters());
 		if (open != null) {
@@ -15681,7 +15732,53 @@ final class JavaLowering implements JavaEmitter.Context {
 				this.untargeted = false;
 			}
 		}
+		if (candidates.size() > 1 && (expected != null || !flexible)
+				&& written.stream().anyMatch(JavaLowering::mayNeedTarget)) {
+			// what an argument that waits needs another argument may say, which several
+			// candidates are not asked: Gatherer.ofSequential(State::new,
+			// Integrator.ofGreedy((state, element, downstream) -> ..)). The one candidate
+			// the call resolves with alone is the one meant
+			Method only = alone(candidates, site, explicit, written, expected, what, in, pos, inferred, made, standing);
+			if (only != null) {
+				restore(standing);
+				this.flexible = flexible;
+				return resolve(List.of(only), site, explicit, written, expected, what, in, pos, inferred, made);
+			}
+		}
 		throw failed;
+	}
+
+	/**
+	 * The one candidate a call resolves with alone, or {@code null} where it does with
+	 * none or with several. What each trial makes is dropped.
+	 */
+	private @Nullable Method alone(List<Method> candidates, @Nullable JavaType site, List<JavaType> explicit,
+			List<Expression> written, @Nullable JavaType expected, String what, JavaClass in, int pos,
+			List<TypeParameter> inferred, @Nullable JavaType made, Standing standing) {
+		Method only = null;
+		for (Method candidate : candidates) {
+			if (candidate.raw || candidate.parameters.size() != written.size()
+					&& (!candidate.varargs || written.size() < candidate.parameters.size() - 1)) {
+				continue;
+			}
+			restore(standing);
+			this.trying++;
+			try {
+				resolve(List.of(candidate), site, explicit, written, expected, what, in, pos, inferred, made);
+			}
+			catch (LispReadException ex) {
+				continue;
+			}
+			finally {
+				this.trying--;
+				restore(standing);
+			}
+			if (only != null) {
+				return null;
+			}
+			only = candidate;
+		}
+		return only;
 	}
 
 	/**
@@ -29006,6 +29103,21 @@ final class JavaLowering implements JavaEmitter.Context {
 		return new Typed(form, returned);
 	}
 
+	/**
+	 * An expression a member is taken of, or a loop goes through: nothing is still to say
+	 * what its own call leaves open (JLS 15.12.2.6). A library's stays open: what a
+	 * lambda that throws where it is called would give (a class the subset lacks) is not
+	 * known there, and a cast of a value left open is tested nowhere else.
+	 */
+	private Typed standalone(Expression written) {
+		Typed value = expression(written, null);
+		if (this.unit.source().dependency()) {
+			return value;
+		}
+		JavaType settled = this.types.ground(value.type());
+		return settled.equals(value.type()) ? value : new Typed(value.form(), settled, value.constant());
+	}
+
 	private Typed invocation(Call call, @Nullable JavaType expected, boolean discard) {
 		int pos = call.pos();
 		int marked = this.marks;
@@ -29067,7 +29179,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			else {
 				Typed direct = directReceiver(call.target(), call.name(), discard);
-				receiver = direct != null ? direct : expression(call.target(), null);
+				receiver = direct != null ? direct : standalone(call.target());
 				if (receiver.type() instanceof ClassType || receiver.type() instanceof Variable) {
 					ClassType through = this.types.site(receiver.type());
 					if (receiver.type() instanceof Variable variable && variable.parameter().bounds.size() > 1) {
@@ -29148,8 +29260,12 @@ final class JavaLowering implements JavaEmitter.Context {
 				}
 			}
 		}
-		Resolved resolved = resolve(accessible(candidates), site, explicit, call.arguments(), expected,
-				"method " + call.name(), in, pos);
+		candidates = accessible(candidates);
+		if (imported.size() > 1) {
+			candidates = unhidden(candidates);
+		}
+		Resolved resolved = resolve(candidates, site, explicit, call.arguments(), expected, "method " + call.name(), in,
+				pos);
 		Method method = resolved.method();
 		this.comparisons.names(method, call.arguments());
 		if (namesClass(method) && resolved.arguments().get(0).constant() instanceof String named) {
@@ -31278,10 +31394,13 @@ final class JavaLowering implements JavaEmitter.Context {
 								this.lambdaBody ? "incompatible types: bad return type in lambda expression"
 										: "incompatible types: unexpected return value");
 					}
-					if (this.returns != null) {
+					Returning of = this.returns == null ? null : this.returning.get(this.returns);
+					if (of != null && needsTarget(exit.value())) {
+						value = deferred(exit.value(), of.wanted(), of.inference(), true).form();
+					}
+					else if (this.returns != null) {
 						// a lambda whose value's type the call it is given to finds: a
 						// block's return is wanted as an expression's value is
-						Returning of = this.returning.get(this.returns);
 						Typed returned = of == null ? expression(exit.value(), null)
 								: found(exit.value(), of.wanted(), of.inference());
 						if (returned.type() == Primitive.VOID) {
@@ -31471,7 +31590,7 @@ final class JavaLowering implements JavaEmitter.Context {
 
 	private LispVal forEach(ForEach loop) {
 		Target target = loopTarget();
-		Typed iterable = expression(loop.iterable(), null);
+		Typed iterable = standalone(loop.iterable());
 		JavaType element;
 		ClassType through = null;
 		if (iterable.type() instanceof ArrayType type) {

@@ -7,6 +7,7 @@ import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.sql.Array;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -28,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * The rows a statement answered, all of them read before the first is asked for: a result
  * set that can be walked in both directions and changes nothing.
  */
-final class PostgresResultSet extends UnsupportedResultSet {
+class PostgresResultSet extends UnsupportedResultSet {
 
 	private final @Nullable PostgresStatement statement;
 
@@ -36,13 +37,13 @@ final class PostgresResultSet extends UnsupportedResultSet {
 
 	private final Column[] columns;
 
-	private final List<byte[]> rows;
+	final List<byte[]> rows;
 
 	private final int type;
 
 	// The row under the cursor, counted from 0: -1 before the first, the count after the
 	// last.
-	private int at = -1;
+	int at = -1;
 
 	// Where each value of the row under the cursor starts and how long it is, -1 for
 	// NULL.
@@ -171,7 +172,7 @@ final class PostgresResultSet extends UnsupportedResultSet {
 		return this.closed;
 	}
 
-	private void open() throws SQLException {
+	final void open() throws SQLException {
 		if (this.closed) {
 			throw Failures.closed("result set");
 		}
@@ -230,7 +231,7 @@ final class PostgresResultSet extends UnsupportedResultSet {
 	@Override
 	public int getFetchSize() throws SQLException {
 		open();
-		return 0;
+		return this.statement == null ? 0 : this.statement.getFetchSize();
 	}
 
 	@Override
@@ -446,7 +447,29 @@ final class PostgresResultSet extends UnsupportedResultSet {
 			return null;
 		}
 		int type = this.columns[index].type;
-		return type == TypeId.BYTEA ? getBytes(column) : Values.as(Values.natural(type), text(index), type);
+		// Only what could be an array's text costs the question what its type is.
+		if (TypeId.element(type) < 0 && braces(text(index)) && this.connection.element(type) != 0) {
+			return getObject(column, Array.class);
+		}
+		return getObject(column, Object.class);
+	}
+
+	// Whether a text could be an array's: the bounds of its dimensions are in brackets.
+	private static boolean braces(String text) {
+		return text.startsWith("{") || text.startsWith("[");
+	}
+
+	@Override
+	public @Nullable Array getArray(int column) throws SQLException {
+		int index = value(column);
+		if (index < 0) {
+			return null;
+		}
+		int type = this.columns[index].type;
+		if (this.connection.element(type) == 0) {
+			throw Failures.data("The value is no array: " + text(index));
+		}
+		return new PostgresArray(this.connection, type, text(index));
 	}
 
 	@Override
@@ -457,6 +480,11 @@ final class PostgresResultSet extends UnsupportedResultSet {
 		return getObject(column);
 	}
 
+	/**
+	 * A value as a class, with no question to the server: a program that reads its rows
+	 * so waits for nothing between them. The text of a type the driver does not know is
+	 * an {@link Array} where the program says so, and a String as an {@link Object}.
+	 */
 	@Override
 	public <T> @Nullable T getObject(int column, Class<T> asked) throws SQLException {
 		if (asked == null) {
@@ -466,13 +494,19 @@ final class PostgresResultSet extends UnsupportedResultSet {
 		if (index < 0) {
 			return null;
 		}
-		if (asked == Object.class) {
-			return asked.cast(getObject(column));
-		}
-		if (asked == byte[].class) {
+		int type = this.columns[index].type;
+		if (asked == byte[].class || asked == Object.class && type == TypeId.BYTEA) {
 			return asked.cast(getBytes(column));
 		}
-		return asked.cast(Values.as(asked, text(index), this.columns[index].type));
+		String text = text(index);
+		int element = asked == Array.class || asked == Object.class ? TypeId.element(type) : 0;
+		if (element > 0 || element < 0 && asked == Array.class && braces(text)) {
+			return asked.cast(new PostgresArray(this.connection, type, text));
+		}
+		if (asked == Array.class) {
+			throw Failures.data("The value is no array: " + text);
+		}
+		return asked.cast(Values.as(asked == Object.class ? Values.natural(type) : asked, text, type));
 	}
 
 	@Override
@@ -604,6 +638,11 @@ final class PostgresResultSet extends UnsupportedResultSet {
 	@Override
 	public <T> @Nullable T getObject(String label, Class<T> asked) throws SQLException {
 		return getObject(findColumn(label), asked);
+	}
+
+	@Override
+	public @Nullable Array getArray(String label) throws SQLException {
+		return getArray(findColumn(label));
 	}
 
 	@Override

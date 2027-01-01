@@ -1,0 +1,77 @@
+    record Pair<A, B>(A a, B b) { }
+====
+    static class Outer@@<T> { T t; int n = 1; Outer@@(T t) { this.t = t; } class In<U> { U u; int n = 2; In(U u) { this.u = u; } Pair<T, U> both() { return new Pair<>(t, u); } int sum() { return n + Outer@@.this.n; } class Deep { String all() { return "" + t + u + n + Outer@@.this.n + In.this.n; } } } In<Integer> mk(int i) { return new In<>(i); } static class Nest<V> { V v; } }
+    static Object go@@() { Outer@@<String> o = new Outer@@<>("s"); Outer@@<String>.In<Integer> i = o.new In<>(3); var j = o.new In<String>("z"); Outer@@<String>.In<String>.Deep d = j.new Deep(); String s = i.both().a() + i.both().b().intValue() + j.both().b().length(); return s + i.sum() + d.all() + o.mk(4).both() + new Outer@@<>(1).new In<>(2.5).both(); }
+=> go@@()
+--
+    static Object go@@() { var o = new Object() { int n; String s = "x"; int inc() { return ++n; } }; o.inc(); o.n += 5; o.s += o.inc(); var l = List.of(1, 2).stream().map(x -> new Object() { int a = x; int b = x * x; }).filter(p -> p.b > 1).map(p -> p.a + p.b).toList(); return o.n + o.s + l; }
+=> go@@()
+--
+    static Function<Integer, Integer> fact@@ = n -> n < 2 ? 1 : n * Hide@@.f.apply(n - 1); static class Hide@@ { static Function<Integer, Integer> f = n -> n < 2 ? 1 : n * Hide@@.f.apply(n - 1); int k = 3; IntUnaryOperator g = x -> x + this.k; IntSupplier h = () -> g.applyAsInt(k); }
+=> fact@@.apply(5) + Hide@@.f.apply(4) + new Hide@@().h.getAsInt()
+--
+    static Object go@@() { List<Supplier<Object>> fs = new ArrayList<>(); for (int i = 0; i < 3; i++) { int j = i * i; fs.add(() -> j); } for (var x : List.of("a", "b")) fs.add(() -> x); for (String s = "q"; s.length() < 3; s += "q") { final String t = s; class L { String get() { return t + t.length(); } } fs.add(new L()::get); } return fs.stream().map(Supplier::get).toList(); }
+=> go@@()
+--
+    static abstract class Base@@<T> { abstract T one(); T two() { return one(); } Object three(Object o) { return "B" + o; } static String st() { return "b"; } String nm = "base"; } static class Kid@@ extends Base@@<Integer> { Integer one() { return 7; } @Override Integer two() { return super.two() + 1; } String three(Object o) { return "K" + super.three(o); } static String st() { return "k"; } String nm = "kid"; String nms() { return nm + super.nm + ((Base@@<Integer>) this).nm; } }
+=> ((Base@@<?>) new Kid@@()).two() + "" + new Kid@@().three(1) + Kid@@.st() + Base@@.st() + new Kid@@().nms()
+--
+    static class Pt@@ implements Cloneable { int x; int[] a = { 1, 2 }; Pt@@(int x) { this.x = x; } @Override public Pt@@ clone() { try { Pt@@ p = (Pt@@) super.clone(); p.a = a.clone(); return p; } catch (CloneNotSupportedException e) { throw new AssertionError(e); } } } static class No@@ { Object c() throws CloneNotSupportedException { return super.clone(); } }
+    static Object go@@() { var p = new Pt@@(3); var q = p.clone(); q.a[0] = 9; q.x++; String s = p.x + "" + p.a[0] + q.x + q.a[0]; try { new No@@().c(); } catch (CloneNotSupportedException e) { s += e.getMessage().replaceAll(".*\\$", ""); } return s; }
+=> go@@()
+--
+    @SuppressWarnings({ "unchecked", "rawtypes" }) static Object go@@() { List<String>[] ls = new List[2]; ls[0] = List.of("a"); Map<String, Integer>[] ms = new HashMap[1]; ms[0] = new HashMap<>(Map.of("k", 1)); Pair<String, Integer>[] ps = new Pair[] { new Pair<>("p", 2) }; int n = ps[0].b() + ms[0].get("k") + ls[0].get(0).length(); return n + ps[0].a().toUpperCase() + ls[1] + ls.getClass().getSimpleName(); }
+=> go@@()
+--
+    static class Stk@@<T> { private T[] a; private int n; @SuppressWarnings("unchecked") Stk@@(int c) { a = (T[]) new Object[c]; } void push(T t) { if (n == a.length) a = Arrays.copyOf(a, n * 2); a[n++] = t; } T pop() { T t = a[--n]; a[n] = null; return t; } T peek() { return a[n - 1]; } int size() { return n; } }
+    static Object go@@() { var s = new Stk@@<String>(1); s.push("a"); s.push("b"); s.push("c"); String t = s.pop() + s.peek().length(); return t + s.size() + s.pop() + s.pop(); }
+=> go@@()
+--
+    static String sw@@(Object o) { return switch (o) { case null -> "null"; case Integer i when i > 10 -> "big"; case Integer i -> "int" + i; case Long l -> "long" + l; case Character c -> "ch" + (char) (c + 1); case int[] a -> "ints" + a.length; case String[] a when a.length == 0 -> "none"; case Object[] a -> "arr" + a[0]; case Map.Entry<?, ?> e -> e.getKey() + "=" + e.getValue(); case Comparable<?> c -> "cmp"; case Runnable r -> { r.run(); yield "run"; } case Class<?> c -> c.getSimpleName(); default -> o.getClass().getSimpleName(); }; }
+=> sw@@(null) + sw@@(11) + sw@@(1) + sw@@(1L) + sw@@('a') + sw@@(new int[2]) + sw@@(new String[0]) + sw@@(new String[] { "x" }) + sw@@(Map.entry("k", 1)) + sw@@("s") + sw@@((Runnable) () -> { }) + sw@@(List.class) + sw@@(new StringBuilder()) + sw@@(new ArrayList<>())
+--
+    enum Lv@@ { LOW(1), MID(5) { int w() { return v * 2; } }, HI(9); final int v; private static final Map<Integer, Lv@@> M = new HashMap<>(); static { for (Lv@@ l : values()) M.put(l.v, l); } Lv@@(int v) { this.v = v; } int w() { return v; } static Lv@@ of(int v) { return Optional.ofNullable(M.get(v)).orElseThrow(() -> new IllegalArgumentException("no " + v)); } Lv@@ next() { return values()[(ordinal() + 1) % values().length]; } }
+    static Object go@@() { String s = Lv@@.of(5).w() + "" + Lv@@.of(9).next() + Lv@@.MID.getDeclaringClass().getSimpleName() + EnumSet.range(Lv@@.LOW, Lv@@.MID) + EnumSet.complementOf(EnumSet.of(Lv@@.LOW)); try { Lv@@.of(2); } catch (IllegalArgumentException e) { s += e.getMessage(); } return s + switch (Lv@@.HI) { case LOW, MID -> "no"; case HI -> "hi"; } + new EnumMap<Lv@@, String>(Map.of(Lv@@.HI, "h", Lv@@.LOW, "l")); }
+=> go@@()
+--
+    static int fin@@(List<String> l) { int x = 1; try { l.add("t"); if (l.size() > 0) throw new IllegalStateException("x"); return x; } catch (IllegalStateException e) { l.add("c"); x = 2; return x; } finally { x = 3; l.add("f"); } }
+    static class Res@@ implements AutoCloseable { final String n; final List<String> l; Res@@(String n, List<String> l) { this.n = n; this.l = l; l.add("+" + n); } public void close() { l.add("-" + n); throw new IllegalArgumentException("close" + n); } }
+    static Object go@@() { var l = new ArrayList<String>(); l.add("" + fin@@(l)); try (var a = new Res@@("a", l); var b = new Res@@("b", l); Res@@ c = null) { l.add("body"); throw new RuntimeException("body"); } catch (RuntimeException e) { l.add(e.getMessage() + Arrays.stream(e.getSuppressed()).map(Throwable::getMessage).toList()); } finally { l.add("end"); } return l; }
+=> go@@()
+--
+    static Object go@@() { int[] a = { 1, 2, 3, 4 }; int i = 0; a[i++] += a[i] * 10; a[i] <<= i + 1; i = i++ + ++i; byte b = (byte) 200; b += 100; b >>>= 1; short s = (short) 70000; char c = 'a'; c += 1; c++; long l = Integer.MAX_VALUE + 1; l += 1.7; int sh = 1 << 33; long ls = 1L << 33; return Arrays.toString(a) + i + b + s + c + l + sh + ls + (-7 / 2) + (-7 % 3) + (-7 >> 1) + (-7 >>> 28) + (byte) -129 + (int) 3e10 + (char) 66.7 + (long) Double.NaN + (5 & 3 | 4 ^ 1) + ~5; }
+=> go@@()
+--
+    static Object go@@() { char c = 'x'; int i = 1; Object t = true ? 1 : 2.0; Object u = false ? 'a' : i; Object v = true ? 'a' : 0; Object w = true ? (Integer) null : "s"; return "" + 'a' + 1 + ('a' + 1) + (char) ('a' + 1) + 1 + 2 + "3" + 4 + 5 + t + u + v + w + (c + i) + c + i + 1.0f + 1e10 + 100.0 + 1.0e-5 + (1 / 3.0f) + (float) 0.1 + 0.1f * 3 + 1.0 / 0 + -0.0 + 0x1p3 + 1_000L + 0b101 + 017; }
+=> go@@()
+--
+    static Object go@@() { String t = """
+            Hello \
+            World\s
+              "q" \t|
+            \u0041 end""" + """
+            a
+           b
+            """; return t.replace("\n", "$").replace("\t", "T"); }
+=> go@@()
+--
+    static Object go@@() { StringBuilder s = new StringBuilder(); outer: for (int i = 0; i < 4; i++) { int j = 0; do { if (j == 2) continue outer; if (i == 3) break outer; s.append(i).append(j).append(' '); } while (j++ < 5); } blk: { if (s.length() > 3) break blk; s.append("no"); } int k = 10; while (true) { if (--k < 5) break; if (k % 2 == 0) continue; s.append(k); } for (int a = 0, b = 10; a < b; a += 3, b--) s.append(a * b).append(','); return s; }
+=> go@@()
+--
+    interface I1@@ { int X = log@@("I1"); default String m() { return "1"; } } interface I2@@ extends I1@@ { int Y = log@@("I2"); default String m() { return "2" + I1@@.super.m(); } } static class C1@@ { static { log@@("C1"); } { log@@("c1"); } C1@@() { log@@("k1"); } } static class C2@@ extends C1@@ implements I2@@ { static int z = log@@("C2"); int q = log@@("q"); C2@@() { super(); log@@("k2"); } public String m() { return "c" + I2@@.super.m() + Y; } } static final List<String> L@@ = new ArrayList<>(); static int log@@(String s) { L@@.add(s); return L@@.size(); }
+=> new C2@@().m() + new C2@@().q + C2@@.X + L@@
+--
+    static class Ac@@ { private int bal; private final List<String> log = new ArrayList<>(); static class Low extends Exception { final int need; Low(int n) { super("need " + n); need = n; } } Ac@@ dep(int n) { if (n <= 0) throw new IllegalArgumentException("bad: " + n); bal += n; log.add("+" + n); return this; } Ac@@ wd(int n) throws Low { if (n > bal) throw new Low(n - bal); bal -= n; log.add("-" + n); return this; } }
+    static Object go@@() throws Exception { var a = new Ac@@(); String s = ""; try { a.dep(10).wd(3).wd(20); } catch (Ac@@.Low e) { s += e.getMessage() + e.need; } try { a.dep(-1); } catch (IllegalArgumentException | NullPointerException e) { s += e.getMessage() + e.getClass().getSimpleName(); } return s + a.bal + a.log; }
+=> go@@()
+--
+    record Rg@@(int lo, int hi) implements Iterable<Integer>, Comparable<Rg@@> { static int made; Rg@@ { if (lo > hi) { int t = lo; lo = hi; hi = t; } made++; } Rg@@(int n) { this(0, n); } public Iterator<Integer> iterator() { return IntStream.range(lo, hi).iterator(); } public int compareTo(Rg@@ o) { return Integer.compare(hi - lo, o.hi - o.lo); } int len() { return hi - lo; } @Override public String toString() { return "[" + lo + ".." + hi + ")"; } }
+    static Object go@@() { var r = new Rg@@(5, 2); int n = 0; for (int i : r) n = n * 10 + i; return r + "" + n + new Rg@@(3).equals(new Rg@@(3, 0)) + new Rg@@(3).compareTo(r) + Rg@@.made + Collections.max(List.of(new Rg@@(2), new Rg@@(9), new Rg@@(4))) + (r.hashCode() == new Rg@@(2, 5).hashCode()); }
+=> go@@()
+--
+    static int ov@@(Object o) { return 1; } static int ov@@(String s) { return 2; } static int ov@@(CharSequence s) { return 3; } static int ov@@(int i) { return 4; } static int ov@@(long i) { return 5; } static int ov@@(double i) { return 6; } static int ov@@(Integer i) { return 7; } static int ov@@(char c) { return 8; } static int ov@@(List<?> c) { return 9; } static int ov@@(Collection<?> c) { return 0; }
+    static Object go@@() { byte b = 1; short s = 1; float f = 1; Object o = "s"; CharSequence c = "c"; Integer i = 1; Long l = 1L; return "" + ov@@(b) + ov@@(s) + ov@@('c') + ov@@(1) + ov@@(1L) + ov@@(f) + ov@@(1.0) + ov@@(o) + ov@@("s") + ov@@(c) + ov@@(i) + ov@@(l) + ov@@(new ArrayList<>()) + ov@@(Set.of()) + ov@@(new int[0]) + ov@@(true ? 1 : 'a') + ov@@(i + 1L) + ov@@((Object) 1) + ov@@('a' + 1) + ov@@((char) 98); }
+=> go@@()
+--
+    static Object go@@() { var l = new ArrayList<>(List.of(5, 6, 7, 1)); l.remove(1); l.remove(Integer.valueOf(1)); l.add(0, 9); l.set(1, l.get(1) + 1); l.addAll(1, List.of(3, 4)); var it = l.listIterator(); while (it.hasNext()) { int x = it.next(); if (x == 3) it.remove(); else if (x == 4) { it.set(44); it.add(45); } } l.subList(0, 2).clear(); l.removeIf(x -> x > 40); Collections.addAll(l, 3, 2, 1); Collections.swap(l, 0, 1); Collections.rotate(l, 2); return l + "" + l.indexOf(7) + l.contains(2) + Collections.frequency(l, 3) + new ArrayList<>(List.of(1)).equals(Arrays.asList(1)) + l.hashCode(); }
+=> go@@()

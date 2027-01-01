@@ -1,0 +1,39 @@
+    record Pair<A, B>(A a, B b) { }
+    interface State<S, A> { Pair<A, S> run(S s); static <S, A> State<S, A> of(A a) { return s -> new Pair<>(a, s); } static <S> State<S, S> get() { return s -> new Pair<>(s, s); } static <S> State<S, String> put(S n) { return s -> new Pair<>("", n); } default <B> State<S, B> flatMap(Function<? super A, ? extends State<S, B>> f) { return s -> { var p = run(s); return f.apply(p.a()).run(p.b()); }; } default <B> State<S, B> map(Function<? super A, ? extends B> f) { return flatMap(a -> s -> new Pair<>(f.apply(a), s)); } }
+    interface P<T> { Optional<Pair<T, String>> parse(String s); default <U> P<U> then(Function<? super T, P<U>> f) { return s -> parse(s).flatMap(r -> f.apply(r.a()).parse(r.b())); } static P<Character> ch(Predicate<Character> t) { return s -> s.isEmpty() || !t.test(s.charAt(0)) ? Optional.empty() : Optional.of(new Pair<>(s.charAt(0), s.substring(1))); } static <T> P<T> ok(T t) { return s -> Optional.of(new Pair<>(t, s)); } default P<List<T>> many() { return s -> { var l = new ArrayList<T>(); var r = s; for (var p = parse(r); p.isPresent(); p = parse(r)) { l.add(p.get().a()); r = p.get().b(); } return Optional.of(new Pair<>(l, r)); }; } }
+====
+    static <A, B, C> Function<Pair<A, B>, C> un@@(Function<? super A, ? extends Function<? super B, ? extends C>> f) { return p -> f.apply(p.a()).apply(p.b()); }
+=> un@@((Integer x) -> (Integer y) -> x * y).apply(new Pair<>(3, 4)).intValue() + un@@((String x) -> (Integer y) -> x.repeat(y)).apply(new Pair<>("a", 4)).length()
+--
+    static <A, B, C> C ap@@(Function<A, Function<B, C>> f, A a, B b) { return f.apply(a).apply(b); }
+=> ap@@(x -> y -> x + y, 1, 2).intValue() + ap@@(x -> y -> x + y, "a", 2).length() + ap@@(x -> { int k = x; return y -> List.of(k, y); }, 1, 2).size()
+--
+    static <A, B, C, D> D ap@@(Function<A, Function<B, Function<C, D>>> f, A a, B b, C c) { return f.apply(a).apply(b).apply(c); }
+=> ap@@(x -> y -> z -> x + y.length() + z, 1, "bb", 2.5).doubleValue() + ap@@(x -> y -> z -> new Pair<>(x, y + z), 1, 2, 3).b().intValue()
+--
+=> State.<Integer>get().flatMap(x -> s -> new Pair<>(x + "a", s + 1)).flatMap(y -> State.put(y.length())).run(3)
+--
+=> State.<Integer>get().flatMap(x -> State.<Integer>put(x * 2).flatMap(u -> s -> new Pair<>(List.of(x, s), s))).map(l -> l.get(0).intValue() + l.size()).run(3)
+--
+=> P.ch(Character::isDigit).then(a -> P.ch(Character::isLetter).then(b -> s -> Optional.of(new Pair<>("" + a + b, s)))).many().parse("1a2b3").map(r -> r.a().get(1).length() + r.b()).get()
+--
+    static <A, B> Supplier<B> m@@(Supplier<A> s, Function<A, Supplier<B>> f) { return () -> f.apply(s.get()).get(); }
+=> m@@(() -> 4, x -> () -> x + "!").get().length() + "" + m@@(() -> 4, x -> { if (x > 3) return () -> List.of(x); return () -> List.of(); }).get().size()
+--
+    static <A> A f@@(boolean c, Function<Boolean, Supplier<A>> f) { return f.apply(c).get(); }
+=> f@@(true, b -> b ? () -> "yes" : () -> "no").length() + f@@(false, b -> switch (b.toString()) { case "true" -> () -> 1; default -> () -> 2; }).intValue()
+--
+    static <A, B> Function<A, B> g@@(Supplier<Function<A, B>> s) { return a -> s.get().apply(a); }
+=> g@@(() -> (String s) -> s.length()).apply("abc").intValue() + g@@(() -> (Integer s) -> "x".repeat(s)).andThen(String::length).apply(4)
+--
+    static <A, B> Function<A, B> g@@(Supplier<? extends Function<? super A, ? extends B>> s) { return a -> s.get().apply(a); }
+=> Stream.of("a", "bb").map(g@@(() -> String::length)).mapToInt(x -> x).sum() + Stream.of("a", "bb").map(g@@(() -> s -> s.length() * 2)).mapToInt(x -> x).sum()
+--
+    static <T> Callable<T> c@@(Callable<? extends Callable<? extends T>> c) { return () -> c.call().call(); }
+=> c@@(() -> () -> "abc").call().length() + c@@(() -> () -> c@@(() -> () -> 7)).call().call().intValue()
+--
+    static <A, B extends Comparable<B>> Comparator<A> cmp@@(Supplier<Function<A, B>> f) { return (x, y) -> f.get().apply(x).compareTo(f.get().apply(y)); }
+=> Stream.of("bb", "a").sorted(cmp@@(() -> s -> s.length())).toList() + "" + Stream.of("bb", "a").sorted(cmp@@(() -> String::length).reversed()).toList()
+--
+    static <E, R> R visit@@(E e, Function<E, BiFunction<Integer, Integer, R>> f) { return f.apply(e).apply(1, 2); }
+=> visit@@("z", s -> (a, b) -> s + a + b).length() + visit@@(4, s -> (a, b) -> s * a - b).intValue() + visit@@(4, s -> Math::max).intValue()

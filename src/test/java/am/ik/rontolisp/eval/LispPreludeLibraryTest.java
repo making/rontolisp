@@ -332,6 +332,22 @@ class LispPreludeLibraryTest {
 			assertThat(splicedNames("(defun f (s) (pprint-logical-block (s " + list + ") (princ 1 s)))")).as(list)
 				.doesNotContain("WRITE", "%PRINT-CASED");
 		}
+		// A parameter, a variable or a slot of the name is no call: java.lisp has a
+		// parameter named trace, and with it every Java program. Nor does a quoted
+		// specifier leave proclaim anything to check.
+		assertThat(splicedNames("""
+				(defstruct place room trace)
+				(defun f (trace room) (let ((untrace room)) (funcall trace untrace)))
+				(proclaim '(optimize (speed 3)))
+				""")).doesNotContain("%TRACE-LIST", "ROOM", "%PROCLAIM-CHECK");
+		assertThat(splicedNames("(defun f ()) (print (trace f))")).contains("%TRACE-LIST");
+		assertThat(splicedNames("(untrace)")).contains("%TRACE-LIST");
+		assertThat(splicedNames("(print (room))")).contains("ROOM");
+		assertThat(splicedNames("(print (mapcar 'room '(nil)))")).contains("ROOM");
+		for (String checked : List.of("(proclaim '(optimize . 3))", "(defun f (x) (proclaim x))",
+				"(mapc #'proclaim '((optimize)))")) {
+			assertThat(splicedNames(checked)).as(checked).contains("%PROCLAIM-CHECK");
+		}
 	}
 
 	@Test

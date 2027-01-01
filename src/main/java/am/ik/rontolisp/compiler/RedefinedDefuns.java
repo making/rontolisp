@@ -22,6 +22,7 @@ import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.ReaderSymbols;
+import am.ik.rontolisp.macro.CallSiteWalk;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.macro.WrittenPlaces;
@@ -72,7 +73,8 @@ public final class RedefinedDefuns {
 	public static Set<String> names(SymbolCensus program) {
 		List<LispVal> writing = program.formsHolding(0, LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION,
 				LispNames.FMAKUNBOUND, LispNames.COMPILE);
-		if (writing.isEmpty()) {
+		Set<String> traced = tracedNames(program);
+		if (writing.isEmpty() && traced.isEmpty()) {
 			return new LinkedHashSet<>();
 		}
 		Set<String> defined = new HashSet<>();
@@ -89,7 +91,30 @@ public final class RedefinedDefuns {
 		}
 		retired.retainAll(defined);
 		written.addAll(retired);
+		written.addAll(traced);
 		return written;
+	}
+
+	/**
+	 * The names the {@code trace} forms of a program hold, each of which has a wrapper
+	 * for its function while it is traced.
+	 */
+	private static Set<String> tracedNames(SymbolCensus program) {
+		Set<String> names = new LinkedHashSet<>();
+		for (LispVal form : program.formsHolding(0, LispNames.TRACE)) {
+			CallSiteWalk.anyCall(form, (call, head) -> {
+				if (LispNames.TRACE.equals(head.unqualifiedName())) {
+					for (LispVal rest = call.cdr(); rest instanceof LispCons cell; rest = cell.cdr()) {
+						String name = functionName(cell.car());
+						if (name != null) {
+							names.add(name);
+						}
+					}
+				}
+				return false;
+			});
+		}
+		return names;
 	}
 
 	/**

@@ -126,7 +126,9 @@ public final class InternalCallShapes {
 				LispNames.INFLATE_MESSAGE_INTERNAL, LispNames.INFLATE_NEW_INTERNAL, LispNames.INFLATE_PHASE_INTERNAL,
 				LispNames.INFLATE_REMAINING_INTERNAL, LispNames.OCTETS_TO_STRING_INTERNAL,
 				LispNames.OCTETS_TO_STRING_PACKED_INTERNAL, LispNames.PRIN1_KEEPING_FLOAT_SPELLING_INTERNAL,
-				LispNames.OVERFLOW_CONDITION_P_INTERNAL, LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
+				LispNames.OVERFLOW_CONDITION_P_INTERNAL, LispNames.OWN_STANDARD_P_INTERNAL,
+				LispNames.PROCESS_ALIVE_P_INTERNAL, LispNames.PROCESS_PID_INTERNAL, LispNames.PROCESS_WAIT_INTERNAL,
+				LispNames.SWANK_STOP, LispNames.THREAD_NAME_INTERNAL }) {
 			add(rows, internal(name), 1, 1);
 		}
 		for (String name : new String[] { LispNames.ARRAY_JAVA_COMPONENT, LispNames.FIND_SYMBOL_STATUS,
@@ -163,9 +165,9 @@ public final class InternalCallShapes {
 			add(rows, name, 2, 2);
 		}
 		for (String name : new String[] { LispNames.CONDITION_NOTIFY_INTERNAL, LispNames.HTTP_SERVER_FINISH,
-				LispNames.HTTP_SERVER_HOLD, LispNames.HTTP_SERVER_WRITE, LispNames.STREAM_NEW_INTERNAL,
-				LispNames.SWANK_LISTEN, LispNames.SWANK_SERVE, LispNames.TCP_SHUTDOWN_INTERNAL,
-				LispNames.TCP_SOCKET_INTERNAL }) {
+				LispNames.HTTP_SERVER_HOLD, LispNames.HTTP_SERVER_WRITE, LispNames.PROCESS_TERMINATE_INTERNAL,
+				LispNames.STREAM_NEW_INTERNAL, LispNames.SWANK_LISTEN, LispNames.SWANK_SERVE,
+				LispNames.TCP_SHUTDOWN_INTERNAL, LispNames.TCP_SOCKET_INTERNAL }) {
 			add(rows, internal(name), 2, 2);
 		}
 		add(rows, LispNames.STRICT_MATH_INTERNAL, 2, 3);
@@ -182,8 +184,9 @@ public final class InternalCallShapes {
 		}
 		for (String name : new String[] { LispNames.CONDITION_WAIT_INTERNAL, LispNames.CONS_CAS_CAR_INTERNAL,
 				LispNames.CONS_CAS_CDR_INTERNAL, LispNames.INFLATE_UPDATE_INTERNAL,
-				LispNames.OCTETS_TO_STRING_REPLACING_INTERNAL, LispNames.QUANTIZED_QUANT_INTERNAL,
-				LispNames.QUANTIZED_SCALE_INTERNAL, LispNames.TCP_OPTION_INTERNAL }) {
+				LispNames.OCTETS_TO_STRING_REPLACING_INTERNAL, LispNames.PROCESS_STREAM_INTERNAL,
+				LispNames.QUANTIZED_QUANT_INTERNAL, LispNames.QUANTIZED_SCALE_INTERNAL,
+				LispNames.TCP_OPTION_INTERNAL }) {
 			add(rows, internal(name), 3, 3);
 		}
 		add(rows, LispNames.ARITY_SURPLUS_MESSAGE_INTERNAL, 3, 4);
@@ -203,7 +206,7 @@ public final class InternalCallShapes {
 			add(rows, internal(name), 5, 5);
 		}
 		add(rows, LispNames.STRING_SEARCH, 6, 6);
-		add(rows, internal(LispNames.RUN_PROGRAM_INTERNAL), 6, 6);
+		add(rows, internal(LispNames.LAUNCH_PROGRAM_INTERNAL), 6, 6);
 		// One operand past the plain call: a defstruct accessor's FAILURE form, evaluated
 		// only when the object is no instance, and the quoted head of the place a string
 		// store reports under.

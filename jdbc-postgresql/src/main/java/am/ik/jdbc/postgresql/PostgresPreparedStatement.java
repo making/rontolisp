@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class PostgresPreparedStatement extends PostgresStatement implements PreparedStatement {
 
-	private final Sql sql;
+	private Sql sql;
 
 	// Whether the rows the statement writes are asked for.
 	private final boolean answering;
@@ -66,17 +66,37 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 		this.given = new boolean[written.parameters];
 	}
 
+	/** Reads the escapes of JDBC in the text, before it is first sent. */
+	@Override
+	public void setEscapeProcessing(boolean enable) throws SQLException {
+		super.setEscapeProcessing(enable);
+		if (enable) {
+			this.sql = this.sql.read(new Escapes());
+		}
+	}
+
 	// Running.
 
 	@Override
 	public boolean execute() throws SQLException {
 		Session session = begin();
 		complete();
+		if (this.pieces != null && !this.answering && this.pieces.takes(this.sql)) {
+			return this.pieces.run(this.sql.text, this.types, this.values);
+		}
 		synchronized (session) {
 			ahead(session);
-			session.parse(this.sql.text, this.types);
-			session.bind(this.values, true, maxRows());
-			session.sync();
+			if (this.sql.command.equals("COPY")) {
+				// The server passes over the Sync that an extended query sends ahead of
+				// the refusal of the rows, and would wait for another.
+				session.simple(this.sql.text);
+			}
+			else {
+				session.parse(this.sql.text, this.types);
+				session.bind("", this.values);
+				session.execute("", true, maxRows());
+				session.sync();
+			}
 			try {
 				session.run(this.results, 0, timeoutSeconds() > 0);
 			}
@@ -124,6 +144,10 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	public void addBatch() throws SQLException {
 		open();
 		complete();
+		if (this.sql.command.equals("COPY")) {
+			// The server takes what the batch writes behind it for the COPY's rows.
+			throw Failures.unsupported("COPY in a batch");
+		}
 		this.batchValues.add(this.values.clone());
 		this.batchTypes.add(this.types.clone());
 	}
@@ -157,7 +181,8 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 					parsed = this.batchTypes.get(i);
 					session.parse(this.sql.text, parsed);
 				}
-				session.bind(this.batchValues.get(i), this.answering, 0);
+				session.bind("", this.batchValues.get(i));
+				session.execute("", this.answering, 0);
 			}
 			session.sync();
 			this.batchValues.clear();
@@ -323,10 +348,7 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 			setDate(parameter, x);
 		}
 		else {
-			set(parameter,
-					Moment.text(
-							Instant.ofEpochMilli(x.getTime()).atZone(calendar.getTimeZone().toZoneId()).toLocalDate()),
-					TypeId.DATE);
+			set(parameter, Values.text(x, calendar.getTimeZone().toZoneId()), TypeId.DATE);
 		}
 	}
 
@@ -359,11 +381,16 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 			set(parameter, null, TypeId.UNSPECIFIED);
 			return;
 		}
-		int type = Values.type(x);
+		if (x instanceof PostgresArray array) {
+			set(parameter, array.text(), array.type());
+			return;
+		}
+		boolean array = PostgresArray.isArray(x);
+		int type = array ? PostgresArray.type(x) : Values.type(x);
 		if (type < 0) {
 			throw Failures.unsupported("A parameter of the class " + x.getClass().getName());
 		}
-		set(parameter, Values.text(x), type);
+		set(parameter, array ? PostgresArray.text(x, ',') : Values.text(x), type);
 	}
 
 	/**
@@ -376,6 +403,9 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 		int type = TypeId.of(targetSqlType);
 		if (x == null) {
 			set(parameter, null, type);
+		}
+		else if (x instanceof PostgresArray || PostgresArray.isArray(x)) {
+			setObject(parameter, x);
 		}
 		else if (x instanceof Boolean flag && type != TypeId.BOOL && type != TypeId.VARCHAR
 				&& type != TypeId.UNSPECIFIED) {
@@ -395,6 +425,18 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	@Override
 	public void setURL(int parameter, @Nullable URL x) throws SQLException {
 		set(parameter, x == null ? null : x.toString(), TypeId.VARCHAR);
+	}
+
+	@Override
+	public void setArray(int parameter, @Nullable Array x) throws SQLException {
+		if (x == null) {
+			set(parameter, null, TypeId.UNSPECIFIED);
+		}
+		else {
+			PostgresArray array = x instanceof PostgresArray own ? own
+					: this.connection.array(x.getBaseTypeName(), x.getArray());
+			set(parameter, array.text(), array.type());
+		}
 	}
 
 	// A stream is read to its end, or to the length stated, when the parameter is set.
@@ -549,11 +591,6 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	@Override
 	public void setNClob(int parameter, Reader x, long length) throws SQLException {
 		throw Failures.unsupported("PreparedStatement.setNClob");
-	}
-
-	@Override
-	public void setArray(int parameter, Array x) throws SQLException {
-		throw Failures.unsupported("PreparedStatement.setArray");
 	}
 
 	@Override
