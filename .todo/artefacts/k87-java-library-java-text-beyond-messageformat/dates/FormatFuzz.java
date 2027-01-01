@@ -3,7 +3,7 @@ import java.util.*;
 
 // Patterns made by a generator of its own, an instant written by each and the text read
 // back, leniently and not, whole and cut or changed: a line each, for a JDK and the library
-// to print alike. No week year is read, no region is named, and no text holds an E after a
+// to print alike. No region is named, and no text holds an E after a
 // digit (a JDK's number format reads an exponent).
 public class FormatFuzz {
     static long seed = 20261225L;
@@ -13,7 +13,7 @@ public class FormatFuzz {
         return (int) Long.remainderUnsigned(seed >>> 33, bound);
     }
 
-    static final String[] PARTS = { "G", "y", "yy", "yyyy", "yyyyy", "M", "MM", "MMM", "MMMM", "L", "LLL", "LLLL", "w", "ww", "W", "D", "DDD", "d", "dd", "F",
+    static final String[] PARTS = { "G", "y", "yy", "yyyy", "yyyyy", "Y", "YY", "YYYY", "Y", "YYYY", "M", "MM", "MMM", "MMMM", "L", "LLL", "LLLL", "w", "ww", "W", "D", "DDD", "d", "dd", "F",
             "E", "EEEE", "u", "a", "H", "HH", "k", "kk", "K", "KK", "h", "hh", "m", "mm", "s", "ss", "S", "SSS", "z", "zzzz", "Z", "X", "XX", "XXX" };
 
     static final String[] BETWEEN = { " ", "-", "/", ":", ".", ", ", "'T'", "' at '", "", "", "  ", "''" };
@@ -39,7 +39,9 @@ public class FormatFuzz {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
         Locale[] locales = { Locale.US, Locale.UK, Locale.ROOT, Locale.CANADA, Locale.ENGLISH };
         String[] zones = { "UTC", "GMT", "GMT+05:30", "GMT-08:00", "Etc/GMT+5" };
-        for (int round = 0; round < 4000; round++) {
+        for (int round = 0; round < 8000; round++) {
+            seed = 20270102L + round * 1000003L;
+            next(2);
             StringBuilder pattern = new StringBuilder();
             int count = 1 + next(6);
             for (int i = 0; i < count; i++) {

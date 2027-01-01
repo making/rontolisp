@@ -140,8 +140,11 @@ class NamedZone extends TimeZone {
         return raw;
     }
 
-    long instant(long local, int past, boolean zoneSet, int zone, boolean dstSet, int dst) {
-        return local - (zoneSet ? zone : raw) - (dstSet ? dst : 0);
+    long instant(long local, int past, int offsets, int zone, int dst) {
+        if (Calendar.offsets()) {
+            return local - ((offsets & 1) != 0 ? zone : raw) - ((offsets & 2) != 0 ? dst : 0);
+        }
+        return local - raw;
     }
 
     boolean skips(long local, long[] change) {

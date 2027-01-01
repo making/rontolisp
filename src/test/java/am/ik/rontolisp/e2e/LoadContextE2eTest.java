@@ -53,6 +53,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * next component and of a later top-level load, and a push the program computes decides
  * the file loaded after it -- cl-environments' {@code :cl-environments-full}, on which
  * every later walker file guards.
+ *
+ * <p>
+ * What a {@code .asd} pushes and defines reaches the sources ({@code .kb/asdf.md}, "What
+ * a {@code .asd} leaves the sources"): every source of the plan is read with the features
+ * all its {@code .asd} files pushed, those below the {@code defsystem} included, and may
+ * name the packages they made.
  */
 class LoadContextE2eTest extends AsdfLibraryE2eSupport {
 
@@ -105,11 +111,21 @@ class LoadContextE2eTest extends AsdfLibraryE2eSupport {
 			;; after it: the next component, the next top-level load, and -- for a push
 			;; the program computes -- the file plain.lisp loads after its push.
 			(print (list (two-read) *plain-saw-one* (plain-next-read) (and (member :lc-demo-plain *features*) t)))
+			;; What the .asd files pushed: in a dependency's read, in a component's and its
+			;; macro's expansion, in a later top-level load's, and at run time.
+			(print (list *dep-read* *two-read* *two-expanded* *plain-saw-asd*))
+			(print (loop for f in '(:lc-demo-above :lc-demo-below :lc-demo-dep :lc-demo-tool)
+			             collect (and (member f *features*) t)))
+			;; And the packages lc-demo.asd made, with what it defined in one of them.
+			(print (lc-demo-two:asd-definitions))
+			(print (list (and (find-package "LC-DEMO-SYSTEM") t) (and (find-package "LC-DEMO-MADE") t)))
 			""".formatted(PLAIN_FILE);
 
 	private static final List<String> EXPECTED = List.of("(NIL NIL)", "(NIL NIL)", "T", "T", "T", "\"helper.lisp\"",
 			"T", "T", "(\"" + PLAIN_FILE + "\" T T)", "T", "T", "T", "\"lc-demo-data\"",
-			"(:ONE-SEEN :ONE-SEEN :PLAIN-SEEN T)");
+			"(:ONE-SEEN :ONE-SEEN :PLAIN-SEEN T)",
+			"((:ABOVE :BELOW :DEP :TOOL) (:ABOVE :BELOW :DEP) (T T T) (:ABOVE :BELOW :DEP))", "(T T T T)",
+			"(:OF-THE-ASD \"1.2\" 42 LC-DEMO-MADE::THING \"LC-DEMO-SYSTEM\")", "(T T)");
 
 	@Override
 	protected String systemDir() {

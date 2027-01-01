@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
 import am.ik.rontolisp.cli.JvmSourceCompiler;
 import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.SourceLanguage;
@@ -2497,6 +2498,16 @@ class ClojureInteropTest {
 						(21) 22
 						[:cce :npe]
 						""");
+		// a program naming no exception: a failed future's deref throws the
+		// ExecutionException naming its cause all the same, and a promise, which never
+		// fails, leaves no call of the exception runtime undefined
+		String failing = "(println @(future (first 5)))";
+		String failure = "java.util.concurrent.ExecutionException: java.lang.IllegalArgumentException:"
+				+ " seq needs a collection";
+		assertThatThrownBy(() -> interpret(failing)).hasMessage(failure);
+		assertThatThrownBy(() -> runOnJvm(failing)).hasRootCauseMessage(failure);
+		CompileFrontendAccess.compile(new JvmSourceCompiler("ClojurePromise").sourceLanguage("clojure"),
+				"(println @(doto (promise) (deliver 1)))");
 	}
 
 	// Oracle (clj 1.12.6): pmap runs one future per element and pvalues one per

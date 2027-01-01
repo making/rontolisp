@@ -334,7 +334,10 @@
 ;;; Java subset waits for it.
 
 (defvar rontolisp::*sock-table* (make-hash-table :test 'equal))
-(defvar rontolisp::*sock-next-fd* 200)
+;; Past every descriptor, for a file has a handle of this space too, whose number is the
+;; host's -- and not far past: the module's table of line starts is as long as the
+;; largest number a print operator was given.
+(defvar rontolisp::*sock-next-fd* 1048576)
 
 ;; The raw handle a stream designator names: an OPEN stream is a VALUE carrying
 ;; its handle in slot 0, and a synonym stream forwards to whatever its variable
@@ -1380,26 +1383,24 @@
                                          (rontolisp::%sock-millis millis))))
             (if (< r 0) nil r))))))
 
-(defun rontolisp::%io-open-stream-p (s)
-  ;; A socket entry lives in *sock-table* until %io-close drops it; a handle in
-  ;; the socket fd range with no entry is a socket that has BEEN CLOSED.
-  (if (rontolisp::%sock-entry s)
-      t
-      (let ((h (rontolisp::%sock-handle s)))
-        (if (and (integerp h) (>= h 200) (< h rontolisp::*sock-next-fd*))
-            nil
-            (rontolisp::%open-stream-p-raw s)))))
+;; %io-close marks the stream value of a socket it closes, as the native close marks
+;; every other stream's.
+(defun rontolisp::%io-open-stream-p (s) (rontolisp::%open-stream-p-raw s))
 
 (defun rontolisp::%io-close (stream)
-  (let ((e (rontolisp::%sock-entry stream)))
-    (if e
-        (progn
-          (rontolisp::%rltcp-close (rontolisp::%sock-e-host e))
-          (remhash (rontolisp::%sock-handle stream) rontolisp::*sock-table*)
-          (setq rontolisp::*sock-last-stream* nil)
-          (setq rontolisp::*sock-last-entry* nil)
-          t)
-        (rontolisp::%close-raw stream))))
+  ;; %close-raw marks the stream value closed, as any stream's, which is what every
+  ;; stream operator's check refuses; the handle is no descriptor of the host's, so it
+  ;; closes nothing else. A synonym stream's close closes no socket.
+  (let ((e
+         (if (%obj-is stream '%SYNONYM-STREAM)
+             nil
+             (rontolisp::%sock-entry stream))))
+    (when e
+      (rontolisp::%rltcp-close (rontolisp::%sock-e-host e))
+      (remhash (rontolisp::%sock-handle stream) rontolisp::*sock-table*)
+      (setq rontolisp::*sock-last-stream* nil)
+      (setq rontolisp::*sock-last-entry* nil))
+    (rontolisp::%close-raw stream)))
 
 ;;; force-output and finish-output: a socket's output buffer lives in the host,
 ;;; which sends it and blocks until the kernel has the bytes.

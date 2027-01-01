@@ -167,9 +167,8 @@ A push inside a function's body does not count, even when the function is called
 Either kind of push also decides the reads of every file loaded after it — the next
 `load`, the next component of an ASDF system, a system loaded later — since each file
 is read with the `*features*` the files before it left, as Common Lisp's `load` reads
-it. A `.asd` file is the exception: a push it makes holds for the files of the systems
-it defines after the push, and nothing else (see the
-[Systems guide](../guides/asdf-systems.md)).
+it. A push in a `.asd` file decides the reads of every source after it too, but never
+those of another `.asd` (see the [Systems guide](../guides/asdf-systems.md)).
 
 And **you** may declare features on the command line: `--feature NAME`
 (comma-separated, repeatable) widens the set every source of the run is read

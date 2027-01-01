@@ -36,6 +36,7 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
 import am.ik.rontolisp.StructLiteralFolder;
+import am.ik.rontolisp.reader.FeaturePushes;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 
@@ -26784,6 +26785,29 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The name of the type a top-level {@code deftype} defines, as the tree-shaker's
+	 * keep-keys, or of the one a recorded compound specifier is headed by
+	 * ({@link #deftypeInstanceDeclamation(LispCons, LispVal)}): what the form registers
+	 * answers nothing but that name.
+	 * @param form the top-level form
+	 * @return the keep-keys, or null when the form is neither, or signals where it stands
+	 * ({@link #standardTypeRefusal})
+	 */
+	public static @Nullable List<String> deftypeDefinedNames(LispVal form) {
+		LispVal named = LispNil.INSTANCE;
+		if (isNamedForm(form, LispNames.DEFTYPE) && form instanceof LispCons deftype && deftype.isProperList()
+				&& standardTypeRefusal(deftype) == null) {
+			named = deftype.cdr() instanceof LispCons rest ? rest.car() : named;
+		}
+		else if (deftypeInstanceDeclamation(form) instanceof LispCons instance
+				&& instance.cdr() instanceof LispCons payload
+				&& unquoted(payload.car()) instanceof LispCons specifier) {
+			named = specifier.car();
+		}
+		return named instanceof LispSymbol name ? prunerSpellings(name.name()) : null;
+	}
+
+	/**
 	 * Whether a {@code defclass} carries a class option ({@code (:metaclass ...)},
 	 * {@code (:default-initargs ...)}, ...) of the given keyword. A metaclass definition
 	 * runs the ensure-class driver at load time -- user {@code :around} code with
@@ -39224,10 +39248,7 @@ public final class LispMacroExpander {
 					// expands to, computed by the macro pass's evaluator: registered
 					// here, before any type test reads it, and a runtime no-op like the
 					// deftype itself.
-					List<LispVal> payload = instance.toList();
-					if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
-						closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
-					}
+					registerDeftypeInstance(instance, closRegistry);
 					out.add(LispNil.INSTANCE);
 				}
 				else if (isSetfFindClassForm(form)) {
@@ -53257,6 +53278,13 @@ public final class LispMacroExpander {
 		return null;
 	}
 
+	private static void registerDeftypeInstance(LispCons instance, ClosRegistry closRegistry) {
+		List<LispVal> payload = instance.toList();
+		if (payload.size() == 3 && unquoted(payload.get(1)) instanceof LispCons specifier) {
+			closRegistry.registerDeftypeInstance(specifier, unquoted(payload.get(2)));
+		}
+	}
+
 	/** The datum of a {@code (quote datum)} form, or the form itself. */
 	private static LispVal unquoted(LispVal form) {
 		if (form instanceof LispCons quoted && quoted.car() instanceof LispSymbol op
@@ -57279,7 +57307,7 @@ public final class LispMacroExpander {
 	 * @param program the top-level forms
 	 * @return whether any call site takes a runtime designator
 	 */
-	private static boolean callsMakeArrayWithAnyRuntimeElementType(List<LispVal> program) {
+	public static boolean callsMakeArrayWithAnyRuntimeElementType(List<LispVal> program) {
 		for (LispVal expr : program) {
 			if (callsMakeArrayWithAnyRuntimeElementType(expr)) {
 				return true;
@@ -62949,6 +62977,33 @@ public final class LispMacroExpander {
 	}
 
 	/**
+	 * The names of the program's {@code deftype}s an array is specialized on, as their
+	 * definitions spell them: what {@link LispNames#MAKE_ARRAY_ET_ALIAS_INTERNAL}
+	 * resolves, by itself or as the head of a compound specifier.
+	 * @param program the top-level forms
+	 * @return the names
+	 */
+	public static java.util.Set<String> elementTypeAliases(List<LispVal> program) {
+		ClosRegistry registry = new ClosRegistry();
+		for (LispVal form : program) {
+			if (isNamedForm(form, LispNames.DEFTYPE)) {
+				expandDeftype((LispCons) form, registry);
+			}
+			else if (deftypeInstanceDeclamation(form) instanceof LispCons instance) {
+				registerDeftypeInstance(instance, registry);
+			}
+		}
+		java.util.Set<String> names = new java.util.HashSet<>(elementTypeAliasExpansions(registry).keySet());
+		for (ClosRegistry.DeftypeInstance instance : registry.deftypeInstances()) {
+			if (instance.specifier().car() instanceof LispSymbol head && ArrayElementTypes
+				.codeOf(resolveElementTypeAlias(instance.expansion(), registry)) != ArrayElementTypes.T) {
+				names.add(head.name());
+			}
+		}
+		return names;
+	}
+
+	/**
 	 * The registered {@code deftype} aliases a {@code make-array :element-type} arm can
 	 * tell apart from {@code t}: alias name to the CANONICAL spelling of the code its
 	 * expansion upgrades to, with alias chains already followed so the emitted form needs
@@ -63386,6 +63441,16 @@ public final class LispMacroExpander {
 	 */
 	public static boolean needsRuntimeSubtypep(List<LispVal> program) {
 		return program.stream().anyMatch(LispMacroExpander::containsRuntimeSubtypep);
+	}
+
+	/**
+	 * Whether the forms can ask {@code subtypep} about a type they do not show: one calls
+	 * it of a computed type, or has the function or its name for a value.
+	 * @param forms the top-level forms
+	 * @return whether one of them can
+	 */
+	public static boolean comparesAnyType(List<LispVal> forms) {
+		return needsRuntimeSubtypep(forms) || quotedSymbolNames(forms).contains(LispNames.SUBTYPEP);
 	}
 
 	private static boolean containsRuntimeSubtypep(LispVal form) {
@@ -66853,20 +66918,26 @@ public final class LispMacroExpander {
 	 * run this before their package-resolution pass -- which is why the emitted names are
 	 * spelled {@code cl:}-qualified: a spliced file's forms sit inside its own
 	 * {@code in-package}, and a bare name would re-qualify into that package.
+	 *
+	 * <p>
+	 * The {@code (%asdf-features FEATURE...)} marker of a loaded {@code .asd}'s pushes
+	 * goes the same way: one {@code pushnew} of each where a form of the program asks
+	 * what {@code *features*} holds, which a push of a literal name alone does not.
 	 * @param program the top-level forms, after the splice chain
 	 * @return the program with the load-context brackets lowered (or removed)
 	 */
 	public static List<LispVal> lowerLoadContextMarkers(List<LispVal> program) {
 		boolean bracketed = false;
+		boolean featured = false;
 		for (LispVal form : program) {
-			if (isLoadContextMarker(form, LispNames.BEGIN_FILE) || isLoadContextMarker(form, LispNames.END_FILE)) {
-				bracketed = true;
-				break;
-			}
+			bracketed |= isLoadContextMarker(form, LispNames.BEGIN_FILE)
+					|| isLoadContextMarker(form, LispNames.END_FILE);
+			featured |= FeaturePushes.isOfAsd(form);
 		}
-		if (!bracketed) {
+		if (!bracketed && !featured) {
 			return program;
 		}
+		boolean features = featured && program.stream().anyMatch(LispMacroExpander::asksWhatFeaturesHolds);
 		// The gate: the variables the program READS. Computed over the whole program
 		// (the marker payloads are strings, so they cannot answer for themselves), and
 		// per variable, so a program reading only *load-truename* carries no
@@ -66910,6 +66981,17 @@ public final class LispMacroExpander {
 				emitLoadContext(out, assigned, entered);
 				continue;
 			}
+			if (FeaturePushes.isOfAsd(form)) {
+				if (features) {
+					for (String feature : FeaturePushes.announced(form)) {
+						out.add(listToCons(List.of(
+								new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.PUSHNEW)),
+								new LispSymbol(":" + feature),
+								new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, LispNames.FEATURES_VAR)))));
+					}
+				}
+				continue;
+			}
 			if (isLoadContextMarker(form, LispNames.END_FILE)) {
 				if (!open.isEmpty()) {
 					open.removeLast();
@@ -66944,6 +67026,18 @@ public final class LispMacroExpander {
 					new LispSymbol(PackageRegistry.qualify(LispNames.CL_PKG, name)),
 					values == null ? LispNil.INSTANCE : values[i])));
 		}
+	}
+
+	/**
+	 * Whether a top-level form mentions {@code *features*} but for pushing literal names
+	 * onto it.
+	 */
+	private static boolean asksWhatFeaturesHolds(LispVal form) {
+		if (form instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol op
+				&& (LispNames.PROGN.equals(op.unqualifiedName()) || LispNames.EVAL_WHEN.equals(op.unqualifiedName()))) {
+			return cons.toList().stream().anyMatch(LispMacroExpander::asksWhatFeaturesHolds);
+		}
+		return usesSymbol(form, LispNames.FEATURES_VAR) && !FeaturePushes.isLiteralPush(form);
 	}
 
 	/** Whether the form is the named bare load-context marker. */

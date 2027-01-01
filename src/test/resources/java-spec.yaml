@@ -7843,8 +7843,8 @@ cases:
   # java.text.MessageFormat: {n} and quoting, what toPattern writes back, the refusals of
   # a pattern, and an argument with no format type -- a number grouped by three, a double
   # rounded half to even at three digits, a tie decided by its own value, a whole number
-  # from 2^53 to 2^63 with its last digits rounded away. A format type is refused by name
-  # where the pattern is read (RontoLispCliStreamsTest), so no case names one.
+  # from 2^53 to 2^63 with its last digits rounded away. Its format types are in the
+  # standalone cases of the number formats and of the calendars.
   - name: a-message-format-puts-its-arguments-in-a-pattern
     main: Messages
     source: |
@@ -35492,12 +35492,13 @@ standalone:
   # and a date format of the program's own; a calendar that is not lenient; DateFormatSymbols,
   # the factories of DateFormat and SimpleDateFormat: a date written by every letter in the
   # five locales, a text read leniently and not (numbers, words, a year's century, what
-  # stands between the fields, zones), what a format answers of itself. A file of its own:
+  # stands between the fields, zones), what a format answers of itself; the dates and times
+  # of a MessageFormat. A file of its own:
   # the default zone makes it hold every region. Its lines are a JDK's in any zone: nothing
   # printed depends on the host's (the names of UTC and GMT are read last, the default zone
   # set, since a JDK looks for a name among its default zone's first). `image` holds what
-  # the library refuses or does not read: a region's name in words, a week year read, an
-  # exponent and NaN as a number.
+  # the library refuses or does not read: a region's name in words, an exponent and NaN as
+  # a number.
   - name: a-calendar-reads-sets-and-moves-the-fields-of-an-instant-in-a-zone
     file: Calendars.java
     source: |
@@ -36094,6 +36095,92 @@ standalone:
               System.out.println("an hour the clock skips: " + attempt(la::getTimeInMillis));
           }
 
+          // the dates of a week year's weeks: named, what joins them, refused, counted, read
+          static void weeks() {
+              int[][] dates = { { 2024, 1, 1 }, { 2024, 1, 2 }, { 2024, 53, 7 }, { 2025, 0, 1 }, { 2020, 53, 5 }, { 2021, -60, 3 }, { 1582, 40, 5 }, { 1582, 41, 1 },
+                      { 1583, 1, 7 }, { 1, 2, 3 }, { 2024, Integer.MAX_VALUE, 1 }, { 292278994, 34, 1 }, { 292278995, 1, 1 }, { 2024, 10, 0 }, { 2024, 10, 8 } };
+              int[][] pairs = { { Calendar.SUNDAY, 1 }, { Calendar.MONDAY, 4 }, { Calendar.SATURDAY, 7 } };
+              for (int[] week : pairs) {
+                  StringBuilder line = new StringBuilder("week dates " + week[0] + "/" + week[1] + ":"), counts = new StringBuilder("weeks of 2009 to 2030, 1581 to 1584:");
+                  GregorianCalendar of = at(UTC, 0);
+                  of.setFirstDayOfWeek(week[0]);
+                  of.setMinimalDaysInFirstWeek(week[1]);
+                  for (int[] date : dates) {
+                      String[] answers = new String[2];
+                      for (int lenient = 0; lenient < 2; lenient++) {
+                          GregorianCalendar c = (GregorianCalendar) of.clone();
+                          c.setTimeInMillis(1714567890123L);
+                          c.setLenient(lenient == 0);
+                          answers[lenient] = attempt(() -> {
+                              c.setWeekDate(date[0], date[1], date[2]);
+                              return c.getTimeInMillis() + (c.get(Calendar.ERA) == GregorianCalendar.BC ? " BC"
+                                      : "=" + c.getWeekYear() + "-" + c.get(Calendar.WEEK_OF_YEAR) + "-" + c.get(Calendar.DAY_OF_WEEK) + "/" + c.getWeeksInWeekYear());
+                          });
+                      }
+                      line.append(' ').append(Arrays.toString(date)).append(' ').append(answers[0]).append(answers[1].equals(answers[0]) ? "" : " not lenient " + answers[1]).append(';');
+                  }
+                  for (int year = 2009; year <= 2034; year++) {
+                      of.set(year > 2030 ? year - 450 : year, Calendar.JULY, 1);
+                      counts.append(' ').append(of.getWeeksInWeekYear());
+                  }
+                  System.out.println(line);
+                  System.out.println(counts);
+              }
+              // what is set before a week date is read with it, and its fields are computed at once; the weeks asked leave what is set pending
+              GregorianCalendar c = new GregorianCalendar(UTC, Locale.US);
+              c.clear();
+              c.set(Calendar.HOUR_OF_DAY, 26);
+              c.set(Calendar.ZONE_OFFSET, 3600000);
+              String line = "set before a week date: " + c.isSet(Calendar.MONTH);
+              c.setWeekDate(2024, 29, Calendar.WEDNESDAY);
+              line += " " + c.isSet(Calendar.MONTH) + " " + date(c);
+              c.set(Calendar.ERA, GregorianCalendar.BC);
+              c.setWeekDate(44, 11, Calendar.SATURDAY);
+              line += " | " + date(c);
+              c.clear();
+              c.set(2024, Calendar.JANUARY, 60);
+              int weeks = c.getWeeksInWeekYear();
+              c.set(Calendar.MONTH, Calendar.MARCH);
+              System.out.println(line + " | " + weeks + " " + date(c));
+              // the same instant set again keeps the offset the program set, another does not; of a date in another year's week, a day of the week pending is one
+              c.set(Calendar.ZONE_OFFSET, 3600000);
+              c.get(Calendar.YEAR);
+              c.setTimeInMillis(c.getTimeInMillis());
+              line = "an instant set again: " + date(c);
+              c.setTimeInMillis(c.getTimeInMillis() + 1);
+              line += " " + date(c);
+              c.clear();
+              c.set(2024, Calendar.DECEMBER, 31);
+              line += ", weeks of another year: " + attempt(c::getWeeksInWeekYear);
+              c.set(Calendar.DAY_OF_WEEK, 3);
+              System.out.println(line + " " + attempt(c::getWeeksInWeekYear));
+              for (int[] pair : new int[][] { { Calendar.DAY_OF_WEEK, 4 }, { Calendar.DAY_OF_WEEK, 1 }, { Calendar.WEEK_OF_MONTH, 0 }, { Calendar.DAY_OF_YEAR, 400 },
+                      { Calendar.WEEK_OF_YEAR, 60 }, { Calendar.ERA, 0 } }) {
+                  GregorianCalendar not = at(UTC, 1714567890123L);
+                  not.setLenient(false);
+                  not.set(pair[0], pair[1]);
+                  System.out.println("a week date after " + pair[0] + "=" + pair[1] + ", not lenient: " + attempt(() -> {
+                      not.setWeekDate(2024, 29, Calendar.WEDNESDAY);
+                      return date(not);
+                  }) + " " + attempt(not::getTimeInMillis));
+              }
+              // read: with its week and day or their first, over a year read before it, in its century
+              String[][] texts = { { "YYYY", "2024" }, { "YYYY-'W'ww-u", "2024-W29-3" }, { "YYYY-'W'ww-u", "2026-W53-7" }, { "YYYY-'W'ww-u", "2024-W54-1" },
+                      { "YYYY ww E", "2024 29 Sun" }, { "E ww YYYY", "Sat 01 2025" }, { "YYYY u", "2024 0" }, { "YYYY u", "2024 9" }, { "YYYY u", "2024 -13" },
+                      { "YYYY u", "2024 2147483647" }, { "YYYY w", "2024 2147483647" }, { "YYYY MM dd", "2024 07 14" }, { "yyyy YYYY", "1999 2024" },
+                      { "YYYY yyyy", "2024 1999" }, { "yyyy-MM-dd YYYY", "2024-12-30 2025" }, { "YYYY W", "2024 3" }, { "YYYY DDD", "2024 001" }, { "G YYYY", "BC 44" },
+                      { "YY", "49" }, { "YY", "50" }, { "YY w", "50 0" }, { "YY w", "5 1" }, { "YYYYwwu", "2024291" }, { "YYYY HH", "2024 26" }, { "Y", "x" } };
+              reads("week year", Locale.US, texts);
+              reads("week year en_GB", Locale.UK, texts);
+              line = "a week year's century:";
+              for (String[] text : new String[][] { { "YY ww", "50 01" }, { "YY ww", "50 30" }, { "yyyy YY", "1940 50" }, { "YY YYYY", "50 1940" }, { "YY yyyy", "50 1940" } }) {
+                  SimpleDateFormat f = format(text[0], Locale.US, "UTC");
+                  f.set2DigitYearStart(new Date(-615509876996L));
+                  line += " " + f.parse(text[1], new ParsePosition(0)).getTime();
+              }
+              System.out.println(line);
+          }
+
           static String name(Locale locale) {
               return locale == Locale.ROOT ? "root" : locale.toString();
           }
@@ -36258,7 +36345,6 @@ standalone:
                   ParsePosition pos = new ParsePosition(0);
                   return own.parse(" GMT-05:00", pos).getTime() + "@" + pos.getIndex() + " " + own.getTimeZone().getID();
               }));
-              System.out.println("a week year read: " + read("YYYY", "2024", Locale.US, true));
               System.out.println("an exponent read: " + read("d", "1E3", Locale.US, true) + " " + read("yyyy", "NaN", Locale.US, true));
               SimpleDateFormat f = format("yyyy-MM-dd", Locale.US, "UTC");
               for (String text : new String[] { "2024-07-14", "2024-07", "x", "", "2024-07-14 rest" }) {
@@ -36400,6 +36486,33 @@ standalone:
               System.out.println("London's name read: " + read("z", "Greenwich Mean Time", Locale.UK, true));
           }
 
+          // a message's dates and times: what each style writes and the pattern written back; a date of no type; the formats set
+          static void messages() {
+              Date date = new Date(1720960245678L);
+              String[] styles = { "date", "DATE, ", "date,short", "date, Long ", "date,full", " time ", "time,medium", "time,short", "time,long", "time,full", "time,yyyy-MM-dd",
+                      "date,M/d/yy", "date,HH:mm", "date, {yyyy}''{'{'yy'}'}", "date,h 'o''clock' a", "date,YYYY-'W'ww", "date,foo", "date,yyyy'", "dates" };
+              for (Locale locale : new Locale[] { Locale.US, Locale.UK, Locale.ROOT, Locale.CANADA }) {
+                  StringBuilder line = new StringBuilder("messages " + name(locale) + ":");
+                  for (String style : styles) {
+                      line.append(' ').append(attempt(() -> {
+                          MessageFormat m = new MessageFormat("{0," + style + "}", locale);
+                          return m.format(new Object[] { date }) + " " + m.format(new Object[] { 0L }) + " " + m.toPattern();
+                      })).append(';');
+                  }
+                  System.out.println(line.append(attempt(() -> new MessageFormat("{0} {1}", locale).format(new Object[] { date, 1234 }))).toString().replace('\u202f', '~'));
+              }
+              String text = "a date in a message: " + attempt(() -> MessageFormat.format("{0,date}", "x")) + " " + MessageFormat.format("{0,date} {1,time}", null, 1.5).replace('\u202f', '~') + " "
+                      + new MessageFormat("{0,choice,0#none|1#at {1}|2#{1,date,yyyy} {2}}", Locale.UK).format(new Object[] { 2, date, date });
+              MessageFormat m = new MessageFormat("{0,date,HH} {0} {1,time} {2}", Locale.UK);
+              TimeZone.setDefault(TimeZone.getTimeZone("GMT+09:00"));
+              text += " " + m.format(new Object[] { date, date, 3 }) + " " + m.toPattern();
+              TimeZone.setDefault(UTC);
+              m.setFormat(3, DateFormat.getDateInstance(DateFormat.LONG, Locale.UK));
+              ((DateFormat) m.getFormats()[2]).setLenient(false);
+              m.setFormat(1, new SimpleDateFormat("MMMM d, y", Locale.US));
+              System.out.println(text + " " + m.toPattern() + " " + m.equals(m.clone()) + " " + m.format(new Object[] { date, date, 3 }));
+          }
+
           public static void main(String[] args) {
               instants();
               sets();
@@ -36411,10 +36524,12 @@ standalone:
               objects();
               own();
               strict();
+              weeks();
               formats();
               reading();
               members();
               names();
+              messages();
           }
       }
     stdout: |
@@ -36737,6 +36852,31 @@ standalone:
       refused: IllegalArgumentException: MONTH IllegalArgumentException: MONTH IllegalArgumentException: MONTH IllegalArgumentException: MONTH | not refused: 31 1 true false true false true false true
       set right: 1733011200000, equal to a lenient one: false true 0, the week's year: 2025 2021 true
       an hour the clock skips: IllegalArgumentException: HOUR_OF_DAY: 2 -> 3
+      week dates 1/1: [2024, 1, 1] 1704027090123=2024-1-1/52; [2024, 1, 2] 1704113490123=2024-1-2/52; [2024, 53, 7] 1735995090123=2025-1-7/52 not lenient IllegalArgumentException: null; [2025, 0, 1] 1734871890123=2024-52-1/52 not lenient IllegalArgumentException: null; [2020, 53, 5] 1609419090123=2021-1-5/52 not lenient IllegalArgumentException: null; [2021, -60, 3] 1572353490123=2019-44-3/52 not lenient IllegalArgumentException: null; [1582, 40, 5] -12219332909877=1582-40-5/50; [1582, 41, 1] -12219073709877=1582-41-1/50; [1583, 1, 7] -12212507309877=1583-1-7/53; [1, 2, 3] -62135464109877=1-2-3/53; [2024, 2147483647, 1] 185544290004690123=5881634-26-3/52 not lenient IllegalArgumentException: null; [292278994, 34, 1] -9223372036834461493 BC not lenient IllegalArgumentException: ERA: 1 -> 0; [292278995, 1, 1] -9223372025377709877 BC not lenient IllegalArgumentException: null; [2024, 10, 0] IllegalArgumentException: invalid dayOfWeek: 0; [2024, 10, 8] IllegalArgumentException: invalid dayOfWeek: 8;
+      weeks of 2009 to 2030, 1581 to 1584: 52 52 53 52 52 52 52 53 52 52 52 52 52 53 52 52 52 52 52 53 52 52 52 50 53 52
+      week dates 2/4: [2024, 1, 1] 1704631890123=2024-1-1/52; [2024, 1, 2] 1704113490123=2024-1-2/52; [2024, 53, 7] 1735995090123=2025-1-7/52 not lenient IllegalArgumentException: null; [2025, 0, 1] 1735476690123=2024-52-1/52 not lenient IllegalArgumentException: null; [2020, 53, 5] 1609419090123=2020-53-5/53; [2021, -60, 3] 1572958290123=2019-45-3/52 not lenient IllegalArgumentException: null; [1582, 40, 5] -12219332909877=1582-40-5/51; [1582, 41, 1] -12218468909877=1582-41-1/51; [1583, 1, 7] -12211902509877=1583-1-7/52; [1, 2, 3] -62134859309877=1-2-3/52; [2024, 2147483647, 1] 185544290609490123=5881634-27-3/52 not lenient IllegalArgumentException: null; [292278994, 34, 1] -9223372036264109877 BC not lenient IllegalArgumentException: null; [292278995, 1, 1] -9223372024772909877 BC not lenient IllegalArgumentException: null; [2024, 10, 0] IllegalArgumentException: invalid dayOfWeek: 0; [2024, 10, 8] IllegalArgumentException: invalid dayOfWeek: 8;
+      weeks of 2009 to 2030, 1581 to 1584: 53 52 52 52 52 52 53 52 52 52 52 53 52 52 52 52 52 53 52 52 52 52 52 51 52 52
+      week dates 7/7: [2024, 1, 1] 1704631890123=2024-1-1/52; [2024, 1, 2] 1704718290123=2024-1-2/52; [2024, 53, 7] 1735995090123=2025-1-7/52 not lenient IllegalArgumentException: null; [2025, 0, 1] 1735476690123=2024-52-1/52 not lenient IllegalArgumentException: null; [2020, 53, 5] 1610023890123=2021-1-5/52 not lenient IllegalArgumentException: null; [2021, -60, 3] 1572958290123=2019-44-3/52 not lenient IllegalArgumentException: null; [1582, 40, 5] -12218728109877=1582-40-5/50; [1582, 41, 1] -12218468909877=1582-41-1/50; [1583, 1, 7] -12212507309877=1583-1-7/53; [1, 2, 3] -62134859309877=1-2-3/53; [2024, 2147483647, 1] 185544290609490123=5881634-26-3/52 not lenient IllegalArgumentException: null; [292278994, 34, 1] -9223372036264109877 BC not lenient IllegalArgumentException: null; [292278995, 1, 1] -9223372024772909877 BC not lenient IllegalArgumentException: null; [2024, 10, 0] IllegalArgumentException: invalid dayOfWeek: 0; [2024, 10, 8] IllegalArgumentException: invalid dayOfWeek: 8;
+      weeks of 2009 to 2030, 1581 to 1584: 52 52 53 52 52 52 52 53 52 52 52 52 52 53 52 52 52 52 52 53 52 52 52 50 53 52
+      set before a week date: false true 2024-7-18 2:0:0.0 (60+0) | BC 44-3-18 2:0:0.0 (0+0) | 52 2024-4-29 0:0:0.0 (0+0)
+      an instant set again: 2024-4-29 0:0:0.0 (60+0) 2024-4-28 23:0:0.1 (0+0), weeks of another year: IllegalArgumentException: invalid dayOfWeek: 0 52
+      a week date after 7=4, not lenient: 2024-7-17 12:51:30.123 (0+0) 1721220690123
+      a week date after 7=1, not lenient: IllegalArgumentException: DAY_OF_WEEK: 1 -> 4 IllegalArgumentException: DAY_OF_WEEK: 1 -> 4
+      a week date after 4=0, not lenient: IllegalArgumentException: WEEK_OF_MONTH: 0 -> 3 IllegalArgumentException: WEEK_OF_MONTH: 0 -> 3
+      a week date after 6=400, not lenient: IllegalArgumentException: DAY_OF_YEAR IllegalArgumentException: DAY_OF_YEAR
+      a week date after 3=60, not lenient: 2024-7-17 12:51:30.123 (0+0) 1721220690123
+      a week date after 0=0, not lenient: IllegalArgumentException: null -125997937709877
+      week year: [YYYY|2024]=1703980800000@4/-1 [YYYY-'W'ww-u|2024-W29-3]=1721174400000@10/-1 [YYYY-'W'ww-u|2026-W53-7]=1798329600000@10/-1!null@0/10 [YYYY-'W'ww-u|2024-W54-1]=1736121600000@10/-1!null@0/10 [YYYY ww E|2024 29 Sun]=1720915200000@11/-1 [E ww YYYY|Sat 01 2025]=1735948800000@11/-1
+      week year: [YYYY u|2024 0]=1703376000000@6/-1!null@0/6 [YYYY u|2024 9]=1704758400000@6/-1!null@0/6 [YYYY u|2024 -13]=1702857600000@8/-1!null@0/8 [YYYY u|2024 2147483647]=185544291081600000@15/-1!null@0/15 [YYYY w|2024 2147483647]=185544289958400000@15/-1!null@0/15 [YYYY MM dd|2024 07 14]=1703980800000@10/-1
+      week year: [yyyy YYYY|1999 2024]=1703980800000@9/-1 [YYYY yyyy|2024 1999]=915148800000@9/-1 [yyyy-MM-dd YYYY|2024-12-30 2025]=1735430400000@15/-1 [YYYY W|2024 3]=1703980800000@6/-1!null@0/6 [YYYY DDD|2024 001]=1703980800000@8/-1!null@0/8 [G YYYY|BC 44]=-63524304000000@5/-1!null@0/5
+      week year: [YY|49]=2492640000000@2/-1 [YY|50]=-631152000000@2/-1 [YY w|50 0]=2523484800000@4/-1!null@0/4 [YY w|5 1]=-62009884800000@3/-1 [YYYYwwu|2024291]=1721001600000@7/-1 [YYYY HH|2024 26]=1704074400000@7/-1!null@0/7
+      week year: [Y|x]=null@0/0
+      week year en_GB: [YYYY|2024]=1704067200000@4/-1 [YYYY-'W'ww-u|2024-W29-3]=1721174400000@10/-1 [YYYY-'W'ww-u|2026-W53-7]=1798934400000@10/-1 [YYYY-'W'ww-u|2024-W54-1]=1736121600000@10/-1!null@0/10 [YYYY ww E|2024 29 Sun]=1721520000000@11/-1 [E ww YYYY|Sat 01 2025]=1735948800000@11/-1
+      week year en_GB: [YYYY u|2024 0]=1703980800000@6/-1!null@0/6 [YYYY u|2024 9]=1704758400000@6/-1!null@0/6 [YYYY u|2024 -13]=1702857600000@8/-1!null@0/8 [YYYY u|2024 2147483647]=185544291081600000@15/-1!null@0/15 [YYYY w|2024 2147483647]=185544290044800000@15/-1!null@0/15 [YYYY MM dd|2024 07 14]=1704067200000@10/-1
+      week year en_GB: [yyyy YYYY|1999 2024]=1704067200000@9/-1 [YYYY yyyy|2024 1999]=915148800000@9/-1 [yyyy-MM-dd YYYY|2024-12-30 2025]=1735516800000@15/-1 [YYYY W|2024 3]=1704067200000@6/-1!null@0/6 [YYYY DDD|2024 001]=1704067200000@8/-1 [G YYYY|BC 44]=-63524217600000@5/-1!null@0/5
+      week year en_GB: [YY|49]=2493331200000@2/-1 [YY|50]=-631065600000@2/-1 [YY w|50 0]=2524176000000@4/-1!null@0/4 [YY w|5 1]=-62009798400000@3/-1 [YYYYwwu|2024291]=1721001600000@7/-1 [YYYY HH|2024 26]=1704160800000@7/-1!null@0/7
+      week year en_GB: [Y|x]=null@0/0
+      a week year's century: 2524089600000 -613612800000 2524089600000 2208988800000 2208988800000
       root [BCE, CE] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, ] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [, Sun, Mon, Tue, Wed, Thu, Fri, Sat] [AM, PM] GyMdkHmsSEDFwWahKzZ true false true
       root [y MMMM d, EEEE] [HH:mm:ss zzzz] [y MMMM d, EEEE HH:mm] 2024 Jul 14, Sun | 12:30:45 GMT | 45 Mar 10, Thu 06:42; [y MMMM d] [HH:mm:ss z] [y MMMM d HH:mm:ss] 2024 Jul 14 | 12:30:45 UTC | 45 Mar 10 06:42:03; [y MMM d] [HH:mm:ss] [y MMM d HH:mm:ss z] 2024 Jul 14 | 12:30:45 | 45 Mar 10 06:42:03 UTC; [y-MM-dd] [HH:mm] [y-MM-dd HH:mm:ss zzzz] 2024-07-14 | 12:30 | 45-03-10 06:42:03 GMT;
       root CE CE 2024 24 2024 02024 2024 24 7 07 Jul Jul Jul 7 07 Jul Jul 29 29 3 196 0196 14 14 2 Sun Sun 7 PM 12 12 12 0 12 12 30 30 45 45 678 678 00678 UTC GMT +0000 Z Z Z ; CE CE 2024 24 2024 02024 2024 24 1 01 Jan Jan Jan 1 01 Jan Jan 1 01 1 5 0005 5 05 1 Fri Fri 5 AM 0 00 24 0 12 12 7 07 9 09 3 003 00003 UTC GMT +0000 Z Z Z
@@ -36857,7 +36997,6 @@ standalone:
       zone: [yyyy-MM-dd'T'HH:mm:ss.SSSXXX|2024-07-14T12:30:45.678+09:00]=1720927845678@29/-1 [yyyy-MM-dd'T'HH:mm:ss.SSSZ|2024-07-14T12:30:45.678-0800]=1720989045678@28/-1 [EEE, dd MMM yyyy HH:mm:ss zzz|Sun, 14 Jul 2024 12:30:45 GMT]=1720960245000@29/-1 [EEE, dd MMM yyyy HH:mm:ss zzz|Mon, 14 Jul 2024 12:30:45 GMT]=1720960245000@29/-1!null@0/29 [EEE, dd-MMM-yy HH:mm:ss zzz|Sunday, 14-Jul-24 12:30:45 GMT]=1720960245000@30/-1 [EEE MMM dd HH:mm:ss yyyy|Sun Jul 14 12:30:45 2024]=1720960245000@24/-1
       zone: [z HH z|GMT+01:00 12 GMT+02:00]=36000000@22/-1 [z|America/Los_Angeles]=null@0/0
       its own name: 18000000@10 Etc/GMT+5
-      a week year read: 1703980800000@4/-1
       an exponent read: 86313600000@3/-1 -62167392000000@3/-1
       parse [2024-07-14]: 1720915200000 | 1720915200000
       parse [2024-07]: Unparseable date: "2024-07" at 7 | Format.parseObject(String) failed at 7
@@ -36887,11 +37026,15 @@ standalone:
       in GMT+09:00: 0@3>UTC 0@3>UTC 0@3 0@3 0@4>GMT 0@4>UTC 0@19>GMT null 0@26>UTC null -3600000@5 -3600000@5
       a region's name read: 28800000@3/-1 in America/Los_Angeles
       London's name read: -3600000@19/-1 in GB
+      messages en_US: Jul 14, 2024 Jan 1, 1970 {0,date}; Jul 14, 2024 Jan 1, 1970 {0,date}; 7/14/24 1/1/70 {0,date,short}; July 14, 2024 January 1, 1970 {0,date,long}; Sunday, July 14, 2024 Thursday, January 1, 1970 {0,date,full}; 12:30:45~PM 12:00:00~AM {0,time}; 12:30:45~PM 12:00:00~AM {0,time}; 12:30~PM 12:00~AM {0,time,short}; 12:30:45~PM UTC 12:00:00~AM UTC {0,time,long}; 12:30:45~PM Coordinated Universal Time 12:00:00~AM Coordinated Universal Time {0,time,full}; 2024-07-14 1970-01-01 {0,date,yyyy-MM-dd}; 7/14/24 1/1/70 {0,date,short}; 12:30 00:00 {0,date,HH:mm};  {2024}'{{24}}  {1970}'{{70}} {0,date, '{'yyyy'}''{{'yy'}}'}; 12 o'clock PM 12 o'clock AM {0,date,h 'o''clock' a}; 2024-W29 1970-W01 {0,date,YYYY-'W'ww}; IllegalArgumentException: Illegal pattern character 'f'; IllegalArgumentException: Unmatched braces in the pattern.; IllegalArgumentException: unknown format type: dates;7/14/24, 12:30~PM 1,234
+      messages en_GB: 14 Jul 2024 1 Jan 1970 {0,date}; 14 Jul 2024 1 Jan 1970 {0,date}; 14/07/2024 01/01/1970 {0,date,short}; 14 July 2024 1 January 1970 {0,date,long}; Sunday, 14 July 2024 Thursday, 1 January 1970 {0,date,full}; 12:30:45 00:00:00 {0,time}; 12:30:45 00:00:00 {0,time}; 12:30 00:00 {0,time,short}; 12:30:45 UTC 00:00:00 UTC {0,time,long}; 12:30:45 Coordinated Universal Time 00:00:00 Coordinated Universal Time {0,time,full}; 2024-07-14 1970-01-01 {0,date,yyyy-MM-dd}; 7/14/24 1/1/70 {0,date,M/d/yy}; 12:30 00:00 {0,time,short};  {2024}'{{24}}  {1970}'{{70}} {0,date, '{'yyyy'}''{{'yy'}}'}; 12 o'clock pm 12 o'clock am {0,date,h 'o''clock' a}; 2024-W28 1970-W01 {0,date,YYYY-'W'ww}; IllegalArgumentException: Illegal pattern character 'f'; IllegalArgumentException: Unmatched braces in the pattern.; IllegalArgumentException: unknown format type: dates;14/07/2024, 12:30 1,234
+      messages root: 2024 Jul 14 1970 Jan 1 {0,date}; 2024 Jul 14 1970 Jan 1 {0,date}; 2024-07-14 1970-01-01 {0,date,short}; 2024 Jul 14 1970 Jan 1 {0,date,long}; 2024 Jul 14, Sun 1970 Jan 1, Thu {0,date,full}; 12:30:45 00:00:00 {0,time}; 12:30:45 00:00:00 {0,time}; 12:30 00:00 {0,time,short}; 12:30:45 UTC 00:00:00 UTC {0,time,long}; 12:30:45 GMT 00:00:00 GMT {0,time,full}; 2024-07-14 1970-01-01 {0,date,yyyy-MM-dd}; 7/14/24 1/1/70 {0,date,M/d/yy}; 12:30 00:00 {0,time,short};  {2024}'{{24}}  {1970}'{{70}} {0,date, '{'yyyy'}''{{'yy'}}'}; 12 o'clock PM 12 o'clock AM {0,date,h 'o''clock' a}; 2024-W29 1970-W01 {0,date,YYYY-'W'ww}; IllegalArgumentException: Illegal pattern character 'f'; IllegalArgumentException: Unmatched braces in the pattern.; IllegalArgumentException: unknown format type: dates;2024-07-14 12:30 1,234
+      messages en_CA: Jul 14, 2024 Jan 1, 1970 {0,date}; Jul 14, 2024 Jan 1, 1970 {0,date}; 2024-07-14 1970-01-01 {0,date,short}; July 14, 2024 January 1, 1970 {0,date,long}; Sunday, July 14, 2024 Thursday, January 1, 1970 {0,date,full}; 12:30:45~p.m. 12:00:00~a.m. {0,time}; 12:30:45~p.m. 12:00:00~a.m. {0,time}; 12:30~p.m. 12:00~a.m. {0,time,short}; 12:30:45~p.m. UTC 12:00:00~a.m. UTC {0,time,long}; 12:30:45~p.m. Coordinated Universal Time 12:00:00~a.m. Coordinated Universal Time {0,time,full}; 2024-07-14 1970-01-01 {0,date,yyyy-MM-dd}; 7/14/24 1/1/70 {0,date,M/d/yy}; 12:30 00:00 {0,date,HH:mm};  {2024}'{{24}}  {1970}'{{70}} {0,date, '{'yyyy'}''{{'yy'}}'}; 12 o'clock p.m. 12 o'clock a.m. {0,date,h 'o''clock' a}; 2024-W29 1970-W01 {0,date,YYYY-'W'ww}; IllegalArgumentException: Illegal pattern character 'f'; IllegalArgumentException: Unmatched braces in the pattern.; IllegalArgumentException: unknown format type: dates;2024-07-14, 12:30~p.m. 1,234
+      a date in a message: IllegalArgumentException: Cannot format given Object as a Date null 12:00:00~AM 2024 14/07/2024, 12:30 12 14/07/2024, 21:30 12:30:45 3 {0,date,HH} {0} {1,date,HH:mm:ss} {2} {0,date,HH} {0,date,MMMM d, y} {1,date,HH:mm:ss} {2,date,long} true 12 July 14, 2024 12:30:45 1 January 1970
     stderr: |
       WARNING: Use of the three-letter time zone ID "PST" is deprecated and it will be removed in a future release
     image:
       a region's name: "UnsupportedOperationException: the name in words of the time zone America/Los_Angeles (the pattern letter z) is not supported by the experimental Java subset yet"
-      a week year read: "UnsupportedOperationException: reading a week year (the pattern letter Y) is not supported by the experimental Java subset yet"
       an exponent read: "0@1/-1 null@0/0"
       a region's name read: "null@0/0"
       London's name read: "null@0/0"

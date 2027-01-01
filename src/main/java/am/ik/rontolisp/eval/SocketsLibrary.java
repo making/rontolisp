@@ -81,6 +81,14 @@ public final class SocketsLibrary {
 	 */
 	private static final String JAVA_NAMES = "RONTOLISP::%JAVA-NAME-";
 
+	/**
+	 * The feature {@code sockets.lisp} is read with, beside the interpreter's, for a
+	 * program that {@link TlsLibrary} gave the TLS client: a TLS socket's output waits
+	 * before it goes out, which lets another task in, where every other program's is a
+	 * plain call. The library read's alone: no target has it.
+	 */
+	private static final String TLS = "rontolisp-tls";
+
 	private static final List<String> RESOLVER_MEMBERS = List.of(LispNames.HOST_LOOKUP_INTERNAL,
 			LispNames.HOST_NAME_OF_INTERNAL, LispNames.HOST_LOCAL_INTERNAL);
 
@@ -104,6 +112,8 @@ public final class SocketsLibrary {
 			LispNames.TCP_PEER_PORT, LispNames.TCP_SET_TIMEOUT);
 
 	private static volatile @Nullable List<LispVal> forms;
+
+	private static volatile @Nullable List<LispVal> tlsForms;
 
 	private static volatile @Nullable List<LispVal> runnerForms;
 
@@ -217,7 +227,8 @@ public final class SocketsLibrary {
 			out.addAll(program);
 			return out;
 		}
-		List<LispVal> sockForms = names ? forms() : withoutResolver(forms());
+		List<LispVal> provider = program.stream().anyMatch(TlsLibrary::references) ? tlsForms() : forms();
+		List<LispVal> sockForms = names ? provider : withoutResolver(provider);
 		// The WIT member filter: every name a sockets.lisp defun mentions (the
 		// WaitForLibrary derivation).
 		Set<String> members = new HashSet<>();
@@ -457,6 +468,22 @@ public final class SocketsLibrary {
 					cached = List
 						.copyOf(LispReader.readAllFromString(readResource("sockets.lisp"), Features.INTERPRETER));
 					forms = cached;
+				}
+			}
+		}
+		return cached;
+	}
+
+	// sockets.lisp as a program that speaks TLS carries it.
+	private static List<LispVal> tlsForms() {
+		List<LispVal> cached = tlsForms;
+		if (cached == null) {
+			synchronized (SocketsLibrary.class) {
+				cached = tlsForms;
+				if (cached == null) {
+					cached = List.copyOf(LispReader.readAllFromString(readResource("sockets.lisp"),
+							Features.INTERPRETER.with(List.of(TLS))));
+					tlsForms = cached;
 				}
 			}
 		}

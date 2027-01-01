@@ -17704,8 +17704,11 @@ class WasmLispCompilerIntegrationTest {
 		// choreography (connect before accept, write before the peer reads): listen on
 		// port 0, read the ephemeral port back, connect, exchange a line and a byte,
 		// then read-line after the peer closes returns nil. Deterministic -- no
-		// external network. Requires -S inherit-network=y.
+		// external network. Requires -S inherit-network=y. A second close is left to
+		// nobody: the adapter would look for a socket's number past the end of its
+		// descriptor table, where a third preopen with a long name has its name.
 		String program = """
+				(probe-file "/none")
 				(let* ((listener (rontolisp:tcp-listen 0 "127.0.0.1"))
 				       (port (rontolisp:tcp-local-port listener))
 				       (client (rontolisp:tcp-connect "127.0.0.1" port)))
@@ -17719,14 +17722,16 @@ class WasmLispCompilerIntegrationTest {
 				    (close client)
 				    (print (read-line server))
 				    (close server)
-				    (close listener)))
+				    (close listener)
+				    (print (list (close client) (close server) (close listener)))))
 				""";
 		byte[] componentBytes = compileFetchComponent(program);
 		wasmtime.copyFileToContainer(Transferable.of(componentBytes), path("tcp-echo.component.wasm"));
-		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "-S", "tcp=y", "-S", "inherit-network=y",
-				path("tcp-echo.component.wasm"));
+		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "--dir", "/tmp::/a", "--dir", "/tmp::/b",
+				"--dir", "/tmp::/" + "a-name-past-the-cell-of-the-first-sockets-number-".repeat(2), "-S", "tcp=y", "-S",
+				"inherit-network=y", path("tcp-echo.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo("\"hello\"\n65\nNIL");
+		assertThat(result.getStdout().trim()).isEqualTo("\"hello\"\n65\nNIL\n(T T T)");
 	}
 
 	@Test
@@ -17962,8 +17967,13 @@ class WasmLispCompilerIntegrationTest {
 		// (nothing stays in flight); listen answers from the chunk a read left, and
 		// a probe the host has nothing for answers nil; a read or an accept still in
 		// flight in another body when its socket closes is withdrawn rather than
-		// trapping the close ("cannot remove busy stream"); and the TLS handshake
-		// waits only as long as the socket's deadline allows.
+		// trapping the close ("cannot remove busy stream"), and signals the text a
+		// thread's gets on the interpreter and the JVM, where one that starts later is
+		// refused the closed stream; and the TLS handshake waits only as long as the
+		// socket's deadline allows. No local server completes a handshake
+		// (componentTlsUpgradeAttemptsARealHandshakeAndRejectsAnUntrustedServer), so the
+		// pace of a TLS socket's output is set by hand: the close that comes while a read
+		// waits for it goes out behind it.
 		String program = """
 				(defun msg (thunk)
 				  (handler-case (progn (funcall thunk) :no-error)
@@ -17973,7 +17983,8 @@ class WasmLispCompilerIntegrationTest {
 				  (handler-case (multiple-value-list (read-line s))
 				    (error (e) (princ-to-string e))))
 				(rontolisp:async-defun ticker () (rontolisp:await (rontolisp:wait-for 10)) :tick)
-				(rontolisp:async-defun acceptor (l) (rontolisp:tcp-accept l))
+				(rontolisp:async-defun acceptor (l)
+				  (handler-case (rontolisp:tcp-accept l) (error (e) (princ-to-string e))))
 				(let* ((l (rontolisp:tcp-listen 0 "127.0.0.1"))
 				       (c (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
 				       (a (rontolisp:tcp-accept l)))
@@ -17988,20 +17999,30 @@ class WasmLispCompilerIntegrationTest {
 				  (print (read-line c))
 				  (print (list (listen c) (read-line c) (listen c)))
 				  (rontolisp:tcp-set-timeout c nil)
+				  (print (msg (lambda () (rontolisp:tcp-peer-port l))))
 				  (let ((r (reader c)))
 				    (close c)
-				    (print (rontolisp:await r)))
+				    (print (rontolisp:await r))
+				    (print (rontolisp:await (reader c))))
 				  (close a)
 				  (let ((f (acceptor l)))
 				    (close l)
 				    (print (rontolisp:await f))))
 				(let* ((l (rontolisp:tcp-listen 0 "127.0.0.1"))
 				       (c (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
-				       (a (rontolisp:tcp-accept l)))
+				       (a (rontolisp:tcp-accept l))
+				       (p (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
+				       (q (rontolisp:tcp-accept l)))
 				  (rontolisp:tcp-set-timeout c 100)
 				  (print (rontolisp:tls-upgrade c "127.0.0.1"))
 				  (close c)
 				  (close a)
+				  (rontolisp::%sock-set-pace (rontolisp::%sock-entry p) :idle)
+				  (write-line "last" p)
+				  (let ((r (reader p)))
+				    (close p)
+				    (print (list (rontolisp:await r) (read-line q) (read-line q))))
+				  (close q)
 				  (close l))
 				""";
 		byte[] componentBytes = compileFetchComponent(program);
@@ -18009,9 +18030,12 @@ class WasmLispCompilerIntegrationTest {
 		ExecResult result = wasmtime.execInContainer("wasmtime", "run", "-S", "tcp=y", "-S", "inherit-network=y", "-S",
 				"tls=y", path("tcp-deadline.component.wasm"));
 		assertThat(result.getExitCode()).as("stderr: %s", result.getStderr()).isZero();
-		assertThat(result.getStdout().trim()).isEqualTo(String.join("\n", "50", "\"read-line: Read timed out\"",
-				"\"read-char: Read timed out\"", "\"read-byte: Read timed out\"", ":TICK",
-				"\"read-line: Read timed out\"", "\"AB\"", "(T \"CD\" NIL)", "(NIL T)", "NIL", "NIL"));
+		assertThat(result.getStdout().trim())
+			.isEqualTo(String.join("\n", "50", "\"read-line: Read timed out\"", "\"read-char: Read timed out\"",
+					"\"read-byte: Read timed out\"", ":TICK", "\"read-line: Read timed out\"", "\"AB\"",
+					"(T \"CD\" NIL)", "\"TCP-PEER-PORT expects a connected socket handle\"",
+					"\"read-line: Socket closed\"", "\"#<STREAM> is closed\"", "\"tcp-accept: Socket closed\"", "NIL",
+					"(\"read-line: Socket closed\" \"last\" NIL)"));
 	}
 
 	@Test
@@ -18401,11 +18425,12 @@ class WasmLispCompilerIntegrationTest {
 			String program = """
 					(let ((s (rontolisp:tcp-connect "127.0.0.1" %d)))
 					  (print (rontolisp:tls-upgrade s "localhost"))
-					  (close s))
+					  (close s)
+					  (print (handler-case (read-line s) (stream-error (e) (princ-to-string e)))))
 					(print (rontolisp:tls-connect "127.0.0.1" %d))
 					(print (handler-case (rontolisp:tls-upgrade 999 "h" :insecure t)
 					         (error () :insecure-signals)))
-					(print (rontolisp:tls-upgrade 999 "h"))
+					(print (handler-case (rontolisp:tls-upgrade 999 "h") (error (e) (princ-to-string e))))
 					(asdf:load-system "cl+ssl")
 					(print (handler-case
 					           (cl+ssl:make-ssl-client-stream (usocket:socket-connect "127.0.0.1" %d)
@@ -18435,14 +18460,16 @@ class WasmLispCompilerIntegrationTest {
 					""".formatted(workDir(), port));
 		});
 		assertThat(result.getExitCode()).as("stdout: %s stderr: %s", result.getStdout(), result.getStderr()).isZero();
-		// Line 1: the handshake against the untrusted cert fails -> nil. Line 2:
-		// tls-connect (tcp-connect + tls-upgrade) fails the same way. Line 3: a
-		// non-nil :insecure SIGNALS at run time (the draft has no verification
-		// knob; silently verifying would betray the caller). Line 4: a non-socket
-		// handle answers nil. Line 5: the cl+ssl shim turns that nil into the signal
-		// a client expects of make-ssl-client-stream (dexador took the nil for a
-		// stream and reconnected for ever).
-		assertThat(result.getStdout().trim()).isEqualTo("NIL\nNIL\n:INSECURE-SIGNALS\nNIL\n"
+		// Line 1: the handshake against the untrusted cert fails -> nil. Line 2: the
+		// socket it gave its streams to closes as any other. Line 3: tls-connect
+		// (tcp-connect + tls-upgrade) fails the same way. Line 4: a non-nil :insecure
+		// SIGNALS at run time (the draft has no verification knob; silently verifying
+		// would betray the caller). Line 5: a non-socket handle is refused. Line 6: the
+		// cl+ssl shim turns a failed handshake's nil into the signal a client expects of
+		// make-ssl-client-stream (dexador took the nil for a stream and reconnected for
+		// ever).
+		assertThat(result.getStdout().trim()).isEqualTo("NIL\n\"#<STREAM> is closed\"\nNIL\n:INSECURE-SIGNALS\n"
+				+ "\"TLS-UPGRADE expects a connected socket handle\"\n"
 				+ "\"tls-upgrade: cannot upgrade the stream to TLS against localhost\"");
 	}
 

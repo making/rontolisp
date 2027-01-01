@@ -8,6 +8,8 @@ import org.jspecify.annotations.Nullable;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispVal;
@@ -44,7 +46,9 @@ import am.ik.rontolisp.PackageRegistry;
  * conditional ABOVE the push sees it too. The files read after the source see either kind
  * of push as well, as {@code load} reads them with the {@code *features*} it left: the
  * interpreter's live list, and on a compile path {@link #announced} over the forms
- * spliced so far plus what the read-time image ran. See {@code .kb/reader-features.md}.
+ * spliced so far plus what the read-time image ran. So they see what a {@code .asd}
+ * pushed, which a compile path splices as a marker ({@link #ofAsd}). See
+ * {@code .kb/reader-features.md}.
  */
 public final class FeaturePushes {
 
@@ -136,10 +140,7 @@ public final class FeaturePushes {
 				.stream()
 				.anyMatch(FeaturePushes::computesAPush);
 		}
-		if (isPush(operator, items) && items.get(1) instanceof LispSymbol value && value.isKeyword()) {
-			return false;
-		}
-		return runsAPush(cons);
+		return !isLiteralPush(operator, items) && runsAPush(cons);
 	}
 
 	private static boolean runsAPush(LispVal form) {
@@ -164,6 +165,45 @@ public final class FeaturePushes {
 				&& isFeaturesVar(items.get(2));
 	}
 
+	private static boolean isLiteralPush(String operator, List<LispVal> items) {
+		return isPush(operator, items) && items.get(1) instanceof LispSymbol value && value.isKeyword();
+	}
+
+	/**
+	 * Whether a form is a push of a literal name, which asks nothing of what
+	 * {@code *features*} holds where its value goes nowhere, as a top-level form's does.
+	 * @param form the form
+	 * @return whether it is a {@code (pushnew :FEATURE *features*)}
+	 */
+	public static boolean isLiteralPush(LispVal form) {
+		return form instanceof LispCons cons && cons.isProperList() && cons.car() instanceof LispSymbol op
+				&& isLiteralPush(memberName(op), cons.toList());
+	}
+
+	/**
+	 * The marker of the features a {@code .asd} pushed, where a compile path's program
+	 * loads the file ({@link LispNames#ASDF_FEATURES}).
+	 * @param names the feature names, without the leading colon
+	 * @return the marker, which {@link #announced} reads
+	 */
+	public static LispVal ofAsd(List<String> names) {
+		LispVal features = LispNil.INSTANCE;
+		for (int i = names.size() - 1; i >= 0; i--) {
+			features = new LispCons(new LispString(names.get(i)), features);
+		}
+		return new LispCons(new LispSymbol(LispNames.ASDF_FEATURES), features);
+	}
+
+	/**
+	 * Whether a form is an {@link #ofAsd} marker.
+	 * @param form the top-level form
+	 * @return whether it is one
+	 */
+	public static boolean isOfAsd(LispVal form) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op
+				&& LispNames.ASDF_FEATURES.equals(op.name());
+	}
+
 	/**
 	 * Whether the source mentions {@code *features*} at all. Cheap enough to run over
 	 * every source read, which is the point: the scan below is a second parse.
@@ -183,10 +223,10 @@ public final class FeaturePushes {
 	}
 
 	/**
-	 * The feature names one top-level form announces, as {@link #widen} reads them: a
-	 * compile path carries them to the reads of the files spliced after the form, as
-	 * {@code *features*} carries the push to them where {@code load} runs it
-	 * ({@code .kb/reader-features.md}).
+	 * The feature names one top-level form announces, as {@link #widen} reads them, or
+	 * the {@link #ofAsd} marker of a {@code .asd}'s carries: a compile path carries them
+	 * to the reads of the files spliced after the form, as {@code *features*} carries the
+	 * push to them where {@code load} runs it ({@code .kb/reader-features.md}).
 	 * @param form the top-level form
 	 * @return the announced names, without the leading colon, in source order
 	 */
@@ -213,6 +253,12 @@ public final class FeaturePushes {
 		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)) {
 			return;
 		}
+		if (isOfAsd(form)) {
+			for (LispVal name : cons.toList().subList(1, cons.toList().size())) {
+				announced.add(((LispString) name).value());
+			}
+			return;
+		}
 		String operator = memberName(op);
 		// The operator first: every top-level form of a program is asked, and few of
 		// them are a push.
@@ -233,11 +279,9 @@ public final class FeaturePushes {
 		}
 		// (push[new] VALUE *features* [keyword args]) -- pushnew's :test/:key are
 		// irrelevant to which name lands in the list, so they are simply ignored.
-		if (items.size() < 3 || !isFeaturesVar(items.get(2)) || !(items.get(1) instanceof LispSymbol value)
-				|| !value.isKeyword()) {
-			return;
+		if (isLiteralPush(operator, items)) {
+			announced.add(((LispSymbol) items.get(1)).name().substring(1));
 		}
-		announced.add(value.name().substring(1));
 	}
 
 	/** Whether the form is a reference to the {@code *features*} variable. */

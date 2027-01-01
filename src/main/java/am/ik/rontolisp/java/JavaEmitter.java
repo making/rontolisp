@@ -592,17 +592,46 @@ interface JavaEmitter {
 		boolean namesLetter(String letters);
 
 		/**
+		 * Notes the pattern of a {@code SimpleDateFormat} the program gives where this is
+		 * called: the letters of a constant one are ones its date patterns can name, and
+		 * one computed where it runs ({@code null} here) can name them all.
+		 */
+		void namesDatePattern(@Nullable String pattern);
+
+		/** Whether a date pattern of the program can name one of these letters. */
+		boolean namesDateLetter(String letters);
+
+		/**
+		 * Notes that the program can set an offset field of a calendar where this is
+		 * called.
+		 */
+		void setsOffset();
+
+		/** Whether the program can set an offset field of a calendar. */
+		boolean offsetsSet();
+
+		/**
 		 * Notes the pattern of a {@code MessageFormat} the program gives where this is
-		 * called: a constant one names a format type where it holds one, and one computed
-		 * where it runs ({@code null} here) can name them all.
+		 * called: a constant one names the format types it holds, and a date's or a
+		 * time's style its letters; one computed where it runs ({@code null} here) can
+		 * name them all.
 		 */
 		void namesMessage(@Nullable String pattern);
 
 		/**
-		 * Whether a pattern of the program can name a format type of
-		 * {@code MessageFormat}.
+		 * Whether a constant pattern of the program's {@code MessageFormat}s names one of
+		 * two format types.
 		 */
-		boolean messageTyped();
+		boolean namesMessageType(String type, String other);
+
+		/** Whether the program gives a message a pattern computed where it runs. */
+		boolean messageComputed();
+
+		/**
+		 * Whether the program hands a {@code java.util.Date} on as something that does
+		 * not say it is one, so that a message may be given it.
+		 */
+		boolean handsDates();
 
 		/**
 		 * Notes the control of a format the program writes where this is called: the
