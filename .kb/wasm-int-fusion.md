@@ -119,7 +119,7 @@ count) is made opaque. This backend's own:
   fallback); `WasmWhileCompiler`/`WasmIfCompiler` test the raw i32 via `tryCompileConditionI32`,
   which emits the generic `_rat_cmp_bits & mask` RAW too when fusion declines or is off, at every
   level (`.kb/wasm-ref-type-fold.md`): a condition never boxes to `t`/`nil`.
-- **Raw stores**: `%aset` values compile raw through `tryCompileRaw` + `_iv_set`; a bare
+- **Raw stores**: `%aset` values that are integer trees (`storesRaw`) compile raw through `tryCompileRaw` + `_iv_set`; a bare
   ArefLeaf/ConstLeaf root is accepted, so `(setf (aref dst i) (aref src j))` moves bytes unboxed.
   The store keeps the element's width of the value (32 bits through `_iv_set`, which dispatches
   it), so its root is computed wrapped to it.

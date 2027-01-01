@@ -11,6 +11,7 @@ import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.wasm.Instruction;
 import am.ik.wasm.Type;
 import am.ik.wasm.WasmRefTypeFolder;
+import am.ik.wasm.WasmWriter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -246,7 +247,22 @@ final class WasmBulkRuntimeBuilder {
 	 */
 	static final int STRING_POSITION = VECTOR_TO_LIST + 1;
 
-	static final int FUNC_COUNT = STRING_POSITION + 1;
+	/**
+	 * {@code _vec_set (array, subscript, value) -> value as stored}: a rank-1 store into
+	 * an array of no known representation at the speed levels, behind the site's inline
+	 * arm ({@link WasmArrayRuntimeBuilder#buildVectorSetBody}).
+	 */
+	static final int VECTOR_SET = STRING_POSITION + 1;
+
+	/**
+	 * {@code _int_low (value) -> i64}: the exact integer as the {@code i64} whose low
+	 * bits a packed store keeps -- a fixnum and a {@code TYPE_BIGNUM} whole, a
+	 * {@code TYPE_BIGINT} by its lowest limb, 32 bits, which are all any packed width
+	 * takes. Another value traps on the cast.
+	 */
+	static final int INT_LOW = VECTOR_SET + 1;
+
+	static final int FUNC_COUNT = INT_LOW + 1;
 
 	/**
 	 * Which of {@code _lit_init}'s parts the block's function at an offset is.
@@ -314,12 +330,13 @@ final class WasmBulkRuntimeBuilder {
 	 * site proves an integer in range
 	 * @param boundsOperator the operator register where an element access reports its
 	 * bound ({@link WasmArrayCompiler#reportsBounds}), else -1
+	 * @param storeRow {@code (setf aref)}'s row in the operator table, or 0
 	 */
 	record Flags(boolean identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined, boolean internLive,
 			int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, WasmInstanceLayouts.Names bareNames, int operatorGlobal,
 			int pushRow, int pushExtendRow, int sentinelGlobal, int typedArrayCodes, boolean extensionAsked,
-			int boundsOperator) {
+			int boundsOperator, int storeRow) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -340,7 +357,7 @@ final class WasmBulkRuntimeBuilder {
 	static int typeIndexOf(int i, boolean speed) {
 		return switch (i) {
 			case VECTOR_REF -> speed ? WasmLispCompiler.TYPE_CALLABLE_BASE + 2 : WasmLispCompiler.TYPE_STR_TO_MEM;
-			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
+			case SPLIT, VEC_PUT, VIEW_TARGET, VEC_PUSH, VECTOR_SET -> WasmLispCompiler.TYPE_CALLABLE_BASE + 2;
 			case STR_DECODE, VEC_OF, SYM_NAME, REVERSED_CHARS_TO_STRING, ARRAY_DIMS, DISP_TARGET, CHARVEC_OF,
 					LIST_TO_VECTOR, ARRAY_ZERO, VECTOR_TO_LIST ->
 				WasmLispCompiler.TYPE_CALLABLE_BASE;
@@ -351,8 +368,63 @@ final class WasmBulkRuntimeBuilder {
 			case GROW -> WasmLispCompiler.TYPE_PRINT_I32;
 			case SYMBOL_IS, OBJ_IS, CHARACTER_IS -> WasmLispCompiler.TYPE_STR_TO_MEM;
 			case OBJ_IN, CHARACTER_IN -> WasmLispCompiler.TYPE_RUN_TEST;
+			case INT_LOW -> WasmLispCompiler.TYPE_INT_VAL;
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
+	}
+
+	private static byte[] buildIntLow() {
+		Asm a = new Asm(1);
+		emitIntLow(a.w, 0);
+		return a.finish();
+	}
+
+	/**
+	 * {@code _int_low} over a local, in line: where a value that is no integer has to end
+	 * the arm for the type-test fold, which does not see that through the call.
+	 * @param w the body writer
+	 * @param slot the local holding the value
+	 */
+	static void emitIntLow(WasmWriter w, int slot) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(Type.I31);
+		w.write(Instruction.IF);
+		w.write(Type.I64);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		WasmEmitHelper.castI31GetS(w);
+		w.write(Instruction.I64_EXTEND_S_I32);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
+		w.write(Instruction.IF);
+		w.write(Type.I64);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_BIGNUM);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_BIGNUM);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.ELSE);
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(slot);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(WasmLispCompiler.TYPE_BIGINT);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(WasmLispCompiler.TYPE_BIGINT);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(0);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(WasmLispCompiler.FUNC_LIMB_GET);
+		w.write(Instruction.I64_EXTEND_U_I32);
+		w.write(Instruction.END);
+		w.write(Instruction.END);
 	}
 
 	private static byte[] buildArrayDimensions(Flags flags) {
@@ -427,6 +499,9 @@ final class WasmBulkRuntimeBuilder {
 						: buildAmong(flags.instanceType());
 			case VECTOR_TO_LIST -> buildVectorToList(flags);
 			case STRING_POSITION -> buildStringPosition();
+			case VECTOR_SET -> WasmArrayRuntimeBuilder.buildVectorSetBody(flags.operatorGlobal(),
+					flags.boundsOperator(), flags.storeRow(), flags.simd());
+			case INT_LOW -> buildIntLow();
 			default -> throw new IllegalArgumentException("no bulk runtime function " + i);
 		};
 	}

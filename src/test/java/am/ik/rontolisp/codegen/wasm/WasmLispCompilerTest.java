@@ -1537,9 +1537,15 @@ class WasmLispCompilerTest {
 		// The general-array arm of %aset calls _arr_set rather than re-emitting the
 		// displacement-chain walk, ~105-140 bytes of it per site, and behind the inline
 		// arm of an aref is one call of _vec_ref, which holds the checks and the dispatch
-		// over the representations: measured 62 and 38 here.
+		// over the representations: measured 62 and 79 here.
 		assertThat(marginalBytesPerSite("(aref *v* i)")).isLessThan(100);
 		assertThat(marginalBytesPerSite("(%aset *v* i 1)")).isLessThan(100);
+		// So is one of a store, _vec_set, where the array may be of any representation:
+		// measured 71, and 138 with an arm for each at the site.
+		String any = "(defvar *w* 1)\n(defvar *v* (make-array 8 :initial-element 0))\n(print (aref *v* 1))\n"
+				+ "(setq *v* (make-array 8 :element-type '(unsigned-byte 8)))\n(print (aref *v* 1))\n"
+				+ "(setq *v* (make-array 8 :element-type 'double-float))\n";
+		assertThat(marginalBytesPerSite(any, "(%aset *v* i *w*)", OptimizeLevel.DEFAULT)).isLessThan(100);
 		// A subseq site is one call to %subseq-runtime; the array arm it used to inline
 		// -- a %array-alike plus a copy loop built out of exactly those two accessors --
 		// was 2,316 bytes per site. Measured 11.

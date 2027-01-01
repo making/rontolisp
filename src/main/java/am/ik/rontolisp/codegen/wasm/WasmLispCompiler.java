@@ -20,6 +20,7 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import am.ik.rontolisp.ClConstants;
@@ -50,6 +51,7 @@ import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.compiler.AstOutliner;
 import am.ik.rontolisp.compiler.CorrectablePlaces;
+import am.ik.rontolisp.compiler.OperandTypes;
 import am.ik.rontolisp.compiler.UncaughtReport;
 import am.ik.rontolisp.compiler.UndefinedVariableRefusal;
 import am.ik.rontolisp.compiler.DeadTypeBranchPruner;
@@ -11422,7 +11424,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH, 0),
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
 						typedArrayCodes, extensionCompiled[0],
-						ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1);
+						ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1,
+						operandOperators.ids().getOrDefault(OperandTypes.reportedOperator(LispNames.ASET), 0));
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -13187,13 +13190,15 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	// The shared bodies whose sites the program's forms count, dead ones too: with one
-	// site left, that site holds it (.kb/clos.md, "MOP boundary").
+	// site left, that site holds it (.kb/clos.md, "MOP boundary";
+	// .kb/adjustable-arrays.md, "What an element access costs").
 	private static int[] siteBodies(Map<String, WasmFunctionInfo> functions, int importShift) {
-		return java.util.stream.Stream.of(LispNames.CLASS_DESIGNATOR_RUNTIME, LispNames.CLASS_OF_RUNTIME)
+		IntStream runtime = IntStream.of(FUNC_BULK_BASE + WasmBulkRuntimeBuilder.VECTOR_SET);
+		IntStream library = Stream.of(LispNames.CLASS_DESIGNATOR_RUNTIME, LispNames.CLASS_OF_RUNTIME)
 			.map(functions::get)
 			.filter(Objects::nonNull)
-			.mapToInt(fi -> fi.funcIndex() + importShift)
-			.toArray();
+			.mapToInt(WasmFunctionInfo::funcIndex);
+		return IntStream.concat(runtime, library).map(f -> f + importShift).toArray();
 	}
 
 	// The functions that make an instance of a layout out of a table in the data

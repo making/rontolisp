@@ -475,6 +475,137 @@ final class WasmArrayRuntimeBuilder {
 	}
 
 	/**
+	 * Builds {@code _vec_set (array, subscript, value) -> value as stored}
+	 * ({@link WasmBulkRuntimeBuilder#VECTOR_SET}): a rank-1 store into an array of no
+	 * known representation behind the arm its site has in line, that of a general vector
+	 * with storage of its own ({@link WasmArrayCompiler#emitSimpleVectorAccess}). Each
+	 * packed representation is an arm of its own that returns, behind the test of its
+	 * type: a module that makes none of it keeps none of the arm, so that the last site
+	 * of a module holds no more than its stores. A subscript an arm refuses leaves for
+	 * the checks a general array's store makes, which report it -- the array's rank, then
+	 * the bound; a packed value's coercion stands between the two.
+	 * @param operatorGlobal the operator register, -1 outside EH mode
+	 * @param boundsOperator the operator register of a module that reports a bound, else
+	 * -1: the engine's own check of a packed store is then the bound
+	 * @param row the store's row in the operator table, or 0
+	 * @param simd whether packed floats are vector blocks
+	 * @return the function body (the ternary callable's signature)
+	 */
+	static byte[] buildVectorSetBody(int operatorGlobal, int boundsOperator, int row, boolean simd) {
+		boolean bounded = boundsOperator >= 0;
+		int given = operatorGlobal < 0 ? 1 : 1 | row << 8;
+		int farray = WasmLispCompiler.TYPE_FARRAY;
+		int buckets = WasmLispCompiler.TYPE_HASH_BUCKETS;
+		Asm a = new Asm(3);
+		int at = a.local(Kind.I32);
+		int raw = a.local(Kind.I64);
+		int dims = a.local(Kind.ARR);
+		if (bounded) {
+			a.block("refused");
+		}
+		emitIntegerStore(a, WasmLispCompiler.TYPE_I8ARR, at, raw, bounded);
+		emitIntegerStore(a, WasmLispCompiler.TYPE_I32ARR, at, raw, bounded);
+		emitIntegerStore(a, WasmLispCompiler.TYPE_I16ARR, at, raw, bounded);
+		a.get(0).refTest(farray).ifVoid();
+		a.get(0).refCast(farray).structGet(farray, 0).refCast(buckets).tee(dims);
+		a.arrayLen().i32(1).op(Instruction.I32_NE);
+		if (bounded) {
+			a.brIf("refused");
+		}
+		else {
+			a.ifVoid().get(0).i32(given).call(WasmLispCompiler.FUNC_ARR_CHECK_RANK).op(Instruction.DROP).end();
+		}
+		a.block("number").get(2).refTest(WasmLispCompiler.TYPE_FLOAT).brIf("number");
+		if (operatorGlobal >= 0) {
+			a.i32(row).globalSet(operatorGlobal);
+		}
+		a.get(2).call(WasmLispCompiler.FUNC_AS_F64).structNew(WasmLispCompiler.TYPE_FLOAT).set(2);
+		if (operatorGlobal >= 0) {
+			a.i32(0).globalSet(operatorGlobal);
+		}
+		a.end();
+		if (simd && !bounded) {
+			a.get(0).get(1).call(WasmLispCompiler.FUNC_IDX_BOUND).op(Instruction.DROP);
+		}
+		emitStoreIndex(a, at, bounded, () -> a.get(dims).i32(0).arrayGet(buckets).unI31());
+		Runnable number = () -> a.get(2).refCast(WasmLispCompiler.TYPE_FLOAT).structGet(WasmLispCompiler.TYPE_FLOAT, 0);
+		if (simd) {
+			farrayData(a.w, 0);
+			a.get(at);
+			number.run();
+			a.call(WasmLispCompiler.FUNC_VEC_BASE + WasmVecSimdRuntimeBuilder.V_SET);
+			a.structNew(WasmLispCompiler.TYPE_FLOAT);
+		}
+		else {
+			farrayData(a.w, 0);
+			a.refTest(WasmLispCompiler.TYPE_F32ARR).ifVoid();
+			farrayData(a.w, 0);
+			a.refCast(WasmLispCompiler.TYPE_F32ARR).get(at);
+			number.run();
+			a.op(Instruction.F32_DEMOTE_F64).arraySet(WasmLispCompiler.TYPE_F32ARR);
+			number.run();
+			a.op(Instruction.F32_DEMOTE_F64).op(Instruction.F64_PROMOTE_F32);
+			a.structNew(WasmLispCompiler.TYPE_FLOAT).ret().end();
+			farrayData(a.w, 0);
+			a.refCast(WasmLispCompiler.TYPE_F64ARR).get(at);
+			number.run();
+			a.arraySet(WasmLispCompiler.TYPE_F64ARR).get(2);
+		}
+		a.ret().end();
+		if (bounded) {
+			a.end();
+			a.get(0).get(1).i32(given).i31().call(WasmLispCompiler.FUNC_IDX_REF);
+		}
+		else {
+			a.get(0).i32(given).call(WasmLispCompiler.FUNC_ARR_CHECK_RANK);
+		}
+		a.op(Instruction.DROP);
+		a.get(0).refCast(WasmLispCompiler.TYPE_CELL).structGet(WasmLispCompiler.TYPE_CELL, 0);
+		return a.get(1).unI31().get(2).call(WasmLispCompiler.FUNC_ARR_SET).finish();
+	}
+
+	// The arm of _vec_set for a packed integer vector of a type, which keeps the value's
+	// low bits.
+	private static void emitIntegerStore(Asm a, int type, int at, int raw, boolean bounded) {
+		a.get(0).refTest(type).ifVoid();
+		if (type == WasmLispCompiler.TYPE_I32ARR) {
+			// as often a box as a fixnum
+			WasmBulkRuntimeBuilder.emitIntLow(a.w, 2);
+		}
+		else {
+			WasmArrayCompiler.emitUnboxIntForStore(a.w, 2, true);
+		}
+		a.set(raw);
+		emitStoreIndex(a, at, bounded, () -> a.get(0).refCast(type).arrayLen());
+		a.get(0).refCast(type).get(at).get(raw).op(Instruction.I32_WRAP_I64).arraySet(type);
+		if (type == WasmLispCompiler.TYPE_I32ARR) {
+			// the value as it came, where it is what is stored: no box of a wide one
+			a.block("other").get(2).refTest(WasmLispCompiler.TYPE_BIGINT).brIf("other");
+			a.get(raw).i64(32).op(Instruction.I64_SHR_U).op(Instruction.I32_WRAP_I64).brIf("other");
+			a.get(2).ret().end();
+			a.get(raw).i64(0xFFFFFFFFL).op(Instruction.I64_AND).call(WasmLispCompiler.FUNC_INT_NEW);
+		}
+		else {
+			a.get(raw).op(Instruction.I32_WRAP_I64);
+			a.i32(type == WasmLispCompiler.TYPE_I8ARR ? 0xFF : 0xFFFF).op(Instruction.I32_AND).i31();
+		}
+		a.ret().end();
+	}
+
+	// The subscript of a packed store into its i32 local, below the length the arm pushes
+	// where the module reports a bound.
+	private static void emitStoreIndex(Asm a, int at, boolean bounded, Runnable length) {
+		if (!bounded) {
+			a.get(1).unI31().set(at);
+			return;
+		}
+		a.get(1).refTest(Type.I31).op(Instruction.I32_EQZ).brIf("refused");
+		a.get(1).unI31().tee(at);
+		length.run();
+		a.op(Instruction.I32_GE_U).brIf("refused");
+	}
+
+	/**
 	 * Builds {@code _arr_get (header, flat) -> value}: the displacement walk, then
 	 * {@code buckets[index]}.
 	 * @return the function body (signature {@code ((ref null eq), i32) -> (ref null eq)},
@@ -1683,7 +1814,7 @@ final class WasmArrayRuntimeBuilder {
 		w.write(Instruction.ELSE);
 		get(w, targetSlot);
 		get(w, flatSlot);
-		WasmArrayCompiler.emitUnboxIntForStore(w, valSlot);
+		WasmBulkRuntimeBuilder.emitIntLow(w, valSlot);
 		call(w, WasmLispCompiler.FUNC_IV_SET);
 		w.write(Instruction.END);
 	}
