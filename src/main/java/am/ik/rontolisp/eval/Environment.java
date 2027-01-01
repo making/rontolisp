@@ -436,6 +436,13 @@ public final class Environment implements Scope {
 		@Nullable private UnaryOperator<String> physicalNamestringResolver;
 
 		/**
+		 * The designator {@code open} acts on for the one it is given: merged with
+		 * {@code *default-pathname-defaults*}. Installed by the evaluator, which holds
+		 * the variable's bindings; a bare Environment merges nothing.
+		 */
+		@Nullable private UnaryOperator<LispVal> pathDefaulter;
+
+		/**
 		 * Interns each symbol token of a runtime read in the current package, as CL's
 		 * reader does -- set by the evaluator, which holds the package state.
 		 * {@code null} (a bare Environment) keeps the names as read.
@@ -705,6 +712,15 @@ public final class Environment implements Scope {
 	public String physicalNamestring(String namestring) {
 		UnaryOperator<String> resolver = this.globals.physicalNamestringResolver;
 		return resolver == null ? namestring : resolver.apply(namestring);
+	}
+
+	/**
+	 * Installs the merge with {@code *default-pathname-defaults*}; see
+	 * {@link Globals#pathDefaulter}.
+	 * @param defaulter maps a path designator to the merged one
+	 */
+	public void setPathDefaulter(UnaryOperator<LispVal> defaulter) {
+		this.globals.pathDefaulter = defaulter;
 	}
 
 	/**
@@ -7653,6 +7669,11 @@ public final class Environment implements Scope {
 			if (keywordForm) {
 				requireBuiltinKeywords(LispNames.OPEN, args, 1);
 			}
+			UnaryOperator<LispVal> defaulter = env.globals.pathDefaulter;
+			if (defaulter != null) {
+				args = new ArrayList<>(args);
+				args.set(0, defaulter.apply(args.get(0)));
+			}
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
@@ -7884,7 +7905,7 @@ public final class Environment implements Scope {
 				return fileStreamValue(handle, path, abilities);
 			}
 			catch (IOException | InvalidPathException ex) {
-				// A file-error carrying the designator as given, with the message every
+				// A file-error carrying the designator opened, with the message every
 				// backend spells identically (LispMacroExpander.openFailureMessage).
 				String message = LispNames.OPEN + ": cannot open file " + path.value();
 				throw new LispEvalException(message,

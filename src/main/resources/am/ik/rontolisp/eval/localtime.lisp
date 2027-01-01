@@ -74,7 +74,10 @@
 (defun rontolisp::%tz-read-file (path)
   (declare (optimize (speed 0)))
   (let ((in
-         (open path :element-type '(unsigned-byte 8) :if-does-not-exist nil)))
+         (let ((*default-pathname-defaults* #P""))
+           (open path
+                 :element-type '(unsigned-byte 8)
+                 :if-does-not-exist nil))))
     (when in
       (let* ((octets (make-array 65536 :element-type '(unsigned-byte 8)))
              (got (read-sequence octets in)))

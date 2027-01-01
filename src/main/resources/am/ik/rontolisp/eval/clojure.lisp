@@ -923,7 +923,9 @@
   "clojure.java.io/reader: a character input stream over the file SOURCE, or
    SOURCE itself when it is already an input stream (a reader over a reader,
    a Ring request :body)."
-  (if (streamp source) source (open source)))
+  (if (streamp source)
+      source
+      (let ((*default-pathname-defaults* #P"")) (open source))))
 
 (defun rontolisp::%clojure-read-to-end (stream)
   "Every character left on STREAM, as one string."
@@ -974,9 +976,10 @@
                       (rontolisp::%clojure-open-reader source))))
                 (close source)
                 text)
-              (with-open-file (stream
-                               (rontolisp::%clojure-host-file-path source))
-                (rontolisp::%clojure-read-to-end stream))))))
+              (let ((*default-pathname-defaults* #P""))
+                (with-open-file (stream
+                                 (rontolisp::%clojure-host-file-path source))
+                  (rontolisp::%clojure-read-to-end stream)))))))
 
 (defun rontolisp::%clojure-stream-p (x)
   "Whether X is a stream value."
@@ -30150,9 +30153,10 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
   "The size in bytes of the file F names, 0 when it is missing or a
    directory."
   (if (rontolisp::%clojure-io-regular-p f)
-      (with-open-file (s (rontolisp::%clojure-io-path f)
-                         :element-type '(unsigned-byte 8))
-        (file-length s))
+      (let ((*default-pathname-defaults* #P""))
+        (with-open-file (s (rontolisp::%clojure-io-path f)
+                           :element-type '(unsigned-byte 8))
+          (file-length s)))
       0))
 
 (defun rontolisp::%clojure-io-last-modified (f)
@@ -30160,7 +30164,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
    seconds); 0 when it is missing, or the host answers no date."
   (let ((date
          (if (rontolisp::%clojure-io-exists-p f)
-             (file-write-date (rontolisp::%clojure-io-path f)))))
+             (let ((*default-pathname-defaults* #P""))
+               (file-write-date (rontolisp::%clojure-io-path f))))))
     (if date (* (- date 2208988800) 1000) 0)))
 
 (defun rontolisp::%clojure-io-mkdirs (f)
@@ -30192,10 +30197,11 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
            (and parent (not (rontolisp::%clojure-io-directory-p parent))))
          (rontolisp::%clojure-io-exception "No such file or directory"))
         (t (let ((s
-                  (open (rontolisp::%clojure-io-path f)
-                        :direction :output
-                        :if-exists :supersede
-                        :if-does-not-exist :create)))
+                  (let ((*default-pathname-defaults* #P""))
+                    (open (rontolisp::%clojure-io-path f)
+                          :direction :output
+                          :if-exists :supersede
+                          :if-does-not-exist :create))))
              (close s)
              t))))
 
@@ -30641,8 +30647,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
     (or (gethash path rontolisp::%clojure-io-jar-cache)
         (setf (gethash path rontolisp::%clojure-io-jar-cache)
               (cond ((rontolisp::%clojure-io-regular-p (list :C%FILE path))
-                     (with-open-file (s path :element-type '(unsigned-byte 8))
-                       (rontolisp::%clojure-io-jar-directory s)))
+                     (let ((*default-pathname-defaults* #P""))
+                       (with-open-file (s path :element-type '(unsigned-byte 8))
+                         (rontolisp::%clojure-io-jar-directory s))))
                     ((rontolisp::%clojure-io-exists-p (list :C%FILE path))
                      "zip END header not found")
                     (t :missing))))))
@@ -30726,29 +30733,30 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
 (defun rontolisp::%clojure-io-jar-octets (path entry)
   "The octets the entry ENTRY (#(at method size length)) of the jar at PATH
    holds, inflated when deflated, as one (unsigned-byte 8) vector."
-  (with-open-file (s path :element-type '(unsigned-byte 8))
-    (let* ((at (svref entry 0))
-           (head (rontolisp::%clojure-io-jar-read s at 30))
-           (data
-            (if (and head (rontolisp::%clojure-io-jar-signature-p head 0 3 4))
-                (rontolisp::%clojure-io-jar-read s
-                 (+ at 30 (rontolisp::%clojure-io-jar-u16 head 26)
-                    (rontolisp::%clojure-io-jar-u16 head 28))
-                 (svref entry 2)))))
-      (cond
-       ((null data)
-        (rontolisp::%clojure-zip-exception
-         "invalid LOC header (bad signature)"))
-       ((= (svref entry 1) 0) data)
-       ((= (svref entry 1) 8)
-        (let* ((decoder (rontolisp::%inflate-new 0))
-               (out (rontolisp::%inflate-update decoder data nil)))
-          (cond ((stringp out) (rontolisp::%clojure-zip-exception out))
-                ((rontolisp::%inflate-finish decoder)
-                 (rontolisp::%clojure-io-exception
-                  "Unexpected end of ZLIB input stream"))
-                (t out))))
-       (t (rontolisp::%clojure-zip-exception "invalid compression method"))))))
+  (let ((*default-pathname-defaults* #P""))
+    (with-open-file (s path :element-type '(unsigned-byte 8))
+      (let* ((at (svref entry 0))
+             (head (rontolisp::%clojure-io-jar-read s at 30))
+             (data
+              (if (and head (rontolisp::%clojure-io-jar-signature-p head 0 3 4))
+                  (rontolisp::%clojure-io-jar-read s
+                   (+ at 30 (rontolisp::%clojure-io-jar-u16 head 26)
+                      (rontolisp::%clojure-io-jar-u16 head 28))
+                   (svref entry 2)))))
+        (cond ((null data)
+               (rontolisp::%clojure-zip-exception
+                "invalid LOC header (bad signature)"))
+              ((= (svref entry 1) 0) data)
+              ((= (svref entry 1) 8)
+               (let* ((decoder (rontolisp::%inflate-new 0))
+                      (out (rontolisp::%inflate-update decoder data nil)))
+                 (cond ((stringp out) (rontolisp::%clojure-zip-exception out))
+                       ((rontolisp::%inflate-finish decoder)
+                        (rontolisp::%clojure-io-exception
+                         "Unexpected end of ZLIB input stream"))
+                       (t out))))
+              (t (rontolisp::%clojure-zip-exception
+                  "invalid compression method")))))))
 
 (defun rontolisp::%clojure-io-jar-place (u)
   "Where the jar: URL U points, (path . name): the path of the jar its file:
@@ -31735,8 +31743,9 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
      (t (let ((path (rontolisp::%clojure-io-target x nil)))
           (if path
               (rontolisp::%clojure-io-input
-               (open (rontolisp::%clojure-io-check-readable path)
-                     :element-type '(unsigned-byte 8)))))))))
+               (let ((*default-pathname-defaults* #P""))
+                 (open (rontolisp::%clojure-io-check-readable path)
+                       :element-type '(unsigned-byte 8))))))))))
 
 (defun rontolisp::%clojure-io-octets-left (state)
   "The octets left on the open byte stream of STATE, as one (unsigned-byte 8)
@@ -31850,17 +31859,18 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
             (progn
               (rontolisp::%clojure-io-check-writable path)
               (rontolisp::%clojure-io-output
-               (if (rontolisp::%clojure-truthy append)
-                   (open path
-                         :direction :output
-                         :element-type '(unsigned-byte 8)
-                         :if-exists :append
-                         :if-does-not-exist :create)
-                   (open path
-                         :direction :output
-                         :element-type '(unsigned-byte 8)
-                         :if-exists :supersede
-                         :if-does-not-exist :create))))))))
+               (let ((*default-pathname-defaults* #P""))
+                 (if (rontolisp::%clojure-truthy append)
+                     (open path
+                           :direction :output
+                           :element-type '(unsigned-byte 8)
+                           :if-exists :append
+                           :if-does-not-exist :create)
+                     (open path
+                           :direction :output
+                           :element-type '(unsigned-byte 8)
+                           :if-exists :supersede
+                           :if-does-not-exist :create)))))))))
 
 (defun rontolisp::%clojure-io-register (stream kind sink charset)
   "STREAM, registered as a character stream of KIND (:READER or :WRITER) the
@@ -31934,7 +31944,8 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
            (let ((path (rontolisp::%clojure-io-target x nil)))
              (cond ((null path) nil)
                    ((eq charset :utf-8)
-                    (open (rontolisp::%clojure-io-check-readable path)))
+                    (let ((*default-pathname-defaults* #P""))
+                      (open (rontolisp::%clojure-io-check-readable path))))
                    (t (rontolisp::%clojure-io-decoded-reader
                        (rontolisp::%clojure-io-open-input path) charset))))))))
 
@@ -31953,15 +31964,16 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
              (cond ((null path) nil)
                    ((eq charset :utf-8)
                     (rontolisp::%clojure-io-check-writable path)
-                    (if (rontolisp::%clojure-truthy append)
-                        (open path
-                              :direction :output
-                              :if-exists :append
-                              :if-does-not-exist :create)
-                        (open path
-                              :direction :output
-                              :if-exists :supersede
-                              :if-does-not-exist :create)))
+                    (let ((*default-pathname-defaults* #P""))
+                      (if (rontolisp::%clojure-truthy append)
+                          (open path
+                                :direction :output
+                                :if-exists :append
+                                :if-does-not-exist :create)
+                          (open path
+                                :direction :output
+                                :if-exists :supersede
+                                :if-does-not-exist :create))))
                    (t
                     (rontolisp::%clojure-io-register (make-string-output-stream)
                      :writer (rontolisp::%clojure-io-open-output path append)
