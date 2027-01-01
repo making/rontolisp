@@ -2,40 +2,25 @@
 
 Difficulty: Medium
 
-Of the 978 names of `cl`, 21 have no definition (2026-12-25, `fboundp`/`macro-function`/`boundp` of
-every external symbol against SBCL 2.2.9's): `break`, `*break-on-signals*`,
-`invoke-restart-interactively`, `with-condition-restarts` (`.todo/039`), `call-method`,
-`function-keywords`, `no-applicable-method`, `no-next-method`,
-`update-instance-for-different-class` (`.kb/clos.md`), the macro function of `loop-finish`, the variable
-`-`, and this item's: `trace`, `untrace`, `step`, `disassemble`, `inspect`, `dribble`, `ed`, `room`,
-`file-author`, `yes-or-no-p`. `compile`, `macroexpand`, `macro-function`, `compiler-macro-function`,
-`load-time-value`, `lisp-implementation-*` and the rest are there.
+Measured 2027-01-01 after the first round (ANSIC `ca06bd9`, interpreter):
 
-In the order of use; the counts are the failing rows of the ANSI suite (`ca06bd9`), the same on all
-backends:
+| item | state |
+|---|---|
+| `trace` / `untrace` (15 rows) | done: macros over the prelude `%trace-*` table, namespace redirection; `trace.1`-`.13` and `.15` pass; **left**: `trace.14` (a traced generic redefined by a later `defmethod` loses the wrapper on the interpreter -- rewrap in `LispEvaluator.defineDispatcher`, and in the compiled `_eval` generic install) |
+| `time` (8 rows) | done: report on `*trace-output*`; `*trace-output*` declared when `time` is named; ANSI time.1-.8 pass |
+| `file-author` (11 rows) | done: nil, wild pathspec `file-error`; `files` 87/87 |
+| `yes-or-no-p` (0 rows) | done: line reader beside `y-or-n-p` |
+| `disassemble` (14 rows) | done: designator check, placeholder line, nil; disassemble.1-.11 and `.error.1`-.3 pass |
+| `room` (5 rows) | done: one line on `*standard-output*`, nil |
+| `proclaim` (9 error rows) | done: proper-list check (`proclaim.error.3`-`.11`); **left**: `proclaim.1` (a computed `(special #:G)` must reach the eval'd form on the interpreter and in `_eval`) |
+| `apropos-list` `.4`-`.7` (4 rows) | **left**: one-argument `apropos-list` must include keyword symbols; `KEYWORD` holds no member table (`.kb/packages.md`) |
+| `user-homedir-pathname` on wasm (3 rows) | **left** |
+| `inspect`, `dribble`, `ed`, `step` | out of scope (interactive); `step` is also the last name `macro-function.1`-`.3` list |
+| `documentation` (docstrings) | done 2027-01-01: `DocumentationPass` collects the program's docstrings into `%docstrings%` when it names `documentation` (or builds that name), interpreter records them at eval; `eval`, `funcall`, computed names work; ANSI documentation rows unchanged (two still blocked by `break`/`function-keywords`), `documentation.md` and ci-spec updated. Residual: function objects as `name` and doc-types other than the symbol answer nil |
+| random-state (`.todo` item (3)) | **left**: `(make-random-state s)` copies nothing and `random` drops its state argument; needs a generator state per random-state on all four backends, including the wasm layout (`.kb/random.md`) |
 
-| name | rows | what it takes |
-|---|---:|---|
-| `trace` / `untrace` | 15 | a macro storing a wrapper with `(setf (fdefinition 'f) ...)` for each literal name, and a table `untrace` and the bare forms read. `(trace (setf f))` reads as a one-argument `setf` today, which refuses the build on the compile paths (`trace.5`/`.6`/`.8`) |
-| `time` | 8 | it writes to standard output (documented), `; Elapsed real time: 3 ms`, where CLHS has `*trace-output*` |
-| `file-author` | 11 | nil is a conforming answer; a string needs the owner's name of the JDK and nothing on WASI |
-| `yes-or-no-p` | 0 | `y-or-n-p` beside it is a line reader already |
-| `disassemble` | 14 | the text of an `--dump-ir` form at most; the compile paths have no code to show at run time |
-| `room` | 5 | a line on the heap |
-| `apropos-list` with a package | 4 | `apropos-list.4`-`.7`: the second argument given as a package or its name |
-| `user-homedir-pathname` on wasm | 3 | nil without a `HOME`; a `wasmtime` run passes none |
-| `proclaim` of a malformed declaration | 9 | `proclaim.error.3`-`.11`: nothing is checked |
-| `inspect`, `dribble`, `ed`, `step` | 4 | an interactive listener's |
-
-`machine-instance` is nil on every backend; the host's name would also answer `uiop:hostname`
-(`.kb/uiop.md`).
-
-**`documentation` reads nil** for every definition, also right after `(defun f () "doc" ...)`: a docstring
-is not kept (`doc/en/reference/macros/documentation.md`). Keeping them costs a program its texts, so a
-reader of `documentation` in the program would have to be the gate.
-
-**A random-state holds no generator** (`.kb/random.md`): `(make-random-state s)` copies nothing, so two
-copies do not repeat each other's draws, and `random` drops its state argument.
+Done in the first rounds: `environment` 158 -> 199/210, `eval-and-compile` 298 -> 307/318,
+`files` 63 -> 87/87 on the interpreter (2027-01-01, after documentation as well).
 
 Decided, not here: `compile-file` and `compile-file-pathname` (24 rows, "no file compiler: a program is
-compiled whole"), and with them `load.18`, `eval-when.1`.
+compiled whole"), `break` and `*break-on-signals*` (out of scope).

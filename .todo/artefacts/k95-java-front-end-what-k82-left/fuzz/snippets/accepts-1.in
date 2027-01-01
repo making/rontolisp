@@ -1,0 +1,106 @@
+    sealed interface Ex<T> { } record IntL(int v) implements Ex<Integer> { } record BoolL(boolean v) implements Ex<Boolean> { } record If<T>(Ex<Boolean> c, Ex<T> t, Ex<T> e) implements Ex<T> { }
+    sealed interface M<T> { } record Ra() implements M<Runnable> { } record Sb(String s) implements M<String> { } record Lc(List<String> s) implements M<List<String>> { } record Ld(List<Integer> s) implements M<List<Integer>> { } record Ar(int[] s) implements M<int[]> { } record As(String[] s) implements M<String[]> { }
+    static sealed abstract class Nd<K extends Comparable<K>, V> { } static final class Lf<K extends Comparable<K>, V> extends Nd<K, V> { } static non-sealed class Br<K extends Comparable<K>> extends Nd<K, K> { }
+    sealed interface Q<A, B> { } record Same<A>(A a) implements Q<A, A> { } record Lst<A>(A a) implements Q<A, List<A>> { } record Num<N extends Number>(N n) implements Q<N, String> { } record Any<A, B>() implements Q<A, B> { }
+====
+    static <T> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; }; }
+--
+    static <T> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; case IntL i -> 2; }; }
+--
+    static <T> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; case IntL i -> 2; case BoolL i -> 2; }; }
+--
+    static <T extends CharSequence> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; }; }
+--
+    static <T extends Number> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; }; }
+--
+    static <T extends Number> int f(Ex<T> e) { return switch (e) { case If<T> i -> 1; case IntL i -> 2; }; }
+--
+    static int f(Ex<?> e) { return switch (e) { case If<?> i -> 1; }; }
+--
+    static int f(Ex<? extends Number> e) { return switch (e) { case If<?> i -> 1; }; }
+--
+    static int f(Ex<? extends Number> e) { return switch (e) { case If<?> i -> 1; case IntL i -> 2; }; }
+--
+    static int f(Ex<? super Integer> e) { return switch (e) { case If<?> i -> 1; }; }
+--
+    static int f(Ex<? super Integer> e) { return switch (e) { case If<?> i -> 1; case IntL i -> 2; }; }
+--
+    static int f(Ex<? super Number> e) { return switch (e) { case If<?> i -> 1; }; }
+--
+    static int f(Ex e) { return switch (e) { case If i -> 1; }; }
+--
+    static int f(Ex<String> e) { return switch (e) { case If<String> i -> 1; }; }
+--
+    static int f(M<? extends List<? extends Number>> m) { return switch (m) { case Ld d -> 1; }; }
+--
+    static int f(M<? extends List<? extends Number>> m) { return switch (m) { case Ld d -> 1; case Lc c -> 2; }; }
+--
+    static int f(M<? extends List<?>> m) { return switch (m) { case Ld d -> 1; }; }
+--
+    static int f(M<List<?>> m) { return switch (m) { case Ld d -> 1; }; }
+--
+    static int f(M<List<?>> m) { return switch (m) { default -> 1; }; }
+--
+    static int f(M<? super String> m) { return switch (m) { case Sb b -> 1; }; }
+--
+    static int f(M<Object> m) { return switch (m) { case Sb b -> 1; }; }
+--
+    static <T extends List<String>> int f(M<T> m) { return switch (m) { case Lc b -> 1; }; }
+--
+    static <T extends List<String>> int f(M<T> m) { return switch (m) { case Lc b -> 1; case Ld d -> 2; }; }
+--
+    static <T> int f(M<List<T>> m) { return switch (m) { case Lc b -> 1; case Ld d -> 2; }; }
+--
+    static <T> int f(M<List<T>> m) { return switch (m) { case Lc b -> 1; }; }
+--
+    static <T extends Number> int f(M<List<T>> m) { return switch (m) { case Ld b -> 1; }; }
+--
+    static <T> int f(M<T[]> m) { return switch (m) { case As b -> 1; }; }
+--
+    static int f(M<int[]> m) { return switch (m) { case Ar b -> 1; }; }
+--
+    static int f(M<? extends Object[]> m) { return switch (m) { case As b -> 1; }; }
+--
+    static int f(M<? extends Object[]> m) { return switch (m) { case As b -> 1; case Ar r -> 2; }; }
+--
+    static int f(Q<String, Integer> q) { return switch (q) { case Any<String, Integer> a -> 1; }; }
+--
+    static int f(Q<String, String> q) { return switch (q) { case Any<String, String> a -> 1; }; }
+--
+    static int f(Q<String, String> q) { return switch (q) { case Any<String, String> a -> 1; case Same<String> s -> 2; }; }
+--
+    static int f(Q<String, List<String>> q) { return switch (q) { case Any<String, List<String>> a -> 1; case Lst<String> s -> 2; }; }
+--
+    static int f(Q<String, List<Integer>> q) { return switch (q) { case Any<String, List<Integer>> a -> 1; }; }
+--
+    static int f(Q<Integer, String> q) { return switch (q) { case Any<Integer, String> a -> 1; case Num<Integer> n -> 2; }; }
+--
+    static int f(Q<Integer, String> q) { return switch (q) { case Any<Integer, String> a -> 1; }; }
+--
+    static int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Num<?> n -> 2; }; }
+--
+    static int f(Q<?, String> q) { return switch (q) { case Any<?, String> a -> 1; case Num<?> n -> 2; case Same<?> n -> 3; }; }
+--
+    static int f(Q<?, ?> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> n -> 2; case Same<?> n -> 3; case Lst<?> l -> 4; }; }
+--
+    static int f(Q<? extends Number, ? extends Number> q) { return switch (q) { case Any<?, ?> a -> 1; case Same<?> n -> 3; }; }
+--
+    static int f(Q<? extends Number, ? extends CharSequence> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> n -> 3; }; }
+--
+    static int f(Q<? extends Number, ? extends CharSequence> q) { return switch (q) { case Any<?, ?> a -> 1; case Num<?> n -> 3; case Same<?> s -> 4; }; }
+--
+    static <A, B> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; }; }
+--
+    static <A> int f(Q<A, String> q) { return switch (q) { case Any<A, String> a -> 1; case Same<?> s -> 3; case Num<?> s -> 4; }; }
+--
+    static <A, B extends List<B>> int f(Q<A, B> q) { return switch (q) { case Any<A, B> a -> 1; case Same<?> s -> 3; }; }
+--
+    static int f(Nd<String, Integer> m) { return switch (m) { case Lf<String, Integer> b -> 1; }; }
+--
+    static int f(Nd<?, Integer> m) { return switch (m) { case Lf<?, Integer> b -> 1; }; }
+--
+    static <V> int f(Nd<String, V> m) { return switch (m) { case Lf<String, V> b -> 1; }; }
+--
+    static <V extends Number> int f(Nd<String, V> m) { return switch (m) { case Lf<String, V> b -> 1; }; }

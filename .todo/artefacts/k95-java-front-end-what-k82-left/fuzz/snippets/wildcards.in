@@ -1,0 +1,75 @@
+    interface Shape { double area(); } record Sq(double s) implements Shape { public double area() { return s * s; } } record Ci(double r) implements Shape { public double area() { return 3 * r * r; } }
+    record Pair<A, B>(A a, B b) { }
+    static class Cell<T> { T v; Cell(T v) { this.v = v; } T get() { return v; } void set(T v) { this.v = v; } <R> Cell<R> map(Function<? super T, ? extends R> f) { return new Cell<>(f.apply(v)); } }
+====
+    static void copy@@(List<? super Integer> to, List<? extends Integer> from) { for (Integer i : from) to.add(i); to.addAll(from); Collections.copy(to, from); }
+    static Object go@@() { var l = new ArrayList<Number>(List.of(1.5)); copy@@(l, List.of(1, 2)); return l; }
+=> go@@()
+--
+    static double total@@(Map<String, ? extends Collection<? extends Shape>> m) { double t = 0; for (Map.Entry<String, ? extends Collection<? extends Shape>> e : m.entrySet()) for (Shape s : e.getValue()) t += s.area(); for (var c : m.values()) t += c.stream().mapToDouble(Shape::area).sum(); return t; }
+=> total@@(Map.of("a", List.of(new Sq(1), new Ci(1)), "b", Set.of(new Sq(2))))
+--
+    static Object f@@(Map<String, ? extends Collection<? extends Shape>> m) { return m.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().size(), Integer::sum, TreeMap::new)); }
+=> f@@(Map.of("a", List.of(new Sq(1), new Ci(1)), "b", Set.of(new Sq(2))))
+--
+    static Object f@@(Map<String, ? extends Collection<? extends Shape>> m) { return m.values().stream().flatMap(Collection::stream).map(Shape::area).sorted().toList(); }
+=> f@@(Map.of("a", List.of(new Sq(1), new Ci(1)), "b", Set.of(new Sq(2))))
+--
+    static Object f@@(List<? extends Pair<? extends Number, ? extends Shape>> l) { return l.stream().map(p -> p.a().intValue() + p.b().area()).toList() + "" + l.stream().map(Pair::b).mapToDouble(Shape::area).max().getAsDouble() + l.get(0).a().doubleValue(); }
+=> f@@(List.of(new Pair<>(1, new Sq(2)), new Pair<>(2.5, new Ci(1))))
+--
+    static Object f@@(Cell<? extends Cell<? extends Number>> c) { return c.get().get().intValue() + c.v.v.intValue() + c.map(x -> x.map(y -> y.intValue() + 1)).get().get(); }
+=> f@@(new Cell<>(new Cell<>(2.5)))
+--
+    static void f@@(Cell<? super Integer> c) { Object o = c.get(); c.set(o instanceof Integer i ? i + 1 : 0); }
+    static Object go@@() { Cell<Object> c = new Cell<>(3); f@@(c); f@@(c); Cell<Number> d = new Cell<>(1.5); f@@(d); return c.v + "" + d.v; }
+=> go@@()
+--
+    static <T> void swap@@(Cell<T> a, Cell<T> b) { T t = a.v; a.v = b.v; b.v = t; } static void rot@@(List<?> l) { rot2@@(l); } static <E> void rot2@@(List<E> l) { E e = l.remove(0); l.add(e); }
+    static Object go@@() { var a = new Cell<>("a"); var b = new Cell<>("b"); swap@@(a, b); var l = new ArrayList<>(List.of(1, 2, 3)); rot@@(l); return a.v + b.v + l; }
+=> go@@()
+--
+    static Object f@@(Comparator<? super Integer> c, List<? extends Integer> l) { var r = new ArrayList<>(l); r.sort(c); var s = new TreeSet<Integer>(c); s.addAll(l); return r + "" + s.first() + l.stream().max(c).get() + l.stream().sorted(c.reversed()).toList() + Collections.min(l, c); }
+=> f@@(Comparator.comparing(Object::toString), List.of(10, 9, 8))
+--
+    static Object f@@(Function<? super String, ? extends Collection<? extends Number>> f) { var c = f.apply("abc"); int n = 0; for (var x : c) n += x.intValue(); return n + f.andThen(Collection::size).apply("zz"); }
+=> f@@(s -> List.of(s.length(), 2.5))
+--
+    static Object f@@(Supplier<? extends Supplier<? extends List<? extends CharSequence>>> s) { return s.get().get().get(0).length() + s.get().get().size(); }
+=> f@@(() -> () -> List.of("abc", new StringBuilder("x")))
+--
+    static Object f@@(Class<? extends Number> c, Object o) { Number n = c.cast(o); return n.intValue() + c.getSimpleName(); } static <E extends Enum<E>> E g@@(Class<E> c, String s) { return Enum.valueOf(c, s.toUpperCase()); } enum Co@@ { RED, BLUE }
+=> f@@(Double.class, 2.5) + g@@(Co@@.class, "red") + g@@(Co@@.class, "blue").compareTo(Co@@.RED)
+--
+    static Object f@@(Class<?> c) { Object[] k = c.getEnumConstants(); return k == null ? "no" : Arrays.stream(k).map(x -> ((Enum<?>) x).name() + ((Enum<?>) x).ordinal()).toList(); } enum Co@@ { RED, BLUE }
+=> f@@(Co@@.class) + "" + f@@(String.class)
+--
+    static Object f@@(Optional<? extends Shape> o) { return o.map(Shape::area).orElse(-1.0) + o.map(s -> s.area() * 2).orElseGet(() -> 0.0) + (o.isPresent() ? o.get().area() : 0) + o.<Object>map(s -> s).or(() -> Optional.of("z")).get().toString().length(); }
+=> f@@(Optional.of(new Sq(2))) + "" + f@@(Optional.empty())
+--
+    static Object f@@(Stream<? extends Shape> s) { return s.filter(x -> x.area() > 1).map(x -> (Shape) x).reduce((a, b) -> a.area() > b.area() ? a : b).map(Shape::area); }
+=> f@@(Stream.of(new Sq(2), new Ci(1), new Sq(1)))
+--
+    static Object f@@(Iterable<? extends Iterable<? extends Object>> i) { var o = new StringBuilder(); i.forEach(x -> { o.append('['); x.forEach(y -> o.append(y)); o.append(']'); }); for (var x : i) for (var y : x) o.append(y.hashCode()); return o; }
+=> f@@(List.of(List.of(1, 2), Set.of("a")))
+--
+    static Object f@@(BiFunction<? super Integer, ? super Integer, ? extends Number> f, Stream<Integer> s) { return s.reduce(0, (a, b) -> f.apply(a, b).intValue()) + f.andThen(n -> n.doubleValue() / 2).apply(3, 4); }
+=> f@@((a, b) -> a * 10.0 + b, Stream.of(1, 2, 3))
+--
+    static <T> T[] sorted@@(T[] a, Comparator<? super T> c) { T[] b = a.clone(); Arrays.sort(b, c); return b; } static <T extends Comparable<? super T>> T[] sorted@@(T[] a) { return sorted@@(a, Comparator.naturalOrder()); }
+=> Arrays.toString(sorted@@(new String[] { "b", "a" })) + Arrays.toString(sorted@@(new Integer[] { 1, 10, 9 }, Comparator.comparing(String::valueOf)))
+--
+    static <K, V extends Comparable<? super V>> Map<K, V> byValue@@(Map<? extends K, ? extends V> m) { Map<K, V> r = new LinkedHashMap<>(); m.entrySet().stream().sorted((x, y) -> y.getValue().compareTo(x.getValue())).forEachOrdered(e -> r.put(e.getKey(), e.getValue())); return r; }
+=> byValue@@(Map.of("a", 1, "b", 3, "c", 2))
+--
+    static <K, V> Map<K, V> merge@@(BinaryOperator<V> f, List<? extends Map<? extends K, ? extends V>> ms) { Map<K, V> r = new TreeMap<>(); for (Map<? extends K, ? extends V> m : ms) m.forEach((k, v) -> r.merge(k, v, f)); return r; }
+=> merge@@(Integer::sum, List.of(Map.of("a", 1), Map.of("a", 2, "b", 5))) + "" + merge@@((a, b) -> a + b, List.of(Map.of(1, "x"), Map.of(1, "y")))
+--
+    static <K, V> Map<K, V> merge@@(Stream<? extends Map<? extends K, ? extends V>> ms, BinaryOperator<V> f) { return ms.flatMap(m -> m.entrySet().stream()).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, f, TreeMap::new)); }
+=> merge@@(Stream.of(Map.of("a", 1), Map.of("a", 2, "b", 5)), Integer::sum)
+--
+    static <A, B> Map<Boolean, List<B>> split@@(List<? extends A> l, Predicate<? super A> p, Function<? super A, ? extends B> f) { return l.stream().collect(Collectors.partitioningBy(p, Collectors.mapping(f, Collectors.toList()))); }
+=> split@@(List.of("a", "bb"), s -> s.length() > 1, String::toUpperCase)
+--
+    static <T> Collector<T, ?, Map<Boolean, Long>> tally@@(Predicate<? super T> p) { return Collectors.partitioningBy(p, Collectors.counting()); } static <T, K> Collector<T, ?, Map<K, List<T>>> group@@(Function<? super T, ? extends K> f) { return Collectors.groupingBy(f, TreeMap::new, Collectors.toList()); }
+=> Stream.of(1, 2, 3).collect(tally@@(x -> x > 1)) + "" + Stream.of("a", "bb", "cc").collect(group@@(String::length))

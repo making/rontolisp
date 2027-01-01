@@ -56,7 +56,6 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 | 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84` |
 | 4 | types: `deftype` under a compiled `eval` (12), a class without a name (3), a class object as the type of `coerce` (1); the other 17 of the chapter are decided (2027-01-01) | 16 | `.todo/035` |
 | 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
-| 6 | conditions: `ecase` signals no `type-error` (13 rows of `data-and-control-flow`), restarts of a condition, `assert`'s `continue` | ~70 | `.todo/039` |
 | 7 | the printer: the printer variables inside an array (47), `*print-circle*` (13), `readtable-case`, a symbol that reads back as a number; and a list the ordinary operators lay out on one line | ~130 | `.todo/041` |
 | 8 | `loop`: a name bound twice is not refused (33), a dotted `append`, the zero of a typed `sum` | 51 | `.todo/029` |
 | 9 | the reader on the compile paths: `set-syntax-from-char` of a character pair (81) and what a compiled `read` refuses | 120, 39 on the interpreter too | `.todo/h77` |
@@ -74,6 +73,8 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 - All that `objects` has left (60 rows on the interpreter, 2027-01-01; `.kb/clos.md`, "Out of scope"):
   `(type-of #'g)` of a generic is a function, `ensure-generic-function` checks nothing, an initarg
   nothing declares is accepted, and the smaller ones listed there.
+- What `conditions` has left (2027-01-01; `.kb/error-handling.md`): `condition-27-reader-is-generic`,
+  `make-condition.3`/`.4`, a `type-error` in SBCL too, and on the compile paths `warn.14`.
 - `slot-value` as a first-class function. It is in `CL_MACROS` by design.
 - `compile-file` and `compile-file-pathname`: 24 rows and the 14 of `make-load-form.order`.
 - A package's value is its name's keyword (`.kb/packages.md`): `rename-package.*`, `delete-package.*`, about 20.

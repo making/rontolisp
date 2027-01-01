@@ -181,7 +181,7 @@ class GrayStreamsLibraryTest {
 					+ "(defun f () (let ((*standard-output* (make-instance 'c))) (princ \"x\") (time (read-char))))"));
 		String f = processed.get(processed.size() - 1).print();
 		assertThat(f).contains("(RONTOLISP::%GRAY-PRINC-DISPATCH \"x\" NIL)")
-			.contains("(READ-CHAR) (RONTOLISP::%GRAY-PRINC-DISPATCH \"; Elapsed real time: \" NIL)");
+			.contains("(READ-CHAR) (RONTOLISP::%GRAY-PRINC-DISPATCH \"; Elapsed real time: \" *TRACE-OUTPUT*)");
 		// A fragment of a host carrying the protocol and the unread-char pushback binds
 		// neither stream itself, yet a Gray instance or a parked character the host made
 		// may reach any of its calls: both families route, the reads reach the pushback,

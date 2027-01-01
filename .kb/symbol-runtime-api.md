@@ -798,6 +798,9 @@ so the expansion must run on every backend, and must be READABLE: `%block` and `
 A form a scan of the program finds by its name expands to an internal form `foldNativeExpansion` turns
 back: `(%handler-case form 'type #'(lambda ...)...)`, `(%handler-bind 'type handler... form)`,
 `(%restart-case form 'name #'(lambda ...) :report r...)`, `(%restart-bind 'name function... form)`,
+`(%check-type place 'type "The value of place" [string])`, `(%assert test (list place...) datum argument...)`,
+`(%ccase place 'keys #'(lambda () . body)...)` and `%ctypecase`, whose place is code and whose report names it as
+written (`WrittenReports.reporting`; ci-spec `a-walker-expanding-with-slots-keeps-the-names-in-scope`, `IterateE2eTest`),
 `(%setf 'accessor argument... value)`, `(%defun 'name #'(lambda ...))`, `(%definition 'form)` for the
 `QUOTED_DEFINERS` (their grammar a walker cannot read). Interpreter folds in `rareOperatorExpansion`; compile path in `UserMacroExpander`
 right after a user macro expands (the only producer), so no surface scan ever sees the internal head.
@@ -809,7 +812,7 @@ undefined; and the type of a walked `deftype` or `define-condition` was unknown.
 table's), `get` and the other places a definition writes, an element a string may hold, `(setf (fdefinition
 'name) ...)` -- **and for one whose expansion calls an operator of the implementation's**
 (`callsInternalOperator`, a name of `InternalCallShapes`): `gethash`, `svref`, `char`, `fill-pointer`, a computed
-`symbol-function`. By the same test a clause of a walked `typecase` or `check-type` no standard predicate
+`symbol-function`. By the same test a clause of a walked `typecase` no standard predicate
 decides (`vector`, `pathname`, `single-float`) is a `typep`, and `with-open-file` answers the `open` written, not
 the one naming its mode by position. A place of the program's own expanders and macros is expanded instead
 ([user-setf-places.md](user-setf-places.md)). Until 2026-12-30 iterate's walk of `(setf (slot-value o 'n) v)`,
@@ -932,3 +935,25 @@ the matching pairs in `JvmLispCompilerTest` and `WasmLispCompilerIntegrationTest
 
 Function-count pins (ci-spec + LispEvaluatorTest + JvmLispCompilerTest x2 +
 WasmLispCompilerIntegrationTest) move with each group of new built-ins.
+
+## `trace` / `untrace` (2027-01-01)
+- Both are CL macros (`CL_MACROS`, `macro-function` non-nil) expanding in place to the
+  prelude `%trace-*` entries (one `SOURCES` entry per helper: the interpreter loads by
+  name) and literal `(setf (symbol-function 'key) ...)` writes. `key` is the name symbol or
+  `%setf-<place>` (`setfFunctionName`); a `(setf name)` display name is kept only for the
+  table and output. The writes are literal by key so `%set-symbol-function` never needs
+  `%function-name`.
+- `RedefinedDefuns.names` scans `(trace ...)`/`(untrace ...)` literal names and adds them to
+  the written set: the definition is moved to the run-time function namespace, so direct
+  calls, calls from other functions, `funcall` and self-recursion all read the wrapper.
+  Retracing restores the saved original first (`%trace-original`) so a second trace never
+  nests wrappers; `untrace` restores and forgets. A program naming neither macro is
+  byte-identical.
+- Output on `*trace-output*` (SBCL 2.2.9 shape): `2*(depth+1)` spaces, `depth: (name
+  args...)` (~S) and `depth: name returned values` (~S per value); depth is the dynamic
+  `%trace-depth%` (a `defvar` in the wrapper entry). `(trace)` answers the traced display
+  names oldest first; `trace` returns the names it traced; `untrace` answers `t` and warns
+  for a name not traced.
+- Residuals: adding a method/redfining an eval'd generic after tracing it leaves the new
+  dispatcher unwrapped (`trace.14`); builtins compiled as intrinsics are not intercepted;
+  tracing a function only reached through `_eval`/load sees the namespace.

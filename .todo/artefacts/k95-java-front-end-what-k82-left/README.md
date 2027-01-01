@@ -379,3 +379,72 @@ Probes by hand: `fuzz/Acc.java` and `Any.java` (which accessors a record pattern
   does not widen a `T` its parameter names too.
 - Members: `String.describeConstable`, `Executors.newWorkStealingPool`, `ExecutorCompletionService`,
   `ConcurrentHashMap.reduceValues` and its kin.
+
+## The seventh round (2027-01-01, JDK 25.0.5.1)
+
+Batches as the sixth round's; `Four.java` takes programs of several files too (`//== path` before each file) and
+drops what javac refuses itself (`-Dtidy=true`). `snippets.py` makes a batch of snippets written by hand
+(`snippets/*.in`; the `.txt` beside them are batches as they stand).
+
+| Generator | What it writes | Tests (interpreter; compiled backends) | Found |
+|---|---|---|---|
+| `fuzz/packages.py` | Programs of several files and packages: access, inheritance, overriding, hiding, static imports, member types, classes of one name, initialization | 11 seeds, some 6,000 | a static method another imported one hides was called; a method of package access overridden through one between was not; a `public` member type of a class not `public` was refused through its `public` subclass |
+| `fuzz/layers.py` | Small frameworks over packages: abstract classes, registries, events, builders | 6 seeds, some 4,900; the JVM and wasm 419 | nothing |
+| `fuzz/numbers.py`, `dates.py` (`typed.py`) | Typed compositions of `BigDecimal`, `BigInteger`, `MathContext`, `Math`; of `java.time` and its formatters | 6 seeds each, 7,000 and 7,200; the JVM and wasm 1,432 | members not there, the words of a few refusals (below) |
+| `fuzz/gather.py` | `Collector.of` and gatherers of the program's own, composed | 10 seeds, some 8,000; the JVM and wasm 508 | some 25 refusals a seed, all of type arguments |
+| `fuzz/results.py`, `inside.py` | A program's own generic types (`Result`, `Seq`, `Tree`, `Parser`, `Lens`, ..) used; their bodies, sealed types of a type parameter | 7 and 6 seeds, some 6,000 and 5,000 | a `switch` over `Ok<T, X>(T v)` and `Err<T, X>(X e)` was refused as not covering |
+| `fuzz/wild.py` | Methods over parameters of random wildcard types, each read down to its leaves by loops, patterns, narrower types and streams | 4 seeds, 2,200 | below |
+| `fuzz/functions.py` | As above, seeds 6 .. 12 | some 5,500 | a receiver left open: `reference to show is ambiguous` |
+| `fuzz/reflect.py` | Annotations and reflection | 8 seeds, some 7,000 | members not there, two words (below) |
+
+**What was wrong**, by cause (each a program a JDK runs; all but the first two refused where they compile):
+
+- Static imports on demand: of two static methods the one the other hides (JLS 8.4.8.2) is no candidate.
+- Overriding across packages (JLS 8.4.8.1): `shapes.Circle.label()` of package access, widened by
+  `shapes.Unit`, overridden by `app.Tiny`.
+- **A wildcard of a value's type was dropped where the value is narrowed** (`JavaTypes.refine`): `c instanceof
+  List<? extends T> l` of a `Collection<? extends T>` was `cannot be safely cast`, `case Box(var s)` of a `Box<?
+  extends Shape>` gave an `Object`.
+- **A lambda giving a lambda told nothing of the call's types**: `curried(x -> y -> x + y)`, a state or a
+  parser whose `flatMap` takes `x -> s -> ..`: `lambda expression not expected here` (13 of 13 snippets of
+  `curried-2.in`).
+- **What a receiver's own call left open fitted every overload**: `println(s.map(x -> cast(x)).toList().get(0))`.
+  Settled in a program's own code, not in a library's (`.kb/java-frontend.md`): spring-boot-webmvc did not
+  compile, and only the forms of its Worker said so. **Compare the forms of every Spring Worker**, not the
+  sizes of the examples alone.
+- **A `? super T` taken for the type**: `toMap(key, Function.identity(), ..)` with a `Function<? super T, K>
+  key` gave a `Map<K, ? super T>`.
+- Type parameters tied to each other, several candidates with an argument that waits for another:
+  `Gatherer.ofSequential(State::new, Integrator.ofGreedy((state, element, downstream) -> ..))`; a second
+  `new Task<>(() -> 2)` of `List.of(..)` wanted as a `List<? extends Task<? extends Number>>`.
+- A pattern `T v` covers a component of type `T` (JLS 14.11.1.1); a permitted class the type arguments leave
+  out need not be covered (`switch` over an `Expr<Integer>` with no case for `Bool implements Expr<Boolean>`):
+  `fuzz/covers.py` asks it of random sealed types with `Accepts.java` (does javac compile it, does the front
+  end), 3 seeds, 680 switches: 5 refused here only, now none.
+
+Evidence: the JLS sections named and the JDK's answers to the batches; no other.
+
+**What a program that starts threads answers on wasm** was told apart by accident: a line of
+`Gatherers.mapConcurrent` in one case made java-spec's shared program one, and two other cases of it
+answered differently on both wasm backends (todo r40; the same before this round). The generators
+start no thread but `fuzz/futures.py`: a batch wrapped in `new Thread(..)` with a sleep in it, run
+on `w`, is the next thing to try.
+
+The same round's snippets of everyday generic code (`snippets/`, 24 files, 340 tests: references, curried
+functions, wildcard parameters, sealed types of a type argument) found as much as the generators did; the
+rest of the README's sixth round, `show(id(o.map(x -> boom(x)).get()))`, is answered.
+
+**Left** (each rare or documented):
+
+- Members: `BigInteger.parallelMultiply`, `Float.float16ToFloat` and `floatToFloat16`, `Short.reverseBytes`,
+  `Class.getPermittedSubclasses` (the likeliest met) and `descriptorString`, the class literal of an annotation
+  of the JDK's (`Override.class`).
+- `new BigDecimal` of a text that is no number: the words (`Character array is missing "e" notation exponential
+  mark.`), and a cause one of them has in a JDK.
+- Dates: `with(WeekFields.., n)` with a value out of range on a temporal with no day of the week is refused for
+  the other reason; `appendOptional` of a `'T'` and `ISO_TIME` formatting a `LocalDate`; `ZonedDateTime.until`
+  at `LocalDateTime.MAX`.
+- Reflection: `argument type mismatch` has a `ClassCastException` for a cause in a JDK where the parameter is an
+  array; `ImmutableCollections$Map1` and `MapN` in a message.
+- Generators' own: a test that logs around `mapConcurrent` depends on time, one that groups by the hash code of an
+  enum on identity.

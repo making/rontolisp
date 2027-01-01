@@ -616,6 +616,15 @@ final class WasmArityBundler {
 	}
 
 	/**
+	 * {@code (%arity-bundle-check list n nil)}: the check that a list has {@code n}
+	 * elements, reported as a wrong count for a function that has no report of its own,
+	 * whatever lambda the form stands in.
+	 */
+	static LispVal countCheck(LispVal list, int count) {
+		return listToCons(List.of(new LispSymbol(CHECK), list, new LispInteger(count), LispNil.INSTANCE));
+	}
+
+	/**
 	 * Compiles {@code (%arity-bundle-check bundle n)} to nil, after measuring the list
 	 * against {@link Wide#count()}: through {@code _arity_chk}, the helper every other
 	 * count report uses, which throws the interpreter's {@code program-error},
