@@ -142,6 +142,18 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
     46,715, 460,029 -> 488,512. Every other program that reads loses `_load`'s four messages (-68
     B wasm), and one that does not is byte-identical. ci-spec `runtime-read-backquote-templates`
     (SBCL-checked), `computed-stream-options` (a file).
+- **`#nA` and `#P` take any object** (CLHS 2.4.8.12, 2.4.8.14; 2027-01-02): the contents are what
+  `make-array`'s `:initial-contents` takes, and `%rd-build` makes the array or the pathname of an
+  object known only when the program runs. The source reader (`Token.BuiltFrom`) builds it itself,
+  unless a `#.` spells one of the outer levels: that becomes `(%READ-EVAL (%RD-BUILD n 'contents))`
+  (read as a list, the marker was the level: `#2A(#.(list 1 2) (3 4))` held `%READ-EVAL`). At run
+  time a program that reads and spells one in a string literal (`LispPreludeLibrary.buildsObjects`:
+  one digit, and no list where the levels want one; or `#P#`) takes the guards' route for every
+  `#nA` and `#P`, `(cl-user::%rd-build k n datum)`. Elsewhere both stay refused. Cost, wasm P1 raw /
+  gzip -9 and class: `(read-from-string "#1A\"ab\"")` 27,469 / 13,800 -> 77,545 / 33,397, 59,784 ->
+  188,805, most of it the label walk; not selected by `load` or `(eval (read))`, which it would
+  cost 4,566 / 1,618 each. ci-spec `runtime-read-sharp-radix-and-bit-vector-length` (SBCL-checked),
+  `LispReaderTest#anArrayOrAPathnameIsOfAnyObjectBehindIt`.
 - **`_read_expr` grows the memory for the text left before it assembles a string literal**
   (`emitReadString`, +19 B in a program that reads; [wasm-gc-strings.md](wasm-gc-strings.md), "Every
   write above"): without it a loop over `read` trapped at 200 KB of text, each new name keeping the

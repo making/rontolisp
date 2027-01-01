@@ -2919,6 +2919,9 @@ public final class ClosRegistry {
 	 */
 	private boolean routesConditionReports;
 
+	/** See {@link #linksConditionReports()}. */
+	private boolean linksConditionReports;
+
 	/** See {@link #printObjectDefaultReports()}. */
 	private boolean printObjectDefaultReports;
 
@@ -4393,6 +4396,25 @@ public final class ClosRegistry {
 	 */
 	public boolean routesConditionReports() {
 		return this.routesConditionReports;
+	}
+
+	/**
+	 * Whether the {@code %condition-report-str} renderer hands a condition it has no
+	 * report for to the one of the classes compiled before: a class a JVM program
+	 * compiles as it runs knows their condition classes by name, slots and precedence,
+	 * not by their {@code :report}.
+	 * @return whether it does
+	 */
+	public boolean linksConditionReports() {
+		return this.linksConditionReports;
+	}
+
+	/**
+	 * Records {@link #linksConditionReports()}.
+	 * @param links whether the renderer falls back to the linked one
+	 */
+	public void setLinksConditionReports(boolean links) {
+		this.linksConditionReports = links;
 	}
 
 	/**

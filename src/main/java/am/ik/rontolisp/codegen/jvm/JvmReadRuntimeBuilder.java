@@ -330,6 +330,12 @@ final class JvmReadRuntimeBuilder {
 	private final boolean readEval;
 
 	/**
+	 * Whether a {@code #nA} and a {@code #P} are recorded the same way: the program may
+	 * read one in front of any object ({@code LispNames.RD_BUILD}).
+	 */
+	private final boolean builds;
+
+	/**
 	 * {@code _ccomplex}, the canonical constructor {@code #C(re im)} reads through, in a
 	 * complex-capable program ({@code ComplexCapability}); null elsewhere, where
 	 * {@code #C(} signals.
@@ -354,8 +360,9 @@ final class JvmReadRuntimeBuilder {
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
 			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
 			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
-			boolean readtables, boolean complexReads, boolean barredSlots) {
+			boolean builds, boolean readtables, boolean complexReads, boolean barredSlots) {
 		this.barredSlots = barredSlots;
+		this.builds = builds;
 		this.readtables = readtables;
 		this.featureGuards = featureGuards;
 		this.templates = templates;
@@ -502,11 +509,11 @@ final class JvmReadRuntimeBuilder {
 			@Nullable FieldRefEntry pathnameLayout, @Nullable ReadBaseVar readBaseVar,
 			JvmTailBounce.@Nullable Callee readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
 			@Nullable MethodRefEntry ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
-			boolean readtables, boolean complexReads, boolean barredSlots) {
+			boolean builds, boolean readtables, boolean complexReads, boolean barredSlots) {
 		return new JvmReadRuntimeBuilder(cp, thisClass, objectClass, objectArrayClass, stringClass, longValueOf,
 				doubleValueOf, stringCharAt, stringLength, stringSubstring, objectEquals, emitLoad, instances,
 				pathnameLayout, readBaseVar, readHome, reExports, clUserPristine, ownSpelling, featureGuards, readEval,
-				templates, readtables, complexReads, barredSlots);
+				templates, builds, readtables, complexReads, barredSlots);
 	}
 
 	private MethodRefEntry methodref(String name, String desc) {
@@ -2727,29 +2734,36 @@ final class JvmReadRuntimeBuilder {
 		a.loadConstant('p');
 		a.if_icmpne(notPathnameP);
 		a.labelBinding(pathnameOpen);
-		advance(a);
-		advance(a);
-		emitSkipBlanks(a);
-		emitRequireAtPos(a, '"', invalid);
-		if (this.pathnameLayout != null) {
-			a.invokestatic(this.readStr);
-			a.astore(3);
-			a.loadConstant(2);
-			a.anewarray(this.objectClass);
-			a.dup();
-			a.loadConstant(0);
-			a.getstatic(this.pathnameLayout);
-			a.aastore();
-			a.dup();
-			a.loadConstant(1);
-			a.aload(3);
-			a.aastore();
+		if (this.builds) {
+			recordError(a, ReadFailure.FEATURE_GUARD);
+			a.aconst_null();
+			a.areturn();
 		}
 		else {
-			err(a, "#P pathname literals need the instance runtime, which this artifact was compiled without");
-			a.aconst_null();
+			advance(a);
+			advance(a);
+			emitSkipBlanks(a);
+			emitRequireAtPos(a, '"', invalid);
+			if (this.pathnameLayout != null) {
+				a.invokestatic(this.readStr);
+				a.astore(3);
+				a.loadConstant(2);
+				a.anewarray(this.objectClass);
+				a.dup();
+				a.loadConstant(0);
+				a.getstatic(this.pathnameLayout);
+				a.aastore();
+				a.dup();
+				a.loadConstant(1);
+				a.aload(3);
+				a.aastore();
+			}
+			else {
+				err(a, "#P pathname literals need the instance runtime, which this artifact was compiled without");
+				a.aconst_null();
+			}
+			a.areturn();
 		}
-		a.areturn();
 		a.labelBinding(notPathnameP);
 		// "#*" -> bit vector (a general vector of 0/1, like the frontend)
 		a.iload(0);
@@ -2942,26 +2956,33 @@ final class JvmReadRuntimeBuilder {
 		a.invokestatic(this.readArrayN);
 		a.areturn();
 		a.labelBinding(ranked);
-		a.iload(1);
-		a.loadConstant(1);
-		a.iadd();
-		srcLen(a);
-		a.if_icmpge(atom);
-		a.getstatic(this.readSrc);
-		a.iload(1);
-		a.loadConstant(1);
-		a.iadd();
-		a.invokevirtual(this.stringCharAt);
-		a.loadConstant('(');
-		a.if_icmpne(invalid);
-		// pos = probe + 2 (past "A(")
-		a.iload(1);
-		a.loadConstant(2);
-		a.iadd();
-		a.putstatic(this.readPos);
-		a.iload(2);
-		a.invokestatic(this.readArrayN);
-		a.areturn();
+		if (this.builds) {
+			recordError(a, ReadFailure.FEATURE_GUARD);
+			a.aconst_null();
+			a.areturn();
+		}
+		else {
+			a.iload(1);
+			a.loadConstant(1);
+			a.iadd();
+			srcLen(a);
+			a.if_icmpge(atom);
+			a.getstatic(this.readSrc);
+			a.iload(1);
+			a.loadConstant(1);
+			a.iadd();
+			a.invokevirtual(this.stringCharAt);
+			a.loadConstant('(');
+			a.if_icmpne(invalid);
+			// pos = probe + 2 (past "A(")
+			a.iload(1);
+			a.loadConstant(2);
+			a.iadd();
+			a.putstatic(this.readPos);
+			a.iload(2);
+			a.invokestatic(this.readArrayN);
+			a.areturn();
+		}
 		a.labelBinding(notArrA);
 		// #nR: a rational in radix n (CLHS 2.4.8.10)
 		a.iload(0);

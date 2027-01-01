@@ -176,6 +176,18 @@ Pins: `ClojureLoweringTest#evalAndResolveRefuseWhatTheyCannotTake`,
   the program runs, let spec's returned ex-info escape its `catch Throwable`. Pins:
   clojure-spec `the-interpreter-lowers-at-run-time` (its eval'd catch),
   `ClojureAlterVarRootE2eTest`.
+- **A condition's text** (2027-01-02): the table names a class's conditions without their
+  `:report`, and a fragment that throws makes none itself (the host's `C%E-NEW` does), so it
+  routed no report: an eval'd throw nothing caught read `Condition of type C%E-EXCEPTION was
+  signalled.`. Now a fragment whose signals hand on a condition they hold routes their text
+  (`LispMacroExpander.recordConditionRouting`), and its `%condition-report-str` asks the one of
+  the classes before it for what it has no report for (`%linked-condition-report-str`,
+  `ClosRegistry.linksConditionReports`). A fragment's renderer joins the table only where it
+  defines a condition class (`JvmLispCompiler.unlinkedRuntime`): one per fragment would make that
+  fallback a chain as long as the run's verbs. Rejected: routing in every fragment, the rule the
+  modes above follow -- each verb's class grew 1.7 KB (14.4 -> 16.1 KB for a throw) and its
+  compile 2-7 ms of 26-32; as it is the one fragment that first throws grows (44.0 -> 49.2 KB).
+  Pin: `UncaughtReportParityTest#anExceptionAnEvaledFormThrowsReportsWhatTheProgramsOwnWould`.
 - **Shared fields** (`JvmLinkage.shared`): `_g$`, `_d$`, `_ly$`, the stream table, `_col`,
   `_gensymCtr`, the condition / non-local-exit / wrong-type channels, `_jexMap`, `_jsigTl`,
   `_unbound`, `_unsupplied`, the multiple-value register, `_curThreadTl`, `_handoffTl`, the

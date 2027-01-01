@@ -5495,6 +5495,14 @@ public final class LispNames {
 	 */
 	public static final String RD_TEMPLATE = "%RD-TEMPLATE";
 
+	/**
+	 * {@code %rd-build rank object [text]} -- the array of {@code rank} whose contents
+	 * {@code object} is, or with a {@code nil} rank the pathname it names: what a
+	 * {@code #nA} or a {@code #P} in front of an object no reader knows before it runs
+	 * answers ({@code #1A#.(f)}).
+	 */
+	public static final String RD_BUILD = "%RD-BUILD";
+
 	/** The {@code %rd-feature} internal helper: a feature expression off the stream. */
 	public static final String RD_FEATURE = "%RD-FEATURE";
 
@@ -12957,6 +12965,14 @@ public final class LispNames {
 	 * report instead of the generic {@code #<...>} instance syntax.
 	 */
 	public static final String CONDITION_REPORT_STR_INTERNAL = "%CONDITION-REPORT-STR";
+
+	/**
+	 * The internal {@code (%linked-condition-report-str c)}: the
+	 * {@link #CONDITION_REPORT_STR_INTERNAL} of the classes compiled before this one,
+	 * which the one generated here hands a condition it has no report for
+	 * ({@link ClosRegistry#linksConditionReports()}).
+	 */
+	public static final String LINKED_CONDITION_REPORT_STR_INTERNAL = "%LINKED-CONDITION-REPORT-STR";
 
 	/**
 	 * The internal {@code (%signal-text c fallback)}: the text a signal of {@code c}

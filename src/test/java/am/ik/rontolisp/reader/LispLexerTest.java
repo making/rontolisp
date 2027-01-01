@@ -222,7 +222,7 @@ class LispLexerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "#2Ax", "#2B(", "#CFOO", "#S (P)", "#!x", "# ", "#)", "#{", "#f", "a\bb", "\bb", "1\b",
+	@ValueSource(strings = { "#2Bx", "#2B(", "#CFOO", "#S (P)", "#!x", "# ", "#)", "#{", "#f", "a\bb", "\bb", "1\b",
 			"a\177b" })
 	void aSharpNoReadingClaimsAndAnInvalidConstituentAreReaderErrors(String text) {
 		// CLHS 2.4.8: an undefined sub-character (or a defined one not followed by what

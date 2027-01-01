@@ -8574,6 +8574,13 @@ cases:
                      (list "#1(a b)" "#0(a)" "#1()" "#3(1 . 2)" "#3 (a b c)" "#3(a b" "#3(" "#2A((1 2) (3")))
       (print (let ((v (read-from-string "#300000(a)"))) (list (length v) (aref v 299999))))
       (print (let ((v (read-from-string "#3((a))"))) (list v (eq (aref v 0) (aref v 2)))))
+      ;; #nA and #P take whatever object stands behind them: sequences of sequences, a string
+      (defvar *rs-vector* (make-array 5 :fill-pointer 2 :initial-contents '(a b c d e)))
+      (print '(#1a"ab" #2A("ab" #(1 2)) #1Anil #2A(#.(list 1 2) #*01) #P#.(string "q")))
+      (print (mapcar #'rs-length-try
+                     (list "#1a\"ab\" x" "#1A#*01" "#1Anil" "#2A\"\"" "#2A(\"ab\" #(1 2))" "(#1=(1 2) #1A#1#)" "#1A#.*rs-vector* x"
+                           "#2A(#.(list 1 2) (3 4))" "#P#.(string \"q\")" "(#p\"a\" #1A(1))" "#1A#+(or) x (1)")))
+      (print (mapcar #'rs-length-try (list "#1Ax" "#2A(1 2)" "#1=(a #1A#1#)" "#1A" "#1A\"a" "#P" "#P\"a")))
     expected: |
       (-1/28 5 0 18 3/4 1295)
       ((#*01000 T) (#* T) (#*0111111111 T) (#*11 T))
@@ -8584,6 +8591,9 @@ cases:
       (:READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR :READER-ERROR :EOF :EOF :EOF)
       (300000 A)
       (#((A) (A) (A)) T)
+      (#(#\a #\b) #2A((#\a #\b) (1 2)) #() #2A((1 2) (0 1)) #P"q")
+      ((#(#\a #\b) 8) (#(0 1) 7) (#() 6) (#2A() 5) (#2A((#\a #\b) (1 2)) 16) (((1 2) #(1 2)) 17) (#(A B) 17) (#2A((1 2) (3 4)) 23) (#P"q" 16) ((#P"a" #(1)) 14) (#(1) 15))
+      (:READER-ERROR :READER-ERROR :READER-ERROR :EOF :EOF :EOF :EOF)
   # #n=/#n# and #. on the compiled run-time readers: the text goes to read's scanner, which
   # writes them as marker lists the emitted reader reads and %read-guarded resolves.
   - name: runtime-read-labels-and-read-time-evaluation

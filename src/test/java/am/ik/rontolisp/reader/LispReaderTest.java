@@ -17,6 +17,9 @@ import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.LocatedCons;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,11 +52,9 @@ class LispReaderTest {
 	}
 
 	@Test
-	void readPathnameDispatchTakesTheStringBehindWhitespaceAndNothingElse() {
-		// SBCL reads "#P \"x\"" (ANSI syntax.sharp-p.3); #P before anything but a
-		// string is a reader-error, not a symbol.
+	void readPathnameDispatchTakesTheStringBehindWhitespace() {
+		// SBCL reads "#P \"x\"" (ANSI syntax.sharp-p.3).
 		assertThat(LispReader.readFromString("#P \"x\"").print()).isEqualTo("#P\"x\"");
-		assertThatThrownBy(() -> LispReader.readFromString("#PFOO")).isInstanceOf(LispReadException.class);
 	}
 
 	@Test
@@ -406,10 +407,36 @@ class LispReaderTest {
 			.hasMessageContaining("ragged");
 	}
 
-	@Test
-	void readArrayLiteralWithNonListRowThrows() {
-		assertThatThrownBy(() -> LispReader.readFromString("#2A(1 2)")).isInstanceOf(LispReadException.class)
-			.hasMessageContaining("nested list");
+	@ParameterizedTest
+	@ValueSource(strings = { "#2A(1 2)", "#1Ax", "#1A 5", "#1A#0A5", "#2A#(1 2)", "#1=(a #1A#1#)", "#1=(a #2A(#1#))",
+			"#1A(1 . 2)", "#1A#1=(a . #1#)", "#2A#1=((1) . #1#)", "#PFOO", "#P(1)" })
+	void anArrayOrAPathnameOfNoSequenceOrStringIsAReaderError(String text) {
+		assertThatThrownBy(() -> LispReader.readFromString(text)).as(text)
+			.isInstanceOfSatisfying(LispReadException.class, ex -> assertThat(ex.isEndOfFile()).isFalse());
+	}
+
+	@ParameterizedTest
+	@CsvSource(delimiterString = " => ", quoteCharacter = '~', textBlock = """
+			#1a"ab" => #(#\\a #\\b)
+			#1A#(a b) => #(A B)
+			#1A#*01 => #(0 1)
+			#1A#d(1.5 2.5) => #(1.5 2.5)
+			#2ANIL => #2A()
+			#2A("ab" #(1 2)) => #2A((#\\a #\\b) (1 2))
+			(#1=(1 2) #1A#1#) => ((1 2) #(1 2))
+			#1A#+sbcl x (1) => #(1)
+			#P #|c|# "q" => #P"q"
+			#1A(#.(f)) => #((%READ-EVAL (F)))
+			#1A#.(f) => (%READ-EVAL (%RD-BUILD 1 '(%READ-EVAL (F))))
+			#2A(#.(f) (1)) => (%READ-EVAL (%RD-BUILD 2 '((%READ-EVAL (F)) (1))))
+			#P#.(f) => (%READ-EVAL (%RD-BUILD NIL '(%READ-EVAL (F))))
+			""")
+	void anArrayOrAPathnameIsOfAnyObjectBehindIt(String text, String expected) {
+		// CLHS 2.4.8.12 and 2.4.8.14 (ANSI syntax.sharp-a.4-.26, syntax.sharp-p.5). What
+		// a #. spells is not known to the read, so the form builds the object.
+		assertThat(LispReader.readAllWithReadEvalMarkers(text, Features.INTERPRETER)).singleElement()
+			.extracting(LispVal::print)
+			.isEqualTo(expected);
 	}
 
 	@Test
@@ -931,7 +958,8 @@ class LispReaderTest {
 		String guard = "#+#.(if t '(and) '(or)) 1";
 		assertThat(LispReader.readAllWithReadEvalMarkers("#0A5 (a #0A(1 2) " + guard + ") " + guard, Features.JVM))
 			.hasSize(3);
-		for (String refused : List.of("#0A " + guard, "#0A(a " + guard + ")", "'#0A(a (b " + guard + "))")) {
+		for (String refused : List.of("#0A " + guard, "#0A(a " + guard + ")", "'#0A(a (b " + guard + "))",
+				"#1A " + guard, "#1A (a " + guard + ")")) {
 			assertThatThrownBy(() -> LispReader.readAllWithReadEvalMarkers(refused, Features.JVM)).as(refused)
 				.isInstanceOf(LispReadException.class)
 				.hasMessageContaining("a #+/#- guard computed by #. is supported only");
