@@ -73,6 +73,7 @@ import am.ik.rontolisp.compiler.CrossLambdaExitLowering;
 import am.ik.rontolisp.compiler.DesignatorSpellings;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FetchResponseShape;
+import am.ik.rontolisp.compiler.FileStreamPaths;
 import am.ik.rontolisp.compiler.FreeVarAnalyzer;
 import am.ik.rontolisp.compiler.FunctionNameUses;
 import am.ik.rontolisp.compiler.GlobalVarCollector;
@@ -180,9 +181,9 @@ public final class WasmLispCompiler implements LispCompiler {
 	private final Set<String> writtenInternals;
 
 	/**
-	 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
-	 * program's own source forms, before any bundled library is spliced in front of them;
-	 * {@code null} to scan the program as given (a caller with no front end).
+	 * The front end's {@link FileStreamPaths#mayTakeStream} answer for the program's own
+	 * source forms, before any bundled library is spliced in front of them; {@code null}
+	 * to scan the program as given (a caller with no front end).
 	 */
 	private final @Nullable Boolean sourcePathMayTakeStream;
 
@@ -631,9 +632,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		}
 
 		/**
-		 * The front end's {@link LispMacroExpander#pathMayTakeStream} answer for the
-		 * program's own source forms, before any bundled library is spliced in front of
-		 * them: {@code null} to scan the program as given.
+		 * The front end's {@link FileStreamPaths#mayTakeStream} answer for the program's
+		 * own source forms, before any bundled library is spliced in front of them:
+		 * {@code null} to scan the program as given.
 		 * @param sourcePathMayTakeStream whether a stream can reach an {@code open} of
 		 * the program's own forms
 		 * @return this builder
@@ -4553,7 +4554,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the program as written, before any open is lowered.
 		final OpenAdmission openAdmission = (OpenAdmission) gates[5];
 		final boolean pathMayTakeStream = usesStreamValues && (this.sourcePathMayTakeStream != null
-				? this.sourcePathMayTakeStream : LispMacroExpander.pathMayTakeStream(gatesProgram));
+				? this.sourcePathMayTakeStream : FileStreamPaths.mayTakeStream(gatesProgram));
 		// Cut a defun an earlier attempt measured over FUNCTION_BODY_LIMIT_BYTES into
 		// pieces, exactly where the JVM backend cuts one over HotSpot's limit: before
 		// the lowering below, which turns a go/return-from LEAVING an outlined form into
@@ -5344,9 +5345,6 @@ public final class WasmLispCompiler implements LispCompiler {
 			generated = BuiltinFunctionWrappers.withoutMapDispatch(generated);
 		}
 		generated = BuiltinFunctionWrappers.withOpenAdmission(generated, openAdmission);
-		if (pathMayTakeStream) {
-			generated = BuiltinFunctionWrappers.withStreamPathUnwrap(generated);
-		}
 		if (usesEval) {
 			generated = BuiltinFunctionWrappers.withPathnameChecks(generated);
 		}
@@ -16270,8 +16268,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/**
 		 * Whether an {@code open} can take a file stream as its filespec
-		 * ({@link LispMacroExpander#pathMayTakeStream}): every {@code open} records its
-		 * path then.
+		 * ({@link FileStreamPaths#mayTakeStream}): every {@code open} records its path
+		 * then.
 		 */
 		boolean pathMayTakeStream = false;
 

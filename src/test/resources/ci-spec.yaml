@@ -16618,7 +16618,8 @@ cases:
   - name: pathname-of-a-file-stream
     # A file stream is a pathname designator: pathname, namestring, truename and
     # the path-taking operators take it, after its close too, a :probe stream
-    # included, and open takes one as its filespec. A string stream is none.
+    # included, and so do open and with-open-file with every option that asks about the
+    # file, and uiop's operators that open one. A string stream is none.
     # SBCL 2.2.9's answers (its pathname is absolute, so it is printed below the
     # run directory's truename, as the truenames are).
     source: |
@@ -16630,13 +16631,34 @@ cases:
         (print (list (fs-rel (pathname s)) (fs-rel (probe-file s)) (with-open-file (in s) (read-line in))))
         (print (fs-rel (pathname (open "fstream.dat" :direction :probe))))
         (print (handler-case (pathname (make-string-input-stream "x")) (error () :error)))
-        (print (list (delete-file s) (probe-file "fstream.dat"))))
+        (print (mapcar #'integerp (list (file-write-date s) (funcall #'file-write-date s)
+                                        (with-open-file (in s) (file-write-date in))
+                                        (file-write-date (open s :direction :probe)))))
+        (print (list (with-open-file (in s :if-does-not-exist nil) (read-line in))
+                     (with-open-file (in s :if-does-not-exist :create) (with-open-file (again in) (read-line again)))
+                     (with-open-file (in s :direction (first '(:input)) :if-does-not-exist :error) (read-line in))
+                     (with-open-file (in s :element-type '(unsigned-byte 8) :if-does-not-exist nil) (read-byte in))
+                     (with-open-file (out s :direction :output :if-exists nil) out)
+                     (handler-case (with-open-file (out s :direction :output :if-exists :error) out)
+                       (file-error (e) (file-namestring (file-error-pathname e))))))
+        (with-open-file (out s :direction :output :if-exists :append) (write-line "more" out))
+        (print (list (length (uiop:read-file-string s)) (uiop:read-file-lines s) (uiop:with-input-file (in s) (read-line in))))
+        (uiop:copy-file s "fstream-copy.dat")
+        (let ((copy (open "fstream-copy.dat")))
+          (close copy)
+          (rename-file copy "fstream-moved.dat"))
+        (print (list (probe-file "fstream-copy.dat") (uiop:read-file-line "fstream-moved.dat" :at 1)))
+        (print (list (delete-file s) (probe-file "fstream.dat") (delete-file "fstream-moved.dat"))))
     expected: |
       (#P"fstream.dat" #P"fstream.dat" "fstream.dat" #P"fstream.dat")
       (#P"fstream.dat" #P"fstream.dat" "fs")
       #P"fstream.dat"
       :ERROR
-      (T NIL)
+      (T T T T)
+      ("fs" "fs" "fs" 102 NIL "fstream.dat")
+      (8 ("fs" "more") "fs")
+      (NIL "more")
+      (T NIL T)
   - name: truename-resolves-symbolic-links
     sbcl: 'extension: %file-stat and %file-set-times; truename/directory rows depend on the staged symlink fixture'
     # truename resolves every symbolic link in the path over %read-link (both WASM

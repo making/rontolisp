@@ -531,8 +531,8 @@ Pinned by `LispEvaluatorTest#evalOpenAppendKeepsTheExistingContent`,
 
 **No backend learned a mode for it.** The whole table plus `:direction :probe` is a GUARD around the
 literal open, built once in `LispMacroExpander.lowerRuntimeOpenOptions` and reached by `open`'s two
-compilers, `expandWithOpenFile` and the `#'open` wrapper. The interpreter's `open` built-in is the
-fourth reading, natively over `Files.exists`; the two must stay in step, pinned across backends by
+compilers. The interpreter's `open` built-in is the
+other reading, natively over `Files.exists`; the two must stay in step, pinned across backends by
 ci-spec `open-if-exists-if-does-not-exist-and-probe`.
 
 - The guard reads `(%probe-file path)` ONCE and the base open appears once below it. Both arms folding
@@ -628,8 +628,8 @@ mode — the dispatch IS the mechanism.
   are `ImplementationNames`, not `CL_INTERNALS`**: only a lowering after name resolution emits
   them. The emitted calls resolve in a program package and through a user macro on
   all four backends (probed).
-- **The interpreter's `with-open-file` hands any non-folded option list to its own `open`**
-  (`OpenAdmission.NATIVE`), which takes every value; its messages are `open`'s. `open` refuses an
+- **`with-open-file` hands any non-folded option list to `open`** as written, on every path; its
+  messages are `open`'s. `open` refuses an
   `:if-exists` (output) / `:if-does-not-exist` value outside its table whether or not the file's
   existence consults it, as the compiled open does
   (`LispEvaluatorTest#withOpenFileUnsupportedOptionThrows`).
@@ -647,9 +647,9 @@ mode — the dispatch IS the mechanism.
   `open-if-exists-append-keeps-the-existing-content`.
 - **The options are a keyword tail, judged by `open`'s row** ([error-handling.md](error-handling.md),
   "Argument-shape errors") behind the evaluated arguments and before the path is looked at.
-- **Three entries, one lowering**: `expandWithOpenFile`, `OpenModes.lowerRuntimeOptions` in front of
-  `Jvm/WasmOpenCompiler`, and `BuiltinFunctionWrappers.openWrapper`. The interpreter's runtime `open`
-  is the fourth reading of the same table; **keep the two in step**.
+- **One entry**: `OpenModes.lowerRuntimeOptions` in front of `Jvm/WasmOpenCompiler`. What
+  `expandWithOpenFile` and `BuiltinFunctionWrappers.openWrapper` build is an `open` call. The
+  interpreter's runtime `open` is the other reading of the same table; **keep the two in step**.
 
 Pinned by `LispEvaluatorTest#withOpenFileComputedOptions*`,
 `JvmLispCompilerTest#compileAndRunComputedOpenOptions`, its WASM twin, ci-spec
