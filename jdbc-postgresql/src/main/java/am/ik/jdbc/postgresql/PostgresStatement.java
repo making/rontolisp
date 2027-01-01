@@ -44,6 +44,9 @@ class PostgresStatement extends UnsupportedStatement {
 	// How the rows are read in pieces, null where they are read with their result.
 	@Nullable Pieces pieces;
 
+	// What reads the escapes of JDBC in a text, null where it goes as it is.
+	private @Nullable Escapes escapes;
+
 	private int timeoutSeconds;
 
 	private boolean closeOnCompletion;
@@ -124,18 +127,19 @@ class PostgresStatement extends UnsupportedStatement {
 		}
 		textual();
 		Session session = begin();
-		if (this.pieces != null && keyColumns == null && this.pieces.takes(sql)) {
-			return this.pieces.run(sql, new int[0], new String[0]);
+		String text = this.escapes != null ? this.escapes.read(sql) : sql;
+		if (this.pieces != null && keyColumns == null && this.pieces.takes(text)) {
+			return this.pieces.run(text, new int[0], new String[0]);
 		}
 		Sql written = null;
 		Sql answering = null;
 		if (keyColumns != null) {
-			written = Sql.parse(sql, false);
+			written = Sql.parse(text, false);
 			answering = written.answering(keyColumns);
 		}
 		synchronized (session) {
 			ahead(session);
-			session.simple(answering != null ? answering.text : sql);
+			session.simple(answering != null ? answering.text : text);
 			try {
 				session.run(this.results, this.maxRows, this.timeoutSeconds > 0);
 			}
@@ -283,7 +287,7 @@ class PostgresStatement extends UnsupportedStatement {
 	public void addBatch(String sql) throws SQLException {
 		open();
 		textual();
-		this.batch.add(sql);
+		this.batch.add(this.escapes != null ? this.escapes.read(sql) : sql);
 	}
 
 	@Override
@@ -494,11 +498,13 @@ class PostgresStatement extends UnsupportedStatement {
 	}
 
 	/**
-	 * The JDBC escapes in braces are not read: a statement goes to the server as it is.
+	 * Whether the escapes of JDBC, in braces, are read. They are once this is called with
+	 * {@code true}: a text goes to the server as it is otherwise.
 	 */
 	@Override
 	public void setEscapeProcessing(boolean enable) throws SQLException {
 		open();
+		this.escapes = enable ? new Escapes() : null;
 	}
 
 	@Override

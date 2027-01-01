@@ -69,6 +69,10 @@ A query's rows are read with it. For a large result, `setFetchSize(n)` inside a 
 so the program holds `n` of them and the first comes early: 300,000 rows of 120 bytes pass
 through a component in the heap the program has without them.
 
+JDBC's escapes (`{d '2027-01-02'}`, `{fn ucase(name)}`, `{limit 5}`) are read by a statement
+after `setEscapeProcessing(true)`. Without the call the text goes to the server as it is,
+which refuses the brace. To a driver that reads them by default the call changes nothing.
+
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
 is a longer program -- the server's address from `DATABASE_URL`, rows read into a record, an
 update, a delete, a transaction committed and one rolled back -- with its output on the four

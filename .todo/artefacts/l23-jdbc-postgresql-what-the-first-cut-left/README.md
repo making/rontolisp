@@ -21,6 +21,8 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
 - `moments/`: `Edges` (the same arguments) reads `infinity`, `24:00:00` and the first and last
   dates by every getter, with a `Calendar` too, and writes them back; `pgjdbc.txt` is pgjdbc's
   output. `Bc`: dates of the Julian calendar and before the first year through each setter.
+- `escapes/`: `Escapes` (the same arguments): what `nativeSQL` makes of each escape and each
+  scalar function, and what the server answers; `pgjdbc.txt` is pgjdbc's output.
 
 | what | from |
 |---|---|
@@ -35,4 +37,7 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
 | the catalog's labels, orders and constants | `java.sql.DatabaseMetaData`'s Javadoc |
 | what a row of `pg_type`, `pg_proc`, `pg_attribute`, `pg_inherits` says, `aclexplode`, `acldefault`, the owner's grant option, a procedure returning no value, `void`, the serial types, the largest declared lengths | PostgreSQL 17 documentation, "System Catalogs", "System Information Functions", "Privileges", "User-Defined Procedures", "Pseudo-Types", "Data Types" |
 | `returnValue`, `NAME_OID` as a specific name, `UNKNOWN`, a name with its schema for `getUDTs`, where a type's name takes its schema | `catalog/pgjdbc.txt` |
+| the scalar functions' names, arguments and meaning | ODBC's public reference, "Appendix E: Scalar Functions" (learn.microsoft.com): X/Open's functions, which `DatabaseMetaData`'s Javadoc refers to |
+| the server's function for each, the units of an interval, `age` | PostgreSQL 17 documentation, "Mathematical Functions and Operators", "String Functions and Operators", "Date/Time Functions and Operators" |
+| the braces of `d`, `t`, `ts`, `fn`, `oj`, `escape`; a text outside a string and a comment only | the page "JDBC escapes" of pgjdbc's documentation; `escapes/pgjdbc.txt` |
 | a Sync passed over during copy-in | PostgreSQL 17 documentation, "Message Flow" ("COPY Operations"); `cursor/Copy` |
