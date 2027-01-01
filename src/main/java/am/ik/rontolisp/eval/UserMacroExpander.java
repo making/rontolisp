@@ -10,9 +10,11 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import am.ik.rontolisp.ClConstants;
 import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
+import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.SpecialDeclarations;
@@ -25,6 +27,7 @@ import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.MacroCallShapes;
 import am.ik.rontolisp.macro.MethodCombinations;
 import am.ik.rontolisp.macro.MopEvalCapture;
+import am.ik.rontolisp.macro.SpecialVarCollector;
 import am.ik.rontolisp.macro.SplicedForms;
 import am.ik.rontolisp.macro.StoredPlaces;
 import am.ik.rontolisp.macro.SymbolCensus;
@@ -147,7 +150,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(UserMacroExpander::usesMacroexpand),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesMacrolet),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesNoErrorLambdaList),
-				() -> flat.stream().anyMatch(UserMacroExpander::usesSymbolMacrolet),
+				() -> flat.stream().anyMatch(UserMacroExpander::usesSymbolMacrolet), () -> bindsSlotToGlobal(flat),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesDefineSymbolMacro),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesReadEvalMarker),
 				() -> flat.stream().anyMatch(UserMacroExpander::usesComputedDeftype),
@@ -155,7 +158,7 @@ public final class UserMacroExpander {
 				() -> flat.stream().anyMatch(CompiledAheadForms::spellsCandidate),
 				() -> flat.stream().anyMatch(UserMacroExpander::holdsMalformedForm),
 				() -> holdsComputedPackageCallInSystem(flat))) {
-			return flat;
+			return LispMacroExpander.expandSteps(flat);
 		}
 		Session session = new Session(flat, features);
 		if (carrying) {
@@ -3534,6 +3537,43 @@ public final class UserMacroExpander {
 		return false;
 	}
 
+	// A with-slots or a with-accessors of a name that may be a constant's or a special
+	// variable's, which the walk refuses (refusedSymbolMacro).
+	private static boolean bindsSlotToGlobal(List<LispVal> flat) {
+		Set<String> names = new java.util.HashSet<>();
+		for (LispVal form : flat) {
+			if (bindsSlotToGlobal(form, names)) {
+				return true;
+			}
+		}
+		return !names.isEmpty() && (!Collections.disjoint(names, SpecialVarCollector.collect(flat))
+				|| !Collections.disjoint(names, SpecialVarCollector.collectConstants(flat)));
+	}
+
+	// Whether one is a global variable's by its spelling; the others go to names.
+	private static boolean bindsSlotToGlobal(LispVal form, Set<String> names) {
+		for (; form instanceof LispCons cons; form = cons.cdr()) {
+			if (isOperator(cons, LispNames.QUOTE)) {
+				return false;
+			}
+			if ((isOperator(cons, LispNames.WITH_SLOTS) || isOperator(cons, LispNames.WITH_ACCESSORS))
+					&& cons.cdr() instanceof LispCons rest) {
+				for (LispVal tail = rest.car(); tail instanceof LispCons cell; tail = cell.cdr()) {
+					LispVal name = cell.car() instanceof LispCons binding ? binding.car() : cell.car();
+					if (!(name instanceof LispSymbol symbol) || symbol.isKeyword()
+							|| ClConstants.isSpelling(symbol.name()) || symbol.unqualifiedName().startsWith("*")) {
+						return true;
+					}
+					names.add(symbol.name());
+				}
+			}
+			if (bindsSlotToGlobal(cons.car(), names)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// A handler-case whose :no-error lambda list the walk rewrites
 	// (LispMacroExpander.expandNoErrorLambdaList).
 	private static boolean usesNoErrorLambdaList(LispVal form) {
@@ -3650,8 +3690,46 @@ public final class UserMacroExpander {
 				ahead.leaveBinder();
 			}
 		}
+		if (walked != cons && holdsTags(cons)) {
+			walked = withStatementsKept(cons, walked);
+		}
 		// A store left beside a place is no rewrite of the text around it.
 		return stores.count() == left ? walked : SourceProvenance.inherit(cons, walked);
+	}
+
+	/** Whether the body of the form is a {@code tagbody}'s. */
+	private static boolean holdsTags(LispCons form) {
+		return form.car() instanceof LispSymbol operator && switch (operator.name()) {
+			case LispNames.TAGBODY, LispNames.PROG, LispNames.PROG_STAR, LispNames.DO, LispNames.DO_STAR,
+					LispNames.DOLIST, LispNames.DOTIMES, LispNames.DO_SYMBOLS, LispNames.DO_EXTERNAL_SYMBOLS,
+					LispNames.DO_ALL_SYMBOLS ->
+				true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * The walked form with each statement still one. Which elements of a {@code tagbody}
+	 * are tags is read off the form as written (CLHS tagbody): an atom a macro answered
+	 * in the place of its call is evaluated, and no tag of its name.
+	 * @param form the form as written, whose body holds tags
+	 * @param walked what its walk made of it
+	 * @return the walked form
+	 */
+	private static LispVal withStatementsKept(LispCons form, LispVal walked) {
+		if (!(walked instanceof LispCons cons) || cons.properLength() != form.properLength()) {
+			return walked;
+		}
+		List<LispVal> written = form.toList();
+		List<LispVal> parts = cons.toList();
+		List<LispVal> kept = new ArrayList<>(parts);
+		for (int i = 1; i < parts.size(); i++) {
+			if (written.get(i) instanceof LispCons
+					&& (parts.get(i) instanceof LispSymbol || parts.get(i) instanceof LispInteger)) {
+				kept.set(i, properList(List.of(new LispSymbol(LispNames.PROGN), parts.get(i))));
+			}
+		}
+		return kept.equals(parts) ? walked : LispCons.rebuiltList(cons, kept);
 	}
 
 	/**
@@ -3966,6 +4044,10 @@ public final class UserMacroExpander {
 					if (parts.size() < 2) {
 						return cons; // malformed; the expansion reports it
 					}
+					LispVal refusal = refusedSymbolMacro(cons, parts, 2, macroEval);
+					if (refusal != null) {
+						return refusal;
+					}
 					java.util.Map<String, LispVal> outer = macroEval.symbolMacroScope();
 					macroEval.symbolMacroScope(symbolMacrosWith(outer, parts.get(1)));
 					// An expansion naming a user setf place is that place to a setf of
@@ -3996,6 +4078,10 @@ public final class UserMacroExpander {
 					}
 					return expandAll(substituted, macroEval, topLevel);
 				}
+				case LispNames.STEP:
+					// The form itself, a top-level form where the step is one: no later
+					// walk meets the macro.
+					return expandAll(LispMacroExpander.expandStep(cons), macroEval, topLevel);
 				case LispNames.MULTIPLE_VALUE_SETQ: {
 					// (multiple-value-setq (vars...) values-form): the variable list
 					// stays,
@@ -4013,14 +4099,19 @@ public final class UserMacroExpander {
 					}
 					return rebuild(cons, parts, 2, macroEval, parts.get(1));
 				}
-				case LispNames.WITH_ACCESSORS:
+				case LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS: {
+					LispVal refusal = refusedSymbolMacro(cons, parts, 3, macroEval);
+					if (refusal != null) {
+						return refusal;
+					}
 					// A variable of a user setf place becomes the symbol macro it is,
 					// which the walk reads.
-					if (namesUserAccessor(parts, macroEval)
+					if (LispNames.WITH_ACCESSORS.equals(sym.name()) && namesUserAccessor(parts, macroEval)
 							&& LispMacroExpander.expandForWalker(cons) instanceof LispVal slots) {
 						return expandAll(slots, macroEval);
 					}
 					return expandParts(cons, macroEval);
+				}
 				case LispNames.HANDLER_CASE: {
 					LispVal noError = LispMacroExpander.expandNoErrorLambdaList(cons);
 					return noError != null ? expandAll(noError, macroEval) : expandParts(cons, macroEval);
@@ -4495,6 +4586,30 @@ public final class UserMacroExpander {
 			}
 		}
 		return inner;
+	}
+
+	/**
+	 * The {@code program-error} that a {@code symbol-macrolet}, a {@code with-slots} or a
+	 * {@code with-accessors} of a name that can have no symbol macro is (CLHS): a
+	 * constant or special variable's, or one the body's declarations make special.
+	 * @param body the index of the body's first form in {@code parts}
+	 * @return the signal, or null where every name can have one
+	 */
+	private static @Nullable LispVal refusedSymbolMacro(LispCons cons, List<LispVal> parts, int body,
+			LispEvaluator macroEval) {
+		if (parts.size() < body) {
+			return null; // malformed; the expansion reports it
+		}
+		Set<String> declared = SpecialDeclarations.leading(parts.subList(body, parts.size()), false);
+		for (LispVal tail = parts.get(1); tail instanceof LispCons cell; tail = cell.cdr()) {
+			LispVal name = cell.car() instanceof LispCons binding ? binding.car() : cell.car();
+			if (name instanceof LispSymbol symbol && declared.contains(symbol.name())
+					|| macroEval.isGlobalVariable(name)) {
+				return LispMacroExpander.programErrorForm(cons,
+						"No symbol macro can be the special or constant " + name.print());
+			}
+		}
+		return null;
 	}
 
 	// Expands a macrolet: installs each local macro into the macro-time evaluator, walks

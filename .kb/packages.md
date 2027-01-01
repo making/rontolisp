@@ -918,6 +918,12 @@ drivers; the continuation line is blanked to the same width. Pinned by
   before they change anything** (`%require-packages`), in SBCL's order: the packages to use before the one
   that is to use them, `unuse-package`'s after it. `make-package` looks `:use` up between the conflicts of
   the name and of the nicknames.
+  - **A taken name or nickname and an `import`'s conflict are correctable** (CLHS): `cerror` in the prelude,
+    `LispEvaluator.signalContinuablePackageError` on the interpreter (`PackageNameTakenException`,
+    `PackageResolver.importConflict`). Continuing answers the package there is, leaves the nickname out, leaves
+    the symbol out. SBCL empties the package of the name instead, and for `import` has restarts of its own names.
+    A program that names no restart function compiles the same bytes as with `error`. Pins: ci-spec
+    `runtime-package-api`, `runtime-package-export-unexport-unintern-checks`.
   - **The symbols are checked before the package** (`%require-symbols`: a symbol, a string or a list of them, a
     dotted end the `LIST` type-error of the `dolist`; `shadow` and `unintern` in their defuns). A literal
     operand needs no check (`checksSymbols`); outside EH mode none is made, as by `%check-symbol`. SBCL looks
@@ -1392,7 +1398,7 @@ table plus a symbol builder in one WASM program needs the fdlibm tables placed
 
 ANSI packages chapter (interpreter, suite `ca06bd9`), failures left that the member table cannot fix:
 package IDENTITY (a deleted or renamed package object -- unmodellable while a package IS its
-keyword); `import.5`; restarts (`import.error.4`, `make-package.error`); `find-symbol.4` (no keyword
+keyword); `import.5`; `find-symbol.4` (no keyword
 table); `find-all-symbols.error.2` (documented extension).
 
 ## The compile image's packages

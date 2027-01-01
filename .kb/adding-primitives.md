@@ -99,6 +99,10 @@ evaluator and both compilers, so no per-compiler class is needed.
    switch only when a loop body plausibly runs it (`.kb/interpreter-tail-calls.md`, "The
    operator table is three methods").
 3. `Jvm`/`WasmExprCompiler` case -> `compileExpr(LispMacroExpander.expand<Name>(cons), ...)`.
+   **Trap: the multiple-value passes read the tree ahead of the backends**, so a macro that passes its
+   form's values on needs an arm in `LispMacroExpander.settleTail`, or is expanded ahead of every pass:
+   `step` by the walk of the program's own macros, and where a program has none, which that walk leaves
+   alone, by `LispMacroExpander.expandSteps`.
 4. To pass it to `map`/`reduce`/`funcall`: register as a `LispFunction` in `Environment` AND
    add a `BuiltinFunctionWrappers` entry. Both -- omitting `Environment` causes
    `The function X is undefined` in interpreter / native-image mode.

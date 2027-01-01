@@ -56,7 +56,13 @@ Consumers: trivia `match`, dbi `driver.lisp`, mito `core/type.lisp`.
   the same bytes.
 - Wiring: evaluator case, `rewriteLocalCalls`, `expandBuiltinMacro`. The arms in
   `Jvm/WasmExprCompiler`, `FreeVarAnalyzer` and `JvmTailGroup` see a malformed one alone.
-- Lite: a special-variable name is substituted anyway.
+- **A name that is a constant, a keyword or special, or that the body declares special, is a
+  `program-error`** (CLHS), a `with-slots`/`with-accessors` variable too
+  (`UserMacroExpander.refusedSymbolMacro`, for the interpreter's arm as well). A compiled `eval` asks it
+  only where data can bind a special (`%eval-scoped-symbol-macrolet`). Trap: the walk is activated by
+  what a program spells, so a slot variable of such a name activates it too (`bindsSlotToGlobal`); without
+  a macro of its own the program used to read the slot. Not refused: a `define-symbol-macro` of such a
+  name (SBCL refuses it).
 
 ## `macroexpand` through `&environment`
 

@@ -15,8 +15,9 @@ recorded in its member table -- on every backend -- so [`find-symbol`](find-symb
 [`unintern`](unintern.md) can take it out again.
 
 A name or nickname that collides with a registered package or nickname signals a
-catchable `package-error`, as does an unknown `:use` entry; an unknown keyword is a
-`program-error`. Read/compile-time
+correctable `package-error`: its `continue` restart returns the package of that name, or
+leaves the nickname out. An unknown `:use` entry signals a `package-error`; an unknown
+keyword is a `program-error`. Read/compile-time
 packages are never affected: creating over one signals instead of replacing it.
 A package a `make-package` made while the program compiled (in a compile-time
 `eval-when` or a system the program loads) is one of those in a compiled program,

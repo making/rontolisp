@@ -587,9 +587,12 @@ final class JvmRuntimeBuilder {
 	 * @param cp the constant pool
 	 * @param stringClass the {@code String} class constant
 	 * @param lispToString the generated class's {@code _lispToString(Object)}
+	 * @param record records the exception of local 1 as the {@code type-error} of the
+	 * value, or null for a program without a landing pad, which reads no record
 	 * @return the method body
 	 */
-	static MethodCode buildNotFnBody(ConstantPool cp, ClassEntry stringClass, MethodRefEntry lispToString) {
+	static MethodCode buildNotFnBody(ConstantPool cp, ClassEntry stringClass, MethodRefEntry lispToString,
+			java.util.function.@Nullable Consumer<MethodCode> record) {
 		ClassEntry runtimeEx = cp.classEntry("java/lang/RuntimeException");
 		MethodRefEntry exCtor = cp.methodRef(runtimeEx, "<init>", "(Ljava/lang/String;)V");
 		MethodRefEntry concat = cp.methodRef(stringClass, "concat", "(Ljava/lang/String;)Ljava/lang/String;");
@@ -633,6 +636,11 @@ final class JvmRuntimeBuilder {
 		a.invokestatic(lispToString);
 		a.invokevirtual(concat);
 		a.invokespecial(exCtor);
+		if (record != null) {
+			a.astore(1);
+			record.accept(a);
+			a.aload(1);
+		}
 		a.areturn();
 		return a;
 	}

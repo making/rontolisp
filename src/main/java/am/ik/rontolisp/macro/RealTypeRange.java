@@ -2,7 +2,9 @@ package am.ik.rontolisp.macro;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Objects;
 
+import am.ik.rontolisp.Binary32;
 import am.ik.rontolisp.LispBigInteger;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispDouble;
@@ -125,6 +127,53 @@ record RealTypeRange(int kinds, @Nullable Bound lower, @Nullable Bound upper) {
 					? Subtyping.UNKNOWN : Subtyping.NO;
 		}
 		return this.kinds == INTEGER || width > 0 || other.kinds == 0 ? Subtyping.NO : Subtyping.UNKNOWN;
+	}
+
+	/**
+	 * Whether every value of this range is one an enumeration lists.
+	 * @param values the values it lists
+	 * @return the answer, {@link Subtyping#UNKNOWN} only of a range between two bounds
+	 * that holds more than integers
+	 */
+	Subtyping among(List<LispVal> values) {
+		if (within(EMPTY) == Subtyping.YES) {
+			return Subtyping.YES;
+		}
+		if (this.lower == null || this.upper == null) {
+			return Subtyping.NO;
+		}
+		Bound low = closed(this.lower);
+		Bound high = closed(this.upper);
+		if (this.kinds != INTEGER || low == null || high == null) {
+			return Subtyping.UNKNOWN;
+		}
+		List<BigInteger> integers = values.stream().map(RealTypeRange::integerOf).filter(Objects::nonNull).toList();
+		BigInteger last = high.numerator().negate();
+		for (BigInteger value = low.numerator(); value.compareTo(last) <= 0; value = value.add(BigInteger.ONE)) {
+			if (!integers.contains(value)) {
+				return Subtyping.NO;
+			}
+		}
+		return Subtyping.YES;
+	}
+
+	/**
+	 * Whether a ratio or a float is one of this range.
+	 * @param value the number
+	 * @return whether it is
+	 */
+	boolean holds(LispVal value) {
+		double real = value instanceof LispDouble number ? number.value() : 0;
+		int kind = !(value instanceof LispDouble) ? RATIO : Binary32.holds(real) ? SINGLE : FLOAT & ~SINGLE;
+		if ((kind & this.kinds) == 0) {
+			return false;
+		}
+		Bound exact = Bound.read(value);
+		if (exact == null) {
+			return (this.lower == null || real == Double.POSITIVE_INFINITY)
+					&& (this.upper == null || real == Double.NEGATIVE_INFINITY);
+		}
+		return keepsTo(exact, this.lower) && keepsTo(exact.negated(), this.upper);
 	}
 
 	private RealTypeRange meet(RealTypeRange other) {
