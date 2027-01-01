@@ -3,7 +3,8 @@
 `(defmulti name docstring? dispatch-fn :default default?)`
 
 Defines a multimethod: a method table keyed by dispatch value plus a dispatcher. `dispatch-fn`
-runs on every call and its answer picks the method; the optional `:default` names the fallback
+is evaluated once, where the `defmulti` runs; the function it answers runs on every call and its
+answer picks the method. The optional `:default` names the fallback
 dispatch value (`:default` itself without the option). `:hierarchy` takes a hierarchy value the
 dispatch search walks instead of the global one, evaluated on every dispatch. The name lowers to
 a rest-args function applying each call's dispatch value to the table. The dispatcher applies
