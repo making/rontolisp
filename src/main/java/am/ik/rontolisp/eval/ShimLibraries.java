@@ -396,7 +396,7 @@ public final class ShimLibraries {
 		else if (PetalispForms.SYSTEMS.contains(systemName)) {
 			rewritten = PetalispForms.rewrite(componentFile, source);
 		}
-		else if (HunchentootForms.SYSTEM.equals(systemName)) {
+		else if (HunchentootForms.SYSTEMS.contains(systemName)) {
 			rewritten = HunchentootForms.rewrite(componentFile, source);
 		}
 		return rewritten == null ? source : rewritten;
