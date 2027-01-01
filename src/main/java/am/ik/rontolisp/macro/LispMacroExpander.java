@@ -5724,10 +5724,26 @@ public final class LispMacroExpander {
 						placeParts.subList(1, placeParts.size()), value, false);
 			}
 			return switch (accessor) {
-				// (setf (documentation 'name 'doc-type) "...") -> the docstring value,
-				// behind the place's computed subforms: docstrings are not stored
-				// anywhere (lite, matching the nil reader).
-				case LispNames.DOCUMENTATION -> afterOperands(placeCons, value);
+				// (setf (documentation 'name 'doc-type) "...") evaluates the name and
+				// the doc-type, then the value, stores the docstring in the runtime
+				// table and answers the value.
+				case LispNames.DOCUMENTATION -> {
+					if (placeParts.size() != 3) {
+						yield afterOperands(placeCons, value);
+					}
+					java.util.function.Supplier<LispSymbol> temps = freshTemps("__setf_doc_", placeCons);
+					LispSymbol nameVar = temps.get();
+					LispSymbol typeVar = temps.get();
+					LispSymbol valueVar = temps.get();
+					yield listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
+							listToCons(List.of(listToCons(List.of(nameVar, placeParts.get(1))),
+									listToCons(List.of(typeVar, placeParts.get(2))),
+									listToCons(List.of(valueVar, value)))),
+							listToCons(List.of(new LispSymbol(LispNames.PROGN),
+									listToCons(List.of(new LispSymbol(LispNames.DOCUMENTATION_STORE_INTERNAL), nameVar,
+											typeVar, valueVar)),
+									valueVar))));
+				}
 				// (setf (symbol-function 'f) fn) / (setf (fdefinition 'f) fn): install
 				// fn as f's global function binding in the runtime function namespace
 				// (the write-side twin of fmakunbound's tombstone); the primitive
@@ -55864,6 +55880,10 @@ public final class LispMacroExpander {
 	 * @return nil, behind the computed arguments
 	 */
 	public static LispVal expandDocumentation(LispCons cons) {
+		if (cons.cdr() instanceof LispCons args && args.cdr() instanceof LispCons type
+				&& type.cdr() instanceof LispNil) {
+			return listToCons(List.of(new LispSymbol(LispNames.DOCUMENTATION_LOOKUP_INTERNAL), args.car(), type.car()));
+		}
 		return afterOperands(cons, LispNil.INSTANCE);
 	}
 

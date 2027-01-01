@@ -16,11 +16,11 @@ Measured 2027-01-01 after the first round (ANSIC `ca06bd9`, interpreter):
 | `apropos-list` `.4`-`.7` (4 rows) | **left**: one-argument `apropos-list` must include keyword symbols; `KEYWORD` holds no member table (`.kb/packages.md`) |
 | `user-homedir-pathname` on wasm (3 rows) | **left** |
 | `inspect`, `dribble`, `ed`, `step` | out of scope (interactive); `step` is also the last name `macro-function.1`-`.3` list |
-| `documentation` (docstrings) | **left**: a reader of `documentation` in the program should keep the docstrings of its definitions (also when read via `eval`, `funcall`, a computed name); ANSI environment 199/210, two rows blocked by `break`/`function-keywords` |
+| `documentation` (docstrings) | done 2027-01-01: `DocumentationPass` collects the program's docstrings into `%docstrings%` when it names `documentation` (or builds that name), interpreter records them at eval; `eval`, `funcall`, computed names work; ANSI documentation rows unchanged (two still blocked by `break`/`function-keywords`), `documentation.md` and ci-spec updated. Residual: function objects as `name` and doc-types other than the symbol answer nil |
 | random-state (`.todo` item (3)) | **left**: `(make-random-state s)` copies nothing and `random` drops its state argument; needs a generator state per random-state on all four backends, including the wasm layout (`.kb/random.md`) |
 
-Done in the first round (push `ae8aaa1772` + merge): `environment` 158 -> 199/210,
-`eval-and-compile` 298 -> 307/318, `files` 63 -> 87/87 on the interpreter.
+Done in the first rounds: `environment` 158 -> 199/210, `eval-and-compile` 298 -> 307/318,
+`files` 63 -> 87/87 on the interpreter (2027-01-01, after documentation as well).
 
 Decided, not here: `compile-file` and `compile-file-pathname` (24 rows, "no file compiler: a program is
 compiled whole"), `break` and `*break-on-signals*` (out of scope).
