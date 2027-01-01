@@ -290,6 +290,27 @@ class EvalReferencesTest {
 			.contains("%EVAL-PLACE-FILL-POINTER");
 		assertThat(definitions("(eval '(symbol-macrolet ((a (fill-pointer x))) (setf b (the fixnum a))))"))
 			.doesNotContain("%EVAL-PLACE-FILL-POINTER", LispNames.EVAL_MACRO_PLACE);
+		// A place inside another that stands for a third, and one a setf expander
+		// defines, are
+		// stored in by rows no other program carries.
+		for (String form : List.of("(setf (getf (the list x) :a) 1)", "(incf (ldb b (the t x)))",
+				"(symbol-macrolet ((a (car x))) (setf (getf a :b) 1))",
+				"(macrolet ((m (x) x)) (rotatef (getf (m x) :a) y))")) {
+			assertThat(definitions("(eval '" + form + ")")).as(form)
+				.contains("%EVAL-STORES-THROUGH")
+				.doesNotContain("%EVAL-PLACE-VALUES");
+		}
+		assertThat(definitions("(eval (list 'setf '(getf (the list x) :a) 1))")).contains("%EVAL-STORES-THROUGH");
+		String plain = "(eval (list 'setf '(getf x :a) 1)) (eval '(rotatef (getf x :a) y))";
+		assertThat(definitions(plain)).doesNotContain("%EVAL-STORES-THROUGH");
+		String gs = "(%eval-define-symbol-macro 'gs '(car x)) ";
+		String da = "(%eval-define-setf-expander 'da (lambda (place env) place)) ";
+		assertThat(definitions(gs + da + plain)).isEqualTo(definitions(plain));
+		assertThat(definitions(gs + "(eval (list 'setf 'gs 1))")).contains(LispNames.EVAL_DEFINE_SYMBOL_MACRO)
+			.doesNotContain("%EVAL-STORES-THROUGH");
+		assertThat(definitions(da + "(eval (list 'setf '(da 1) 1))"))
+			.contains(LispNames.EVAL_DEFINE_SETF_EXPANDER, "%EVAL-STORES-THROUGH", "%EVAL-PLACE-VALUES")
+			.doesNotContain("%EVAL-SETF-EXPANSION");
 		// The program's own function takes a store, where it always has one.
 		String own = "(defun (setf f) (v x) (list v x)) (eval '(setf (f 1) 2))";
 		assertThat(definitions(own + " (fboundp '(setf f)) (fmakunbound 'g)")).doesNotContain(LispNames.EVAL_NO_SETF);
@@ -342,6 +363,17 @@ class EvalReferencesTest {
 			public LispVal trailing(LispVal form) {
 				return form;
 			}
+
+			public List<Place> places() {
+				return List.of(new Place("GS", false), new Place("DA", false), new Place("LA", true));
+			}
+
+			public List<LispVal> place(int number) {
+				return LispReader.readAllFromString(List.of("(%eval-define-symbol-macro 'gs '(da 1))",
+						"(%eval-define-setf-expander 'da (lambda (place env) (f place)))",
+						"(%eval-define-setf-expander 'la (lambda (place env) place))")
+					.get(number));
+			}
 		};
 		// m's row spells n, so n comes along; a library's lib is no spelling of the
 		// program's, and another package's m is another macro.
@@ -349,6 +381,29 @@ class EvalReferencesTest {
 		assertThat(rows("(defpackage :app (:use :cl)) (in-package :app) (eval (list 'm 1))", macros))
 			.containsExactlyInAnyOrder("M", "N", "APP::M");
 		assertThat(rows("(eval (read))", macros)).containsExactlyInAnyOrder("M", "N", "APP::M");
+		// A definition of a place is handed to eval where it stood, by the same rule: gs
+		// stands for a place of da.
+		assertThat(placed("(eval '(setf gs 1))", macros)).containsExactly("GS", "DA");
+		assertThat(placed("(eval (list 'incf '(da 1)))", macros)).containsExactly("DA");
+		assertThat(placed("(eval (list 'incf '(la 1)))", macros)).containsExactly("LA");
+		assertThat(placed("(eval (read))", macros)).containsExactly("GS", "DA");
+		assertThat(placed("(eval '(setf other 1)) (setf gs 1)", macros)).isEmpty();
+		assertThat(placed("(print '(setf gs 1))", macros)).isEmpty();
+	}
+
+	/** The places the marks in front of {@code source} hand to eval. */
+	private static List<String> placed(String source, UserMacroRows macros) {
+		List<LispVal> program = LispReader
+			.readAllFromString("(%place-definition 0) (%place-definition 1) " + source + " (%place-definition 2)");
+		List<String> places = new ArrayList<>();
+		for (LispVal form : EvalReferences.placed(program, macros)) {
+			if (!program.contains(form)) {
+				LispCons name = (LispCons) ((LispCons) ((LispCons) form).cdr()).car();
+				places.add(((LispSymbol) ((LispCons) name.cdr()).car()).name());
+			}
+		}
+		assertThat(EvalReferences.placed(program, macros).toString()).doesNotContain(LispNames.PLACE_DEFINITION);
+		return places;
 	}
 
 	/** The macros {@code source} is given a row of. */

@@ -9112,6 +9112,20 @@ class LispEvaluatorTest {
 				(define-symbol-macro *sm-next* (incf *sm-n*))
 				(list *sm-next* *sm-next* *sm-n*)
 				""").print()).isEqualTo("(1 2 2)");
+		// What modifies it runs the subforms of the expansion once, alone, inside another
+		// place and among others.
+		assertThat(evalMulti("""
+				(defvar *sm-l* (list 1 (list :a 1)))
+				(defvar *sm-runs* 0)
+				(defun sm-once (x) (setq *sm-runs* (+ *sm-runs* 1)) x)
+				(define-symbol-macro *sm-head* (car (sm-once *sm-l*)))
+				(define-symbol-macro *sm-plist* (cadr (sm-once *sm-l*)))
+				(defun sm-runs () (prog1 *sm-runs* (setq *sm-runs* 0)))
+				(list (progn (incf *sm-head*) (sm-runs)) (progn (pop *sm-plist*) (sm-runs))
+				      (progn (pushnew :b *sm-plist*) (sm-runs)) (progn (setf (getf *sm-plist* :b) 2) (sm-runs))
+				      (progn (remf (the list *sm-plist*) :c) (sm-runs)) (progn (rotatef *sm-head* *sm-plist*) (sm-runs))
+				      (progn (shiftf *sm-plist* 5) (sm-runs)) (progn (psetf *sm-head* 6) (sm-runs)) *sm-l*)
+				""").print()).isEqualTo("(1 1 1 1 1 2 1 1 (6 5))");
 		// A definition inside a function body still registers globally (the interpreter
 		// has no compile-time top-level notion), and a computed name is an error.
 		assertThatThrownBy(() -> evalMulti("(define-symbol-macro (foo) 1)"))

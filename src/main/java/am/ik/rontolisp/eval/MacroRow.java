@@ -22,7 +22,7 @@ import am.ik.rontolisp.ReaderSymbols;
  * a variable the {@code let} binds, and a type or an ignore of a macro parameter changes
  * nothing a row answers. The same shape is a macro's function as code
  * ({@link #function}): of a {@code macrolet} definition quoted into code, and of a
- * {@code defmacro} below the top level.
+ * {@code defmacro} below the top level; and a setf expander's ({@link #setfExpander}).
  */
 final class MacroRow {
 
@@ -31,6 +31,8 @@ final class MacroRow {
 	private static final String ENVIRONMENT = "%EVAL-USER-ENV";
 
 	private static final String FORM = "%EVAL-USER-FORM";
+
+	private static final String STORES = "%EVAL-USER-STORES";
 
 	private MacroRow() {
 	}
@@ -99,11 +101,39 @@ final class MacroRow {
 				list(new LispSymbol(LispNames.LAMBDA), list(form, new LispSymbol(ENVIRONMENT)), expander));
 	}
 
-	// The body over the macro's parameters: &whole bound to whole, &environment to
-	// environment, the rest destructuring arguments, inside the block named for the
-	// macro.
-	private static LispVal expander(LispVal lambdaList, List<LispVal> body, String name, LispVal whole,
-			LispVal arguments, LispVal environment) {
+	/**
+	 * A setf expander's definition as the call handing it to a compiled {@code eval},
+	 * what the row of an eval'd one evaluates, its function code of the definition's own
+	 * source.
+	 * @param definition the resolved {@code defsetf} or {@code define-setf-expander}
+	 * @param accessor the accessor it names
+	 * @return the call of {@link LispNames#EVAL_DEFINE_SETF_EXPANDER}
+	 */
+	static LispVal setfExpander(LispCons definition, LispSymbol accessor) {
+		List<LispVal> parts = definition.toList();
+		LispVal function;
+		if (LispNames.DEFINE_SETF_EXPANDER.equals(((LispSymbol) parts.get(0)).unqualifiedName())) {
+			function = function(parts.get(2), parts.subList(3, parts.size()), accessor.name());
+		}
+		else if (parts.get(2) instanceof LispSymbol update) {
+			function = list(new LispSymbol(LispNames.EVAL_SHORT_EXPANDER), quote(accessor), quote(update));
+		}
+		else {
+			LispSymbol stores = new LispSymbol(STORES);
+			List<LispVal> store = new ArrayList<>(
+					List.of(new LispSymbol(LispNames.DESTRUCTURING_BIND), parts.get(3), stores));
+			store.addAll(undeclared(parts.subList(4, parts.size())));
+			LispVal body = expander(parts.get(2), List.of(list(store)), accessor.name(), LispNil.INSTANCE,
+					argumentsSymbol(), LispNil.INSTANCE);
+			function = list(new LispSymbol(LispNames.EVAL_LONG_EXPANDER), quote(accessor), quote(parts.get(3)),
+					list(new LispSymbol(LispNames.FUNCTION),
+							list(new LispSymbol(LispNames.LAMBDA), list(argumentsSymbol(), stores), body)));
+		}
+		return list(new LispSymbol(LispNames.EVAL_DEFINE_SETF_EXPANDER), quote(accessor), function);
+	}
+
+	// A body without its leading declarations, a documentation string among them.
+	private static List<LispVal> undeclared(List<LispVal> body) {
 		int first = 0;
 		boolean documented = false;
 		while (first < body.size()) {
@@ -116,10 +146,17 @@ final class MacroRow {
 			}
 			first++;
 		}
-		List<LispVal> forms = new ArrayList<>(body.subList(first, body.size()));
+		return body.subList(first, body.size());
+	}
+
+	// The body over the macro's parameters: &whole bound to whole, &environment to
+	// environment, the rest destructuring arguments, inside the block named for the
+	// macro.
+	private static LispVal expander(LispVal lambdaList, List<LispVal> body, String name, LispVal whole,
+			LispVal arguments, LispVal environment) {
 		LispSymbol macro = new LispSymbol(name);
 		List<LispVal> block = new ArrayList<>(List.of(new LispSymbol(LispNames.BLOCK), macro));
-		block.addAll(forms);
+		block.addAll(undeclared(body));
 		List<LispVal> bind = new ArrayList<>();
 		bind.add(new LispSymbol(LispNames.DESTRUCTURING_BIND));
 		List<LispVal> bindings = new ArrayList<>();

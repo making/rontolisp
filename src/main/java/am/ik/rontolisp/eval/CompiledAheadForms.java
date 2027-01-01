@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import am.ik.rontolisp.LispArray;
@@ -34,6 +35,7 @@ import am.ik.rontolisp.compiler.CompileWarnings;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.LispMacroExpander;
+import am.ik.rontolisp.macro.UserMacroRows;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,6 +113,9 @@ public final class CompiledAheadForms {
 	/** What the id of a macro's function starts with, where a site's is its numbers. */
 	private static final String MACRO_ID_PREFIX = "macro ";
 
+	/** What the id of a setf expander's function starts with. */
+	private static final String PLACE_ID_PREFIX = "setf ";
+
 	/** The compile run on this thread, while {@link #compiling} runs one. */
 	private static final ThreadLocal<@Nullable Attempt> ATTEMPT = new ThreadLocal<>();
 
@@ -143,6 +148,15 @@ public final class CompiledAheadForms {
 
 	/** The functions waiting to be emitted ahead of the next top-level form. */
 	private final List<LispVal> pending = new ArrayList<>();
+
+	/** The definitions of places the walk consumed, each as the walk found it. */
+	private final List<PlaceDefinition> places = new ArrayList<>();
+
+	/** How many of {@link #places} have their marks emitted. */
+	private int markedPlaces;
+
+	/** Whether the walk leaves marks of them. */
+	private boolean marksPlaces;
 
 	/** The count of the sites met so far at each depth of nesting, innermost first. */
 	private final Deque<int[]> counts = new ArrayDeque<>();
@@ -460,7 +474,7 @@ public final class CompiledAheadForms {
 			}
 			return false;
 		});
-		if (!compiledAhead(datum, false, macroEval)) {
+		if (!compiledAhead(datum, false, macroEval) && !namesSymbolMacro(datum, macroEval)) {
 			return null;
 		}
 		int mark = this.pending.size();
@@ -672,10 +686,129 @@ public final class CompiledAheadForms {
 	}
 
 	private boolean canBeEvaluated(String macro) {
+		return evaluatedNames().canName(macro, this.inSystem);
+	}
+
+	private EvalReferences.EvaluatedNames evaluatedNames() {
 		if (this.evaluatedNames == null) {
 			this.evaluatedNames = new EvalReferences.EvaluatedNames(this.program);
 		}
-		return this.evaluatedNames.canName(macro, this.inSystem);
+		return this.evaluatedNames;
+	}
+
+	/**
+	 * A definition of a place, a {@code define-symbol-macro}, a {@code defsetf} or a
+	 * {@code define-setf-expander}.
+	 *
+	 * @param form the resolved definition
+	 * @param name what it defines
+	 * @param ofSystem whether a spliced system holds it
+	 * @param packageName the package it stands in
+	 */
+	private record PlaceDefinition(LispCons form, LispSymbol name, boolean ofSystem, String packageName) {
+	}
+
+	/** Has the walk leave a mark of each definition of a place ({@link #markPlaces}). */
+	void markingPlaces() {
+		this.marksPlaces = true;
+	}
+
+	/**
+	 * Takes a definition of a place the walk consumed. Which ones a form the program
+	 * evaluates can name only the expanded program says ({@code EvalReferences.placed}):
+	 * its data may be a macro's.
+	 * @param definition the resolved definition
+	 * @param macroEval the macro-time evaluator
+	 */
+	void definePlace(LispCons definition, LispEvaluator macroEval) {
+		if (this.marksPlaces && definition.isProperList() && definition.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name && rest.cdr() instanceof LispCons) {
+			this.places.add(new PlaceDefinition(definition, name, this.inSystem,
+					macroEval.packageResolver().currentPackageName()));
+		}
+	}
+
+	/**
+	 * What stands for the definition of a setf expander below the top level: its name, as
+	 * the definition answers, and ahead of it, where a form the program evaluates can
+	 * name the accessor, the call handing the expander to the compiled {@code eval} when
+	 * the definition runs, closing over what is bound there.
+	 * @param definition the resolved definition
+	 * @param name the accessor
+	 * @param macroEval the macro-time evaluator
+	 * @return the form
+	 */
+	LispVal defineNestedPlace(LispCons definition, LispSymbol name, LispEvaluator macroEval) {
+		LispVal quoted = list(ReaderSymbols.QUOTE, name);
+		LispVal call = this.marksPlaces && canBeEvaluated(name.name()) ? expanderCall(definition, name, macroEval)
+				: null;
+		return SourceProvenance.inherit(definition,
+				call == null ? quoted : list(new LispSymbol(LispNames.PROGN), call, quoted));
+	}
+
+	/**
+	 * Whether a form the program evaluates can name the accessor of a setf expander.
+	 * @param definition the definition
+	 * @return whether one can
+	 */
+	boolean evaluatesPlace(LispCons definition) {
+		return this.marksPlaces && definition.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol name
+				&& canBeEvaluated(name.name());
+	}
+
+	private @Nullable LispVal expanderCall(LispCons definition, LispSymbol name, LispEvaluator macroEval) {
+		return writtenFunction(PLACE_ID_PREFIX + name.name(), definition,
+				() -> UserMacroExpander.expandAll(MacroRow.setfExpander(definition, name), macroEval));
+	}
+
+	/**
+	 * The marks of the definitions of places taken since the last call, in their order.
+	 * @return the top-level forms
+	 */
+	List<LispVal> markPlaces() {
+		List<LispVal> marks = new ArrayList<>();
+		for (; this.markedPlaces < this.places.size(); this.markedPlaces++) {
+			marks.add(list(new LispSymbol(LispNames.PLACE_DEFINITION), new LispInteger(this.markedPlaces)));
+		}
+		return marks;
+	}
+
+	/**
+	 * The definitions of places, each at the number of its mark.
+	 * @return the definitions
+	 */
+	List<UserMacroRows.Place> places() {
+		return this.places.stream()
+			.map(place -> new UserMacroRows.Place(place.name().name(), place.ofSystem()))
+			.toList();
+	}
+
+	/**
+	 * What hands a definition of a place to the compiled {@code eval}, as a form
+	 * evaluated where it stood would have, or null for an expander the walk cannot make a
+	 * function of, or a compile failed on before ({@link #compiling}).
+	 * @param number the number of the definition
+	 * @param macroEval the macro-time evaluator, in the package {@link #placePackage}
+	 * answers
+	 * @return the call, its function walked
+	 */
+	@Nullable LispVal placeCall(int number, LispEvaluator macroEval) {
+		PlaceDefinition place = this.places.get(number);
+		nextForm(place.ofSystem(), Set.of());
+		LispVal call = LispNames.DEFINE_SYMBOL_MACRO.equals(((LispSymbol) place.form().car()).unqualifiedName())
+				? list(new LispSymbol(LispNames.EVAL_DEFINE_SYMBOL_MACRO), list(ReaderSymbols.QUOTE, place.name()),
+						list(ReaderSymbols.QUOTE, place.form().toList().get(2)))
+				: expanderCall(place.form(), place.name(), macroEval);
+		return call == null ? null : SourceProvenance.inherit(place.form(), call);
+	}
+
+	/**
+	 * The package a definition of a place stands in.
+	 * @param number the number of the definition
+	 * @return its name
+	 */
+	String placePackage(int number) {
+		return this.places.get(number).packageName();
 	}
 
 	/**
@@ -684,17 +817,24 @@ public final class CompiledAheadForms {
 	 * ({@link #compiling}): the macro is then the walk's alone.
 	 */
 	private @Nullable LispVal nestedMacroFunction(LispCons definition, LispSymbol name, LispEvaluator macroEval) {
-		String id = MACRO_ID_PREFIX + name.name();
-		Attempt attempt = ATTEMPT.get();
 		List<LispVal> macro = UserMacroExpander.asDefmacro(definition).toList();
-		if (macro.size() < 3 || attempt != null && attempt.leaves(id)) {
+		return macro.size() < 3 ? null
+				: writtenFunction(MACRO_ID_PREFIX + name.name(), definition,
+						() -> UserMacroExpander.expandAll(
+								MacroRow.function(macro.get(2), macro.subList(3, macro.size()), name.name()),
+								macroEval));
+	}
+
+	/** The walked form holding the function of a definition, or null for none. */
+	private @Nullable LispVal writtenFunction(String id, LispCons definition, Supplier<LispVal> walk) {
+		Attempt attempt = ATTEMPT.get();
+		if (attempt != null && attempt.leaves(id)) {
 			return null;
 		}
 		int mark = this.pending.size();
 		LispVal function;
 		try {
-			function = UserMacroExpander
-				.expandAll(MacroRow.function(macro.get(2), macro.subList(3, macro.size()), name.name()), macroEval);
+			function = walk.get();
 		}
 		catch (RuntimeException ex) {
 			drop(mark);
@@ -786,6 +926,26 @@ public final class CompiledAheadForms {
 			}
 			return false;
 		});
+	}
+
+	/**
+	 * Whether a form, outside its quoted data, names a global symbol macro, which stands
+	 * for what it does here until the form runs: none the program evaluates defines one.
+	 */
+	private boolean namesSymbolMacro(LispVal form, LispEvaluator macroEval) {
+		Map<String, LispVal> symbolMacros = macroEval.globalSymbolMacroScope();
+		if (symbolMacros.isEmpty()) {
+			return false;
+		}
+		Predicate<LispVal> symbolMacro = value -> value instanceof LispSymbol name
+				&& symbolMacros.containsKey(name.name());
+		return (symbolMacro.test(form) || anyCode(form, false, (head, cons) -> {
+			LispVal cell = cons;
+			while (cell instanceof LispCons argument && !symbolMacro.test(argument.car())) {
+				cell = argument.cdr();
+			}
+			return cell instanceof LispCons;
+		})) && !canBeEvaluated(LispNames.DEFINE_SYMBOL_MACRO);
 	}
 
 	/**

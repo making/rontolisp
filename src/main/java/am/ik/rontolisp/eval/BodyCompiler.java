@@ -369,9 +369,11 @@ final class BodyCompiler {
 				// the expansion the walk kept for the site, while what it read holds
 				int epoch = this.ev.placeEpoch();
 				LispVal expansion = this.ev.memoizedSetfExpansion(cons, epoch);
-				return expansion == null ? pending(cons, scope, here)
-						: new CompiledForms.Expansion(this.ev, cons, scope, here, form(expansion, scope, here),
-								CompiledForms.ExpansionKind.PLACE, name, null, epoch);
+				if (expansion != null) {
+					return new CompiledForms.Expansion(this.ev, cons, scope, here, form(expansion, scope, here),
+							CompiledForms.ExpansionKind.PLACE, name, null, epoch);
+				}
+				return walked(cons, name, scope, here);
 			}
 			case LispNames.UNWIND_PROTECT: {
 				if (length < 2) {
@@ -396,11 +398,8 @@ final class BodyCompiler {
 			return new CompiledForms.Expansion(this.ev, cons, scope, here, form(expansion, scope, here),
 					CompiledForms.ExpansionKind.BUILTIN, name, null, methodedEpoch);
 		}
-		int macroTableEpoch = this.ev.macroTableEpoch();
-		LispVal walked = this.ev.heldWalkExpansion(cons);
-		if (walked != null) {
-			return new CompiledForms.Expansion(this.ev, cons, scope, here, form(walked, scope, here),
-					CompiledForms.ExpansionKind.WALK, name, null, macroTableEpoch);
+		if (this.ev.heldWalkExpansion(cons) != null) {
+			return walked(cons, name, scope, here);
 		}
 		int callSiteEpoch = this.ev.callSiteEpoch();
 		LispVal macroExpansion = this.ev.memoizedUserExpansion(cons, name);
@@ -432,6 +431,18 @@ final class BodyCompiler {
 		}
 		return new CompiledForms.Expansion(this.ev, cons, scope, here, form(expansion, scope, here),
 				CompiledForms.ExpansionKind.BUILTIN, name, null, epoch);
+	}
+
+	/**
+	 * A form a walk of the whole expanded ({@code LispEvaluator.expandedPerSite}), left
+	 * to the walk where nothing is kept for it, or only that it stays as it is.
+	 */
+	private CompiledForm walked(LispCons cons, String name, Layout scope, @Nullable LocatedCons here) {
+		int epoch = this.ev.macroTableEpoch();
+		LispVal expansion = this.ev.heldWalkExpansion(cons);
+		return expansion == null || expansion == cons ? pending(cons, scope, here)
+				: new CompiledForms.Expansion(this.ev, cons, scope, here, form(expansion, scope, here),
+						CompiledForms.ExpansionKind.WALK, name, null, epoch);
 	}
 
 	/** A macro call the walk noted the expansion of. */
