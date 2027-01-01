@@ -216,11 +216,8 @@ class JvmBFloat16ArrayTest {
 	@Test
 	void theTypeLatticeAnswersALiteralAndAComputedPairAlike() throws Exception {
 		// bfloat16 is an EDGE below float in the subtypep lattice, not a fourth alias of
-		// it: the type is EMPTY, so the reverse direction is nil. A computed pair goes
-		// through the emitted %subtypep-ancestor-table%, whose universe is DERIVED from
-		// the edges; an alias reached it only through a hand-written list that did not
-		// name this one, so until 2026-09-08 a computed pair answered NIL on the JVM --
-		// against itself included -- while the literal fold said T.
+		// it: the type is EMPTY, so the reverse direction is nil. A computed pair asks
+		// the emitted table of names, which is DERIVED from the edges.
 		assertAgreedText(
 				"(defun bfl-sub (a b) (subtypep (car (list a)) (car (list b))))"
 						+ " (print (list (list (subtypep 'bfloat16 'float) (subtypep 'bfloat16 'number)"

@@ -325,10 +325,10 @@ CPL per CLHS 4.3.5 (`computeCpl`; inconsistent local orders are an `IllegalArgum
   (`unknownTypeSignal`; literal, a `warning:` where it compiles, [compile-warnings.md](compile-warnings.md)),
   so an earlier clause or `or` part answers first; a handler clause's comes from the landing, to the
   handlers around the form. `make-instance` and `find-class` signal that there is no such class,
-  `make-condition` and `error` a `type-error`. `subtypep` answers NIL T (SBCL NIL NIL).
+  `make-condition` and `error` a `type-error`. `subtypep` answers NIL NIL.
 - **A type name added to the lattice joins `UNREGISTERED_TYPE_NAMES`** where the registry holds no
   entry of it, or it signals:
-  `LispMacroExpanderTest#theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes`.
+  `LispMacroExpanderTest#theRuntimeSubtypepAnswersEveryPairAsTheFoldDoes`.
 - **A reader of a type's name that has no registry asks `standardTypeName`** too (declarations, element
   types, result types, the constant folder, `ArgumentShapes`' pruned `typecase` arms, intervals, array
   shapes): any package's member made the JVM cast an instance of a class named `float` to `Double`,
@@ -586,7 +586,7 @@ lowers an unknown class to a runtime `error` instead of failing the compile.
 - **The COMPILE paths must not inline that dispatch**: its size grows with the class count, and at
   cl-postgres scale (165 layouts) three sites overflowed the JVM's signed-16-bit branch offsets.
   `(%typep-runtime value spec)` over the CHUNKED `%typep-tag-table%` data table (48 entries per
-  form). Same for `%subtypep-runtime` (`%subtypep-ancestor-table%`) and a computed `error` datum
+  form). Same for `%subtypep-runtime` (`%subtypep-names%`) and a computed `error` datum
   with initargs (`%error-runtime`; the inline shape overflowed the 64 KB limit).
 - **A walk over every slot of an instance asks the instance**: `%obj-print-frame` for the names,
   `%slot-values` for what `slot-value` reads of each. The latter is `%obj-slots` unless some slot of

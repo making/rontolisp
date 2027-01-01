@@ -328,7 +328,7 @@ is IMPOSSIBILITY-based.
   never a lost signal.
 - **Passing over the quoted tables that keep it off would buy nothing** (2026-12-25, `--optimize=size`,
   raw): a program over `closer-mop:class-slots`, a jzon one, hello-clack and hello-ningle bail at
-  several forms each (`%typep-tag-table%`, `%subtypep-ancestor-table%`, `%class-meta-table%`,
+  several forms each (`%typep-tag-table%`, `%subtypep-names%`, `%class-meta-table%`,
   the chunks of `allocate-instance` and `%class-direct-subclasses`, `closer-mop:ensure-class`'s
   `eval`, `%fdefinition`, `#'error`), and
   narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and

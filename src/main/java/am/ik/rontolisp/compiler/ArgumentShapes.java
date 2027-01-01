@@ -24,6 +24,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.macro.AssignedVariables;
+import am.ik.rontolisp.macro.LispMacroExpander;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -420,7 +421,8 @@ public final class ArgumentShapes {
 			// The empty type: no object is of type nil.
 			return false;
 		}
-		if (typeSpec instanceof LispCons compound && compound.isProperList()
+		// Testing a value against a list that is no specifier signals: that arm stays.
+		if (typeSpec instanceof LispCons compound && !LispMacroExpander.isMalformedTypeSpecifier(compound)
 				&& compound.car() instanceof LispSymbol head) {
 			List<LispVal> parts = compound.toList();
 			switch (head.standardTypeName()) {

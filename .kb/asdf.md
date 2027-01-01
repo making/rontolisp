@@ -972,8 +972,8 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
 - **sxql** — `SxqlE2eTest` (all four, as SBCL); ci-spec `sxql-enablement-language-group`. It reads slots
   through names of its other packages ([clos.md](clos.md), "A slot name known at run time").
   **`subtypep`** walks struct `:include` ancestry, user deftypes and `(or ...)` on either side; the shared
-  `LispMacroExpander.subtypep` serves the interpreter and the fold, and `subtypepUniverse` keeps
-  `%subtypep-ancestor-table%` identical. Residue: lisp-namespace's `pprint-logical-block` compiles to a
+  `LispMacroExpander.subtypep` serves the interpreter and the fold, and the emitted `%subtypep-names%` is
+  generated from it. Residue: lisp-namespace's `pprint-logical-block` compiles to a
   call-time error stub.
 - **The mito-closure tolerance batch** — parse-level widenings, each a whitelist entry and **never a
   sink**. Ignoring esrap's `perform :after` capability pushes is a **VERIFIED decision** (zero `#+esrap.`

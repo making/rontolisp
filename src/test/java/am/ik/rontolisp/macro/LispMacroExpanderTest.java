@@ -1,5 +1,7 @@
 package am.ik.rontolisp.macro;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,14 +11,16 @@ import am.ik.rontolisp.ClosRegistry;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispLayout;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
-
+import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.MintedName;
 import am.ik.rontolisp.compiler.ConcatenateForms;
 import am.ik.rontolisp.compiler.WitExportDirective;
 import am.ik.rontolisp.eval.JsonLibrary;
+import am.ik.rontolisp.eval.LispEvaluator;
 import am.ik.rontolisp.eval.ShimLibraries;
 import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
@@ -28,29 +32,36 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LispMacroExpanderTest {
 
 	/**
-	 * The names appearing in the emitted {@code %subtypep-ancestor-table%}, in emission
-	 * order.
+	 * The names of the emitted {@code %subtypep-names%}, in emission order.
 	 */
-	private static List<String> ancestorTableNames(String source) {
-		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
-				new HashMap<>(), new ClosRegistry());
+	private static List<String> subtypepTableNames(String source) {
 		List<String> names = new ArrayList<>();
-		for (LispVal form : expanded) {
-			// Only the data forms -- the (defvar %SUBTYPEP-ANCESTOR-TABLE '(...)) and the
-			// (setq %SUBTYPEP-ANCESTOR-TABLE (append '(...) ...)) chunks. The dispatch
-			// defun also names the table, and carries counter-generated temporaries that
+		for (LispVal form : LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
+				new HashMap<>(), new ClosRegistry())) {
+			// Only the data forms, (defvar %subtypep-names% '(...)) and its chunks: the
+			// defuns also name the table, and carry counter-generated temporaries that
 			// legitimately renumber.
-			if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol op)
-					|| !(LispNames.DEFVAR.equals(op.name()) || LispNames.SETQ.equals(op.name()))
-					|| !(cons.cdr() instanceof LispCons rest) || !(rest.car() instanceof LispSymbol var)
-					|| !LispNames.SUBTYPEP_ANCESTOR_TABLE.equals(var.name())) {
-				continue;
+			if (LispNames.SUBTYPEP_NAME_TABLE.equals(definedName(form)) && !isForm(form, LispNames.DEFUN)) {
+				collectSymbols(((LispCons) form).cdr(), names);
 			}
-			collectSymbols(rest.cdr(), names);
 		}
 		names.removeIf(name -> LispNames.QUOTE.equals(name) || LispNames.APPEND.equals(name)
-				|| LispNames.SUBTYPEP_ANCESTOR_TABLE.equals(name));
+				|| LispNames.SUBTYPEP_NAME_TABLE.equals(name));
 		return names;
+	}
+
+	/**
+	 * What a {@code defun}, {@code defvar} or {@code setq} names, or the empty string.
+	 */
+	private static String definedName(LispVal form) {
+		return form instanceof LispCons cons && cons.cdr() instanceof LispCons rest
+				&& rest.car() instanceof LispSymbol name
+				&& (isForm(form, LispNames.DEFUN) || isForm(form, LispNames.DEFVAR) || isForm(form, LispNames.SETQ))
+						? name.name() : "";
+	}
+
+	private static boolean isForm(LispVal form, String operator) {
+		return form instanceof LispCons cons && cons.car() instanceof LispSymbol op && operator.equals(op.name());
 	}
 
 	@Test
@@ -444,10 +455,10 @@ class LispMacroExpanderTest {
 		// change leaves unrelated programs alone. The order below is the declaration
 		// order of LispMacroExpander.SUBTYPEP_PARENTS; asserting it fails loudly the day
 		// the table goes back to a salted collection.
-		List<String> names = ancestorTableNames("(defun st (a b) (subtypep a b)) (print (st 'fixnum 'integer))");
+		List<String> names = subtypepTableNames("(defun st (a b) (subtypep a b)) (print (st 'fixnum 'integer))");
 		assertThat(names).isNotEmpty();
-		assertThat(names.stream().distinct().toList()).startsWith("FIXNUM", "INTEGER", "RATIONAL", "REAL", "NUMBER",
-				"BIGNUM");
+		assertThat(names.stream().distinct().toList()).startsWith("INTEGER", "FIXNUM", "BIGNUM", "UNSIGNED-BYTE",
+				"RATIONAL");
 	}
 
 	// NOTE: only the assertion above can catch a salted collection. ImmutableCollections'
@@ -457,7 +468,7 @@ class LispMacroExpanderTest {
 	@Test
 	void theRuntimeSubtypepTableDoesNotDependOnWhatWasCompiledBefore() {
 		String source = "(defclass sh () ()) (defclass ci (sh) ()) (defun st (a b) (subtypep a b)) (print (st 'ci 'sh))";
-		assertThat(ancestorTableNames(source)).isEqualTo(ancestorTableNames(source));
+		assertThat(subtypepTableNames(source)).isEqualTo(subtypepTableNames(source));
 	}
 
 	@Test
@@ -476,14 +487,15 @@ class LispMacroExpanderTest {
 	}
 
 	@Test
-	void theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes() {
-		// The table resolves each name of its universe once and asks the name arm about
-		// every pair; subtypep resolves both names per call. Every kind of name the
-		// universe holds is here: classes of one member in two packages, an alias, an
-		// :include chain, deftypes (one circular), the built-in lattice, a funcallable
-		// class, which is below function, and a package's own types named as lattice
-		// ones.
-		String source = """
+	void theRuntimeSubtypepAnswersEveryPairAsTheFoldDoes() {
+		// subtypep is written twice: what folds two literal specifiers, and what a
+		// compiled program asks of two values. Every kind of name is here -- classes of
+		// one member in two packages, an alias, an :include chain, deftypes, two of them
+		// circular, a funcallable class, a package's own types named as standard ones,
+		// what names no type -- and every kind of compound, against each other. A program
+		// that quotes no compound has not every part of the second, which then tells less
+		// and nothing else.
+		String definitions = """
 				(defclass pa::widget () ())
 				(defclass pb::widget () ())
 				(defclass pa::gadget (pa::widget) ())
@@ -493,85 +505,120 @@ class LispMacroExpanderTest {
 				(defstruct (pa::derived (:include pa::base)) b)
 				(deftype pa::either () '(or pa::base pa::gadget))
 				(deftype pa::small () '(integer 0 9))
+				(deftype pa::octet () '(unsigned-byte 8))
+				(deftype pa::word () 'pa::octet)
 				(deftype pa::circle () 'pa::circle)
+				(deftype pa::loop () '(or integer (cons pa::loop)))
+				(deftype pa::state () '(member pa::state pa::other))
+				(deftype pa::upto (n) (list 'integer 0 n))
+				(declaim (%deftype-instance '(pa::upto 5) '(integer 0 5)))
+				(declaim (%deftype-instance '(pa::upto 12) '(integer 0 12)))
 				(defclass pa::callable (closer-mop:funcallable-standard-object) ())
 				(defclass pa::fixnum () ())
 				(defstruct pa::vector a)
 				(deftype pa::list () 'string)
-				(defun st (a b) (subtypep a b))
-				(print (st 'pa::gadget 'pa::widget))
+				(defun st (a b) (multiple-value-list (subtypep a b)))
+				""";
+		String quoting = """
+				(defvar *specifiers* '(
+				  t nil pa::widget pb::widget pa::gadget pa::solo pa::solo-alias pa::base pa::derived pa::either
+				  pa::small pa::octet pa::word pa::circle pa::loop pa::state pa::callable pa::fixnum pa::vector pa::list
+				  pa::unknown pa::upto (pa::upto 5) (pa::upto 12) (pa::upto 99) (pa::unknown 3)
+				  extended-char signed-byte short-float long-float double-float base-char base-string simple-base-string
+				  bfloat16
+				  bit (bit) fixnum bignum (integer 0 9) (integer (0) 9) (integer 0 (10)) (integer * 9) (integer 3 2)
+				  (integer 0 4611686018427387904) (integer 4611686018427387904) (mod 10) (mod 2) (unsigned-byte 8)
+				  (unsigned-byte *) (signed-byte 8) (signed-byte 64) (rational 0 9) (rational 1/3 5/2) (rational (1/3) 5/2)
+				  (ratio) (real 0 9) (real 1/3 1/3) (real 5 5) (real (5) 5) (float 0.0 9.0) (float -0.0 (9.0))
+				  (single-float 0.0 1.0) (short-float * 1.0) (double-float 0d0 1d0) (and integer (integer 0))
+				  (and (rational 0) (rational * 9)) (and real (integer 0 3))
+				  (array) (array *) (array * *) (array t) (array t 2) (array t (* 3)) (array t 9) (array t nil) (array bit (*))
+				  (array short-float) (array single-float (4)) (array pa::word 1) (array (unsigned-byte 8) (4))
+				  (array standard-char 1) (simple-array character (*)) (simple-array character (3)) (simple-array t (2 2))
+				  (vector t 3) (vector character) (vector integer) (string 3) (string *) (simple-string 3) (base-string 3)
+				  (simple-vector 3) (bit-vector 3) (simple-bit-vector 3)
+				  (cons) (cons *) (cons * *) (cons integer) (cons (integer 0 3) list) (cons nil t) (cons t (cons nil)) (cons pa::loop)
+				  (cons pa::circle) (complex) (complex *) (complex real) (complex (mod 5)) (complex single-float)
+				  (or) (and) (or integer string) (or float ratio integer) (or rational float complex) (or pa::circle string)
+				  (or (integer 0 3) (integer 7 20)) (and integer (not fixnum)) (and sequence (not list)) (and string integer)
+				  (not integer) (not number) (not pa::unknown) (not t) (not nil)
+				  (member) (member 1 2) (member 2 1.0) (eql 1) (eql pa::state) (member nil t) (satisfies oddp)))
 				""";
 		ClosRegistry registry = new ClosRegistry();
-		List<LispVal> expanded = LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
-				new HashMap<>(), registry);
-		java.util.Map<String, List<String>> rows = new java.util.LinkedHashMap<>();
-		for (LispVal entry : ancestorTableEntries(expanded)) {
-			List<LispVal> parts = ((LispCons) entry).toList();
-			List<String> ancestors = parts.subList(1, parts.size()).stream().map(v -> ((LispSymbol) v).name()).toList();
-			for (LispVal sub : ((LispCons) parts.get(0)).toList()) {
-				rows.put(((LispSymbol) sub).name(), ancestors);
+		LispEvaluator twin = runtimeSubtypep(definitions + quoting, registry);
+		LispEvaluator lesserTwin = runtimeSubtypep(definitions, new ClosRegistry());
+		java.util.Set<LispVal> specifiers = new java.util.LinkedHashSet<>();
+		subtypepTableNames(definitions + quoting).forEach(name -> specifiers.add(new LispSymbol(name)));
+		LispCons quotingForm = (LispCons) LispReader.readAllFromString(quoting).get(0);
+		specifiers.addAll(((LispCons) twin.eval(quotingForm.toList().get(2))).toList());
+		assertThat(specifiers).contains(new LispSymbol("PA::WIDGET"), new LispSymbol("PB::WIDGET"),
+				new LispSymbol("PA::DERIVED"), new LispSymbol("FIXNUM"),
+				new LispSymbol("CLOSER-MOP:FUNCALLABLE-STANDARD-OBJECT"));
+		LispSymbol unknown = new LispSymbol(":NONE");
+		List<String> apart = new ArrayList<>();
+		for (LispVal sub : specifiers) {
+			for (LispVal sup : specifiers) {
+				LispVal question = list(new LispSymbol("TWIN-DECIDE"), quoted(sub), quoted(sup));
+				LispVal computed = twin.eval(question);
+				LispVal less = lesserTwin.eval(question);
+				LispVal folded = LispMacroExpander.subtypep(sub, sup, registry) ? LispTrue.INSTANCE
+						: LispMacroExpander.subtypepValid(sub, sup, registry) ? LispNil.INSTANCE : unknown;
+				if (!computed.equals(folded) || !less.equals(folded) && !less.equals(unknown)) {
+					apart.add(sub.print() + " " + sup.print() + ": " + computed.print() + " or " + less.print()
+							+ ", folded " + folded.print());
+				}
 			}
 		}
-		assertThat(rows.keySet())
-			.contains("PA::WIDGET", "PB::WIDGET", "PA::GADGET", "PA::SOLO-ALIAS", "PA::DERIVED", "PA::EITHER",
-					"PA::CIRCLE", "FIXNUM")
-			.doesNotContain("WIDGET", "GADGET", "SOLO-ALIAS", "DERIVED", "EITHER");
-		List<String> universe = List.copyOf(rows.keySet());
-		for (String name : universe) {
-			List<String> expected = universe.stream()
-				.filter(candidate -> LispMacroExpander.subtypep(new LispSymbol(name), new LispSymbol(candidate),
-						registry))
-				.toList();
-			assertThat(rows.get(name)).as(name).containsExactlyInAnyOrderElementsOf(expected);
+		assertThat(apart).isEmpty();
+	}
+
+	/** An interpreter with the run-time half of a program's {@code subtypep}. */
+	private static LispEvaluator runtimeSubtypep(String source, ClosRegistry registry) {
+		LispEvaluator twin = new LispEvaluator(new PrintStream(OutputStream.nullOutputStream()));
+		LispReader
+			.readAllFromString("(defpackage :pa (:use)) (defpackage :pb (:use)) (defpackage :%class-closer-mop (:use))")
+			.forEach(twin::eval);
+		// Under names of its own: the implementation's are not a program's to define.
+		for (LispVal form : LispMacroExpander.expandTopLevelDefinitions(LispReader.readAllFromString(source),
+				new HashMap<>(), registry)) {
+			if (definedName(form).startsWith("%SUBTYPEP-")) {
+				String renamed = form.print()
+					.replace("%SUBTYPEP-", "TWIN-")
+					.replaceAll("(?i)%class-closer-mop:", "%class-closer-mop::");
+				LispReader.readAllFromString(renamed).forEach(twin::eval);
+			}
 		}
-		assertThat(rows.get("PA::GADGET")).contains("PA::WIDGET").doesNotContain("PB::WIDGET");
-		assertThat(rows.get("PA::DERIVED")).contains("PA::BASE", "PA::EITHER", "STRUCTURE-OBJECT");
-		assertThat(rows.get("PA::CIRCLE")).containsExactly("PA::CIRCLE");
-		assertThat(rows.get("PA::CALLABLE")).contains("FUNCTION", "COMPILED-FUNCTION", "STANDARD-OBJECT");
-		assertThat(rows.get("PA::SOLO")).contains("STANDARD-OBJECT").doesNotContain("FUNCTION");
-		assertThat(rows.get("FIXNUM")).contains("INTEGER").doesNotContain("PA::FIXNUM", "STANDARD-OBJECT");
-		assertThat(rows.get("PA::FIXNUM")).contains("STANDARD-OBJECT").doesNotContain("FIXNUM", "INTEGER");
-		assertThat(rows.get("PA::VECTOR")).contains("STRUCTURE-OBJECT").doesNotContain("VECTOR", "ARRAY");
-		assertThat(rows.get("PA::LIST")).contains("STRING").doesNotContain("LIST");
+		return twin;
+	}
+
+	private static LispVal quoted(LispVal datum) {
+		return list(new LispSymbol(LispNames.QUOTE), datum);
+	}
+
+	private static LispVal list(LispVal... elements) {
+		LispVal list = LispNil.INSTANCE;
+		for (int i = elements.length - 1; i >= 0; i--) {
+			list = new LispCons(elements[i], list);
+		}
+		return list;
+	}
+
+	@Test
+	void theRuntimeSubtypepTableHoldsNoNameOnlyALibraryNames() {
 		// The closer-mop library names the funcallable class in a condition: no row for a
 		// program that only loads it. No type of a package answers to a name of the
 		// lattice.
 		ClosRegistry loader = new ClosRegistry();
 		List<LispVal> loading = new ArrayList<>(ShimLibraries.forms("closer-mop", Features.INTERPRETER));
 		loading.addAll(LispReader.readAllFromString("(defun st (a b) (subtypep a b))"));
-		List<LispVal> loaded = LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader);
-		assertThat(loader.funcallableClassesSeeded()).isFalse();
-		List<LispSymbol> names = ancestorTableEntries(loaded).stream()
-			.flatMap(entry -> ((LispCons) ((LispCons) entry).car()).toList().stream())
-			.map(LispSymbol.class::cast)
-			.toList();
-		assertThat(names).extracting(LispSymbol::name).contains("FIXNUM", "BFLOAT16");
-		assertThat(names).allMatch(name -> ClosRegistry.namesUnregisteredType(name.standardTypeName())
-				|| loader.isRegisteredType(name.name()));
-	}
-
-	/**
-	 * The entries of the emitted {@code %subtypep-ancestor-table%}, across its chunks.
-	 */
-	private static List<LispVal> ancestorTableEntries(List<LispVal> expanded) {
-		List<LispVal> entries = new ArrayList<>();
-		for (LispVal form : expanded) {
-			if (!(form instanceof LispCons cons) || !(cons.cdr() instanceof LispCons rest)
-					|| !(rest.car() instanceof LispSymbol var) || !LispNames.SUBTYPEP_ANCESTOR_TABLE.equals(var.name())
-					|| !(rest.cdr() instanceof LispCons valueCell)) {
-				continue;
-			}
-			LispVal value = valueCell.car();
-			if (cons.car() instanceof LispSymbol op && LispNames.SETQ.equals(op.name())) {
-				// (setq table (append 'chunk table))
-				value = ((LispCons) ((LispCons) value).cdr()).car();
-			}
-			if (cons.car() instanceof LispSymbol op
-					&& (LispNames.DEFVAR.equals(op.name()) || LispNames.SETQ.equals(op.name()))) {
-				entries.addAll(((LispCons) ((LispCons) ((LispCons) value).cdr()).car()).toList());
+		List<String> names = new ArrayList<>();
+		for (LispVal form : LispMacroExpander.expandTopLevelDefinitions(loading, new HashMap<>(), loader)) {
+			if (LispNames.SUBTYPEP_NAME_TABLE.equals(definedName(form)) && !isForm(form, LispNames.DEFUN)) {
+				collectSymbols(((LispCons) form).cdr(), names);
 			}
 		}
-		return entries;
+		assertThat(loader.funcallableClassesSeeded()).isFalse();
+		assertThat(names).contains("FIXNUM").doesNotContain("BFLOAT16");
 	}
 
 	private static String expandOne(String source) {

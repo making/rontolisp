@@ -24299,6 +24299,18 @@ cases:
         (let ((rtd-ty 'standard-object)) (print (typep rtd-d rtd-ty)))
         (let ((rtd-ty 'structure-object)) (print (typep rtd-p rtd-ty)))
         (let ((rtd-ty 'rtd-no-such-type)) (print (handler-case (typep 1 rtd-ty) (error () :signals)))))
+      ;; A list that is no specifier signals too: a dotted one, one of arguments its head
+      ;; does not take, and a function or values type, which only declares.
+      (defmacro rtd-tests (&rest tests)
+        `(print (list ,@(mapcar (lambda (test) `(handler-case (if ,test t nil) (error () :signals))) tests))))
+      (rtd-tests (typep 3 '(integer rtd-n)) (typep "x" '(integer 0 (rtd-n))) (typep 3 '(integer 1 2 3))
+                 (typep 3 '(member . 3)) (typep 3 '(unsigned-byte rtd-n)) (typep 3 '(mod)) (typep "abc" '(string rtd-n))
+                 (typep #(1) '(vector t rtd-n)) (typep #(1) '(array t (rtd-n))) (typep #(1) '(simple-vector 1 1)))
+      (rtd-tests (typep nil '(function () t)) (typep #'car '(function (t) t)) (typep nil '(values t))
+                 (let ((rtd-ty '(function (t) t))) (typep #'car rtd-ty)) (let ((rtd-ty '(values t))) (typep 1 rtd-ty)))
+      (rtd-tests (typep 3 '(integer (0) *)) (typep 7/2 '(real 1/3 3.5)) (typep 3 '(unsigned-byte *)) (typep "abc" '(string 3))
+                 (typep #(1) '(vector t 1)) (typep #(1) '(array t 1)) (typep #(1) '(array * (*)))
+                 (typep (make-array nil :initial-element 0) '(array t nil)))
       ;; A COMPUTED error condition type with initargs goes through the shared
       ;; %error-runtime dispatch (cl-postgres' (error (get-error-type code) ...)).
       (define-condition rtd-err (error) ((code :initarg :code :reader rtd-err-code)))
@@ -24319,6 +24331,9 @@ cases:
       T
       T
       :SIGNALS
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS)
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS)
+      (T T T T T T T T)
       (:CAUGHT 42)
       6
       NIL
@@ -32529,7 +32544,7 @@ cases:
       T
       NIL
       INTEGER
-      INTEGER
+      (INTEGER 0 10)
       5
       #C(5.0 0.0)
       #C(5.0 0.0)
@@ -33269,17 +33284,32 @@ cases:
       (7 3 T T)
       NIL
       (5 0 6)
-  - name: runtime-subtypep-beside-circular-deftypes
-    sbcl: 'SBCL: hangs on circular deftypes (expansion must terminate, so undefined)'
+  - name: subtypep-of-unknown-and-undecided-types
+    sbcl: 'SBCL: hangs on circular deftypes, takes two equal lists for eql ones, and decides more pairs'
     source: |
       (deftype sc-self () 'sc-self)
       (deftype sc-ping () '(or sc-pong integer))
       (deftype sc-pong () '(or sc-ping string))
-      (defun stp (a b) (subtypep a b))
-      (print (list (stp 'fixnum 'sc-self) (stp 'sc-self 'sc-self)
-                   (stp 'fixnum 'sc-ping) (stp 'character 'sc-ping)))
+      (defun scu (a b)
+        (let ((answer (multiple-value-list (subtypep a b))))
+          (cond ((first answer) 1) ((second answer) 0) (t '?))))
+      ;; A deftype whose expansion never ends names no type, as a name nothing defines.
+      (print (list (scu 'fixnum 'sc-self) (scu 'sc-self 'sc-self) (scu 'fixnum 'sc-ping) (scu 'sc-ping 'integer)
+                   (scu 'sc-none 'integer) (scu 'integer 'sc-none) (scu 'sc-none 'sc-none) (scu 'sc-none t)
+                   (scu nil 'sc-none) (scu '(sc-none 3) 'integer) (scu 'integer '(vector sc-none))))
+      ;; Two objects that are equal are not eql, so the types that hold one each are two.
+      (print (let ((a (list 1)) (b (list 1)))
+               (list (scu (list 'eql a) (list 'eql b)) (scu (list 'member a) (list 'member b a))
+                     (scu (list 'cons (list 'eql a)) (list 'cons (list 'eql a))))))
+      ;; Pairs the rules do not decide, whose truth is either.
+      (print (list (scu '(integer 2 99) '(or (integer 0 1) (integer 100 200))) (scu 'rational '(or integer float))
+                   (scu '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol)) (scu '(and) 'number)
+                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 2) 'integer)
+                   (scu '(rational 5 5) 'integer) (scu '(integer 4611686018427387904) 'bignum)))
     expected: |
-      (NIL T T NIL)
+      (? 1 ? ? ? ? 1 1 1 ? 0)
+      (0 1 1)
+      (? ? ? ? ? ? ? ? ?)
   - name: simple-type-name-subtypep-lattice
     sbcl: 'implementation-dependent: base-char may equal character, so base-string equals string'
     source: |
@@ -40200,65 +40230,93 @@ cases:
       T
       (T T T T T T T T)
       (:FUNCTION :MACRO :SPECIAL-FORM :FUNCTION NIL NIL NIL)
-  - name: subtypep-reads-array-specifiers
+  - name: subtypep-of-literal-and-computed-specifiers
     source: |
-      ;; An array specifier compares by element type, dimensions and simplicity, against a
-      ;; name of the family or a compound, literal or computed; against any other name it
-      ;; is the vector or array it is. Two enumerations compare by their elements, and a
-      ;; deftype against a compound is its expansion against it. The pairs serapeum's
-      ;; dispatch and exhaustiveness macros ask are here. SBCL 2.2.9 agrees.
-      (deftype sras-string () 'simple-string)
-      (deftype sras-keys () '(member :a :b :c))
-      (defmacro sras (&rest pairs)
-        `(print (list ,@(mapcar (lambda (pair)
-                                  `(list (multiple-value-list (subtypep ',(first pair) ',(second pair)))
-                                         (let ((a ',(first pair)) (b ',(second pair)))
-                                           (multiple-value-list (subtypep a b)))))
-                                pairs))))
-      (sras ((simple-array character (*)) string)
-            ((simple-array character (*)) simple-string)
-            ((simple-array character (3)) (simple-array character (*)))
-            ((vector character 3) string)
-            ((array bit (*)) bit-vector)
-            ((simple-array t (*)) simple-vector)
-            (simple-vector (simple-array t (*)))
-            ((simple-array character (*)) (simple-array character))
-            ((simple-array character (* *)) (array * 2)))
-      (sras ((simple-array character (*)) vector)
-            ((simple-array character (*)) sequence)
-            ((simple-array fixnum (* *)) array)
-            ((simple-array character (*)) (or integer string)))
-      (sras (string (simple-array character (*)))
-            ((array character (*)) simple-string)
-            ((vector t) string)
-            ((simple-array fixnum (* *)) vector)
-            (bit-vector (simple-array bit (*)))
-            ((simple-array character (3)) (simple-array character (4)))
-            ((simple-array character (*)) (simple-array character (* *))))
-      (deftype sras-name () '(and symbol (not (member t nil))))
-      (deftype sras-designator () '(or null sras-name function))
-      (sras (sras-name sras-designator))
-      (sras ((simple-array character (*)) sras-string)
-            (sras-string (array * (*)))
-            ((member :a) (member :a :b))
-            ((eql :a) (member :a :b))
-            ((member :a) sras-keys)
-            (sras-keys (member :a :b :c :d)))
-      (sras ((member :a :b) (eql :a))
-            ((member :d) sras-keys)
-            (sras-keys (member :a :b)))
-      (print (list (subtypep '(simple-array fixnum (* *)) 'sequence)
-                   (subtypep '(simple-array character (*)) 'integer)
-                   (let ((a '(simple-array fixnum (* *)))) (subtypep a 'sequence))
-                   (let ((a '(simple-array character (*)))) (subtypep a 'integer))))
+      ;; Two literal specifiers fold where they are compiled, two computed ones ask the
+      ;; run-time half: a row asks both of each pair and prints once what they agree on,
+      ;; 1 for t t and 0 for nil t. SBCL 2.2.9 agrees.
+      (defstruct sty-pt x y)
+      (defclass sty-base () ())
+      (defclass sty-derived (sty-base) ())
+      (deftype sty-num () '(or integer float))
+      (deftype sty-upto (n) (list 'integer 0 n))
+      (deftype sty-string () 'simple-string)
+      (deftype sty-keys () '(member :a :b :c))
+      (deftype sty-name () '(and symbol (not (member t nil))))
+      (deftype sty-designator () '(or null sty-name function))
+      (defun sty-code (answer)
+        (cond ((first answer) 1) ((second answer) 0) (t '?)))
+      (defun sty-ask (a b) (sty-code (multiple-value-list (subtypep a b))))
+      (defmacro sty (&rest pairs)
+        `(let ((literal (list ,@(mapcar (lambda (p)
+                                          `(sty-code (multiple-value-list (subtypep ',(first p) ',(second p)))))
+                                        pairs)))
+               (computed (mapcar (lambda (p) (sty-ask (first p) (second p))) ',pairs)))
+           (print (if (equal literal computed) literal (list literal computed)))))
+      ;; The standard names: atom is every type but the ones with a cons.
+      (sty (null atom) (keyword atom) (ratio atom) (sty-pt atom) (sty-derived atom) (error atom) (atom atom) (cons atom)
+           (list atom) (sequence atom) (t atom) (atom t))
+      (sty (bit unsigned-byte) (integer signed-byte) (signed-byte integer) (null boolean) (boolean null)
+           (logical-pathname pathname) (structure-class class) (standard-char character) (character standard-char)
+           (sty-derived sty-base) (sty-base sty-derived) (sty-pt structure-object) (sty-pt sty-base))
+      ;; A range of reals is a kind and two bounds.
+      (sty ((unsigned-byte 1) (unsigned-byte 8)) ((unsigned-byte 9) (unsigned-byte 8)) ((signed-byte 5) (signed-byte 8))
+           ((integer 0 5) (signed-byte 8)) ((signed-byte 8) unsigned-byte) (bit (unsigned-byte 8))
+           ((or (integer 0 1) (integer 100 200)) (unsigned-byte 8)) ((integer -1 5) (unsigned-byte 8))
+           ((mod 256) (unsigned-byte 8)) ((unsigned-byte 8) (integer 0 (256))) ((integer (0) (2)) bit)
+           ((and (integer 0) (integer * 5)) (integer 0 5)) ((mod 5) number) ((integer 0 5) string) ((integer 5 3) string)
+           (integer (integer 0 10)) ((integer 0 10) integer) (nil (integer 0 10)) (bignum (integer 0)) ((unsigned-byte 64) bignum))
+      (sty ((float 0f0 10f0) (real 0 10)) ((integer 0 10) (rational 0 10)) ((rational 0 10) (integer 0 10))
+           ((real (0) 5) (real 0 5)) ((real 0 5) (real (0) 5)) ((real 0 5) (real * 5)) ((real * 5) (real 0 5))
+           ((rational 1/3 1/2) (real 1/4 3/4)) ((rational 0 1/3) (rational 0 3/10)) ((single-float 0f0 1f0) (single-float 0f0 2f0))
+           ((single-float (0f0) 1f0) (single-float 0f0 1f0)) ((single-float 0f0 1f0) (single-float (0f0) 1f0))
+           ((single-float -1f0 0f0) float) (ratio (rational 0 1)) ((rational 0 1) ratio) (fixnum (rational 0))
+           ((real 1 0) nil) ((real 5 5) nil) ((rational (5) 5) string))
+      (sty ((simple-array character (*)) string) ((simple-array character (*)) simple-string)
+           ((simple-array character (3)) (simple-array character (*))) ((vector character 3) string)
+           ((array bit (*)) bit-vector) ((simple-array t (*)) simple-vector) (simple-vector (simple-array t (*)))
+           ((simple-array character (* *)) (array * 2)) ((simple-array character (*)) sequence)
+           ((simple-array fixnum (* *)) array) ((simple-array character (*)) (or integer string))
+           ((array t 9) (array t (* * * * * * * * *))) ((array t nil) (array t 0)))
+      (sty (string (simple-array character (*))) ((array character (*)) simple-string) ((vector t) string)
+           ((simple-array fixnum (* *)) vector) ((simple-array fixnum (* *)) sequence) (bit-vector (simple-array bit (*)))
+           ((simple-array character (3)) (simple-array character (4))) ((simple-array character (*)) (simple-array character (* *)))
+           ((array t 9) (array * 8)) ((simple-array character (*)) integer) ((vector (unsigned-byte 8)) (vector t)))
+      (sty ((cons integer t) (cons number t)) ((cons number t) (cons integer t)) (cons (cons * *)) (cons (cons integer))
+           ((cons integer t) list) ((cons (or integer string) null) (cons atom list)) ((cons nil t) nil) ((cons nil t) float)
+           ((cons t (cons nil)) nil) ((cons integer) nil) (list (cons t t)))
+      (sty ((complex integer) (complex rational)) ((complex rational) (complex integer)) (complex (complex *))
+           (complex (complex integer)) ((complex integer) complex) ((complex single-float) number) ((complex integer) real)
+           ((unsigned-byte 8) complex) (complex (unsigned-byte 8)))
+      ;; An enumeration holds what is eql to one of its elements.
+      (sty ((member :a) (member :a :b)) ((eql :a) (member :a :b)) ((member :a :b) (eql :a)) ((member 1 2) (member 2 1 3))
+           ((eql 1) (eql 1)) ((member :a) sty-keys) (sty-keys (member :a :b :c :d))
+           ((member :d) sty-keys) (sty-keys (member :a :b)))
+      (sty (sty-num number) ((or float integer) sty-num) (rational (or ratio integer))
+           ((and integer ratio) number) (fixnum (and integer real)) (fixnum (and integer string)) (fixnum (and)) ((or) integer)
+           ((vector t 3) (or array hash-table)) ((not number) (not integer)) ((not integer) (not number))
+           ((and integer (satisfies oddp)) integer) (sty-name sty-designator) (sty-string (array * (*)))
+           ((simple-array character (*)) sty-string) ((sty-upto 5) (sty-upto 9)) ((sty-upto 9) (sty-upto 5))
+           ((sty-upto 5) unsigned-byte))
+      ;; Specifiers the program never spells.
+      (print (list (sty-ask (type-of (make-array 4)) 'vector) (sty-ask (type-of (make-array '(2 3))) 'array)
+                   (sty-ask (type-of (make-array '(2 3))) 'vector) (sty-ask (type-of "abc") 'sequence)
+                   (sty-ask (type-of (make-hash-table)) 'hash-table) (sty-ask (type-of (make-sty-pt)) 'structure-object)
+                   (sty-ask (type-of (make-array 4)) (type-of (make-array 4)))
+                   (sty-ask (find-class 'sty-derived) (find-class 'sty-base)) (sty-ask (find-class 'sty-base) 'atom)
+                   (sty-ask (list 'integer 0 5) (list 'integer 0 9))))
     expected: |
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)))
-      (((T T) (T T)))
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)))
-      (NIL NIL NIL NIL)
+      (1 1 1 1 1 1 1 0 0 0 0 1)
+      (1 1 1 1 0 1 1 1 0 1 0 1 0)
+      (1 0 1 1 0 1 1 0 1 1 1 1 1 0 1 0 1 1 0 0)
+      (1 1 0 1 0 1 0 1 0 1 1 0 1 0 0 0 1 0 1)
+      (1 1 1 1 1 1 1 1 1 1 1 1 1)
+      (0 0 0 0 0 0 0 0 0 0 0)
+      (1 0 1 0 1 1 1 1 1 0 0)
+      (1 0 1 0 1 1 0 0 0)
+      (1 1 0 1 1 1 1 0 0)
+      (1 1 1 1 1 0 1 1 1 1 0 1 1 1 1 1 0 1)
+      (1 1 0 1 1 1 1 1 1 1)
   - name: type-specifier-of-a-declaration-is-no-macro-call
     source: |
       ;; serapeum's -> is a type and a macro, and declaims in a labels: the walk over a

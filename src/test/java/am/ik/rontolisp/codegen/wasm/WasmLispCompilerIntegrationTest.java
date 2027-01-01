@@ -10770,45 +10770,6 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void computedCompoundSubtypepSpecifiers() throws Exception {
-		// The WASM twin of JvmLispCompilerTest#compileComputedCompoundSubtypepSpecifiers.
-		assertThat(compileAndRun("""
-				(defstruct stc-pt x y)
-				(deftype stc-num () '(or integer float))
-				(defun stp (a b) (subtypep a b))
-				(print
-				  (list (list (stp '(or fixnum ratio) 'number)
-				              (stp '(integer 0 10) 'integer)
-				              (stp '(integer 0 10) 'number)
-				              (stp 'integer '(integer 0 10))
-				              (stp '(unsigned-byte 8) 'integer)
-				              (stp '(and integer ratio) 'number)
-				              (stp 'fixnum '(and integer real))
-				              (stp 'fixnum '(and integer string))
-				              (stp '(vector t 3) '(or array hash-table))
-				              (stp 'nil '(integer 0 10))
-				              (stp '(integer 0 10) t))
-				        (list (stp '(simple-array t (2 2)) 'array)
-				              (stp '(simple-vector 4) 'vector)
-				              (stp '(simple-vector 4) 'sequence)
-				              (stp '(string 2) 'string)
-				              (stp (type-of (make-array 4)) 'vector)
-				              (stp (type-of (make-array '(2 3))) 'array)
-				              (stp (type-of "abc") 'sequence)
-				              (stp (type-of (make-hash-table)) 'hash-table)
-				              (stp (type-of (make-stc-pt)) 'structure-object)
-				              (stp (type-of (make-array 4)) (type-of (make-array 4))))
-				        (list (stp 'stc-num 'number)
-				              (stp 'fixnum '(and))
-				              (stp '(not integer) 'number)
-				              (stp '(satisfies oddp) 'number)
-				              (stp '(and) 'number)
-				              (stp '(member 1 2) 'number)
-				              (stp '(eql 1) 'number))))
-				""")).isEqualTo("((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL))");
-	}
-
-	@Test
 	void arrayPredicatesAndInBounds() throws Exception {
 		// The WASM twin of JvmLispCompilerTest#compileArrayPredicatesAndInBounds.
 		assertThat(compileAndRun("""
@@ -15459,13 +15420,11 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileAndRunUpgradedComplexPartType() throws Exception {
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'single-float))")).isEqualTo("SINGLE-FLOAT");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'real))")).isEqualTo("REAL");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type '(integer 0 10)))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (funcall #'upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (handler-case (upgraded-complex-part-type 'string) (error (e) :caught)))"))
-			.isEqualTo(":CAUGHT");
+		assertThat(compileAndRun("""
+				(print (list (upgraded-complex-part-type 'single-float) (upgraded-complex-part-type '(integer 0 10))
+				             (funcall #'upgraded-complex-part-type '(mod 5))
+				             (handler-case (upgraded-complex-part-type 'string) (error () :caught))))
+				""")).isEqualTo("(SINGLE-FLOAT (INTEGER 0 10) (MOD 5) :CAUGHT)");
 		assertThat(compileAndRunExpectTrap("(print (upgraded-complex-part-type 'complex))")).contains("unreachable");
 	}
 
@@ -19958,45 +19917,11 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void compileSubtypepIntegerIntervals() throws Exception {
-		// subtypep decides INTEGER INTERVALS: (unsigned-byte n), (signed-byte n),
-		// (integer lo hi), (mod n), bit and the unsized byte names each denote an
-		// interval, and one interval is a subtype of another exactly when it is
-		// contained -- literal or computed, identical on all four backends.
-		assertThat(compileAndRun(
-				"""
-						(defun probe (a b) (subtypep a b))
-						(print (list (subtypep '(unsigned-byte 1) '(unsigned-byte 8)) (subtypep '(unsigned-byte 9) '(unsigned-byte 8))
-						             (subtypep '(signed-byte 5) '(signed-byte 8)) (subtypep '(integer 0 5) '(unsigned-byte 8))
-						             (subtypep 'bit '(unsigned-byte 8)) (subtypep '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						             (subtypep '(integer -1 5) '(unsigned-byte 8)) (subtypep '(mod 256) '(unsigned-byte 8))
-						             (subtypep '(unsigned-byte 8) '(integer 0 (256)))))
-						(print (list (probe '(unsigned-byte 1) '(unsigned-byte 8)) (probe '(unsigned-byte 9) '(unsigned-byte 8))
-						             (probe '(integer 0 5) '(signed-byte 8)) (probe 'bit '(integer 0 1))
-						             (probe '(signed-byte 8) 'unsigned-byte)
-						           (probe '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						           (probe '(integer 2 99) '(or (integer 0 1) (integer 100 200)))))
-						"""))
-			.isEqualTo("(T NIL T T T T NIL T T)\n(T NIL T T NIL T NIL)");
-	}
-
-	@Test
-	void compileSubtypepValidP() throws Exception {
-		// The valid-p twin of LispEvaluatorTest.subtypepAnswersCommonLispValidP: a
-		// LITERAL pair folds to a constant here, a COMPUTED one goes through the
-		// injected %subtypep-valid-runtime beside the %subtypep-runtime dispatch, and
-		// the two must answer alike.
-		assertThat(compileAndRun("""
-				(defun probe (a b) (multiple-value-list (subtypep a b)))
-				(print (multiple-value-list (subtypep 'integer 'number)))
-				(print (multiple-value-list (subtypep 'number 'integer)))
-				(print (multiple-value-list (subtypep '(satisfies foo) 'integer)))
-				(print (multiple-value-list (subtypep '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol))))
-				(print (probe 'string 'sequence))
-				(print (probe 'number 'integer))
-				(print (probe '(member 1 2) 'integer))
-				(print (probe '(integer 0 10) 'integer))
-				""")).isEqualTo("(T T)\n(NIL T)\n(NIL NIL)\n(NIL NIL)\n(T T)\n(NIL T)\n(NIL NIL)\n(T T)");
+	void subtypepAnswersLiteralAndComputedSpecifiersAlike() throws Exception {
+		for (boolean component : new boolean[] { false, true }) {
+			assertThat(compileAndRunWithDir(am.ik.rontolisp.SubtypepFixture.PROGRAM, component))
+				.isEqualTo(am.ik.rontolisp.SubtypepFixture.EXPECTED);
+		}
 	}
 
 	@Test
@@ -26678,8 +26603,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				             (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				             (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))))
-				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
+				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))
+				             (handler-case (tp #'car '(function (t) t)) (error () :signals))
+				             (handler-case (typep 3 '(integer n)) (error () :signals))))
+				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS :SIGNALS :SIGNALS)");
 	}
 
 	@Test

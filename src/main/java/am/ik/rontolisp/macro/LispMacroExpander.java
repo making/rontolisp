@@ -36865,12 +36865,12 @@ public final class LispMacroExpander {
 
 	/**
 	 * What the type specializers have above them besides {@link #SUBTYPEP_PARENTS}: the
-	 * names {@link #canonicalSubtypeName} collapses, which are specializers of their own,
-	 * the integer types among each other ({@code fixnum} tests {@code integerp}),
-	 * {@code nil}'s being a {@code boolean} and {@link #SIMPLE_VECTORS}. Two names whose
-	 * values overlap here but whose classes are disjoint in CL have no edge, so neither's
-	 * method is the other's next one: {@code single-float} and {@code double-float},
-	 * {@code fixnum} and {@code bignum}, {@code simple-string} and {@code base-string}.
+	 * names {@link #TYPE_SYNONYMS} collapses, which are specializers of their own, the
+	 * integer types among each other ({@code fixnum} tests {@code integerp}) and
+	 * {@link #SIMPLE_VECTORS}. Two names whose values overlap here but whose classes are
+	 * disjoint in CL have no edge, so neither's method is the other's next one:
+	 * {@code single-float} and {@code double-float}, {@code fixnum} and {@code bignum},
+	 * {@code simple-string} and {@code base-string}.
 	 */
 	private static final java.util.Map<String, List<String>> SPECIALIZER_PARENTS = orderedMap(
 			java.util.Map.entry("DOUBLE-FLOAT", List.of("FLOAT")),
@@ -36880,11 +36880,10 @@ public final class LispMacroExpander {
 			java.util.Map.entry("STANDARD-CHAR", List.of("BASE-CHAR")),
 			java.util.Map.entry("BASE-STRING", List.of("STRING")),
 			java.util.Map.entry("SIMPLE-BASE-STRING", List.of("SIMPLE-STRING", "BASE-STRING")),
-			java.util.Map.entry("BIT", List.of("UNSIGNED-BYTE")),
 			java.util.Map.entry("UNSIGNED-BYTE", List.of("FIXNUM")),
 			java.util.Map.entry("FIXNUM", List.of("SIGNED-BYTE")),
-			java.util.Map.entry("BIGNUM", List.of("SIGNED-BYTE")), java.util.Map.entry("NULL", List.of("BOOLEAN")),
-			java.util.Map.entry("LOGICAL-PATHNAME", List.of("PATHNAME")),
+			java.util.Map.entry("BIGNUM", List.of("SIGNED-BYTE")),
+			java.util.Map.entry("SIGNED-BYTE", List.of("INTEGER")),
 			java.util.Map.entry(SIMPLE_VECTORS, List.of("VECTOR", "SIMPLE-ARRAY")));
 
 	/**
@@ -38515,30 +38514,18 @@ public final class LispMacroExpander {
 				.forEach(info -> routedForms.add(objNew(LispLayout.CLASS_TAG_PREFIX + info.name(), List.of())));
 		}
 		recordConditionRouting(routedForms, closRegistry, signalMessages, dynamic, restartMode);
-		LispVal elementTypeResolver = runtimeElementTypeAlias || runtimeSubtypep ? elementTypeAliasDefun(closRegistry)
-				: null;
+		LispVal elementTypeResolver = runtimeElementTypeAlias ? elementTypeAliasDefun(closRegistry) : null;
 		if (runtimeSubtypep) {
 			// Injected once the registry is complete; defuns are collected in a
-			// position-independent pass, so appending is safe. The data table is a
-			// top-level defvar and must run before any top-level subtypep call, so it
-			// goes FIRST (after the dispatcher slots above were filled by index).
-			boolean intervals = mentionsIntegerIntervalType(program);
+			// position-independent pass, so appending is safe. The data tables are
+			// top-level defvars and must run before any top-level subtypep call, so they
+			// go FIRST (after the dispatcher slots above were filled by index).
 			// Probed before the forms below join `out`, like the typep probe.
 			List<String> streamNames = runtimeStreamTypeNames(spelledSymbolNames(out));
-			java.util.Set<String> quoted = quotedSymbolNames(out);
-			List<String> quotedOnlyNames = FIND_CLASS_QUOTED_ONLY_NAMES.stream().filter(quoted::contains).toList();
-			out.add(runtimeSubtypepDefun(closRegistry, intervals));
-			if (intervals) {
-				out.addAll(LispReader.readAllFromString(RUNTIME_SUBTYPEP_INTERVAL_SOURCE, Features.INTERPRETER));
-			}
-			out.addAll(runtimeSubtypepArrayDefuns(elementTypeResolver != null,
-					!closRegistry.deftypeInstances().isEmpty()));
-			out.addAll(0, subtypepDeftypeTableForms(closRegistry));
-			out.addAll(0, subtypepAncestorTableForms(closRegistry, streamNames, quotedOnlyNames));
-		}
-		if (runtimeSubtypepValid) {
-			// Position-independent like the dispatch they call.
-			out.addAll(subtypepValidRuntimeDefuns(runtimeSubtypep && mentionsIntegerIntervalType(program)));
+			java.util.Set<String> rare = new java.util.TreeSet<>();
+			quotedSymbolNames(out).stream().filter(LispMacroExpander::isRareTypeName).forEach(rare::add);
+			out.addAll(runtimeSubtypepDefuns(program, closRegistry, runtimeSubtypepValid));
+			out.addAll(0, subtypepTableForms(closRegistry, streamNames, rare));
 		}
 		if (runtimeTypep) {
 			// The defun is position-independent like the subtypep one; its data table
@@ -38557,7 +38544,7 @@ public final class LispMacroExpander {
 			java.util.Set<String> rare = new java.util.TreeSet<>(runtimeStreamTypeNames(spelled));
 			quotedSymbolNames(out).stream().filter(LispMacroExpander::isRareTypeName).forEach(rare::add);
 			out.add(runtimeTypepDefun(closRegistry, resolvesDeftypes, rare));
-			out.add(runtimeTypepCompoundDefun(deftypes.namesElementType()));
+			out.add(runtimeTypepCompoundDefun(deftypes.namesElementType(), compoundTypeParts(program)));
 			out.addAll(0, typepTagTableForms(closRegistry, rare));
 			if (resolvesDeftypes) {
 				// The user-deftype alias resolver the dispatch above normalizes its
@@ -45970,14 +45957,11 @@ public final class LispMacroExpander {
 
 	/**
 	 * Expands {@code (upgraded-complex-part-type type)} into a validation returning the
-	 * upgraded part type: an atomic designator naming a subtype of {@code real} answers
-	 * itself (SBCL echoes the spelling, so {@code single-float} stays
-	 * {@code single-float}); a compound specifier answers its head's name when that names
-	 * a real subtype (lite: {@code (integer 0 10)} answers {@code integer} where SBCL
-	 * answers {@code (mod 11)}); anything else signals. The {@code subtypep} probe takes
-	 * a computed specifier, so a call site counts for the shared
-	 * {@code %subtypep-runtime} injection like a computed {@code subtypep} does (see
-	 * {@link #containsRuntimeSubtypep}).
+	 * type: a complex keeps its parts as they are, so {@code (complex type)} holds those
+	 * of that very type ({@code typep}), and nothing is upgraded. A type that is no
+	 * subtype of {@code real} signals. The {@code subtypep} probe takes a computed
+	 * specifier, so a call site counts for the shared {@code %subtypep-runtime} injection
+	 * like a computed {@code subtypep} does (see {@link #containsRuntimeSubtypep}).
 	 * @param cons the upgraded-complex-part-type expression
 	 * @return the expanded expression
 	 */
@@ -45990,19 +45974,8 @@ public final class LispMacroExpander {
 			throw new UnsupportedOperationException("upgraded-complex-part-type expects a type specifier");
 		}
 		LispSymbol ty = new LispSymbol("__ucpt_t");
-		LispSymbol head = new LispSymbol("__ucpt_h");
-		LispVal realSpec = quoteOf("REAL");
-		LispVal atomicOk = listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SYMBOLP, ty),
-				listToCons(List.of(new LispSymbol(LispNames.SUBTYPEP), ty, realSpec))));
-		LispVal headOk = listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SYMBOLP, head),
-				listToCons(List.of(new LispSymbol(LispNames.SUBTYPEP), head, realSpec))));
-		LispVal errorCall = listToCons(List.of(new LispSymbol(LispNames.ERROR),
-				new LispString("upgraded-complex-part-type cannot upgrade ~s"), ty));
-		LispVal compoundBranch = makeLet(head.name(), mvCall(LispNames.CAR, ty), makeIf(headOk, head, errorCall));
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.COND), listToCons(List.of(atomicOk, ty)),
-				listToCons(List.of(callOf(LispNames.CONSP, ty), compoundBranch)),
-				listToCons(List.of(LispTrue.INSTANCE, errorCall))));
-		return makeLet(ty.name(), parts.get(1), body);
+		return makeLet(ty.name(), parts.get(1), makeIf(mvCall(LispNames.SUBTYPEP, ty, quoteOf("REAL")), ty,
+				mvCall(LispNames.ERROR, new LispString("upgraded-complex-part-type cannot upgrade ~s"), ty)));
 	}
 
 	/**
@@ -51046,12 +51019,64 @@ public final class LispMacroExpander {
 				List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SIMPLE_ARRAY_P_INTERNAL, value), union));
 	}
 
+	/**
+	 * Whether a list is no specifier of a value's type: a dotted one, one that no symbol
+	 * heads, one of more or fewer arguments than its head takes or of one that is not
+	 * what it takes ({@code (integer a)}, {@code (vector t "x")}), and any
+	 * {@code (function ...)}, which only declares (CLHS {@code typep}).
+	 * @param spec the list
+	 * @return whether testing a value against it signals
+	 */
+	public static boolean isMalformedTypeSpecifier(LispCons spec) {
+		if (!spec.isProperList() || !(spec.car() instanceof LispSymbol head)) {
+			return true;
+		}
+		List<LispVal> arguments = typeArguments(spec);
+		int count = arguments.size();
+		LispVal last = count == 0 ? LispNil.INSTANCE : arguments.get(count - 1);
+		return switch (head.standardTypeName()) {
+			case LispNames.NOT, LispNames.EQL -> count != 1;
+			case "SATISFIES" -> count != 1 || !(last instanceof LispSymbol);
+			case "MOD" -> count != 1 || !isCount(last, 1);
+			case "CONS" -> count > 2;
+			case "COMPLEX" -> count > 1;
+			case "UNSIGNED-BYTE", "SIGNED-BYTE" ->
+				count > 1 || count == 1 && !isWildcardTypeArgument(last) && !isCount(last, 1);
+			case "INTEGER", "RATIONAL", "REAL", "FLOAT", "SINGLE-FLOAT", "DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" ->
+				count > 2 || !arguments.stream().allMatch(LispMacroExpander::isIntervalBound);
+			case "STRING", "SIMPLE-STRING", "BASE-STRING", "SIMPLE-BASE-STRING", "SIMPLE-VECTOR", "BIT-VECTOR",
+					"SIMPLE-BIT-VECTOR" ->
+				count > 1 || count == 1 && !isArrayDimension(last);
+			case "VECTOR" -> count > 2 || count == 2 && !isArrayDimension(last);
+			case "ARRAY",
+					"SIMPLE-ARRAY" ->
+				count > 2
+						|| count == 2 && !isArrayDimension(last)
+								&& !(last instanceof LispNil || last instanceof LispCons dimensions
+										&& dimensions.isProperList()
+										&& dimensions.toList().stream().allMatch(LispMacroExpander::isArrayDimension));
+			case LispNames.FUNCTION -> true;
+			default -> false;
+		};
+	}
+
+	private static boolean isArrayDimension(LispVal spec) {
+		return isWildcardTypeArgument(spec) || isCount(spec, 0);
+	}
+
+	/** Whether a part of a specifier is an integer of at least a number. */
+	private static boolean isCount(LispVal spec, int least) {
+		return spec instanceof LispInteger small ? small.value() >= least
+				: spec instanceof LispBigInteger big && big.value().signum() > 0;
+	}
+
 	/** Builds the test for a compound (list) type specifier; see makeTypeTest. */
 	private static LispVal makeCompoundTypeTest(LispVal value, LispCons spec, ClosRegistry closRegistry) {
-		List<LispVal> parts = spec.toList();
-		if (!(parts.get(0) instanceof LispSymbol head)) {
+		if (isMalformedTypeSpecifier(spec)) {
 			return unknownTypeSignal(spec);
 		}
+		List<LispVal> parts = spec.toList();
+		LispSymbol head = (LispSymbol) parts.get(0);
 		String headName = head.standardTypeName();
 		switch (headName) {
 			case LispNames.OR, LispNames.AND: {
@@ -51062,12 +51087,8 @@ public final class LispMacroExpander {
 				}
 				return listToCons(tests);
 			}
-			case LispNames.NOT: {
-				if (parts.size() != 2) {
-					return unknownTypeSignal(spec);
-				}
+			case LispNames.NOT:
 				return makeNot(makeTypeTest(value, parts.get(1), closRegistry));
-			}
 			case LispNames.MEMBER: {
 				// (member value '(items...)) -- member compares with eql and returns a
 				// truthy tail on a hit.
@@ -51075,19 +51096,11 @@ public final class LispMacroExpander {
 				return listToCons(List.of(new LispSymbol(LispNames.MEMBER), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, items))));
 			}
-			case LispNames.EQL: {
-				if (parts.size() != 2) {
-					return unknownTypeSignal(spec);
-				}
+			case LispNames.EQL:
 				return listToCons(List.of(new LispSymbol(LispNames.EQL), value,
 						listToCons(List.of(ReaderSymbols.QUOTE, parts.get(1)))));
-			}
-			case "SATISFIES": {
-				if (parts.size() != 2 || !(parts.get(1) instanceof LispSymbol)) {
-					return unknownTypeSignal(spec);
-				}
+			case "SATISFIES":
 				return listToCons(List.of(parts.get(1), value));
-			}
 			case "ARRAY", "SIMPLE-ARRAY", "VECTOR", "SIMPLE-VECTOR": {
 				// (array ELEMENT-TYPE DIMENSIONS) / (vector ELEMENT-TYPE SIZE) /
 				// (simple-vector SIZE): BOTH halves are checked -- the element type
@@ -51175,9 +51188,6 @@ public final class LispMacroExpander {
 				// arguments
 				// fell through to the ranged-numeric default below and were compiled as
 				// numeric BOUNDS, which evaluated `function` as a variable.
-				if (parts.size() > 3) {
-					return unknownTypeSignal(spec);
-				}
 				List<LispVal> tests = new java.util.ArrayList<>();
 				tests.add(new LispSymbol(LispNames.AND));
 				tests.add(callOf(LispNames.CONSP, value));
@@ -51204,10 +51214,6 @@ public final class LispMacroExpander {
 			}
 			case "MOD": {
 				// (mod N) = (integer 0 (N)).
-				if (parts.size() != 2
-						|| !(parts.get(1) instanceof LispInteger || parts.get(1) instanceof LispBigInteger)) {
-					return unknownTypeSignal(spec);
-				}
 				return listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.INTEGERP, value),
 						listToCons(List.of(new LispSymbol(LispNames.GE), value, new LispInteger(0))),
 						listToCons(List.of(new LispSymbol(LispNames.LT), value, parts.get(1)))));
@@ -51232,9 +51238,6 @@ public final class LispMacroExpander {
 				// complex, otherwise BOTH parts must satisfy the part type (an
 				// integer part satisfies (complex rational), like SBCL, because the
 				// part test itself is the ordinary one).
-				if (parts.size() > 2) {
-					return unknownTypeSignal(spec);
-				}
 				LispVal isComplex = callOf(LispNames.COMPLEXP, value);
 				if (parts.size() == 1 || isWildcardTypeArgument(parts.get(1))) {
 					return isComplex;
@@ -51265,14 +51268,10 @@ public final class LispMacroExpander {
 					return unknownTypeSignal(spec);
 				}
 				if (!NUMERIC_TYPE_PREDICATES.contains(pred)) {
-					// A compound spelling of a NON-numeric atomic type -- (function (t)
-					// t),
-					// (hash-table ...). Its arguments are not range bounds and nothing
-					// here
-					// can test them, so the base predicate alone answers, the same "the
-					// size is not checked" bargain (simple-string SIZE) makes. Reading
-					// them
-					// as bounds is what the cons case above documents going wrong.
+					// A compound spelling of a NON-numeric atomic type, (hash-table
+					// ...). Its arguments are not range bounds and nothing here can test
+					// them, so the base predicate alone answers. Reading them as bounds
+					// is what the cons case above documents going wrong.
 					return callOf(pred, value);
 				}
 				// A ranged numeric type like (integer 0 10): the base predicate plus
@@ -51285,9 +51284,6 @@ public final class LispMacroExpander {
 				}
 				if (parts.size() > 2) {
 					addRangeBoundTest(tests, value, parts.get(2), false);
-				}
-				if (parts.size() > 3) {
-					return unknownTypeSignal(spec);
 				}
 				return listToCons(tests);
 			}
@@ -51594,7 +51590,11 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandDeftype(LispCons cons) {
 		LispVal refused = standardTypeRefusal(cons);
-		return refused != null ? refused : LispNil.INSTANCE;
+		if (refused != null) {
+			return refused;
+		}
+		return cons.cdr() instanceof LispCons parts && parts.car() instanceof LispSymbol name ? quoteOf(name)
+				: LispNil.INSTANCE;
 	}
 
 	/**
@@ -60067,8 +60067,8 @@ public final class LispMacroExpander {
 	 *
 	 * <p>
 	 * The three narrower float names sit here beside {@code float} because they name the
-	 * SAME type in rontolisp (there is one float format, see
-	 * {@link #canonicalSubtypeName}) -- and because a ranged {@code (double-float 0d0
+	 * SAME type in rontolisp (there is one float format, see {@link #TYPE_SYNONYMS}) --
+	 * and because a ranged {@code (double-float 0d0
 	 * 10d0)} specifier reaches the atomic dispatch through the compound default arm.
 	 */
 	private static final List<String> RUNTIME_TYPEP_BUILTINS = List.of("NULL", "BOOLEAN", "KEYWORD", "SYMBOL",
@@ -60142,9 +60142,10 @@ public final class LispMacroExpander {
 	 * into a test at expansion time, this one carries the same decisions to run time.
 	 *
 	 * <p>
-	 * {@code %tpc-element} is a placeholder {@link #runtimeTypepCompoundDefun}
-	 * substitutes: an array specifier's element type with a {@code deftype} it names
-	 * resolved. A head and a {@code *} are {@code cl}'s symbols, which every other
+	 * {@code %tpc-element} and {@code %tpc-unknown} are placeholders
+	 * {@link #runtimeTypepCompoundDefun} substitutes: an array specifier's element type
+	 * with a {@code deftype} it names resolved, and the signal of a specifier that is no
+	 * type's. A head and a {@code *} are {@code cl}'s symbols, which every other
 	 * package's of the name is apart from.
 	 *
 	 * <p>
@@ -60153,7 +60154,9 @@ public final class LispMacroExpander {
 	 * ({@code (hash-table ...)}) answer through its base predicate the way the static
 	 * builder's default arm does; the bounds are applied only to a numeric value, so a
 	 * non-numeric compound spelling ignores its arguments as it must. A head that is no
-	 * type's signals there.
+	 * type's signals there. Of the lists that are no specifier
+	 * ({@link #isMalformedTypeSpecifier}) only a function type signals, in a program that
+	 * holds one ({@code typep-functions}); another is read as far as it goes.
 	 */
 	private static final String RUNTIME_COMPOUND_TYPEP_SOURCE = """
 			(defun %typep-compound-runtime (%tpc-v %tpc-s)
@@ -60266,6 +60269,8 @@ public final class LispMacroExpander {
 			                                 (t t)))))
 			             t
 			             nil)))
+			      #+typep-functions
+			      ((eq %tpc-h 'function) %tpc-unknown)
 			      (t
 			       (if (and (%typep-runtime %tpc-v %tpc-h)
 			                (or (not (numberp %tpc-v))
@@ -60290,14 +60295,17 @@ public final class LispMacroExpander {
 	 * {@code %typep-runtime} so a sub-specifier reaches the atomic dispatch too.
 	 * @param resolvesElementTypes whether an array specifier's element type goes through
 	 * the alias resolver
+	 * @param parts the {@link #compoundTypeParts} of the program
 	 * @return the defun form
 	 */
-	private static LispVal runtimeTypepCompoundDefun(boolean resolvesElementTypes) {
+	private static LispVal runtimeTypepCompoundDefun(boolean resolvesElementTypes, java.util.Set<String> parts) {
 		LispSymbol written = new LispSymbol("%TPC-X");
 		LispVal element = resolvesElementTypes ? mvCall(LispNames.DEFTYPE_ALIAS_RUNTIME, written) : written;
 		return substituteSymbols(
-				LispReader.readAllFromString(RUNTIME_COMPOUND_TYPEP_SOURCE, Features.INTERPRETER).get(0),
-				java.util.Map.of("%TPC-ELEMENT", element));
+				LispReader
+					.readAllFromString(RUNTIME_COMPOUND_TYPEP_SOURCE, Features.INTERPRETER.with(List.copyOf(parts)))
+					.get(0),
+				java.util.Map.of("%TPC-ELEMENT", element, "%TPC-UNKNOWN", unknownTypeError(new LispSymbol("%TPC-S"))));
 	}
 
 	/**
@@ -60317,55 +60325,50 @@ public final class LispMacroExpander {
 
 	/**
 	 * The immediate supertypes of each built-in type name ({@code subtypep} lattice).
+	 * {@code atom} is above every one with no edge of its own ({@link #namedSubtypep}).
 	 *
 	 * <p>
-	 * The three {@code simple-} names are EDGES here, not aliases of their general
-	 * counterpart: rontolisp does have non-simple arrays and strings -- a fill pointer,
-	 * an adjustable flag or a displacement makes one, and {@code type-of} spells the
-	 * difference ({@code (SIMPLE-VECTOR 4)} vs {@code (VECTOR T 4)}) -- so
+	 * The three {@code simple-} names are EDGES here, not {@link #TYPE_SYNONYMS} of their
+	 * general counterpart: rontolisp does have non-simple arrays and strings -- a fill
+	 * pointer, an adjustable flag or a displacement makes one, and {@code type-of} spells
+	 * the difference ({@code (SIMPLE-VECTOR 4)} vs {@code (VECTOR T 4)}) -- so
 	 * {@code simple-vector} is strictly below {@code vector} and the reverse direction
-	 * must answer nil, as SBCL's does. Only
-	 * {@code base-string}/{@code simple-base-string} stay aliases (of {@code string} /
-	 * {@code simple-string}), for the one-character-type reason
-	 * {@link #canonicalSubtypeName} states.
+	 * must answer nil, as SBCL's does.
 	 *
 	 * <p>
 	 * {@code single-float} is an edge below {@code FLOAT}: every float is one binary64,
 	 * and the type names the SUBSET a binary32 holds ({@code am.ik.rontolisp.Binary32}),
-	 * so {@code (subtypep 'single-float 'double-float)} is t and the reverse nil, where
-	 * {@code double-float} and {@code long-float} stay aliases of {@code FLOAT}
-	 * ({@link #canonicalSubtypeName}).
+	 * so {@code (subtypep 'single-float 'double-float)} is t and the reverse nil.
+	 * {@code standard-char} is one below {@code CHARACTER}, its 96 characters.
 	 *
 	 * <p>
 	 * {@code bfloat16} is an edge too, below {@code SINGLE-FLOAT}, and never one of the
-	 * float aliases: it is a rontolisp extension naming the packed {@code #bf16} array's
+	 * float synonyms: it is a rontolisp extension naming the packed {@code #bf16} array's
 	 * element width, and NO scalar has it ({@code (typep 1.0 'bfloat16)} is nil), so the
-	 * symmetric claim a collapse makes would be false -- collapsed, as it was from
-	 * 2026-09-03 to 2026-09-08, {@code (subtypep 'single-float 'bfloat16)} answered t. An
-	 * edge also reaches the runtime universe by derivation ({@link #subtypepUniverse});
-	 * an alias reaches it only through that method's hand-written list, which is why a
-	 * computed pair naming this width answered nil against everything, itself included,
-	 * on the compile paths for the same five days.
+	 * symmetric claim a synonym makes would be false.
 	 */
 	private static final java.util.Map<String, List<String>> SUBTYPEP_PARENTS = orderedMap(
 			java.util.Map.entry("FIXNUM", List.of("INTEGER")), java.util.Map.entry("BIGNUM", List.of("INTEGER")),
-			java.util.Map.entry("BIT", List.of("FIXNUM", "INTEGER")),
+			java.util.Map.entry("BIT", List.of("FIXNUM", "UNSIGNED-BYTE")),
 			java.util.Map.entry("UNSIGNED-BYTE", List.of("INTEGER")),
-			java.util.Map.entry("SIGNED-BYTE", List.of("INTEGER")), java.util.Map.entry("INTEGER", List.of("RATIONAL")),
-			java.util.Map.entry("RATIO", List.of("RATIONAL")), java.util.Map.entry("RATIONAL", List.of("REAL")),
-			java.util.Map.entry("SINGLE-FLOAT", List.of("FLOAT")),
+			java.util.Map.entry("INTEGER", List.of("RATIONAL")), java.util.Map.entry("RATIO", List.of("RATIONAL")),
+			java.util.Map.entry("RATIONAL", List.of("REAL")), java.util.Map.entry("SINGLE-FLOAT", List.of("FLOAT")),
 			java.util.Map.entry("BFLOAT16", List.of("SINGLE-FLOAT")), java.util.Map.entry("FLOAT", List.of("REAL")),
 			java.util.Map.entry("REAL", List.of("NUMBER")), java.util.Map.entry("COMPLEX", List.of("NUMBER")),
 			java.util.Map.entry("COMPILED-FUNCTION", List.of("FUNCTION")),
 			java.util.Map.entry("KEYWORD", List.of("SYMBOL")), java.util.Map.entry("BOOLEAN", List.of("SYMBOL")),
-			java.util.Map.entry("NULL", List.of("SYMBOL", "LIST")), java.util.Map.entry("CONS", List.of("LIST")),
-			java.util.Map.entry("LIST", List.of("SEQUENCE")), java.util.Map.entry("STRING", List.of("VECTOR")),
+			java.util.Map.entry("NULL", List.of("BOOLEAN", "LIST")), java.util.Map.entry("CONS", List.of("LIST")),
+			java.util.Map.entry("LIST", List.of("SEQUENCE")),
+			java.util.Map.entry("STANDARD-CHAR", List.of("CHARACTER")),
+			java.util.Map.entry("STRING", List.of("VECTOR")),
 			java.util.Map.entry("VECTOR", List.of("ARRAY", "SEQUENCE")),
 			java.util.Map.entry("BIT-VECTOR", List.of("VECTOR")),
 			java.util.Map.entry("SIMPLE-BIT-VECTOR", List.of("BIT-VECTOR", "SIMPLE-ARRAY")),
 			java.util.Map.entry("SIMPLE-STRING", List.of("SIMPLE-ARRAY", "STRING")),
 			java.util.Map.entry("SIMPLE-VECTOR", List.of("SIMPLE-ARRAY", "VECTOR")),
 			java.util.Map.entry("SIMPLE-ARRAY", List.of("ARRAY")),
+			java.util.Map.entry("LOGICAL-PATHNAME", List.of("PATHNAME")),
+			java.util.Map.entry("STRUCTURE-CLASS", List.of("CLASS", "STANDARD-OBJECT")),
 			java.util.Map.entry("FILE-STREAM", List.of("STREAM")),
 			java.util.Map.entry("STRING-STREAM", List.of("STREAM")),
 			java.util.Map.entry("SYNONYM-STREAM", List.of("STREAM")),
@@ -60373,6 +60376,24 @@ public final class LispMacroExpander {
 			java.util.Map.entry("BROADCAST-STREAM", List.of("STREAM")),
 			java.util.Map.entry("ECHO-STREAM", List.of("STREAM")),
 			java.util.Map.entry("CONCATENATED-STREAM", List.of("STREAM")));
+
+	/** The types a cons can be of, the ones {@code atom} is not above. */
+	private static final List<String> CONS_HOLDING_TYPES = List.of("CONS", "LIST", "SEQUENCE");
+
+	/**
+	 * The type names that stand for another's: what the one runtime representation makes
+	 * the same SET of values, and only that, a synonym answering {@code t} both ways.
+	 * {@code double-float} and {@code long-float} are {@code float} (one float format,
+	 * binary64), {@code short-float} is {@code single-float} (the binary32 subset),
+	 * {@code base-char} is {@code character} (one character type), which leaves
+	 * {@code extended-char} no value, and the two {@code base-string} spellings are
+	 * strings of it. {@code signed-byte} is {@code integer} in CL itself.
+	 */
+	private static final java.util.Map<String, String> TYPE_SYNONYMS = orderedMap(
+			java.util.Map.entry("SIGNED-BYTE", "INTEGER"), java.util.Map.entry("DOUBLE-FLOAT", "FLOAT"),
+			java.util.Map.entry("SHORT-FLOAT", "SINGLE-FLOAT"), java.util.Map.entry("LONG-FLOAT", "FLOAT"),
+			java.util.Map.entry("BASE-CHAR", "CHARACTER"), java.util.Map.entry("EXTENDED-CHAR", "NIL"),
+			java.util.Map.entry("BASE-STRING", "STRING"), java.util.Map.entry("SIMPLE-BASE-STRING", "SIMPLE-STRING"));
 
 	/**
 	 * An immutable map that iterates in DECLARATION order. {@code Map.of}/
@@ -60397,11 +60418,9 @@ public final class LispMacroExpander {
 
 	/**
 	 * The compound type-specifier heads that do NOT relate to their head symbol by
-	 * inclusion, so the head reduction of {@link #subtypep} must not fire on them:
-	 * {@code (not x)} is the complement of a type rather than a restriction of
-	 * {@code not}, and {@code member}/{@code eql}/{@code satisfies} name no type at all
-	 * by their head. Each answers the lite "unknown" (nil), which single-value
-	 * {@code subtypep} is allowed to.
+	 * inclusion, so {@link #subtyping} must not ask about the head alone: {@code (not x)}
+	 * is the complement of a type rather than a restriction of {@code not}, and
+	 * {@code member}/{@code eql}/{@code satisfies} name no type at all by their head.
 	 */
 	private static final List<String> OPAQUE_COMPOUND_TYPE_HEADS = List.of(LispNames.NOT, LispNames.MEMBER,
 			LispNames.EQL, "SATISFIES");
@@ -60410,78 +60429,19 @@ public final class LispMacroExpander {
 	 * The head of a compound type specifier as {@link LispSymbol#standardTypeName()}
 	 * reads it, or null when the specifier is not a proper list headed by a symbol
 	 * (nothing this file can decide).
-	 * @param spec the compound specifier
+	 * @param spec the specifier
 	 * @return the head's name, or null
 	 */
-	@Nullable private static String compoundTypeHead(LispCons spec) {
-		if (spec.isProperList() && spec.car() instanceof LispSymbol head) {
+	@Nullable private static String compoundTypeHead(LispVal spec) {
+		if (spec instanceof LispCons compound && compound.isProperList() && compound.car() instanceof LispSymbol head) {
 			return head.standardTypeName();
 		}
 		return null;
 	}
 
 	/**
-	 * Collapses the type-name aliases the one runtime representation makes equal -- and
-	 * ONLY those. A collapse is symmetric, so a name belongs here only when it denotes
-	 * exactly the same set of values as its target: {@code double-float} and
-	 * {@code long-float} onto {@code float} (one float format, binary64), {@code
-	 * short-float} onto {@code single-float} (the binary32 subset, an edge in
-	 * {@link #SUBTYPEP_PARENTS} like {@code bfloat16}, the EMPTY one below it), the
-	 * character names (one character type), and the two {@code base-string} spellings,
-	 * which are "a string of {@code base-char}" and so name the same type as
-	 * {@code string}/{@code simple-string} while every character IS a base-char.
-	 *
-	 * <p>
-	 * {@code simple-string}/{@code simple-vector}/{@code simple-array} were once here and
-	 * did NOT qualify: simplicity is a real distinction in rontolisp (a fill pointer,
-	 * {@code :adjustable t} or a displacement makes a non-simple array, and a string
-	 * view/character vector is a non-simple STRING), so the collapse made
-	 * {@code (subtypep 'vector 'simple-vector)} answer t against both SBCL and the
-	 * specifier {@code type-of} builds. They are lattice EDGES now
-	 * ({@link #SUBTYPEP_PARENTS}).
-	 */
-	private static String canonicalSubtypeName(String plain) {
-		return switch (plain) {
-			case "DOUBLE-FLOAT", "LONG-FLOAT" -> "FLOAT";
-			case "SHORT-FLOAT" -> "SINGLE-FLOAT";
-			case "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR" -> "CHARACTER";
-			case "BASE-STRING" -> "STRING";
-			case "SIMPLE-BASE-STRING" -> "SIMPLE-STRING";
-			default -> plain;
-		};
-	}
-
-	/**
-	 * Whether {@code sub} names a subtype of {@code super}: exact/alias equality, the
-	 * built-in lattice, the CLOS class registry's ancestor sets, struct {@code :include}
-	 * ancestry (with {@code structure-object} as every struct's supertype), a registered
-	 * user {@code deftype} on either side (expanded and re-tested), and a COMPOUND
-	 * specifier on either side. Unknown pairs answer false (the lite single-value
-	 * {@code subtypep}).
-	 *
-	 * <p>
-	 * The compound rules, which {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE} mirrors arm for
-	 * arm over a runtime specifier VALUE (change the two together or the backends
-	 * diverge):
-	 * <ul>
-	 * <li>{@code (or ...)}: any branch as the super, EVERY branch as the sub -- sxql's
-	 * {@code multiple-allowed-clause} is a deftype for an {@code or} of struct names.
-	 * <li>{@code (and ...)}: every conjunct as the super, ANY conjunct as the sub.
-	 * <li>Any other head as the SUB reduces to that head and re-tests: a restricting
-	 * compound denotes a subset of its head, so {@code (integer 0 10) <= integer} and
-	 * {@code (simple-array t (2 2)) <= array}. The same reduction on the SUPER would be
-	 * unsound -- the compound is the SMALLER type there.
-	 * <li>{@code (not ...)}/{@code (member ...)}/{@code (eql ...)}/{@code (satisfies ...)}
-	 * stay unknown ({@link #OPAQUE_COMPOUND_TYPE_HEADS}): none of them relates to its
-	 * head by inclusion. Two enumerations compare by their elements, ahead of this.
-	 * <li>Two array specifiers compare by their parts ({@link ArrayTypeShape}), a
-	 * {@code deftype} name against a compound is its expansion against it, and a compound
-	 * headed by a {@code deftype} is its expansion against anything:
-	 * {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, ahead of the mirror above.
-	 * <li>{@code (complex Y)} as the super admits only a {@code (complex X)} sub with
-	 * {@code X} a subtype of {@code Y} (a missing or {@code *} part is the whole complex
-	 * type, so it qualifies only as the super).
-	 * </ul>
+	 * Whether {@code sub} names a subtype of {@code super}: {@code subtypep}'s first
+	 * value ({@link #subtyping}).
 	 * @param subV the sub type designator (a symbol, {@code t}, {@code nil} or a compound
 	 * specifier list)
 	 * @param superV the super type designator
@@ -60489,184 +60449,172 @@ public final class LispMacroExpander {
 	 * @return whether {@code sub} is a subtype of {@code super}
 	 */
 	public static boolean subtypep(LispVal subV, LispVal superV, ClosRegistry closRegistry) {
-		return subtypep(subV, superV, closRegistry, java.util.Set.of());
+		return subtyping(subV, superV, closRegistry) == Subtyping.YES;
 	}
 
 	/**
-	 * {@link #subtypep(LispVal, LispVal, ClosRegistry)} with the {@code deftype} names
-	 * and compounds being expanded on the current path. One already on it is CIRCULAR --
-	 * postmodern's {@code (deftype tsvector () 'tsvector)} names itself, and
-	 * {@code (deftype a () '(or b integer))} beside {@code (deftype b () '(or a string))}
-	 * closes a loop through a compound -- so it is not expanded again and answers as an
-	 * unknown type name: nil, except against itself. Unguarded, one such name overflowed
-	 * the stack of every compile that builds the runtime subtypep table, because the
-	 * table asks about every registered name. Each side has a path of its own: one side's
-	 * expansion may name what the other expanded.
+	 * CL's SECOND value of {@code subtypep}: whether the first is a DECISION rather than
+	 * an "I cannot tell" ({@link #subtyping}). Under-claiming is conforming;
+	 * over-claiming is a wrong answer.
+	 * @param subV the sub type designator
+	 * @param superV the super type designator
+	 * @param closRegistry the class registry for class-name type specifiers
+	 * @return whether the {@code subtypep} answer for the pair is a decision
 	 */
-	private static boolean subtypep(LispVal subV, LispVal superV, ClosRegistry closRegistry,
-			java.util.Set<String> expanding) {
-		subV = classMetaobjectDesignator(subV, closRegistry);
-		superV = classMetaobjectDesignator(superV, closRegistry);
-		if (superV instanceof LispTrue) {
-			return true;
+	public static boolean subtypepValid(LispVal subV, LispVal superV, ClosRegistry closRegistry) {
+		return subtyping(subV, superV, closRegistry) != Subtyping.UNKNOWN;
+	}
+
+	/**
+	 * What is known of two type specifiers, the twin of {@code %subtypep-decide} over two
+	 * specifier VALUES ({@link #RUNTIME_SUBTYPEP_SOURCE}): <b>change the two
+	 * together</b>, or the backends diverge. Both expand their deftypes first. Then, in
+	 * order:
+	 * <ul>
+	 * <li>{@code (or ...)} as the sub and {@code (and ...)} as the super: every part,
+	 * which is exact. Two names: {@link #namedSubtypep}.
+	 * <li>Two enumerations compare by their elements, two complements the other way
+	 * round, two ranges of reals ({@link RealTypeRange}) and two array specifiers
+	 * ({@link ArrayTypeShape}) by what they hold, all of them exact.
+	 * <li>{@code (or ...)} as the super and {@code (and ...)} as the sub: one part that
+	 * holds is enough, and none that does tells nothing. A numeric name the branches
+	 * cover between them counts as its parts ({@link #NUMBER_PARTITIONS}).
+	 * <li>{@code (not x)}, {@code (member ...)}, {@code (eql x)} and
+	 * {@code (satisfies p)} against anything else tell nothing
+	 * ({@link #OPAQUE_COMPOUND_TYPE_HEADS}).
+	 * <li>A type of no value is below every other. Two {@code (cons a b)} and two
+	 * {@code (complex a)} decide by their parts.
+	 * <li>Any other compound is a part of its head's type: what is not below the head is
+	 * not below the super, and a sub answers a name as its head does.
+	 * </ul>
+	 */
+	private static Subtyping subtyping(LispVal subSpec, LispVal superSpec, ClosRegistry closRegistry) {
+		LispVal sub = expandedType(subSpec, closRegistry);
+		LispVal sup = expandedType(superSpec, closRegistry);
+		if (sub instanceof LispNil || sup instanceof LispTrue) {
+			return Subtyping.YES;
 		}
-		if (subV instanceof LispNil) {
-			return true;
+		String subHead = compoundTypeHead(sub);
+		String superHead = compoundTypeHead(sup);
+		java.util.function.Function<LispVal, Subtyping> underSuper = part -> subtyping(part, sup, closRegistry);
+		java.util.function.Function<LispVal, Subtyping> overSub = part -> subtyping(sub, part, closRegistry);
+		if (LispNames.OR.equals(subHead)) {
+			return Subtyping.ofEvery(typeArguments(sub), underSuper);
 		}
-		if (subV instanceof LispCons && subV.equals(superV)) {
-			// A type is a subtype of ITSELF, compound included: (subtypep (type-of a)
-			// (type-of b)) over two same-shaped arrays is a normal probe, and the rules
-			// below decide nothing about a RESTRICTING compound super.
-			return true;
+		if (LispNames.AND.equals(superHead)) {
+			return Subtyping.ofEvery(typeArguments(sup), overSub);
 		}
-		// A compound headed by a deftype is what its body answers over the arguments.
-		if (subV instanceof LispCons
-				&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
-			return subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
+		if (!(sub instanceof LispCons) && !(sup instanceof LispCons)) {
+			return namedSubtyping(sub, sup, closRegistry);
 		}
-		if (superV instanceof LispCons
-				&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
-			return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
+		if (isEnumeration(subHead) && isEnumeration(superHead)) {
+			List<LispVal> members = typeArguments(sup);
+			return Subtyping.of(typeArguments(sub).stream()
+				.allMatch(element -> members.stream().anyMatch(member -> LispEquality.eql(element, member))));
 		}
-		if (subV instanceof LispCons || superV instanceof LispCons) {
-			// Two INTEGER INTERVALS -- (unsigned-byte n), (signed-byte n), (integer lo
-			// hi), (mod n) and the names bit / unsigned-byte / signed-byte / integer --
-			// decide by containment, which is exact for them. Only with a compound on
-			// one side: two NAMES stay the lattice's (whose edges the runtime ancestor
-			// table is generated from), and the runtime twin reaches this arm only
-			// through a cons as well (RUNTIME_SUBTYPEP_INTERVAL_SOURCE). An (or ...)
-			// SUB of intervals is covered by their hull; the super is read exactly.
-			IntegerTypeRange superRange = IntegerTypeRange.of(superV);
-			IntegerTypeRange subRange = superRange == null ? null : IntegerTypeRange.covering(subV);
-			if (superRange != null && subRange != null) {
-				return superRange.contains(subRange);
+		if (LispNames.NOT.equals(subHead) && LispNames.NOT.equals(superHead)) {
+			return subtyping(typeArgument(sup, 0, LispNil.INSTANCE), typeArgument(sub, 0, LispNil.INSTANCE),
+					closRegistry);
+		}
+		RealTypeRange subRange = RealTypeRange.of(sub);
+		RealTypeRange superRange = subRange == null ? null : RealTypeRange.of(sup);
+		if (subRange != null && superRange != null) {
+			return subRange.within(superRange);
+		}
+		ArrayTypeShape subShape = arrayTypeShape(sub, closRegistry);
+		ArrayTypeShape superShape = subShape == null ? null : arrayTypeShape(sup, closRegistry);
+		if (subShape != null && superShape != null) {
+			return Subtyping.of(superShape.contains(subShape));
+		}
+		if (LispNames.OR.equals(superHead)) {
+			if (Subtyping.ofAny(typeArguments(sup), overSub) == Subtyping.YES) {
+				return Subtyping.YES;
 			}
-			// A deftype against a compound is its expansion against it.
-			if (superV instanceof LispSymbol
-					&& deftypeOnPath(superV, SUPER_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
-				return subtypep(subV, expansion, closRegistry, withDeftypeOnPath(expanding, superV, SUPER_SIDE));
-			}
-			// Two enumerations decide by their elements.
-			List<LispVal> subMembers = memberElements(subV);
-			List<LispVal> superMembers = subMembers == null ? null : memberElements(superV);
-			if (subMembers != null && superMembers != null) {
-				return subMembers.stream()
-					.allMatch(element -> superMembers.stream().anyMatch(member -> LispEquality.eql(element, member)));
-			}
-			// Two array specifiers decide by their parts. One against any other name is
-			// the vector or array it is.
-			ArrayTypeShape subShape = arrayTypeShape(subV, closRegistry);
-			if (subShape != null) {
-				ArrayTypeShape superShape = arrayTypeShape(superV, closRegistry);
-				if (superShape != null) {
-					return superShape.contains(subShape);
-				}
-				if (superV instanceof LispSymbol) {
-					return subtypep(new LispSymbol(subShape.isVector() ? LispNames.VECTOR : "ARRAY"), superV,
-							closRegistry, expanding);
-				}
+			List<LispVal> partition = sub instanceof LispSymbol name ? NUMBER_PARTITIONS.get(name.standardTypeName())
+					: null;
+			if (partition != null) {
+				return Subtyping.ofEvery(partition, underSuper);
 			}
 		}
-		if (subV instanceof LispCons subOr && LispNames.OR.equals(compoundTypeHead(subOr))) {
-			// (or A B ...) as the sub: a subtype when EVERY branch is. Exact, so it goes
-			// ahead of a compound super, whose (or ...) asks for one branch holding the
-			// whole sub ((or float rational) against (or rational float)).
-			List<LispVal> parts = subOr.toList();
-			for (int i = 1; i < parts.size(); i++) {
-				if (!subtypep(parts.get(i), superV, closRegistry, expanding)) {
-					return false;
-				}
-			}
-			return parts.size() > 1;
+		if (LispNames.AND.equals(subHead)) {
+			return Subtyping.ofAny(typeArguments(sub), underSuper);
 		}
-		if (superV instanceof LispCons supCons) {
-			// A COMPOUND super: only the logical connectives decide anything here.
-			// (or A B ...) holds when the sub is a subtype of ANY branch, (and A B ...)
-			// when it is a subtype of EVERY conjunct. A RESTRICTING head must NOT reduce
-			// to its head on this side -- the compound denotes a SMALLER type than its
-			// head, so `(subtypep 'integer '(integer 0 10))` is genuinely nil.
-			String supHead = compoundTypeHead(supCons);
-			if (LispNames.OR.equals(supHead)) {
-				List<LispVal> parts = supCons.toList();
-				for (int i = 1; i < parts.size(); i++) {
-					if (subtypep(subV, parts.get(i), closRegistry, expanding)) {
-						return true;
-					}
-				}
-				// A numeric name the branches cover between them: rational is integer
-				// and ratio, and so on up (NUMBER_PARTITIONS).
-				List<String> partition = subV instanceof LispSymbol subName ? NUMBER_PARTITIONS.get(subName.name())
-						: null;
-				if (partition != null) {
-					boolean covered = true;
-					for (String part : partition) {
-						covered = covered && subtypep(new LispSymbol(part), superV, closRegistry, expanding);
-					}
-					if (covered) {
-						return true;
-					}
-				}
-			}
-			else if (LispNames.AND.equals(supHead)) {
-				List<LispVal> parts = supCons.toList();
-				for (int i = 1; i < parts.size(); i++) {
-					if (!subtypep(subV, parts.get(i), closRegistry, expanding)) {
-						return false;
-					}
-				}
-				return true;
-			}
-			else if ("COMPLEX".equals(supHead)) {
-				// (complex Y) as the super: only a (complex X) sub qualifies, with X
-				// a subtype of Y (a missing or * part is the whole complex type, so
-				// it qualifies only as the SUPER side).
-				return complexSubtypep(subV, supCons, closRegistry, expanding);
-			}
-			// A deftype is its expansion against it, once the branches of an (or ...)
-			// have had the deftype's own name to meet.
-			return subV instanceof LispSymbol
-					&& deftypeOnPath(subV, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion
-					&& subtypep(expansion, superV, closRegistry, withDeftypeOnPath(expanding, subV, SUB_SIDE));
+		// A cons decides by its parts, whose elements are eql or not.
+		if (!"CONS".equals(subHead) && sub.equals(sup)) {
+			return Subtyping.YES;
 		}
-		if (subV instanceof LispCons subCons) {
-			String subHead = compoundTypeHead(subCons);
-			if (subHead == null) {
-				return false;
-			}
-			List<LispVal> parts = subCons.toList();
-			if (LispNames.AND.equals(subHead)) {
-				// (and A B ...) as the sub: a subtype when ANY conjunct is.
-				for (int i = 1; i < parts.size(); i++) {
-					if (subtypep(parts.get(i), superV, closRegistry, expanding)) {
-						return true;
-					}
-				}
-				return false;
-			}
-			if (OPAQUE_COMPOUND_TYPE_HEADS.contains(subHead)) {
-				return false;
-			}
-			// A RESTRICTING compound denotes a subset of its own head, so it is a
-			// subtype of everything the head is a subtype of: (integer 0 10) <= integer,
-			// (simple-array t (2 2)) <= array, (string 2) <= string. Re-test the head.
-			return subtypep(subCons.car(), superV, closRegistry, expanding);
+		if (subHead == null && sub instanceof LispCons || superHead == null && sup instanceof LispCons
+				|| LispNames.OR.equals(superHead) || tellsNothing(subHead, sub, closRegistry)
+				|| tellsNothing(superHead, sup, closRegistry)) {
+			return Subtyping.UNKNOWN;
 		}
-		if (!(subV instanceof LispSymbol subSym) || !(superV instanceof LispSymbol superSym)) {
-			return false;
+		// A no is one only of a type that has a value.
+		Subtyping empty = subHead == null || sup instanceof LispNil ? Subtyping.NO
+				: subtyping(sub, LispNil.INSTANCE, closRegistry);
+		if (empty == Subtyping.YES) {
+			return Subtyping.YES;
 		}
-		return namedSubtypep(new SubtypepName(subSym, closRegistry), new SubtypepName(superSym, closRegistry),
-				closRegistry, expanding);
+		LispVal subType = namedPart(sub);
+		String subName = subType instanceof LispSymbol name ? name.standardTypeName() : "";
+		Subtyping answer;
+		if (List.of("CONS", "COMPLEX").contains(subName) && (sup instanceof LispNil || subName.equals(superHead))) {
+			LispVal unstated = "CONS".equals(subName) ? LispTrue.INSTANCE : new LispSymbol("REAL");
+			java.util.function.IntFunction<Subtyping> part = i -> subtyping(typeArgument(sub, i, unstated),
+					sup instanceof LispNil ? sup : typeArgument(sup, i, unstated), closRegistry);
+			answer = sup instanceof LispNil ? part.apply(0).or(part.apply(1)) : part.apply(0).and(part.apply(1));
+		}
+		else if (sup instanceof LispCons) {
+			answer = subtyping(sub, namedPart(sup), closRegistry) == Subtyping.NO ? Subtyping.NO : Subtyping.UNKNOWN;
+		}
+		else {
+			answer = subtyping(subShape != null && subShape.isVector() ? new LispSymbol(LispNames.VECTOR) : subType,
+					sup, closRegistry);
+		}
+		return answer == Subtyping.NO ? empty : answer;
+	}
+
+	/** The named type a compound is a part of, its head's; a name itself. */
+	private static LispVal namedPart(LispVal type) {
+		return "MOD".equals(compoundTypeHead(type)) ? new LispSymbol("INTEGER")
+				: type instanceof LispCons compound ? compound.car() : type;
+	}
+
+	/**
+	 * Whether a compound of this head stands in no relation to its head's type: the
+	 * {@link #OPAQUE_COMPOUND_TYPE_HEADS}, and a deftype whose expansion for these
+	 * arguments is not known.
+	 */
+	private static boolean tellsNothing(@Nullable String head, LispVal spec, ClosRegistry closRegistry) {
+		return head != null && (OPAQUE_COMPOUND_TYPE_HEADS.contains(head)
+				|| ((LispCons) spec).car() instanceof LispSymbol name && closRegistry.findDeftype(name.name()) != null);
 	}
 
 	/**
 	 * The numeric types that are exactly the union of others here: {@code integer} and
 	 * {@code ratio} partition {@code rational} (CLHS 12.1.1), and every real is a
 	 * rational or a float and every number a real or a complex (what SBCL answers too).
-	 * The {@code (or ...)} super arm of {@link #subtypep} and its runtime twin
-	 * ({@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE}) read it.
 	 */
-	private static final java.util.Map<String, List<String>> NUMBER_PARTITIONS = java.util.Map.of("RATIONAL",
-			List.of("INTEGER", "RATIO"), "REAL", List.of("RATIONAL", "FLOAT"), "NUMBER", List.of("REAL", "COMPLEX"));
+	private static final java.util.Map<String, List<LispVal>> NUMBER_PARTITIONS = java.util.Map.of("RATIONAL",
+			List.of(new LispSymbol("INTEGER"), new LispSymbol("RATIO")), "REAL",
+			List.of(new LispSymbol("RATIONAL"), new LispSymbol("FLOAT")), "NUMBER",
+			List.of(new LispSymbol("REAL"), new LispSymbol("COMPLEX")));
+
+	private static boolean isEnumeration(@Nullable String head) {
+		return LispNames.MEMBER.equals(head) || LispNames.EQL.equals(head);
+	}
+
+	/** What follows the head of a compound specifier. */
+	private static List<LispVal> typeArguments(LispVal compound) {
+		List<LispVal> parts = ((LispCons) compound).toList();
+		return parts.subList(1, parts.size());
+	}
+
+	/** An argument of a specifier, the default where it has none or a {@code *}. */
+	private static LispVal typeArgument(LispVal spec, int index, LispVal unstated) {
+		List<LispVal> arguments = spec instanceof LispCons ? typeArguments(spec) : List.of();
+		return arguments.size() <= index || isWildcardTypeArgument(arguments.get(index)) ? unstated
+				: arguments.get(index);
+	}
 
 	private static @Nullable ArrayTypeShape arrayTypeShape(LispVal spec, ClosRegistry closRegistry) {
 		return ArrayTypeShape.of(spec, element -> {
@@ -60676,125 +60624,92 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The expansion of a deftype, by its name or a compound it heads; null for any other
-	 * type and for one being expanded on that side. A body may answer its own type over
-	 * new arguments each time, so the path is bounded for the compounds.
+	 * The type a specifier stands for: what a deftype, by its name or a compound it
+	 * heads, expands to in the end, the name of a class metaobject, nil for a name of no
+	 * value, any other itself. A deftype whose expansion never ends is an unknown type
+	 * name: postmodern's {@code (deftype tsvector () 'tsvector)}, or
+	 * {@code (deftype a () '(or b integer))} beside
+	 * {@code (deftype b () '(or a string))}.
 	 */
-	private static @Nullable LispVal deftypeOnPath(LispVal type, String side, ClosRegistry closRegistry,
-			java.util.Set<String> expanding) {
-		LispVal expansion = type instanceof LispSymbol name ? closRegistry.findDeftype(name.name())
-				: type instanceof LispCons compound && expanding.size() < ELEMENT_TYPE_ALIAS_HOPS
-						? closRegistry.expandDeftypeSpecifier(compound) : null;
-		return expansion == null || expanding.contains(side + deftypeKey(type)) ? null : expansion;
+	private static LispVal expandedType(LispVal spec, ClosRegistry closRegistry) {
+		LispVal type = classMetaobjectDesignator(spec, closRegistry);
+		while (typeExpansion(type, closRegistry) instanceof LispVal expansion
+				&& !expandsForever(type, closRegistry, java.util.Set.of())) {
+			type = classMetaobjectDesignator(expansion, closRegistry);
+		}
+		return type instanceof LispSymbol name && new SubtypepName(name, closRegistry).isEmpty() ? LispNil.INSTANCE
+				: type;
 	}
 
-	private static final String SUB_SIDE = "<";
-
-	private static final String SUPER_SIDE = ">";
-
-	private static String deftypeKey(LispVal type) {
-		return type instanceof LispSymbol name ? ClosRegistry.normalize(name.name()) : type.print();
-	}
-
-	private static java.util.Set<String> withDeftypeOnPath(java.util.Set<String> expanding, LispVal type, String side) {
-		java.util.Set<String> deeper = new java.util.HashSet<>(expanding);
-		deeper.add(side + deftypeKey(type));
-		return deeper;
+	/** One step of a deftype's expansion, or null for any other type. */
+	private static @Nullable LispVal typeExpansion(LispVal type, ClosRegistry closRegistry) {
+		return type instanceof LispSymbol name ? closRegistry.findDeftype(name.name())
+				: type instanceof LispCons compound ? closRegistry.expandDeftypeSpecifier(compound) : null;
 	}
 
 	/**
-	 * The elements of a {@code (member ...)} or {@code (eql x)}, null for anything else.
+	 * Whether an expansion, its parts' included, comes back to a deftype on its path, or
+	 * grows that long: a body may answer its own type over new arguments each time.
 	 */
-	private static @Nullable List<LispVal> memberElements(LispVal spec) {
-		if (!(spec instanceof LispCons cons) || !cons.isProperList()) {
-			return null;
+	private static boolean expandsForever(LispVal type, ClosRegistry closRegistry, java.util.Set<String> path) {
+		LispVal expansion = typeExpansion(type, closRegistry);
+		if (expansion != null) {
+			java.util.Set<String> deeper = new java.util.HashSet<>(path);
+			return !deeper.add(type instanceof LispSymbol name ? ClosRegistry.normalize(name.name()) : type.print())
+					|| deeper.size() > ELEMENT_TYPE_ALIAS_HOPS || expandsForever(expansion, closRegistry, deeper);
 		}
-		String head = compoundTypeHead(cons);
-		List<LispVal> parts = cons.toList();
-		return LispNames.MEMBER.equals(head) || (LispNames.EQL.equals(head) && parts.size() == 2)
-				? parts.subList(1, parts.size()) : null;
+		String head = compoundTypeHead(type);
+		return head != null && !isEnumeration(head) && !"SATISFIES".equals(head)
+				&& typeArguments(type).stream().anyMatch(part -> expandsForever(part, closRegistry, path));
 	}
 
-	/** What a deftype stands for, through a chain of them; anything else itself. */
-	private static LispVal withoutDeftype(LispVal spec, ClosRegistry closRegistry) {
-		java.util.Set<String> expanding = java.util.Set.of();
-		LispVal current = spec;
-		while (deftypeOnPath(current, SUB_SIDE, closRegistry, expanding) instanceof LispVal expansion) {
-			expanding = withDeftypeOnPath(expanding, current, SUB_SIDE);
-			current = expansion;
+	/** {@link #subtyping} of two names, {@code t} and {@code nil} among them. */
+	private static Subtyping namedSubtyping(LispVal sub, LispVal sup, ClosRegistry closRegistry) {
+		SubtypepName subName = sub instanceof LispSymbol name ? new SubtypepName(name, closRegistry) : null;
+		SubtypepName superName = sup instanceof LispSymbol name ? new SubtypepName(name, closRegistry) : null;
+		if (subName != null && (superName == null ? subName.isEmpty() : namedSubtypep(subName, superName))) {
+			return Subtyping.YES;
 		}
-		return current;
+		return (subName == null ? sub instanceof LispTrue : subName.isKnown())
+				&& (superName == null ? sup instanceof LispNil : superName.isKnown()) ? Subtyping.NO
+						: Subtyping.UNKNOWN;
 	}
 
 	/**
-	 * The NAME arm of {@link #subtypep}: both designators are type-name symbols. It reads
-	 * the registry only through the two {@link SubtypepName}s, so the runtime ancestor
-	 * table ({@link #subtypepAncestorTableForms}), which asks this about every PAIR of
-	 * its universe, resolves each name once instead of once per pair -- and still answers
-	 * through this one body, so the table cannot drift from the fold.
+	 * The NAME arm of {@link #subtyping}: both designators are type-name symbols, neither
+	 * a deftype's. It reads the registry only through the two {@link SubtypepName}s, so
+	 * the runtime table ({@link #subtypepTableForms}), which asks this about every PAIR
+	 * of its universe, resolves each name once instead of once per pair -- and still
+	 * answers through this one body, so the table cannot drift from the fold.
 	 */
-	private static boolean namedSubtypep(SubtypepName sub, SubtypepName sup, ClosRegistry closRegistry,
-			java.util.Set<String> expanding) {
-		if ("T".equals(sup.canonical) || (sub.canonical.equals(sup.canonical) && !sub.namesAnotherTypeThan(sup))) {
+	private static boolean namedSubtypep(SubtypepName sub, SubtypepName sup) {
+		if (sub.isEmpty() || sub.canonical.equals(sup.canonical) && !sub.namesAnotherTypeThan(sup)) {
 			return true;
 		}
+		boolean atom = "ATOM".equals(sup.canonical);
 		ClosRegistry.ClassInfo subClass = sub.classInfo();
 		if (subClass != null) {
-			if (sup.classInfo() != null) {
-				return subClass.ancestors().contains(sup.classKey());
-			}
-			return classHasBuiltInType(subClass, sup.canonical);
+			return sup.classInfo() != null ? subClass.ancestors().contains(sup.classKey())
+					: atom || classHasBuiltInType(subClass, sup.canonical);
 		}
 		// A defstruct type: :include ancestry via the spelling-tolerant tag APIs;
-		// structure-object is every struct's supertype. A struct sub whose super is
-		// neither falls through to the deftype resolution below (sxql's
-		// multiple-allowed-clause names structs through a deftype'd or).
+		// structure-object is every struct's supertype.
 		String subStructTag = sub.structTag();
 		if (subStructTag != null) {
-			if ("STRUCTURE-OBJECT".equals(sup.canonical)) {
-				return !FOREIGN_POINTER_STRUCT_TAGS.contains(subStructTag);
-			}
-			if (sup.structTag() != null) {
-				return sup.descendantStructTags().contains(subStructTag);
-			}
+			return atom
+					|| ("STRUCTURE-OBJECT".equals(sup.canonical) ? !FOREIGN_POINTER_STRUCT_TAGS.contains(subStructTag)
+							: sup.structTag() != null && sup.descendantStructTags().contains(subStructTag));
 		}
-		// A user deftype on either side resolves to its expansion and re-tests.
-		// A name already being expanded on this path is circular and stays unexpanded.
-		LispVal subExpansion = sub.deftype() == null || expanding.contains(SUB_SIDE + sub.key()) ? null : sub.deftype();
-		LispVal supExpansion = sup.deftype() == null || expanding.contains(SUPER_SIDE + sup.key()) ? null
-				: sup.deftype();
-		if (subExpansion != null && supExpansion != null) {
-			// The super alone first: a branch of its expansion may name the sub, which
-			// serapeum's key-designator does of function-name.
-			if (subtypep(sub.symbol, supExpansion, closRegistry,
-					withDeftypeOnPath(expanding, sup.symbol, SUPER_SIDE))) {
-				return true;
-			}
-		}
-		if (subExpansion != null || supExpansion != null) {
-			java.util.Set<String> deeper = expanding;
-			if (subExpansion != null) {
-				deeper = withDeftypeOnPath(deeper, sub.symbol, SUB_SIDE);
-			}
-			if (supExpansion != null) {
-				deeper = withDeftypeOnPath(deeper, sup.symbol, SUPER_SIDE);
-			}
-			return subtypep(subExpansion != null ? subExpansion : sub.symbol,
-					supExpansion != null ? supExpansion : sup.symbol, closRegistry, deeper);
-		}
-		if (subStructTag != null) {
-			return false;
-		}
-		return sub.latticeAncestors().contains(sup.canonical);
+		return atom ? sub.isKnown() && !CONS_HOLDING_TYPES.contains(sub.canonical)
+				: sub.latticeAncestors().contains(sup.canonical);
 	}
 
 	/**
 	 * One type-name symbol as {@link #namedSubtypep} reads it: its canonical lattice
 	 * spelling, and the registry facts about it -- class, struct tag, struct descendants,
-	 * deftype expansion, built-in lattice ancestors -- each looked up on first use and
-	 * then kept. The lookups are pure over a registry that does not change while one
-	 * {@link #subtypep} call (or one ancestor table) is being answered, so keeping them
-	 * changes no answer.
+	 * built-in lattice ancestors -- each looked up on first use and then kept. The
+	 * lookups are pure over a registry that does not change while one {@link #subtypep}
+	 * call (or one table) is being answered, so keeping them changes no answer.
 	 */
 	private static final class SubtypepName {
 
@@ -60818,10 +60733,6 @@ public final class LispMacroExpander {
 
 		private @Nullable String key;
 
-		private boolean deftypeResolved;
-
-		private @Nullable LispVal deftype;
-
 		private java.util.@Nullable Set<String> latticeAncestors;
 
 		SubtypepName(LispSymbol symbol, ClosRegistry registry) {
@@ -60831,7 +60742,18 @@ public final class LispMacroExpander {
 			String standard = symbol.standardTypeName();
 			this.canonical = symbol.qualifiedName() != null
 					&& (standard.equals(symbol.name()) || registry.isRegisteredType(symbol.name())) ? key()
-							: canonicalSubtypeName(standard);
+							: TYPE_SYNONYMS.getOrDefault(standard, standard);
+		}
+
+		/** Whether no value is of the type. */
+		boolean isEmpty() {
+			return "NIL".equals(this.canonical);
+		}
+
+		/** Whether the name is a type's. */
+		boolean isKnown() {
+			return classInfo() != null || structTag() != null
+					|| ClosRegistry.namesUnregisteredType(this.symbol.standardTypeName());
 		}
 
 		ClosRegistry.@Nullable ClassInfo classInfo() {
@@ -60895,14 +60817,6 @@ public final class LispMacroExpander {
 			return k;
 		}
 
-		@Nullable LispVal deftype() {
-			if (!this.deftypeResolved) {
-				this.deftype = this.registry.findDeftype(this.symbol.name());
-				this.deftypeResolved = true;
-			}
-			return this.deftype;
-		}
-
 		/** The canonical name and every built-in lattice name above it. */
 		java.util.Set<String> latticeAncestors() {
 			java.util.Set<String> seen = this.latticeAncestors;
@@ -60921,38 +60835,6 @@ public final class LispMacroExpander {
 			return seen;
 		}
 
-	}
-
-	/**
-	 * Whether a {@code (complex X)} sub is a subtype of a {@code (complex Y)} super: the
-	 * part types decide (a missing or {@code *} part is the whole complex type, so it
-	 * qualifies only as the SUPER side). Anything that is not a well-formed
-	 * {@code (complex ...)} pair answers false.
-	 * @param subV the sub type designator
-	 * @param supCons the compound super specifier, headed by {@code complex}
-	 * @param closRegistry the class registry for class-name part types
-	 * @param expanding the deftype names being expanded on the current path
-	 * @return whether the sub denotes a subtype of the super
-	 */
-	private static boolean complexSubtypep(LispVal subV, LispCons supCons, ClosRegistry closRegistry,
-			java.util.Set<String> expanding) {
-		if (!(subV instanceof LispCons subCons) || !"COMPLEX".equals(compoundTypeHead(subCons))) {
-			return false;
-		}
-		List<LispVal> subParts = subCons.toList();
-		List<LispVal> supParts = supCons.toList();
-		if (subParts.size() > 2 || supParts.size() > 2) {
-			return false;
-		}
-		LispVal subPart = subParts.size() == 2 ? subParts.get(1) : null;
-		LispVal supPart = supParts.size() == 2 ? supParts.get(1) : null;
-		if (supPart == null || isWildcardTypeArgument(supPart)) {
-			return true;
-		}
-		if (subPart == null || isWildcardTypeArgument(subPart)) {
-			return false;
-		}
-		return subtypep(subPart, supPart, closRegistry, expanding);
 	}
 
 	/**
@@ -61389,47 +61271,6 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * CL's SECOND value of {@code subtypep}: whether the answer is a DECISION rather than
-	 * an "I cannot tell". Exactly two things are decisions here:
-	 * <ul>
-	 * <li>a {@code t} primary, always -- {@link #subtypep} answers {@code t} only on a
-	 * proof (a lattice edge, an identical specifier, an exhausted {@code and}/{@code or}
-	 * rule);
-	 * <li>a {@code nil} primary between two plain type NAMES, which the name lattice
-	 * decides completely.
-	 * </ul>
-	 * A {@code nil} with a COMPOUND specifier on either side is "cannot tell", because
-	 * every compound rule here is SOUND but not COMPLETE: a restricting head as the SUPER
-	 * answers nil whatever the truth is, {@code (and ...)} as the sub and
-	 * {@code (or ...)} as the super prove only the positive direction, a restricting head
-	 * as the SUB reduces to the head and loses the bounds, and the opaque heads
-	 * ({@link #OPAQUE_COMPOUND_TYPE_HEADS}) relate to nothing at all.
-	 * <p>
-	 * This was MEASURED, not reasoned: a first cut claimed a decision for every pair
-	 * outside the opaque heads and turned 82 of the suite's {@code SUBTYPEP.*} tests red
-	 * -- {@code check-equivalence} accepts a nil valid-p and fails a false claim, and
-	 * {@code (and (cons symbol *) (cons * symbol))} really is
-	 * {@code (cons symbol symbol)} however firmly the pairwise rule answers nil.
-	 * Under-claiming is conforming; over-claiming is a wrong answer.
-	 * <p>
-	 * Deviation: an UNKNOWN type NAME answers {@code nil t} here (the name universe is
-	 * closed) where CL implementations answer {@code nil nil}; see
-	 * {@code .kb/declarations-type-checks.md}.
-	 * @param subV the sub type designator
-	 * @param superV the super type designator
-	 * @param closRegistry the class registry for class-name type specifiers
-	 * @return whether the {@code subtypep} answer for the pair is a decision
-	 */
-	public static boolean subtypepValid(LispVal subV, LispVal superV, ClosRegistry closRegistry) {
-		LispVal sub = withoutDeftype(subV, closRegistry);
-		LispVal sup = withoutDeftype(superV, closRegistry);
-		return (!(sub instanceof LispCons) && !(sup instanceof LispCons)) || subtypep(subV, superV, closRegistry)
-				|| (IntegerTypeRange.of(sub) != null && IntegerTypeRange.of(sup) != null)
-				|| (arrayTypeShape(sub, closRegistry) != null && arrayTypeShape(sup, closRegistry) != null)
-				|| (memberElements(sub) != null && memberElements(sup) != null);
-	}
-
-	/**
 	 * Expands {@code (%subtypep-valid 'sub 'super)} -- the valid-p companion the
 	 * multiple-value lowering of a {@code subtypep} producer emits -- into its constant
 	 * answer, exactly as {@link #expandSubtypep} folds the primary. A non-literal
@@ -61449,51 +61290,6 @@ public final class LispMacroExpander {
 			return subtypepValid(sub, sup, closRegistry) ? LispTrue.INSTANCE : LispNil.INSTANCE;
 		}
 		return listToCons(List.of(new LispSymbol(LispNames.SUBTYPEP_VALID_RUNTIME), parts.get(1), parts.get(2)));
-	}
-
-	/**
-	 * The runtime twin of {@link #subtypepValid}: the valid-p of a pair whose specifiers
-	 * are only known at run time. It asks the same {@code %subtypep-runtime} dispatch the
-	 * primary value goes through, so the two answers cannot disagree, and reads the
-	 * compound-ness the Java side reads off the AST with {@code consp}. Change the two
-	 * together.
-	 */
-	private static final String RUNTIME_SUBTYPEP_VALID_SOURCE = """
-			(defun %subtypep-valid-runtime (%stv-a %stv-b)
-			  (if (or (consp (%subtypep-without-deftype %stv-a)) (consp (%subtypep-without-deftype %stv-b)))
-			      (if (%subtypep-runtime %stv-a %stv-b)
-			          t
-			          (%subtypep-parts-pair-p %stv-a %stv-b))
-			      t))
-			""";
-
-	/**
-	 * {@link #RUNTIME_SUBTYPEP_VALID_SOURCE} for a program with the interval arm: a nil
-	 * between two intervals is exact, so it is a decision.
-	 */
-	private static final String RUNTIME_SUBTYPEP_VALID_INTERVAL_SOURCE = """
-			(defun %subtypep-valid-runtime (%stv-a %stv-b)
-			  (let ((%stv-sa (%subtypep-without-deftype %stv-a))
-			        (%stv-sb (%subtypep-without-deftype %stv-b)))
-			    (if (or (consp %stv-sa) (consp %stv-sb))
-			        (if (%subtypep-runtime %stv-a %stv-b)
-			            t
-			            (if (or (eq (%subtypep-interval %stv-sa) :none) (eq (%subtypep-interval %stv-sb) :none))
-			                (%subtypep-parts-pair-p %stv-a %stv-b)
-			                t))
-			        t)))
-			""";
-
-	/**
-	 * The defun backing a runtime {@code %subtypep-valid}, read from its source. Injected
-	 * by {@link #expandTopLevelDefinitions} beside the {@code %subtypep-runtime} dispatch
-	 * it calls.
-	 * @return the {@code %subtypep-valid-runtime} defun
-	 */
-	private static List<LispVal> subtypepValidRuntimeDefuns(boolean intervals) {
-		return LispReader.readAllFromString(
-				intervals ? RUNTIME_SUBTYPEP_VALID_INTERVAL_SOURCE : RUNTIME_SUBTYPEP_VALID_SOURCE,
-				Features.INTERPRETER);
 	}
 
 	/**
@@ -61573,319 +61369,363 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Builds the shared {@code (defun %subtypep-runtime (a b) ...)} dispatch defun; see
-	 * {@link #expandRuntimeSubtypep}.
+	 * The run-time twin of {@link #subtyping}, which a {@code subtypep} whose specifiers
+	 * are not both literal calls. {@code %subtypep-decide} and {@code %subtypep-compound}
+	 * follow it rule for rule over specifier VALUES and answer {@code t}, nil or
+	 * {@code :none} for {@link Subtyping#YES}, {@link Subtyping#NO} and
+	 * {@link Subtyping#UNKNOWN}: <b>change the two together</b>. The names it meets are
+	 * those of {@link #subtypepTableForms}; a head is {@code cl}'s symbol, whatever
+	 * package its specifier was read in.
+	 *
+	 * <p>
+	 * A program has the parts it can need ({@link #runtimeSubtypepDefuns}):
+	 * <ul>
+	 * <li>{@code subtypep-valid}: the second value.
+	 * <li>{@code subtypep-intervals}: {@link RealTypeRange}, as
+	 * {@code (kind lower upper)}.
+	 * <li>{@code subtypep-arrays}: {@link ArrayTypeShape}, as
+	 * {@code (element dimensions . simple)}.
+	 * <li>{@code subtypep-parts}: {@code (cons a b)} and {@code (complex a)}.
+	 * <li>{@code subtypep-deftypes}: a deftype that stands for a compound specifier. In a
+	 * program without, a name leads to no compound one, which is what
+	 * {@code WasmRefTypeFolder} has to see to drop {@code %subtypep-compound}.
+	 * <li>{@code subtypep-compounds}: compound specifiers headed by a deftype.
+	 * <li>{@code subtypep-metaobjects}: a class metaobject for its name,
+	 * {@code %st-metaobject} the test of one.
+	 * <li>{@code subtypep-dynamic}: a class made at run time, whose metaobject no table
+	 * knows.
+	 * </ul>
 	 */
-	private static LispVal runtimeSubtypepDefun(ClosRegistry closRegistry, boolean intervals) {
-		LispSymbol a = new LispSymbol("%st_ra");
-		LispSymbol b = new LispSymbol("%st_rb");
-		LispVal body = expandRuntimeSubtypep(a, b, closRegistry, intervals);
-		if (closRegistry.dynamicClasses()) {
-			// A class made at run time answers through its precedence list -- its
-			// metaobject has no name the tables know (an anonymous one names nil, which
-			// the tables would read as the empty type).
-			body = makeIf(listToCons(List.of(new LispSymbol(LispNames.OR), mvCall("%DYNAMIC-CLASS-P", a),
-					mvCall("%DYNAMIC-CLASS-P", b))), mvCall("%DYNAMIC-SUBTYPEP", a, b), body);
-		}
-		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(LispNames.SUBTYPEP_RUNTIME),
-				listToCons(List.of(a, b)), body));
-	}
-
-	/**
-	 * The runtime twin of {@link #subtypep}'s ARRAY rule ({@link ArrayTypeShape}):
-	 * {@code %subtypep-array} reads a specifier VALUE as {@code (element dimensions
-	 * simple)} or {@code :none}, an element or a dimension {@code :any} when {@code *},
-	 * the dimensions {@code :any} for any rank. {@code %sta-element} is a placeholder
-	 * {@link #runtimeSubtypepArrayDefuns} substitutes. The rule ahead of it is the same
-	 * method's over a deftype against a compound ({@code %subtypep-deftypes%}) and two
-	 * enumerations. {@code %str-deftype-a}, {@code %str-deftype-b} and
-	 * {@code %stw-deftype} are placeholders too, for the look-ups in that table. Change
-	 * the two together.
-	 */
-	private static final String RUNTIME_SUBTYPEP_ARRAY_SOURCE = """
-			(defun %subtypep-array-element (%ste-e)
-			  (cond ((eq %ste-e '*) :any)
-			        ((member %ste-e '(character base-char standard-char)) :character)
-			        ((eq %ste-e 'single-float) :single)
-			        ((eq %ste-e 'double-float) :double)
-			        ((member %ste-e '(bfloat16 rontolisp:bfloat16)) :half)
-			        ((eq %ste-e 'bit) :bit)
-			        ((and (consp %ste-e) (eq (car %ste-e) 'unsigned-byte)
-			              (consp (cdr %ste-e)) (null (cdr (cdr %ste-e)))
-			              (member (car (cdr %ste-e)) '(8 16 32)))
-			         (car (cdr %ste-e)))
-			        (t t)))
-			(defun %subtypep-array-size (%stz-s)
-			  (cond ((eq %stz-s '*) :any)
-			        ((and (integerp %stz-s) (>= %stz-s 0)) %stz-s)
-			        (t :none)))
-			(defun %subtypep-array-dimensions (%std-d)
-			  (cond ((eq %std-d '*) :any)
-			        ((integerp %std-d)
-			         (if (and (>= %std-d 0) (<= %std-d 7))
-			             (let ((%std-out nil))
-			               (dotimes (%std-i %std-d %std-out)
-			                 (setq %std-out (cons :any %std-out))))
-			             :none))
-			        ((listp %std-d)
-			         (let ((%std-out nil) (%std-s nil))
-			           (dolist (%std-e %std-d (reverse %std-out))
-			             (setq %std-s (%subtypep-array-size %std-e))
-			             (if (eq %std-s :none)
-			                 (return :none)
-			                 (setq %std-out (cons %std-s %std-out))))))
-			        (t :none)))
-			(defun %subtypep-array-named (%stn-n)
-			  (cond ((eq %stn-n 'array) (list :any :any nil))
-			        ((eq %stn-n 'simple-array) (list :any :any t))
-			        ((eq %stn-n 'vector) (list :any (list :any) nil))
-			        ((eq %stn-n 'simple-vector) (list t (list :any) t))
-			        ((member %stn-n '(string base-string)) (list :character (list :any) nil))
-			        ((member %stn-n '(simple-string simple-base-string)) (list :character (list :any) t))
-			        ((eq %stn-n 'bit-vector) (list :bit (list :any) nil))
-			        ((eq %stn-n 'simple-bit-vector) (list :bit (list :any) t))
-			        (t :none)))
-			(defun %subtypep-array (%sta-s)
-			  (if (not (consp %sta-s))
-			      (%subtypep-array-named %sta-s)
-			      (let* ((%sta-n (car %sta-s))
-			             (%sta-named (%subtypep-array-named %sta-n))
-			             (%sta-r (cdr %sta-s)))
-			        (cond ((eq %sta-named :none) :none)
-			              ((member %sta-n '(array simple-array vector))
-			               (if (and (consp %sta-r) (consp (cdr %sta-r)) (cdr (cdr %sta-r)))
-			                   :none
-			                   (let* ((%sta-e (if (consp %sta-r) (%subtypep-array-element %sta-element) :any))
-			                          (%sta-given (and (consp %sta-r) (consp (cdr %sta-r))))
-			                          (%sta-d (if (eq %sta-n 'vector)
-			                                      (let ((%sta-z (if %sta-given
-			                                                        (%subtypep-array-size (car (cdr %sta-r)))
-			                                                        :any)))
-			                                        (if (eq %sta-z :none) :none (list %sta-z)))
-			                                      (if %sta-given
-			                                          (%subtypep-array-dimensions (car (cdr %sta-r)))
-			                                          :any))))
-			                     (if (eq %sta-d :none)
-			                         :none
-			                         (list %sta-e %sta-d (car (cdr (cdr %sta-named))))))))
-			              ((and (consp %sta-r) (cdr %sta-r)) :none)
-			              (t
-			               (let ((%sta-z (if (consp %sta-r) (%subtypep-array-size (car %sta-r)) :any)))
-			                 (if (eq %sta-z :none)
-			                     :none
-			                     (list (car %sta-named) (list %sta-z) (car (cdr (cdr %sta-named)))))))))))
-			(defun %subtypep-array-in (%sti-a %sti-b)
-			  (let ((%sti-ae (car %sti-a)) (%sti-be (car %sti-b))
-			        (%sti-ad (car (cdr %sti-a))) (%sti-bd (car (cdr %sti-b)))
-			        (%sti-as (car (cdr (cdr %sti-a)))) (%sti-bs (car (cdr (cdr %sti-b)))))
-			    (cond ((and %sti-bs (not %sti-as)) nil)
-			          ((not (or (eq %sti-be :any) (eql %sti-be %sti-ae))) nil)
-			          ((eq %sti-bd :any) t)
-			          ((eq %sti-ad :any) nil)
-			          ((/= (length %sti-ad) (length %sti-bd)) nil)
+	private static final String RUNTIME_SUBTYPEP_SOURCE = """
+			(defun %subtypep-runtime (%st-a %st-b)
+			  (eq (%subtypep-decide %st-a %st-b) t))
+			#+subtypep-valid
+			(defun %subtypep-valid-runtime (%st-a %st-b)
+			  (not (eq (%subtypep-decide %st-a %st-b) :none)))
+			(defun %subtypep-plain (%st-s)
+			  #+subtypep-metaobjects
+			  (if (and %st-metaobject #+subtypep-dynamic (not (%dynamic-class-p %st-s)))
+			      (setq %st-s (%obj-ref %st-s 0))
+			      nil)
+			  (let ((%st-e (assoc %st-s %subtypep-deftypes% #+subtypep-compounds :test #+subtypep-compounds #'equal)))
+			    (if %st-e (%subtypep-plain (cdr %st-e)) %st-s)))
+			(defun %subtypep-names (%st-a %st-b)
+			  (if (or (null %st-a) (eq %st-b t) (eq %st-a %st-b))
+			      t
+			      (let ((%st-r :none))
+			        (dolist (%st-e %subtypep-names% %st-r)
+			          (if (member %st-a (cdr %st-e))
+			              (if (eq (%subtypep-names (car %st-e) %st-b) t) (return t) (setq %st-r nil))
+			              nil)))))
+			(defun %subtypep-parts (%st-l %st-x %st-sub %st-all)
+			  (let ((%st-r (if %st-all t :none)) (%st-v nil))
+			    (dolist (%st-e %st-l %st-r)
+			      (setq %st-v (if %st-sub (%subtypep-decide %st-e %st-x) (%subtypep-decide %st-x %st-e)))
+			      (if (eq %st-v (not %st-all))
+			          (return %st-v)
+			          (if (eq %st-v :none) (setq %st-r :none) nil)))))
+			#+subtypep-parts
+			(defun %subtypep-part (%st-l %st-d)
+			  (if (and %st-l (not (eq (car %st-l) '*))) (car %st-l) %st-d))
+			#+subtypep-arrays
+			(defun %subtypep-element (%st-e)
+			  (if (member %st-e '(* character single-float double-float bfloat16 rontolisp:bfloat16 bit (unsigned-byte 8)
+			                      (unsigned-byte 16) (unsigned-byte 32))
+			              :test #'equal)
+			      %st-e
+			      (let ((%st-p (cond ((eq %st-e 'standard-char) 'character)
+			                         ((eq %st-e 'short-float) t)
+			                         (t (%subtypep-plain %st-e)))))
+			        (if (eq %st-p %st-e) t (%subtypep-element %st-p)))))
+			#+subtypep-arrays
+			(defun %subtypep-array (%st-s)
+			  (let* ((%st-n (cdr (assoc (if (consp %st-s) (car %st-s) %st-s)
+			                            '((array * *) (simple-array * * . t) (vector * (*)) (simple-vector t (*) . t)
+			                              (string character (*)) (base-string character (*))
+			                              (simple-string character (*) . t) (simple-base-string character (*) . t)
+			                              (bit-vector bit (*)) (simple-bit-vector bit (*) . t)))))
+			         (%st-r (if (and %st-n (consp %st-s)) (cdr %st-s) nil))
+			         (%st-e (car %st-n))
+			         (%st-d (car (cdr %st-n))))
+			    (if (and %st-r (eq %st-e '*))
+			        (progn
+			          (setq %st-e (%subtypep-element (car %st-r)))
+			          (setq %st-r (cdr %st-r)))
+			        nil)
+			    (cond ((or (null %st-r) (eq (car %st-r) '*)) nil)
+			          ((consp %st-d) (setq %st-d %st-r))
 			          (t
-			           (let ((%sti-ok t) (%sti-r %sti-ad))
-			             (dolist (%sti-x %sti-bd %sti-ok)
-			               (if (or (eq %sti-x :any) (eql %sti-x (car %sti-r)))
-			                   nil
-			                   (setq %sti-ok nil))
-			               (setq %sti-r (cdr %sti-r))))))))
-			(defun %subtypep-members-p (%stq-s)
-			  (and (consp %stq-s)
-			       (or (eq (car %stq-s) 'member)
-			           (and (eq (car %stq-s) 'eql) (consp (cdr %stq-s)) (null (cdr (cdr %stq-s)))))))
-			(defun %subtypep-parts-rule (%str-a %str-b)
-			  (let ((%str-xb %str-deftype-b) (%str-xa %str-deftype-a))
+			           (setq %st-d (car %st-r))
+			           (if (and (integerp %st-d) (< %st-d 99))
+			               (progn
+			                 (setq %st-d nil)
+			                 (dotimes (%st-i (car %st-r)) (setq %st-d (cons '* %st-d))))
+			               nil)))
+			    (if %st-n (cons %st-e (cons %st-d (cdr (cdr %st-n)))) nil)))
+			#+subtypep-arrays
+			(defun %subtypep-dimensions-in (%st-a %st-b)
+			  (cond ((eq %st-b '*) t)
+			        ((and (consp %st-a) (consp %st-b))
+			         (if (or (eq (car %st-b) '*) (eql (car %st-a) (car %st-b)))
+			             (%subtypep-dimensions-in (cdr %st-a) (cdr %st-b))
+			             nil))
+			        (t (eq %st-a %st-b))))
+			#+subtypep-intervals
+			(defun %subtypep-bound (%st-b %st-d)
+			  (cond ((eq %st-b '*) nil)
+			        ((and %st-d (consp %st-b)) (+ (car %st-b) %st-d))
+			        (t %st-b)))
+			#+subtypep-intervals
+			(defun %subtypep-bound-in (%st-a %st-b %st-low)
+			  (let ((%st-x (if (consp %st-a) (car %st-a) %st-a)) (%st-y (if (consp %st-b) (car %st-b) %st-b)))
+			    (cond ((not (numberp %st-y)) t)
+			          ((not (numberp %st-x)) nil)
+			          ((= %st-x %st-y) (or (consp %st-a) (not (consp %st-b))))
+			          (%st-low (> %st-x %st-y))
+			          (t (< %st-x %st-y)))))
+			#+subtypep-intervals
+			(defun %subtypep-interval (%st-s)
+			  (let* ((%st-n (if (consp %st-s) (car %st-s) %st-s))
+			         (%st-r (if (consp %st-s) (cdr %st-s) nil))
+			         (%st-b (car %st-r)) (%st-c (car (cdr %st-r))))
+			    (cond ((null %st-s) (list nil))
+			          ((eq %st-n 'integer) (list %st-n (%subtypep-bound %st-b 1) (%subtypep-bound %st-c -1)))
+			          ((member %st-n '(rational ratio bignum real float single-float double-float short-float long-float))
+			           (list %st-n (%subtypep-bound %st-b nil) (%subtypep-bound %st-c nil)))
+			          ((eq %st-n 'bit) '(integer 0 1))
+			          ((eq %st-n 'fixnum) '(integer -4611686018427387904 4611686018427387903))
+			          ((member %st-n '(unsigned-byte mod))
+			           (list 'integer 0 (if (integerp %st-b) (- (if (eq %st-n 'mod) %st-b (ash 1 %st-b)) 1) nil)))
+			          ((eq %st-n 'signed-byte)
+			           (if (integerp %st-b)
+			               (let ((%st-h (ash 1 (- %st-b 1)))) (list 'integer (- %st-h) (- %st-h 1)))
+			               '(integer)))
+			          ((and (eq %st-n 'and) %st-r)
+			           (let ((%st-m (%subtypep-interval %st-b)))
+			             (dolist (%st-e (cdr %st-r) %st-m)
+			               (let ((%st-i (%subtypep-interval %st-e)))
+			                 (if (and %st-m %st-i (eq (car %st-m) (car %st-i)))
+			                     (setq %st-m
+			                           (list (car %st-m)
+			                                 (if (%subtypep-bound-in (car (cdr %st-m)) (car (cdr %st-i)) t)
+			                                     (car (cdr %st-m))
+			                                     (car (cdr %st-i)))
+			                                 (if (%subtypep-bound-in (car (cdr (cdr %st-m))) (car (cdr (cdr %st-i))) nil)
+			                                     (car (cdr (cdr %st-m)))
+			                                     (car (cdr (cdr %st-i))))))
+			                     (return nil))))))
+			          (t nil))))
+			#+subtypep-intervals
+			(defun %subtypep-interval-in (%st-i %st-j)
+			  (let* ((%st-lo (car (cdr %st-i))) (%st-hi (car (cdr (cdr %st-i))))
+			         (%st-f (if (consp %st-hi) (car %st-hi) (list %st-hi))))
+			    (cond ((and %st-hi (%subtypep-bound-in %st-lo %st-f t)) t)
+			          ((eq (%subtypep-decide (car %st-i) (car %st-j)) t)
+			           (and (%subtypep-bound-in %st-lo (car (cdr %st-j)) t)
+			                (%subtypep-bound-in %st-hi (car (cdr (cdr %st-j))) nil)))
+			          ((if (eq (car %st-i) 'integer)
+			               (and (eq (car %st-j) 'bignum)
+			                    (or (%subtypep-bound-in %st-lo 1073741824 t) (%subtypep-bound-in %st-hi -1073741825 nil)))
+			               (and (car %st-j) %st-hi (%subtypep-bound-in (list %st-lo) %st-f t)))
+			           :none)
+			          (t nil))))
+			(defun %subtypep-decide (%st-a %st-b)
+			  #+subtypep-deftypes
+			  (progn (setq %st-a (%subtypep-plain %st-a)) (setq %st-b (%subtypep-plain %st-b)))
+			  (cond ((or (consp %st-a) (consp %st-b)) (%subtypep-compound %st-a %st-b))
+			        #+subtypep-dynamic
+			        ((and %st-b (or (%dynamic-class-p %st-a) (%dynamic-class-p %st-b))) (%dynamic-subtypep %st-a %st-b))
+			        (t
+			         (let ((%st-n (%subtypep-plain %st-b)))
+			           (or (%subtypep-names (%subtypep-plain %st-a) %st-n) (if %st-n (%subtypep-names %st-n nil) nil))))))
+			(defun %subtypep-compound (%st-a %st-b)
+			  #-subtypep-deftypes
+			  (progn (setq %st-a (%subtypep-plain %st-a)) (setq %st-b (%subtypep-plain %st-b)))
+			  (let* ((%st-h (if (consp %st-a) (car %st-a) nil)) (%st-k (if (consp %st-b) (car %st-b) nil))
+			         (%st-x (if %st-h (cdr %st-a) nil)) (%st-y (if %st-k (cdr %st-b) nil))
+			         #+subtypep-intervals (%st-i (%subtypep-interval %st-a))
+			         #+subtypep-intervals (%st-j (%subtypep-interval %st-b))
+			         #+subtypep-arrays (%st-s (%subtypep-array %st-a))
+			         #+subtypep-arrays (%st-z (%subtypep-array %st-b)))
 			    (cond
-			      (%str-xb (%subtypep-runtime %str-a (cdr %str-xb)))
-			      (%str-xa (%subtypep-runtime (cdr %str-xa) %str-b))
-			      ((and (%subtypep-members-p %str-a) (%subtypep-members-p %str-b))
-			       (dolist (%str-e (cdr %str-a) t)
-			         (if (member %str-e (cdr %str-b)) nil (return nil))))
+			      ((or (null %st-a) (eq %st-b t)) t)
+			      ((eq %st-h 'or) (%subtypep-parts %st-x %st-b t t))
+			      ((eq %st-k 'and) (%subtypep-parts %st-y %st-a nil t))
+			      ((not (or %st-h %st-k)) :none)
+			      ((and (member %st-h '(member eql)) (member %st-k '(member eql)))
+			       (dolist (%st-e %st-x t) (if (member %st-e %st-y) nil (return nil))))
+			      ((and (eq %st-h 'not) (eq %st-k 'not)) (%subtypep-decide (car %st-y) (car %st-x)))
+			      #+subtypep-intervals
+			      ((and %st-i %st-j) (%subtypep-interval-in %st-i %st-j))
+			      #+subtypep-arrays
+			      ((and %st-s %st-z)
+			       (and (or (eq (car %st-z) '*) (equal (car %st-s) (car %st-z)))
+			            (or (null (cdr (cdr %st-z))) (cdr (cdr %st-s)))
+			            (%subtypep-dimensions-in (car (cdr %st-s)) (car (cdr %st-z)))))
+			      ((and (eq %st-k 'or) (eq (%subtypep-parts %st-y %st-a nil nil) t)) t)
+			      ((and (eq %st-k 'or) (member %st-a '(rational real number)))
+			       (%subtypep-parts (cdr (assoc %st-a %subtypep-names%)) %st-b t t))
+			      ((eq %st-h 'and) (%subtypep-parts %st-x %st-b t nil))
+			      ((and (not (eq %st-h 'cons)) (equal %st-a %st-b)) t)
+			      ((or (member %st-h '(not member eql satisfies)) (member %st-k '(or not member eql satisfies))
+			           #+subtypep-deftypes (consp (%subtypep-plain %st-h))
+			           #+subtypep-deftypes (consp (%subtypep-plain %st-k)))
+			       :none)
 			      (t
-			       (let ((%str-sa (%subtypep-array %str-a)))
-			         (if (eq %str-sa :none)
-			             :none
-			             (let ((%str-sb (%subtypep-array %str-b)))
-			               (cond ((not (eq %str-sb :none)) (%subtypep-array-in %str-sa %str-sb))
-			                     ((symbolp %str-b)
-			                      (%subtypep-runtime
-			                       (if (and (consp (car (cdr %str-sa))) (null (cdr (car (cdr %str-sa)))))
-			                           'vector
-			                           'array)
-			                       %str-b))
-			                     (t :none)))))))))
-			(defun %subtypep-without-deftype (%stw-s)
-			  (let ((%stw-x %stw-deftype))
-			    (if %stw-x (%subtypep-without-deftype (cdr %stw-x)) %stw-s)))
-			(defun %subtypep-parts-pair-p (%stp-a %stp-b)
-			  (let ((%stp-sa (%subtypep-without-deftype %stp-a))
-			        (%stp-sb (%subtypep-without-deftype %stp-b)))
-			    (if (or (and (%subtypep-members-p %stp-sa) (%subtypep-members-p %stp-sb))
-			            (not (or (eq (%subtypep-array %stp-sa) :none) (eq (%subtypep-array %stp-sb) :none))))
-			        t
-			        nil)))
+			       (let* (#+subtypep-parts (%st-g (if %st-h %st-h %st-a))
+			              #+subtypep-parts (%st-d (if (eq %st-g 'complex) 'real t))
+			              #+subtypep-parts (%st-u nil)
+			              #+subtypep-parts (%st-v nil)
+			              #+(or subtypep-parts subtypep-intervals)
+			              (%st-n (if (and %st-h %st-b) (%subtypep-decide %st-a nil) nil)))
+			         (cond
+			           #+(or subtypep-parts subtypep-intervals)
+			           ((eq %st-n t) t)
+			           ((cond
+			              #+subtypep-parts
+			              ((and (member %st-g '(cons complex)) (or (null %st-b) (eq %st-g %st-k)))
+			               (setq %st-u (%subtypep-decide (%subtypep-part %st-x %st-d)
+			                                             (if %st-b (%subtypep-part %st-y %st-d) nil)))
+			               (setq %st-v (%subtypep-decide (%subtypep-part (cdr %st-x) %st-d)
+			                                             (if %st-b (%subtypep-part (cdr %st-y) %st-d) nil)))
+			               (if %st-b
+			                   (if (and %st-u %st-v) (if (eq %st-u t) %st-v %st-u) nil)
+			                   (if (or (eq %st-u t) (eq %st-v t)) t (or %st-u %st-v))))
+			              (%st-k
+			               (if (%subtypep-decide %st-a
+			                                     #+subtypep-intervals (if %st-j (car %st-j) %st-k)
+			                                     #-subtypep-intervals %st-k)
+			                   :none
+			                   nil))
+			              #+subtypep-arrays
+			              ((and (consp (car (cdr %st-s))) (null (cdr (car (cdr %st-s))))) (%subtypep-decide 'vector %st-b))
+			              ((%subtypep-decide #+subtypep-intervals (if %st-i (car %st-i) %st-h)
+			                                 #-subtypep-intervals %st-h
+			                                 %st-b))
+			              #-(and subtypep-arrays subtypep-intervals)
+			              ((member %st-h '(#-subtypep-arrays array #-subtypep-arrays simple-array #-subtypep-arrays vector
+			                               #-subtypep-intervals integer #-subtypep-intervals unsigned-byte
+			                               #-subtypep-intervals signed-byte))
+			               :none)
+			              (t nil)))
+			           (t #-(or subtypep-parts subtypep-intervals) nil #+(or subtypep-parts subtypep-intervals) %st-n)))))))
 			""";
 
 	/**
-	 * The defuns of {@link #RUNTIME_SUBTYPEP_ARRAY_SOURCE}, an array specifier's element
-	 * type read through {@link #elementTypeAliasDefun} where the program has it.
-	 * @param resolvesElementTypes whether the program has it
-	 * @param compoundKeys whether the {@code %subtypep-deftypes%} table holds compound
-	 * specifiers, which stand for their expansions against a name too
+	 * The defuns of {@link #RUNTIME_SUBTYPEP_SOURCE} a program needs.
+	 * @param program the top-level forms
+	 * @param closRegistry the complete registry
+	 * @param valid whether the program reads the second value
 	 */
-	private static List<LispVal> runtimeSubtypepArrayDefuns(boolean resolvesElementTypes, boolean compoundKeys) {
-		LispVal written = callOf(LispNames.CAR, new LispSymbol("%STA-R"));
-		LispSymbol a = new LispSymbol("%STR-A");
-		LispSymbol b = new LispSymbol("%STR-B");
-		java.util.Map<String, LispVal> parts = java.util.Map.of("%STA-ELEMENT",
-				resolvesElementTypes ? mvCall(LispNames.MAKE_ARRAY_ET_ALIAS_INTERNAL, written) : written,
-				"%STR-DEFTYPE-A", subtypepDeftypeOf(a, b, compoundKeys), "%STR-DEFTYPE-B",
-				subtypepDeftypeOf(b, a, compoundKeys), "%STW-DEFTYPE",
-				subtypepDeftypeOf(new LispSymbol("%STW-S"), null, compoundKeys));
-		return LispReader.readAllFromString(RUNTIME_SUBTYPEP_ARRAY_SOURCE, Features.INTERPRETER)
+	private static List<LispVal> runtimeSubtypepDefuns(List<LispVal> program, ClosRegistry closRegistry,
+			boolean valid) {
+		List<String> parts = new java.util.ArrayList<>(compoundTypeParts(program));
+		if (valid) {
+			parts.add("subtypep-valid");
+		}
+		boolean compounds = !closRegistry.deftypeInstances().isEmpty();
+		if (compounds) {
+			parts.add("subtypep-compounds");
+		}
+		if (compounds || closRegistry.deftypeNames()
 			.stream()
-			.map(defun -> substituteSymbols(defun, parts))
+			.anyMatch(n -> closRegistry.findDeftype(n) instanceof LispCons)) {
+			parts.add("subtypep-deftypes");
+		}
+		if (closRegistry.dynamicClasses()) {
+			parts.add("subtypep-dynamic");
+		}
+		List<String> metaobjectTags = closRegistry.descendantTags(ClosRegistry.CLASS_NAME);
+		if (!metaobjectTags.isEmpty()) {
+			parts.add("subtypep-metaobjects");
+		}
+		java.util.Map<String, LispVal> placeholders = java.util.Map.of("%ST-METAOBJECT",
+				metaobjectTags.isEmpty() ? LispNil.INSTANCE : objIs(new LispSymbol("%ST-S"), metaobjectTags));
+		return LispReader.readAllFromString(RUNTIME_SUBTYPEP_SOURCE, Features.INTERPRETER.with(parts))
+			.stream()
+			.map(defun -> substituteSymbols(defun, placeholders))
 			.toList();
 	}
 
-	// The entry a specifier has in %subtypep-deftypes%: a name's asked for against a
-	// compound alone, where there is another side.
-	private static LispVal subtypepDeftypeOf(LispSymbol type, @Nullable LispSymbol against, boolean compoundKeys) {
-		LispSymbol table = new LispSymbol(SUBTYPEP_DEFTYPE_TABLE);
-		if (compoundKeys) {
-			return listToCons(List.of(new LispSymbol(LispNames.ASSOC), type, table, new LispSymbol(":TEST"),
-					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(LispNames.EQUAL)))));
-		}
-		LispVal entry = mvCall(LispNames.ASSOC, type, table);
-		return against == null ? entry : makeIf(mvCall(LispNames.CONSP, against), entry, LispNil.INSTANCE);
-	}
-
-	private static final String SUBTYPEP_DEFTYPE_TABLE = "%SUBTYPEP-DEFTYPES%";
-
 	/**
-	 * The runtime twin of {@link #subtypep}'s INTEGER INTERVAL rule
-	 * ({@link IntegerTypeRange}): {@code %subtypep-interval} reads a specifier VALUE as
-	 * {@code (lo . hi)} (a nil bound is unbounded) or {@code :none}, and
-	 * {@code %subtypep-interval-in} is the containment test. Reached from the compound
-	 * arm of the {@code %subtypep-runtime} dispatch, so only when one side is a cons --
-	 * the same scope the Java rule has. Change the two together.
+	 * The parts of {@link #RUNTIME_SUBTYPEP_SOURCE} that decide by what a compound
+	 * specifier holds, and the one of {@link #RUNTIME_COMPOUND_TYPEP_SOURCE} that refuses
+	 * one, as far as the program can have it: it quotes one, or builds one with
+	 * {@code list}, {@code list*} or {@code cons}, which a backquote reads as;
+	 * {@code type-of} answers an array's. One built in another way is decided by its head
+	 * alone, which tells less and, of {@code subtypep}, nothing false.
 	 */
-	private static final String RUNTIME_SUBTYPEP_INTERVAL_SOURCE = """
-			(defun %subtypep-interval-bound (%stb-b %stb-lower)
-			  (cond ((integerp %stb-b) %stb-b)
-			        ((eq %stb-b '*) nil)
-			        ((and (consp %stb-b) (integerp (car %stb-b)) (null (cdr %stb-b)))
-			         (if %stb-lower (+ (car %stb-b) 1) (- (car %stb-b) 1)))
-			        (t :none)))
-			(defun %subtypep-interval (%sti-s)
-			  (let ((%sti-n (if (consp %sti-s) (car %sti-s) %sti-s)))
-			    (cond ((symbolp %sti-s)
-			           (cond ((eq %sti-n 'bit) (cons 0 1))
-			                 ((eq %sti-n 'fixnum) (cons -4611686018427387904 4611686018427387903))
-			                 ((eq %sti-n 'unsigned-byte) (cons 0 nil))
-			                 ((member %sti-n '(signed-byte integer)) (cons nil nil))
-			                 (t :none)))
-			          ((not (consp %sti-s)) :none)
-			          ((eq %sti-n 'and)
-			           (let ((%sti-lo nil) (%sti-hi nil) (%sti-r nil) (%sti-any nil))
-			             (dolist (%sti-e (cdr %sti-s) (if %sti-any (cons %sti-lo %sti-hi) :none))
-			               (setq %sti-r (%subtypep-interval %sti-e))
-			               (if (eq %sti-r :none)
-			                   (return :none)
-			                   (progn
-			                     (setq %sti-any t)
-			                     (if (car %sti-r)
-			                         (setq %sti-lo (if %sti-lo (max %sti-lo (car %sti-r)) (car %sti-r))))
-			                     (if (cdr %sti-r)
-			                         (setq %sti-hi (if %sti-hi (min %sti-hi (cdr %sti-r)) (cdr %sti-r)))))))))
-			          ((member %sti-n '(unsigned-byte signed-byte))
-			           (let ((%sti-b (if (consp (cdr %sti-s)) (car (cdr %sti-s)) '*)))
-			             (cond ((and (consp (cdr %sti-s)) (cdr (cdr %sti-s))) :none)
-			                   ((eq %sti-b '*) (%subtypep-interval (car %sti-s)))
-			                   ((not (and (integerp %sti-b) (> %sti-b 0))) :none)
-			                   ((eq %sti-n 'unsigned-byte) (cons 0 (- (ash 1 %sti-b) 1)))
-			                   (t (cons (- (ash 1 (- %sti-b 1))) (- (ash 1 (- %sti-b 1)) 1))))))
-			          ((eq %sti-n 'mod)
-			           (let ((%sti-b (if (consp (cdr %sti-s)) (car (cdr %sti-s)) nil)))
-			             (if (and (integerp %sti-b) (> %sti-b 0) (null (cdr (cdr %sti-s))))
-			                 (cons 0 (- %sti-b 1))
-			                 :none)))
-			          ((eq %sti-n 'integer)
-			           (let* ((%sti-r (cdr %sti-s))
-			                  (%sti-lo (if (consp %sti-r) (%subtypep-interval-bound (car %sti-r) t) nil))
-			                  (%sti-hi (if (and (consp %sti-r) (consp (cdr %sti-r)))
-			                               (%subtypep-interval-bound (car (cdr %sti-r)) nil)
-			                               nil)))
-			             (if (or (eq %sti-lo :none) (eq %sti-hi :none)
-			                     (and (consp %sti-r) (consp (cdr %sti-r)) (cdr (cdr %sti-r))))
-			                 :none
-			                 (cons %sti-lo %sti-hi))))
-			          (t :none))))
-			(defun %subtypep-interval-covering (%stc-s)
-			  (if (and (consp %stc-s) (eq (car %stc-s) 'or))
-			      (let ((%stc-lo 1) (%stc-hi 0) (%stc-any nil) (%stc-r nil))
-			        (dolist (%stc-e (cdr %stc-s) (if %stc-any (cons %stc-lo %stc-hi) (cons 1 0)))
-			          (setq %stc-r (%subtypep-interval-covering %stc-e))
-			          (if (eq %stc-r :none)
-			              (return :none)
-			              (if (if (car %stc-r) (if (cdr %stc-r) (> (car %stc-r) (cdr %stc-r)) nil) nil)
-			                  nil
-			                  (progn
-			                    (setq %stc-lo (if %stc-any
-			                                      (if (and %stc-lo (car %stc-r)) (min %stc-lo (car %stc-r)) nil)
-			                                      (car %stc-r)))
-			                    (setq %stc-hi (if %stc-any
-			                                      (if (and %stc-hi (cdr %stc-r)) (max %stc-hi (cdr %stc-r)) nil)
-			                                      (cdr %stc-r)))
-			                    (setq %stc-any t))))))
-			      (%subtypep-interval %stc-s)))
-			(defun %subtypep-interval-in (%sti-a %sti-b)
-			  (let ((%sti-al (car %sti-a)) (%sti-ah (cdr %sti-a))
-			        (%sti-bl (car %sti-b)) (%sti-bh (cdr %sti-b)))
-			    (if (if (and %sti-al %sti-ah) (> %sti-al %sti-ah) nil)
-			        t
-			        (if (and (or (null %sti-bl) (and %sti-al (<= %sti-bl %sti-al)))
-			                 (or (null %sti-bh) (and %sti-ah (>= %sti-bh %sti-ah))))
-			            t
-			            nil))))
-			""";
-
-	/**
-	 * Whether the program spells an integer INTERVAL type anywhere -- a {@code bit} /
-	 * {@code unsigned-byte} / {@code signed-byte} / {@code mod} symbol or an
-	 * {@code (integer ...)} compound -- the gate on the runtime interval arm of
-	 * {@code %subtypep-runtime} ({@link #RUNTIME_SUBTYPEP_INTERVAL_SOURCE}), so a program
-	 * that never names one keeps the dispatch it had.
-	 * @param program the top-level forms
-	 * @return whether an interval type can reach a computed {@code subtypep}
-	 */
-	static boolean mentionsIntegerIntervalType(List<LispVal> program) {
-		for (LispVal form : program) {
-			if (mentionsIntegerIntervalType(form)) {
-				return true;
+	private static java.util.Set<String> compoundTypeParts(List<LispVal> program) {
+		java.util.Set<String> parts = new java.util.TreeSet<>();
+		java.util.ArrayDeque<LispVal> forms = new java.util.ArrayDeque<>(program);
+		java.util.ArrayDeque<LispVal> data = new java.util.ArrayDeque<>();
+		while (!forms.isEmpty()) {
+			LispVal form = forms.pop();
+			if (form instanceof LispSymbol name && LispNames.TYPE_OF.equals(name.name())) {
+				parts.add("subtypep-arrays");
+			}
+			if (!(form instanceof LispCons cons)) {
+				continue;
+			}
+			if (cons.car() instanceof LispSymbol operator && cons.cdr() instanceof LispCons arguments) {
+				if (LispNames.isQuote(operator.name())) {
+					data.add(arguments.car());
+					continue;
+				}
+				if (LIST_BUILDERS.contains(operator.name()) && arguments.cdr() instanceof LispCons rest
+						&& literalTypeSpecifier(arguments.car()) instanceof LispSymbol head) {
+					addCompoundTypePart(head, null, rest, parts);
+				}
+			}
+			forms.push(cons.cdr());
+			forms.push(cons.car());
+		}
+		while (!data.isEmpty()) {
+			if (data.pop() instanceof LispCons cons) {
+				if (cons.car() instanceof LispSymbol head && cons.cdr() instanceof LispCons arguments) {
+					addCompoundTypePart(head, arguments.car(), arguments, parts);
+				}
+				data.push(cons.cdr());
+				data.push(cons.car());
 			}
 		}
-		return false;
+		return parts;
 	}
 
-	private static boolean mentionsIntegerIntervalType(LispVal form) {
-		while (form instanceof LispCons cons) {
-			if (cons.car() instanceof LispSymbol head && cons.cdr() instanceof LispCons
-					&& INTERVAL_HEADS.contains(head.standardTypeName()) && IntegerTypeRange.of(cons) != null) {
-				return true;
+	// The first argument is null where the program computes it.
+	private static void addCompoundTypePart(LispSymbol head, @Nullable LispVal first, LispCons arguments,
+			java.util.Set<String> parts) {
+		switch (head.standardTypeName()) {
+			case "ARRAY", "SIMPLE-ARRAY", "VECTOR", "SIMPLE-VECTOR", "STRING", "SIMPLE-STRING", "BASE-STRING",
+					"SIMPLE-BASE-STRING", "BIT-VECTOR", "SIMPLE-BIT-VECTOR" ->
+				parts.add("subtypep-arrays");
+			case "CONS", "COMPLEX" -> parts.add("subtypep-parts");
+			case "UNSIGNED-BYTE", "SIGNED-BYTE", "INTEGER", "MOD", "RATIONAL", "REAL", "FLOAT", "SINGLE-FLOAT",
+					"DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT" -> {
+				if (first == null || isIntervalBound(first)) {
+					parts.add("subtypep-intervals");
+				}
 			}
-			if (mentionsIntegerIntervalType(cons.car())) {
-				return true;
+			case LispNames.FUNCTION -> {
+				// Not the (function name) that #'name reads as.
+				if (arguments.cdr() instanceof LispCons) {
+					parts.add("typep-functions");
+				}
 			}
-			form = cons.cdr();
+			default -> {
+			}
 		}
-		return false;
 	}
 
-	/** The compound heads {@link IntegerTypeRange} reads as an interval. */
-	private static final java.util.Set<String> INTERVAL_HEADS = java.util.Set.of("UNSIGNED-BYTE", "SIGNED-BYTE",
-			"INTEGER", "MOD", "AND");
+	/** Whether a part of a specifier is a bound: a {@code *}, a real or a list of one. */
+	private static boolean isIntervalBound(LispVal spec) {
+		LispVal number = spec instanceof LispCons open && open.cdr() instanceof LispNil ? open.car() : spec;
+		return number instanceof LispInteger || number instanceof LispBigInteger || number instanceof LispRatio
+				|| number instanceof LispDouble || isWildcardTypeArgument(spec);
+	}
+
+	private static final java.util.Set<String> LIST_BUILDERS = java.util.Set.of(LispNames.LIST, LispNames.LIST_STAR,
+			LispNames.CONS);
 
 	/**
 	 * Whether the program can call a function through a RUNTIME designator -- a
@@ -64228,335 +64068,137 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Expands a {@code subtypep} whose specifiers are not both literal into a runtime
-	 * dispatch over the compile-time type universe -- the built-in lattice (aliases
-	 * included) plus every registered class. The generated form evaluates both specifiers
-	 * once, answers the constant edges (a nil sub or a {@code t} super), and otherwise
-	 * tests the super against the sub's precomputed ancestor list, scanned from the
-	 * {@code %subtypep-ancestor-table%} data table; each pair's answer comes from the
-	 * same shared {@link #subtypep} the literal fold uses, so a runtime name answers
-	 * exactly like the quoted spelling. A COMPOUND specifier on either side is routed to
-	 * {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE} first, which reduces it to names the
-	 * table can answer. Symbols outside the universe (and non-symbols) answer nil. The
-	 * per-name data lives in the table (a top-level defvar of pure quoted data), so the
-	 * defun stays a fixed size: the previous inline clause-per-group shape grew past the
-	 * JVM's 16-bit branch offsets at cl-postgres scale (59 KB of bytecode at 165
-	 * registered classes).
-	 */
-	/**
-	 * The COMPOUND half of the runtime {@code subtypep} dispatch: the arm-for-arm mirror
-	 * of {@link #subtypep}'s compound rules, reading the head and the branches out of a
-	 * specifier VALUE instead of the AST. The {@code %subtypep-ancestor-table%} is keyed
-	 * by type NAME, so without this a cons on either side matched no row and answered nil
-	 * -- while the interpreter, whose {@code subtypep} builtin calls the Java method
-	 * directly, answered the compound. Change this and {@link #subtypep} together.
+	 * The two tables {@code %subtypep-decide} reads, over every type name a run-time
+	 * specifier can be ({@link #subtypepUniverse}), as top-level forms of quoted data.
 	 *
 	 * <p>
-	 * Three symbols are placeholders substituted by
-	 * {@link #runtimeCompoundSubtypepBody(LispVal, LispVal, String)}: {@code %stc-sub},
-	 * {@code %stc-sup} and the RECURSION operator {@code %subtypep-recur}. A head is
-	 * {@code cl}'s symbol, whatever package its specifier was read in.
-	 *
-	 * <p>
-	 * The {@code (or)} guard on the sub side is not decoration: an empty {@code or} is
-	 * the EMPTY type, a subtype of everything, but the Java side answers nil for it
-	 * ({@code parts.size() > 1}) and a bare {@code dolist} would answer its {@code t}
-	 * result form instead. The leading {@code equal} arm is the twin of the Java
-	 * self-subtype edge, which the restricting-super rule below could not otherwise
-	 * reach.
-	 */
-	private static final String RUNTIME_COMPOUND_SUBTYPEP_SOURCE = """
-			(cond
-			  ((if (consp %stc-sub) (equal %stc-sub %stc-sup) nil) t)
-			  ((if (consp %stc-sub) (eq (car %stc-sub) 'or) nil)
-			   (if (null (cdr %stc-sub))
-			       nil
-			       (dolist (%stc-e (cdr %stc-sub) t)
-			         (if (%subtypep-recur %stc-e %stc-sup) nil (return nil)))))
-			  ((consp %stc-sup)
-			   (let ((%stc-h (car %stc-sup)))
-			     (cond
-			     ((eq %stc-h 'or)
-			      (if (dolist (%stc-e (cdr %stc-sup) nil)
-			            (if (%subtypep-recur %stc-sub %stc-e) (return t) nil))
-			          t
-			          (let ((%stc-p (if (symbolp %stc-sub)
-			                            (cdr (assoc %stc-sub '((rational integer ratio) (real rational float)
-			                                                   (number real complex))))
-			                            nil)))
-			            (if %stc-p
-			                (dolist (%stc-e %stc-p t)
-			                  (if (%subtypep-recur %stc-e %stc-sup) nil (return nil)))
-			                nil))))
-			     ((eq %stc-h 'and)
-			      (dolist (%stc-e (cdr %stc-sup) t)
-			        (if (%subtypep-recur %stc-sub %stc-e) nil (return nil))))
-			     ((eq %stc-h 'complex)
-			      (if (and (consp %stc-sub) (eq (car %stc-sub) 'complex))
-			          (let* ((%stc-sa (cdr %stc-sub))
-			                 (%stc-sb (cdr %stc-sup))
-			                 (%stc-sp (if (null %stc-sa) t (car %stc-sa)))
-			                 (%stc-yp (if (null %stc-sb) t (car %stc-sb))))
-			            (if (or (and (consp %stc-sa) (cdr %stc-sa)) (and (consp %stc-sb) (cdr %stc-sb)))
-			                nil
-			                (if (or (eq %stc-yp '*) (eq %stc-yp t)) t
-			                    (if (or (eq %stc-sp '*) (eq %stc-sp t)) nil
-			                        (if (%subtypep-recur %stc-sp %stc-yp) t nil)))))
-			          nil))
-			     (t nil))))
-			  (t
-			   (let ((%stc-h (car %stc-sub)))
-			     (cond
-			       ((eq %stc-h 'and)
-			        (dolist (%stc-e (cdr %stc-sub) nil)
-			          (if (%subtypep-recur %stc-e %stc-sup) (return t) nil)))
-			       ((member %stc-h '(nil not member eql satisfies)) nil)
-			       (t (%subtypep-recur %stc-h %stc-sup))))))
-			""";
-
-	/** The sub placeholder of {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE}. */
-	private static final String COMPOUND_SUBTYPEP_SUB = "%STC-SUB";
-
-	/** The super placeholder of {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE}. */
-	private static final String COMPOUND_SUBTYPEP_SUP = "%STC-SUP";
-
-	/**
-	 * The recursion-operator placeholder of {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE}.
-	 */
-	private static final String COMPOUND_SUBTYPEP_RECUR = "%SUBTYPEP-RECUR";
-
-	/**
-	 * Instantiates {@link #RUNTIME_COMPOUND_SUBTYPEP_SOURCE} over the two specifier
-	 * variables and the operator its sub-specifier recursion calls.
-	 * @param sub the variable holding the sub specifier
-	 * @param sup the variable holding the super specifier
-	 * @param recurOperator the {@code subtypep} spelling the recursion calls
-	 * @return the compound-dispatch body
-	 */
-	private static LispVal runtimeCompoundSubtypepBody(LispVal sub, LispVal sup, String recurOperator) {
-		LispVal body = LispReader.readAllFromString(RUNTIME_COMPOUND_SUBTYPEP_SOURCE, Features.INTERPRETER).get(0);
-		return substituteSymbols(body, java.util.Map.of(COMPOUND_SUBTYPEP_SUB, sub, COMPOUND_SUBTYPEP_SUP, sup,
-				COMPOUND_SUBTYPEP_RECUR, new LispSymbol(recurOperator)));
-	}
-
-	private static LispVal expandRuntimeSubtypep(LispVal subExpr, LispVal supExpr, ClosRegistry closRegistry,
-			boolean intervals) {
-		String prefix = "__st" + MV_COUNTER.getAndIncrement();
-		LispSymbol a = new LispSymbol(prefix + "_a");
-		LispSymbol b = new LispSymbol(prefix + "_b");
-		LispSymbol entry = new LispSymbol(prefix + "_e");
-		// (dolist (e table nil) (if (member a (car e)) (return (cdr e)) nil))
-		LispVal ancestorScan = listToCons(List.of(new LispSymbol(LispNames.DOLIST),
-				listToCons(List.of(entry, new LispSymbol(LispNames.SUBTYPEP_ANCESTOR_TABLE), LispNil.INSTANCE)),
-				makeIf(mvCall(LispNames.MEMBER, a, mvCall(LispNames.CAR, entry)),
-						listToCons(List.of(new LispSymbol(LispNames.RETURN), mvCall(LispNames.CDR, entry))),
-						LispNil.INSTANCE)));
-		LispVal memberTest = makeIf(mvCall(LispNames.MEMBER, b, ancestorScan), LispTrue.INSTANCE, LispNil.INSTANCE);
-		List<LispVal> clauses = new java.util.ArrayList<>();
-		clauses.add(listToCons(List.of(mvCall(LispNames.NULL, a), LispTrue.INSTANCE)));
-		clauses.add(listToCons(List.of(fmtCall(LispNames.EQ_GENERAL, b, LispTrue.INSTANCE), LispTrue.INSTANCE)));
-		// Either side may arrive as a COMPOUND specifier, which the ancestor table --
-		// keyed
-		// by type NAME -- can never match. One shared Lisp source reads the head out of
-		// the specifier value, exactly as the static subtypep reads it out of the AST.
-		LispVal compound = runtimeCompoundSubtypepBody(a, b, LispNames.SUBTYPEP_RUNTIME);
-		// A deftype, two enumerations or two array specifiers decide ahead of them, the
-		// twin of the Java arm too.
-		LispSymbol parts = new LispSymbol(prefix + "_pr");
-		compound = makeLet(parts.name(), mvCall("%SUBTYPEP-PARTS-RULE", a, b),
-				makeIf(fmtCall(LispNames.EQ_GENERAL, parts, new LispSymbol(":NONE")), compound, parts));
-		if (intervals) {
-			// Two integer INTERVALS decide by containment ahead of the compound rules,
-			// the twin of the Java arm in subtypep.
-			LispSymbol ra = new LispSymbol(prefix + "_ia");
-			LispSymbol rb = new LispSymbol(prefix + "_ib");
-			LispVal none = new LispSymbol(":NONE");
-			compound = listToCons(List.of(new LispSymbol(LispNames.LET_STAR),
-					listToCons(List.of(listToCons(List.of(rb, mvCall("%SUBTYPEP-INTERVAL", b))),
-							listToCons(List.of(ra,
-									makeIf(fmtCall(LispNames.EQ_GENERAL, rb, none), none,
-											mvCall("%SUBTYPEP-INTERVAL-COVERING", a)))))),
-					makeIf(fmtCall(LispNames.EQ_GENERAL, ra, none), compound,
-							mvCall("%SUBTYPEP-INTERVAL-IN", ra, rb))));
-		}
-		clauses.add(listToCons(List.of(
-				listToCons(
-						List.of(new LispSymbol(LispNames.OR), mvCall(LispNames.CONSP, a), mvCall(LispNames.CONSP, b))),
-				compound)));
-		clauses.add(listToCons(List.of(LispTrue.INSTANCE, memberTest)));
-		List<LispVal> condParts = new java.util.ArrayList<>();
-		condParts.add(new LispSymbol(LispNames.COND));
-		condParts.addAll(clauses);
-		LispVal body = listToCons(condParts);
-		// Either specifier may arrive as a class METAOBJECT (the (subtypep (find-class
-		// 'sub) (find-class 'super)) idiom); normalize both to the class NAME the
-		// ancestor table is keyed by, before the constant edges are tested -- the T
-		// class's name slot holds the boolean t, which the (eq b t) edge then answers.
-		List<LispVal> normalizations = new java.util.ArrayList<>();
-		for (LispSymbol var : List.of(a, b)) {
-			LispVal normalize = metaobjectNameNormalization(var, closRegistry);
-			if (normalize != null) {
-				normalizations.add(normalize);
-			}
-		}
-		if (!normalizations.isEmpty()) {
-			List<LispVal> prognParts = new java.util.ArrayList<>();
-			prognParts.add(new LispSymbol(LispNames.PROGN));
-			prognParts.addAll(normalizations);
-			prognParts.add(body);
-			body = listToCons(prognParts);
-		}
-		return makeLet(a.name(), subExpr, makeLet(b.name(), supExpr, body));
-	}
-
-	/**
-	 * Builds the {@code %subtypep-ancestor-table%} data-table forms backing
-	 * {@link #expandRuntimeSubtypep}: the universe's names grouped by ancestor set so
-	 * aliases share one entry. Pure quoted data, emitted through
-	 * {@link #chunkedTableForms}.
+	 * {@code %subtypep-names%} is the order of the names, a row per type with the ones
+	 * immediately below it: {@code (parent child...)}, a type below none but {@code t} in
+	 * the row of {@code t} and {@code t} itself below 0, which is no name, so that every
+	 * known name is some row's child. It is the transitive reduction of what
+	 * {@link #subtypep} answers about the pairs, so the two cannot drift.
+	 * {@code %subtypep-deftypes%} holds what stands for another type: the synonyms, the
+	 * {@code (setf find-class)} names, one of two names of one type, every deftype and
+	 * every recorded compound headed by one, but those that {@link #expandsForever expand
+	 * forever}.
 	 * @param closRegistry the complete registry
 	 * @param streamNames the {@link #runtimeStreamTypeNames} of the program
-	 * @param quotedOnlyNames the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} the program quotes
-	 * @return the table forms
+	 * @param quotedOnlyNames the {@link #isRareTypeName rare} names the program quotes
+	 * @return the forms, to be run before any other of the program
 	 */
-	private static List<LispVal> subtypepAncestorTableForms(ClosRegistry closRegistry, List<String> streamNames,
-			List<String> quotedOnlyNames) {
-		List<String> universe = subtypepUniverse(closRegistry, streamNames, quotedOnlyNames);
-		List<SubtypepName> names = new java.util.ArrayList<>(universe.size());
-		for (String name : universe) {
-			names.add(new SubtypepName(new LispSymbol(name), closRegistry));
+	private static List<LispVal> subtypepTableForms(ClosRegistry closRegistry, List<String> streamNames,
+			java.util.Collection<String> quotedOnlyNames) {
+		List<LispVal> expansions = new java.util.ArrayList<>();
+		TYPE_SYNONYMS.forEach((name, type) -> expansions
+			.add(new LispCons(new LispSymbol(name), "NIL".equals(type) ? LispNil.INSTANCE : new LispSymbol(type))));
+		for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
+			ClosRegistry.ClassInfo info = java.util.Objects.requireNonNull(closRegistry.findClass(alias.name()));
+			expansions.add(new LispCons(new LispSymbol(alias.name()), new LispSymbol(info.name())));
 		}
-		java.util.Map<List<String>, List<String>> subsByAncestors = new java.util.LinkedHashMap<>();
-		for (SubtypepName name : names) {
-			List<String> ancestors = new java.util.ArrayList<>();
-			for (SubtypepName candidate : names) {
-				// subtypep's own arms before the name arm decide nothing for two symbols
-				// (a symbol is neither a metaobject, nor t/nil, nor a cons), so this is
-				// exactly subtypep(name, candidate) -- over names resolved once.
-				if (namedSubtypep(name, candidate, closRegistry, java.util.Set.of())) {
-					ancestors.add(candidate.symbol.name());
-				}
-			}
-			subsByAncestors.computeIfAbsent(ancestors, k -> new java.util.ArrayList<>()).add(name.symbol.name());
+		// The names, and what is above each.
+		java.util.Map<SubtypepName, java.util.Set<SubtypepName>> above = new java.util.LinkedHashMap<>();
+		for (String name : subtypepUniverse(closRegistry, streamNames, quotedOnlyNames)) {
+			above.put(new SubtypepName(new LispSymbol(name), closRegistry), new java.util.LinkedHashSet<>());
 		}
-		List<LispVal> entries = new java.util.ArrayList<>();
-		for (java.util.Map.Entry<List<String>, List<String>> entry : subsByAncestors.entrySet()) {
-			List<LispVal> entryParts = new java.util.ArrayList<>();
-			List<LispVal> subSyms = new java.util.ArrayList<>();
-			for (String name : entry.getValue()) {
-				subSyms.add(new LispSymbol(name));
-			}
-			entryParts.add(listToCons(subSyms));
-			for (String ancestor : entry.getKey()) {
-				entryParts.add(new LispSymbol(ancestor));
-			}
-			entries.add(listToCons(entryParts));
-		}
-		return chunkedTableForms(LispNames.SUBTYPEP_ANCESTOR_TABLE, entries);
-	}
-
-	/**
-	 * The {@code %subtypep-deftypes%} table a run-time {@code subtypep} expands a deftype
-	 * by: every name and every recorded compound but one whose expansion reaches it
-	 * again, which {@link #subtypep} stops at and a table walk would not.
-	 */
-	private static List<LispVal> subtypepDeftypeTableForms(ClosRegistry closRegistry) {
-		List<LispVal> entries = new java.util.ArrayList<>();
+		java.util.Map<LispVal, LispVal> deftypes = new java.util.LinkedHashMap<>();
 		for (String deftype : closRegistry.deftypeNames()) {
 			LispVal expansion = closRegistry.findDeftype(deftype);
-			if (expansion != null && !reachesDeftype(expansion, ClosRegistry.normalize(deftype), closRegistry,
-					new java.util.HashSet<>())) {
-				entries.add(new LispCons(new LispSymbol(deftype), expansion));
+			if (expansion != null) {
+				deftypes.put(new LispSymbol(deftype), expansion);
 			}
 		}
 		for (ClosRegistry.DeftypeInstance instance : closRegistry.deftypeInstances()) {
-			if (!reachesDeftype(instance.expansion(), deftypeKey(instance.specifier()), closRegistry,
-					new java.util.HashSet<>())) {
-				entries.add(new LispCons(instance.specifier(), instance.expansion()));
+			deftypes.put(instance.specifier(), instance.expansion());
+		}
+		deftypes.forEach((type, expansion) -> {
+			if (!expandsForever(type, closRegistry, java.util.Set.of())) {
+				expansions.add(new LispCons(type, expansion));
+			}
+		});
+		for (SubtypepName name : List.copyOf(above.keySet())) {
+			for (SubtypepName other : List.copyOf(above.keySet())) {
+				java.util.Set<SubtypepName> types = above.get(name);
+				if (types == null || name == other || !namedSubtypep(name, other)) {
+					continue;
+				}
+				if (namedSubtypep(other, name)) {
+					above.remove(other);
+					expansions.add(new LispCons(other.symbol, name.symbol));
+				}
+				else {
+					types.add(other);
+				}
 			}
 		}
-		return entries.isEmpty() ? List.of(listToCons(
-				List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(SUBTYPEP_DEFTYPE_TABLE), LispNil.INSTANCE)))
-				: chunkedTableForms(SUBTYPEP_DEFTYPE_TABLE, entries);
+		java.util.Map<LispVal, List<LispVal>> rows = new java.util.LinkedHashMap<>();
+		rows.put(new LispInteger(0), List.of(LispTrue.INSTANCE));
+		above.forEach((name, types) -> {
+			List<LispVal> parents = new java.util.ArrayList<>();
+			for (SubtypepName type : types) {
+				if (above.containsKey(type) && types.stream()
+					.noneMatch(between -> above.containsKey(between) && above.get(between).contains(type))) {
+					parents.add(type.symbol);
+				}
+			}
+			for (LispVal parent : parents.isEmpty() ? List.<LispVal>of(LispTrue.INSTANCE) : parents) {
+				rows.computeIfAbsent(parent, k -> new java.util.ArrayList<>()).add(name.symbol);
+			}
+		});
+		List<LispVal> entries = new java.util.ArrayList<>();
+		rows.forEach((parent, children) -> entries.add(new LispCons(parent, listToCons(children))));
+		List<LispVal> forms = new java.util.ArrayList<>(chunkedTableForms(LispNames.SUBTYPEP_NAME_TABLE, entries));
+		forms.addAll(chunkedTableForms(SUBTYPEP_DEFTYPE_TABLE, expansions));
+		return forms;
 	}
 
-	private static boolean reachesDeftype(LispVal spec, String deftype, ClosRegistry closRegistry,
-			java.util.Set<String> seen) {
-		if (deftypeOnPath(spec, SUB_SIDE, closRegistry, java.util.Set.of()) instanceof LispVal expansion) {
-			String key = deftypeKey(spec);
-			if (key.equals(deftype) || (seen.add(key) && reachesDeftype(expansion, deftype, closRegistry, seen))) {
-				return true;
-			}
-		}
-		return spec instanceof LispCons cons && (reachesDeftype(cons.car(), deftype, closRegistry, seen)
-				|| reachesDeftype(cons.cdr(), deftype, closRegistry, seen));
-	}
+	private static final String SUBTYPEP_DEFTYPE_TABLE = "%SUBTYPEP-DEFTYPES%";
 
 	/**
-	 * The runtime-subtypep type universe; see {@link #expandRuntimeSubtypep}.
+	 * The type names a run-time {@code subtypep} knows but for those standing for another
+	 * type and the deftypes ({@link #subtypepTableForms}).
 	 * @param closRegistry the complete registry
 	 * @param streamNames the stream subtype names to include
-	 * @param quotedOnlyNames the {@link #FIND_CLASS_QUOTED_ONLY_NAMES} to include: a
-	 * class the program can ask {@code find-class} for is a type a runtime
-	 * {@code subtypep} meets, the metaobject standing for its name
+	 * @param quotedOnlyNames the {@link #isRareTypeName rare} names to include: a name
+	 * the program quotes, or asks {@code find-class} for, the metaobject standing for its
+	 * name
 	 * @return the names
 	 */
 	private static List<String> subtypepUniverse(ClosRegistry closRegistry, List<String> streamNames,
-			List<String> quotedOnlyNames) {
+			java.util.Collection<String> quotedOnlyNames) {
 		java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
 		for (java.util.Map.Entry<String, List<String>> entry : SUBTYPEP_PARENTS.entrySet()) {
-			// A stream subtype edge joins only where the program can meet the name, so
-			// a program meeting none keeps the table it had.
-			if (RUNTIME_TYPEP_STREAM_NAMES.contains(entry.getKey()) && !streamNames.contains(entry.getKey())) {
+			// A rare name joins only where the program can meet it, so a program meeting
+			// none keeps the table it had.
+			if (isRareTypeName(entry.getKey())) {
 				continue;
 			}
 			names.add(entry.getKey());
 			names.addAll(entry.getValue());
 		}
-		// The alias spellings (canonicalSubtypeName) have no lattice edge of their
-		// own and reach the universe only here; the three simple- names and
-		// single-float come in through SUBTYPEP_PARENTS, which is where they are edges.
-		names.addAll(List.of("DOUBLE-FLOAT", "SHORT-FLOAT", "LONG-FLOAT", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR",
-				"BASE-STRING", "SIMPLE-BASE-STRING", "CHARACTER", "STANDARD-OBJECT", "CONDITION", "ERROR",
-				"SIMPLE-ERROR", "SIMPLE-CONDITION", "PATHNAME", "READTABLE", "RANDOM-STATE"));
+		names.addAll(List.of("PATHNAME", "READTABLE", "RANDOM-STATE"));
 		// Every atomic name a runtime TYPEP specifier can hold is a runtime SUBTYPEP name
-		// too: a leaf of the lattice (hash-table, function, package, stream, atom) has no
-		// SUBTYPEP_PARENTS entry, so without this it had no row at all and answered nil
-		// even against ITSELF -- while the interpreter, whose builtin is the Java
-		// subtypep, answered t. The two runtime dispatches must know the same names.
-		// T is the exception: it is not a symbol at run time (the reader answers the
-		// BOOLEAN for `t`), the generated `(eq b t)` edge answers it as the super, and a
-		// row for it would only add the universal ancestor to every other row.
+		// too: the two runtime dispatches must know the same names. T is no symbol at run
+		// time (the reader answers the BOOLEAN for `t`).
 		for (String builtin : RUNTIME_TYPEP_BUILTINS) {
-			if (!"T".equals(builtin)) {
+			if (!"T".equals(builtin) && !TYPE_SYNONYMS.containsKey(builtin)) {
 				names.add(builtin);
 			}
 		}
+		names.addAll(streamNames);
 		for (ClosRegistry.ClassInfo info : closRegistry.classes().values()) {
 			if (closRegistry.generationOf(info) == null) {
 				names.add(info.name());
 			}
 		}
-		// Every (setf find-class) alias is a type name too -- the static subtypep
-		// resolves
-		// it through the registry, so the emitted table answers a runtime (subtypep
-		// 'alias
-		// 'target) with the target's own row.
-		for (ClosRegistry.ClassAlias alias : closRegistry.classAliases()) {
-			names.add(alias.name());
-		}
-		// Struct types (their :include ancestry + structure-object) and user deftype
-		// names (resolved through their expansion) answer through the same static
-		// subtypep, so they belong to the emitted universe too -- sxql's runtime
-		// (subtypep (type-of clause) 'multiple-allowed-clause) needs both sides.
-		names.add("STRUCTURE-OBJECT");
+		// Struct types, with their :include ancestry -- sxql's runtime (subtypep (type-of
+		// clause) 'multiple-allowed-clause) needs both sides.
 		for (LispLayout layout : closRegistry.layouts().values()) {
 			if (layout.kind() == LispLayout.Kind.STRUCT) {
 				names.add(layout.tag().substring(LispLayout.STRUCT_TAG_PREFIX.length()));
 			}
 		}
-		names.addAll(closRegistry.deftypeNames());
 		names.addAll(quotedOnlyNames);
+		TYPE_SYNONYMS.keySet().forEach(names::remove);
 		return List.copyOf(names);
 	}
 
