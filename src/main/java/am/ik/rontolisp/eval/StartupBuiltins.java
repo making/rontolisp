@@ -98,7 +98,9 @@ final class StartupBuiltins {
 			// imports is the host's (StartupImage.Run.hosted)
 			"RONTOLISP:JVM-EXPORT", "RONTOLISP:WASM-EXPORT", "RONTOLISP:WASM-IMPORT",
 			// one thread: a lock is an object nothing waits for
-			"RONTOLISP:MAKE-MUTEX");
+			"RONTOLISP:MAKE-MUTEX",
+			// the documentation table the expansions call: reads/writes the heap
+			"%DOCUMENTATION-LOOKUP", "%DOCUMENTATION-STORE", "%DOCUMENTATION-INIT");
 
 	/**
 	 * The integer operations a value made of a reading of the clock stays one through

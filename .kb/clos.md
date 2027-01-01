@@ -467,8 +467,12 @@ byte-identical.
   cell (`.kb/symbol-runtime-api.md`, "A write through a computed name").
 - **The writers**: `setf` of a `documentation` or `class-name` place calls the program's method
   ([symbol-runtime-api.md](symbol-runtime-api.md), "A `(setf name)` function name"); pinned by
-  `MethodedBuiltinFixture`. So does a call of `documentation`, which is no lowered built-in (a call folds to nil): its
-  default method is `LispMacroExpander.systemMethod`'s, as `change-class`'s. Left: the read a macro makes of the place
+  `MethodedBuiltinFixture`. So does a call of `documentation`, whose default method is
+  `LispMacroExpander.systemMethod`'s, as `change-class`'s. Without a method the call expands to
+  `%documentation-lookup` over the runtime table `%docstrings%` (prelude entries each selected
+  when the program names documentation or can build that name; `DocumentationPass` collects the
+  program's own docstrings and prepends `%documentation-init`, the interpreter's evaluator keeps
+  its own map with the same answers). Left: the read a macro makes of the place
   (`(push x (documentation o t))`) is the built-in's on the compile paths, 2027-01-01.
 - **A generic has one function object on the interpreter** (`LispEvaluator.functionValue`), so
   `(eq #'g #'g)` is T as on the compile paths and SBCL.

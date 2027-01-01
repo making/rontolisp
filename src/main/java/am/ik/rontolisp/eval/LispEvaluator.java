@@ -478,6 +478,13 @@ public final class LispEvaluator {
 	private final java.util.Map<String, Definition> definitions = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
+	 * The docstrings {@code documentation} answers on the interpreter: key
+	 * {@code name.print() + "\0" + doc-type}, written when a definition with a docstring
+	 * is evaluated and by {@code (setf (documentation ...) ...)}.
+	 */
+	private final java.util.Map<String, String> docstrings = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
 	 * Global symbol macros defined with {@code define-symbol-macro}, keyed by name. A
 	 * reference to one of these names in a VALUE position evaluates the expansion, and a
 	 * {@code setq}/{@code setf} of it writes through the expansion as a place -- the name
@@ -4088,6 +4095,48 @@ public final class LispEvaluator {
 		// The compile paths' setf-only-alias forwarder body reads the binding through
 		// this primitive; the interpreter serves it against the live environment so
 		// one program means the same thing on every backend.
+		// The documentation table's lookup, store and init: the expansions of
+		// documentation and (setf (documentation ...)) call them on every backend.
+		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_LOOKUP_INTERNAL,
+				new LispFunction(LispNames.DOCUMENTATION_LOOKUP_INTERNAL, args -> {
+					if (args.size() != 2) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.DOCUMENTATION_LOOKUP_INTERNAL + " expects 2 arguments, got " + args.size());
+					}
+					if (!(args.get(1) instanceof LispSymbol type)) {
+						return LispNil.INSTANCE;
+					}
+					String doc = this.docstrings.get(docKey(args.get(0), type.name()));
+					return doc == null ? LispNil.INSTANCE : new LispString(doc);
+				}));
+		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_STORE_INTERNAL,
+				new LispFunction(LispNames.DOCUMENTATION_STORE_INTERNAL, args -> {
+					if (args.size() != 3) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.DOCUMENTATION_STORE_INTERNAL + " expects 3 arguments, got " + args.size());
+					}
+					if (args.get(1) instanceof LispSymbol type) {
+						String key = docKey(args.get(0), type.name());
+						if (args.get(2) instanceof LispString doc) {
+							this.docstrings.put(key, doc.value());
+						}
+						else if (args.get(2) instanceof LispNil) {
+							this.docstrings.remove(key);
+						}
+						else {
+							this.docstrings.put(key, args.get(2).print());
+						}
+					}
+					return args.get(2);
+				}));
+		this.globalEnv.defineFunction(LispNames.DOCUMENTATION_INIT_INTERNAL,
+				new LispFunction(LispNames.DOCUMENTATION_INIT_INTERNAL, args -> {
+					if (args.size() != 1) {
+						throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+								LispNames.DOCUMENTATION_INIT_INTERNAL + " expects 1 argument, got " + args.size());
+					}
+					return LispNil.INSTANCE;
+				}));
 		this.globalEnv.defineFunction(LispNames.FENV_FUNCTION_INTERNAL,
 				new LispFunction(LispNames.FENV_FUNCTION_INTERNAL, args -> {
 					requireSingleArg(LispNames.FENV_FUNCTION_INTERNAL, args);
@@ -13646,6 +13695,7 @@ public final class LispEvaluator {
 			case LispNames.DEFTYPE:
 				return singleValue(evalDeftype(cons, env));
 			case LispNames.DEFINE_CONDITION: {
+				recordDocumentation(cons);
 				// A condition type is an ordinary CLOS-subset class;
 				// the :report form is registered for the
 				// error/signal/warn message building.
@@ -14378,6 +14428,19 @@ public final class LispEvaluator {
 			}
 		}
 		this.definitions.put(name, definition(source, parts.get(2), documentation));
+		recordDocumentation(source);
+	}
+
+	/** Stores the docstrings {@link DocumentationPass} finds in a definition form. */
+	private void recordDocumentation(LispVal form) {
+		for (am.ik.rontolisp.compiler.DocumentationPass.Entry entry : am.ik.rontolisp.compiler.DocumentationPass
+			.entriesOf(form)) {
+			this.docstrings.put(docKey(entry.name(), entry.type()), entry.documentation());
+		}
+	}
+
+	private static String docKey(LispVal name, String type) {
+		return name.print() + "\u0000" + type;
 	}
 
 	/**
@@ -14450,6 +14513,7 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefstruct(LispCons written, Environment env) {
+		recordDocumentation(written);
 		refuseMisshapen(written);
 		// The form may be a macro's expansion, which no resolution saw with this package
 		// current. A body keeps the package it was read in, wherever it is called from.
@@ -14544,6 +14608,7 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefclass(LispCons written, Environment env) {
+		recordDocumentation(written);
 		return defineClass(closedOver(written, env), env);
 	}
 
@@ -14863,6 +14928,7 @@ public final class LispEvaluator {
 			}
 			this.definitions.put(generic, definition(source, parts.get(2), documentation));
 		}
+		recordDocumentation(source);
 		return definedGenericFunction(source, ((LispSymbol) parts.get(1)).name());
 	}
 
@@ -17632,6 +17698,7 @@ public final class LispEvaluator {
 				}
 			}
 		}
+		recordDocumentation(cons);
 		return singleValue(name);
 	}
 
@@ -19521,6 +19588,7 @@ public final class LispEvaluator {
 	 * used.
 	 */
 	private LispVal evalDeftype(LispCons cons, Environment env) {
+		recordDocumentation(cons);
 		refuseMisshapen(cons);
 		LispVal refused = LispMacroExpander.standardTypeRefusal(cons);
 		if (refused != null) {
