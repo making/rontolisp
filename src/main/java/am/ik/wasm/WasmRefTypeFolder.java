@@ -2623,7 +2623,10 @@ public final class WasmRefTypeFolder {
 			// What every way to the end leaves, a test of a local whose arms both answer
 			// no among them: `(and a b)` with a `b` that can not hold, say.
 			@Nullable Const either = after && fr.kind != KIND_LOOP && fr.folded == FOLD_NONE ? fr.constant : null;
-			int valueStart = fr.kind == KIND_IF ? fr.condStart : fr.opener;
+			// An if's value starts with its test, or with the if that takes parameters,
+			// which stand in front of the test (inert).
+			int valueStart = fr.kind == KIND_IF && fr.folded == FOLD_NONE && fr.paramVals.isEmpty() ? fr.condStart
+					: fr.opener;
 			if (fr.kind == KIND_LOOP) {
 				if (fallVals != null) {
 					pushAll(fallVals);
@@ -2642,7 +2645,7 @@ public final class WasmRefTypeFolder {
 					push(Val.i32(either, valueStart));
 				}
 				else {
-					pushAll(valuesOf(fr.results, fr.carried, fr.opener));
+					pushAll(valuesOf(fr.results, fr.carried, valueStart));
 				}
 				if (after) {
 					BitSet merged = (BitSet) fr.arrivals.get(0).clone();
