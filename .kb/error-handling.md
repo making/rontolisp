@@ -909,6 +909,10 @@ ns per iteration, wasmtime / V8:
   still compiles, for a library's cold branch naming a sibling package's condition unqualified
   (cl-postgres' `'protocol-error`). No registry (`EMPTY_CLOS_REGISTRY`) keeps the degradation in
   `buildTypedConstruct`.
+- **A condition takes no arguments** (CLHS 9.1.2.1). A literal `(error (make-condition 'c ...) arg...)` is a
+  `type-error` of them expecting `null`, as in SBCL; a `cerror`'s are its report's alone, evaluated behind the datum.
+  Those of a computed condition, and of any in a compiled program's `eval`, are evaluated and ignored: the check is
+  41 to 165 B in every program with a computed datum and arguments (2027-01-01), for what CLHS leaves undefined.
 - **Deviations kept.** A plain `type-error` `The value X is not of type CONDITION` where SBCL has a
   `simple-type-error` `X does not designate a condition class.`. A function datum signals as a string
   holding its printed self: calling it needs a string stream in every program with a computed datum.

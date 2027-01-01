@@ -44492,6 +44492,10 @@ cases:
       (print (handler-case (warn 'ci-wnw-e :x (incf *ci-wnw-n*)) (type-error () *ci-wnw-n*)))
       (print (handler-case (warn (make-condition 'ci-wnw-e))
                (type-error (c) (list (type-of (type-error-datum c)) (type-error-expected-type c)))))
+      (print (handler-case (warn (make-condition 'ci-wnw-w) :x (incf *ci-wnw-n*))
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (handler-bind ((ci-wnw-e (lambda (c) (print (princ-to-string (find-restart 'continue c))) (continue c))))
+               (list (cerror "go ~a" (make-condition 'ci-wnw-e) (incf *ci-wnw-n*)) *ci-wnw-n*)))
       (print (handler-case (warn (ci-wnw-id (make-condition 'ci-wnw-c)))
                (type-error (c) (list (type-of (type-error-datum c)) (type-error-expected-type c)))))
       (print (handler-case (warn (ci-wnw-id 5)) (error (c) (princ-to-string c))))
@@ -44526,6 +44530,9 @@ cases:
       CI-WNW-NO
       1
       (CI-WNW-E WARNING)
+      ((:X 2) NULL)
+      "go 3"
+      (NIL 3)
       (CI-WNW-C WARNING)
       "The value 5 is not of type WARNING"
       TE

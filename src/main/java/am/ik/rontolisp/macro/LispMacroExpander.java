@@ -43930,7 +43930,8 @@ public final class LispMacroExpander {
 	 * as it evaluates each non-constant argument, so the error and the report see the
 	 * same values. Outside restart mode nothing can invoke the restart or print its
 	 * report, so the call stands alone, behind a control that is more than a constant:
-	 * {@code cerror} is a function, and evaluates it.
+	 * {@code cerror} is a function, and evaluates it. The arguments of a
+	 * {@code (make-condition ...)} are the report's alone.
 	 * @param cons the cerror expression
 	 * @param restartMode whether the program uses the restart system
 	 * @return the expanded expression
@@ -43942,11 +43943,14 @@ public final class LispMacroExpander {
 					LispNames.CERROR + " expects a continue format control and a datum: " + cons.print());
 		}
 		LispVal control = parts.get(1);
+		LispVal datum = parts.get(2);
 		List<LispVal> args = parts.subList(3, parts.size());
+		boolean made = !args.isEmpty() && datum instanceof LispCons make && make.car() instanceof LispSymbol maker
+				&& LispNames.MAKE_CONDITION.equals(maker.name());
 		List<LispVal> errorParts = new ArrayList<>();
 		errorParts.add(new LispSymbol(LispNames.ERROR));
-		errorParts.add(parts.get(2));
-		if (!restartMode) {
+		if (!restartMode && !made) {
+			errorParts.add(datum);
 			errorParts.addAll(args);
 			LispVal signal = listToCons(errorParts);
 			return isOrderFreeConstant(control) ? signal : makeProgn(List.of(control, signal));
@@ -43961,26 +43965,31 @@ public final class LispMacroExpander {
 		}
 		// Each non-constant argument is assigned to its temporary where the error call
 		// evaluates it: the order is the call's, and the datum stays as written for the
-		// signal lowering's static dispatch.
+		// signal lowering's static dispatch. One of a condition's is evaluated behind it,
+		// ahead of the call.
+		errorParts.add(made && !args.stream().allMatch(LispMacroExpander::isOrderFreeConstant) ? mvCall(LispNames.THE,
+				new LispSymbol(LispNames.CONDITION_TYPE_INTERNAL_QUALIFIED), bind(temps.get(), datum, bindings))
+				: datum);
 		List<LispVal> reportArgs = new ArrayList<>(args.size());
 		for (LispVal arg : args) {
-			if (isOrderFreeConstant(arg)) {
-				errorParts.add(arg);
-				reportArgs.add(arg);
+			LispVal given = arg;
+			LispVal reported = arg;
+			if (!isOrderFreeConstant(arg)) {
+				reported = bind(temps.get(), made ? arg : LispNil.INSTANCE, bindings);
+				given = mvCall(LispNames.SETQ, reported, arg);
 			}
-			else {
-				LispSymbol temp = bind(temps.get(), LispNil.INSTANCE, bindings);
-				errorParts.add(listToCons(List.of(new LispSymbol(LispNames.SETQ), temp, arg)));
-				reportArgs.add(temp);
+			if (!made) {
+				errorParts.add(given);
 			}
+			reportArgs.add(reported);
 		}
-		LispVal report = formatted ? formatReport(cons, control, reportArgs) : control;
-		LispVal clause = listToCons(List.of(new LispSymbol(LispNames.CONTINUE), LispNil.INSTANCE,
-				new LispSymbol(":REPORT"), report, LispNil.INSTANCE));
-		LispVal restartCase = listToCons(
-				List.of(new LispSymbol(LispNames.RESTART_CASE), listToCons(errorParts), clause));
-		return bindings.isEmpty() ? restartCase
-				: listToCons(List.of(new LispSymbol(LispNames.LET), listToCons(bindings), restartCase));
+		LispVal signal = listToCons(errorParts);
+		if (restartMode) {
+			LispVal report = formatted ? formatReport(cons, control, reportArgs) : control;
+			signal = mvCall(LispNames.RESTART_CASE, signal, listToCons(List.of(new LispSymbol(LispNames.CONTINUE),
+					LispNil.INSTANCE, new LispSymbol(":REPORT"), report, LispNil.INSTANCE)));
+		}
+		return bindings.isEmpty() ? signal : mvCall(LispNames.LET, listToCons(bindings), signal);
 	}
 
 	private static final String CERROR_ARG_VAR = "__cerror_arg";
@@ -44207,6 +44216,12 @@ public final class LispMacroExpander {
 			// of a class that is no warning leaves it for the object path, whose check
 			// answers the instance it built; so does a name no condition class holds,
 			// whose make-condition signals before anything else happens.
+			LispVal arguments = formatArgumentList(parts);
+			if (arguments != null) {
+				// A condition takes none (CLHS 9.1.2.1): the type-error comes before the
+				// signal.
+				return makeProgn(List.of(datum, typeError(arguments, LispNames.NULL)));
+			}
 			return muffleWarningRestart(expandTypedSignal(opName, internalName,
 					java.util.Objects.requireNonNull(quotedSymbol(mcArgs.car())),
 					mc.toList().subList(2, mc.toList().size()), closRegistry, signalHook, null, signalsHandlerCase),
@@ -44245,21 +44260,22 @@ public final class LispMacroExpander {
 			// class registry. Anything else falls to the object-designator expansion.
 			// Nil and t would come back here: no literal call quotes them.
 			LispSymbol datumVar = new LispSymbol("__sig_datum");
-			List<LispVal> argList = new java.util.ArrayList<>();
-			argList.add(new LispSymbol(LispNames.LIST));
-			argList.addAll(parts.subList(2, parts.size()));
-			LispVal symbolCase = listToCons(List.of(new LispSymbol(LispNames.APPLY),
-					listToCons(List.of(new LispSymbol(LispNames.FUNCTION), new LispSymbol(opName))), datumVar,
-					listToCons(argList)));
+			// Evaluated ahead of the dispatch: a condition reads none of them.
+			LispVal arguments = formatArgumentList(parts);
+			LispVal argsVar = arguments == null ? LispNil.INSTANCE : new LispSymbol("__sig_args");
+			LispVal symbolCase = mvCall(LispNames.APPLY, callOf(LispNames.FUNCTION, new LispSymbol(opName)), datumVar,
+					argsVar);
 			// A runtime STRING value is a format control, so the object-designator
 			// expansion gets the arguments to render into it (its own string arm tests
 			// stringp first, before this branch's symbol test could see one).
 			LispVal objectCase = expandObjectSignal(internalName, datumVar, closRegistry, signalHook,
-					formatArgumentList(parts), signalsHandlerCase, ObjectDatum.CHECKED);
+					arguments == null ? null : argsVar, signalsHandlerCase, ObjectDatum.CHECKED);
 			LispVal symbolTest = listToCons(List.of(new LispSymbol(LispNames.AND), callOf(LispNames.SYMBOLP, datumVar),
 					callOf(LispNames.NOT, callOf(LispNames.NULL, datumVar)),
 					callOf(LispNames.NOT, mvCall(LispNames.EQ_GENERAL, datumVar, LispTrue.INSTANCE))));
-			return makeLet(datumVar.name(), datum, makeIf(symbolTest, symbolCase, objectCase));
+			LispVal dispatch = makeIf(symbolTest, symbolCase, objectCase);
+			return makeLet(datumVar.name(), datum,
+					arguments == null ? dispatch : makeLet("__sig_args", arguments, dispatch));
 		}
 		if (closRegistry.dispatchesRuntimeDatum(opName)) {
 			// Compiled backends: every computed datum goes through the shared
@@ -44322,9 +44338,12 @@ public final class LispMacroExpander {
 	 * @return the signal
 	 */
 	private static LispVal designatorTypeError(LispVal datum, boolean warn) {
+		return typeError(datum, warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME);
+	}
+
+	private static LispVal typeError(LispVal datum, String expected) {
 		return listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(ClosRegistry.TYPE_ERROR_CLASS_NAME),
-				new LispSymbol(":DATUM"), datum, new LispSymbol(":EXPECTED-TYPE"),
-				unspelledQuoteOf(warn ? ClosRegistry.WARNING_CLASS_NAME : ClosRegistry.CONDITION_CLASS_NAME)));
+				new LispSymbol(":DATUM"), datum, new LispSymbol(":EXPECTED-TYPE"), unspelledQuoteOf(expected)));
 	}
 
 	/**
@@ -54976,8 +54995,14 @@ public final class LispMacroExpander {
 					&& LispNames.MAKE_CONDITION.equals(mcOp.name()) && mc.cdr() instanceof LispCons mcArgs
 							? mcArgs.car() : datum;
 			LispSymbol type = quotedSymbol(named);
-			return type != null && namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry);
+			return type != null && (named != datum && hasArguments(member, call)
+					|| namesNoSignalledClass(type, LispNames.WARN.equals(member), closRegistry));
 		});
+	}
+
+	/** Whether the call hands what it signals arguments. */
+	private static boolean hasArguments(String member, LispCons call) {
+		return call.isProperList() && call.toList().size() > signalDatumIndex(member) + 1;
 	}
 
 	/**
