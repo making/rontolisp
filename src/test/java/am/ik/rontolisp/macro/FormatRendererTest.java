@@ -98,8 +98,9 @@ class FormatRendererTest {
 	 * (numerator and denominator in the radix, no padding, grouping or plus sign), the
 	 * zero before the point of a {@code ~w,dF} only where the width holds it (sign, zero,
 	 * point and {@code d} digits) and of a {@code ~$} only where its digit count asks for
-	 * it, and {@code ~,dE} past the 17 significant digits of a double (the shortest
-	 * digits padded with zeros).
+	 * it, {@code ~,dE} past the 17 significant digits of a double (the shortest digits
+	 * padded with zeros), and a {@code ~&} in or behind a composite, which asks for the
+	 * line the text before it is on.
 	 */
 	@ParameterizedTest
 	@ValueSource(strings = { "~b|3/5|11/101", "~o|-3/5|-3/5", "~x|255/16|FF/10", "~10r|3/5|3/5", "~5@b|3/5|11/101",
@@ -112,7 +113,12 @@ class FormatRendererTest {
 			"~,18,,3e|1.5d0|150.0000000000000000e-2", "~,18,,0e|123.456d0|0.123456000000000000e+3",
 			"~,18,,-2e|123.456d0|0.001234560000000000e+5", "~12,18e|0.0d0|.000000000000000000e+0",
 			"~,16e|pi|3.1415926535897930e+0", "~26,18,,,'*e|1.5d0|   1.500000000000000000e+0",
-			"~20,18,,,'*e|1.5d0|********************" })
+			"~20,18,,,'*e|1.5d0|********************", "~{~&~a~}|'(1 2)|1\n2", "x~{~&~a~}|'(1 2)|x\n1\n2",
+			"~{~a~^~&~}|'(1 2 3)|1\n2\n3", "~@{~&~a~}|1 2|1\n2", "~:{~&~a=~a~}|'((1 2) (3 4))|1=2\n3=4",
+			"~:@{~&~a~}|'(1) '(2)|1\n2", "~{~{~&~a~}~}|'((1 2) (3))|1\n2\n3",
+			"a~{~:{~&~a~}~a~}|'(((1) (2)) 3)|a\n1\n23", "~{~a~%~}~&x|'(1 2)|1\n2\nx", "a~2%~{~&~a~}|'(1)|a\n\n1",
+			"a~%~{~2&~a~}|'(1 2)|a\n\n1\n\n2", "~{~a~}~&~a|nil 1|1", "abc~@[~&~a~]x|1|abc\n1x",
+			"abc~@[~&~a~]~&x|nil|abc\nx", "a~[~&b~;c~]~&d|0|a\nb\nd", "a~:[~;~&~]~&b|t|a\nb", "abc~(~&D~)x||abc\ndx" })
 	void directiveAnswersMatchTheSbclProbes(String testCase) {
 		int second = testCase.lastIndexOf('|');
 		int first = testCase.lastIndexOf('|', second - 1);

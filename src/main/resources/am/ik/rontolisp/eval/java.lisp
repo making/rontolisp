@@ -2639,7 +2639,8 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-standard-octet (error b)
   (write-byte (logand b 255) (if error *error-output* *standard-output*)))
 (defun rontolisp::%java-standard-octets (error bytes start end)
-  (write-sequence bytes (if error *error-output* *standard-output*)
+  (write-sequence (the (simple-array (unsigned-byte 8) (*)) bytes)
+                  (if error *error-output* *standard-output*)
                   :start start
                   :end end))
 
@@ -2783,7 +2784,10 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; How many octets of FILE went into BYTES from START, at most WANTED, -1 at its end.
 (defun rontolisp::%java-file-read (file bytes start wanted)
-  (let ((end (read-sequence bytes file :start start :end (+ start wanted))))
+  (let ((end
+         (read-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) file
+                        :start start
+                        :end (+ start wanted))))
     (if (= end start) -1 (- end start))))
 
 ;; Writes reach the file before they answer, as a JDK's unbuffered streams do.
@@ -2793,7 +2797,9 @@ Caused by: " (%substring line 27 (length line)))
   nil)
 
 (defun rontolisp::%java-file-write (file bytes start wanted)
-  (write-sequence bytes file :start start :end (+ start wanted))
+  (write-sequence (the (simple-array (unsigned-byte 8) (*)) bytes) file
+                  :start start
+                  :end (+ start wanted))
   (finish-output file)
   nil)
 
@@ -6316,9 +6322,10 @@ Caused by: " (%substring line 27 (length line)))
 ;; what it is given: nil, or the text of what failed.
 (defun rontolisp::%java-socket-write (socket bytes start count)
   (handler-case (progn
-                  (write-sequence bytes socket
-                                  :start start
-                                  :end (+ start count))
+                  (write-sequence
+                   (the (simple-array (unsigned-byte 8) (*)) bytes) socket
+                   :start start
+                   :end (+ start count))
                   (force-output socket)
                   nil)
     (error (condition) (princ-to-string condition))))

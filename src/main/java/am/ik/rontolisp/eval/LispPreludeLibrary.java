@@ -643,12 +643,16 @@ public final class LispPreludeLibrary {
 				(defun compiler-macro-function (name &optional environment)
 				  nil)
 				""");
-		// The write of a (setf compiler-macro-function): an alist compiler-macro-function
-		// reads first (UserMacroExpander.emitCompilerMacroFunctionTable). Same refusals,
-		// and the same names left unregistered, as
-		// LispEvaluator.writeCompilerMacroFunction.
-		SOURCES.put(LispNames.SET_COMPILER_MACRO_FUNCTION, """
+		// What a (setf compiler-macro-function) wrote, an alist. An entry of its own: the
+		// program's compiler-macro-function reads it first
+		// (UserMacroExpander.emitCompilerMacroFunctionTable), and the code that would
+		// have written may be pruned.
+		SOURCES.put(LispNames.COMPILER_MACRO_FUNCTION_WRITES, """
 				(defvar %compiler-macro-function-writes% nil)
+				""");
+		// The write of a (setf compiler-macro-function). Same refusals, and the same
+		// names left unregistered, as LispEvaluator.writeCompilerMacroFunction.
+		SOURCES.put(LispNames.SET_COMPILER_MACRO_FUNCTION, """
 				(defun %set-compiler-macro-function (name function)
 				  (if (or (symbolp name)
 				          (and (consp name) (eq (car name) 'setf) (consp (cdr name))
@@ -3748,8 +3752,9 @@ public final class LispPreludeLibrary {
 				          (t nil))))
 				""");
 		// name-char: the inverse of char-name, compared with string-equal -- the names
-		// char-name answers, the reader's Linefeed and Nul, and U+ with hex digits; any
-		// other string, a one-character one included, names no character.
+		// char-name answers, the reader's Linefeed and Nul, and U and hex digits with a +
+		// between or without; any other string, a one-character one included, names no
+		// character.
 		SOURCES.put(LispNames.NAME_CHAR, """
 				(defun name-char (name)
 				  (let ((s (%string name)))
@@ -3761,10 +3766,13 @@ public final class LispPreludeLibrary {
 				          ((string-equal s "Backspace") (code-char 8))
 				          ((or (string-equal s "Null") (string-equal s "Nul")) (code-char 0))
 				          ((string-equal s "Rubout") (code-char 127))
-				          ((and (> (length s) 2) (char-equal (char s 0) #\\U) (char= (char s 1) #\\+)
-				                (every (lambda (c) (digit-char-p c 16)) (subseq s 2)))
-				           (let ((cp (parse-integer s :start 2 :radix 16)))
-				             (if (< cp char-code-limit) (code-char cp) nil)))
+				          ((and (> (length s) 1) (char-equal (char s 0) #\\U))
+				           (let ((digits (subseq s (if (char= (char s 1) #\\+) 2 1))))
+				             (if (and (> (length digits) 0)
+				                      (every (lambda (c) (digit-char-p c 16)) digits))
+				                 (let ((cp (parse-integer digits :radix 16)))
+				                   (if (< cp char-code-limit) (code-char cp) nil))
+				                 nil)))
 				          (t nil))))
 				""");
 		// %octets-join: a list of (unsigned-byte 8) vectors -> ONE packed vector holding

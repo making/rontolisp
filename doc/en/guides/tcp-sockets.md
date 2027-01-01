@@ -741,8 +741,8 @@ The mapping is direct because a rontolisp socket IS its stream handle:
 `get-peer-*` accessors read ports and addresses back, and the `with-*`
 convenience macros
 ([`with-client-socket` / `with-connected-socket` / `with-server-socket` /
-`with-socket-listener`](../reference/macros/usocket-with-macros.md)) bind and
-close sockets around a body. The package loads on first use, and it is also
+`with-socket-listener` / `with-mapped-conditions`](../reference/macros/usocket-with-macros.md))
+bind and close sockets around a body and signal usocket's conditions in it. The package loads on first use, and it is also
 the built-in ASDF system `"usocket"`: `(asdf:load-system "usocket")`,
 `(ql:quickload :usocket)` and a third-party `.asd`'s
 `:depends-on ("usocket")` all resolve to it without touching the network.
@@ -786,8 +786,9 @@ Limitations of the shim (deliberate -- rontolisp's socket model is lite):
   per-socket read deadline (via
   [`rontolisp:tcp-set-timeout`](../reference/functions/rontolisp-tcp-set-timeout.md))
   on the interpreter, the JVM, the WASM component and in a native executable;
-  a timed-out read signals an ordinary catchable `error`, not
-  `usocket:timeout-error`, and the getter reads the set seconds back. Every
+  a timed-out read signals an ordinary catchable `error`, and
+  `usocket:timeout-error` inside `usocket:with-mapped-conditions`; the getter
+  reads the set seconds back. Every
   other option signals rather than being silently ignored.
 - **`wait-for-input` is a `listen`-based poll**: `listen` is polled every
   10 ms until data arrives or `:timeout` elapses (`:ready-only` works). The

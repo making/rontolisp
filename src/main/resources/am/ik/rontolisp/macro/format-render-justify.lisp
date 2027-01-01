@@ -17,7 +17,9 @@
          "format: a justification takes no logical block and no W, underscore, I or colon T directive"))
     (let ((texts nil) (cur i) (rest segs) (stop nil))
       (while (and rest (not stop))
-        (let ((r (%fmt-run ctrl (nth 0 (car rest)) (nth 1 (car rest)) all cur)))
+        (let ((r
+               (%fmt-run ctrl (nth 0 (car rest)) (nth 1 (car rest)) all cur
+                         "")))
           (setq cur (nth 1 r))
           (if (nth 2 r) (setq stop t) (setq texts (cons (nth 0 r) texts)))
           (setq rest (cdr rest))))

@@ -30,11 +30,13 @@ a worked overview and the full limitation list.
 | `usocket:get-local-name` | `(usocket:get-local-name sock)` | local address and port as `(values address port)` |
 | `usocket:get-peer-name` | `(usocket:get-peer-name sock)` | remote address and port as `(values address port)` |
 | `usocket:host-to-hostname` | `(usocket:host-to-hostname #(192 168 0 1))` | a host designator (string, vector quad, sixteen octets, host-byte-order integer or `nil`) as a hostname or address string |
+| `usocket:vector-quad-to-dotted-quad` | `(usocket:vector-quad-to-dotted-quad #(192 168 0 1))` | four octets as the dotted quad |
 | `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | NAME's first address, an octet vector: an address in numbers and `localhost` read by the shim, other names asked of the target's resolver; none signals `usocket:ns-host-not-found-error` |
 
 The `with-*` convenience macros (`usocket:with-client-socket` /
-`with-connected-socket` / `with-server-socket` / `with-socket-listener`) are
-listed on the [macros page](../macros.md) and described on their
-[reference page](../macros/usocket-with-macros.md); they close the socket on every
-exit (they expand over [`unwind-protect`](../special-forms/unwind-protect.md)).
+`with-connected-socket` / `with-server-socket` / `with-socket-listener` /
+`with-mapped-conditions`) are listed on the [macros page](../macros.md) and
+described on their [reference page](../macros/usocket-with-macros.md); those
+that bind a socket close it on every exit (they expand over
+[`unwind-protect`](../special-forms/unwind-protect.md)).
 
