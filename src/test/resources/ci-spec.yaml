@@ -29614,10 +29614,10 @@ cases:
       ;; The standard cl names filled in one batch. with-compilation-unit
       ;; is a progn around its body; *load-verbose* / *load-print* are nil on every
       ;; backend; most-positive-fixnum answers under a cl: qualifier too; the three
-      ;; new type names resolve; user-homedir-pathname is a pathname or nil (a WASI
-      ;; guest is given no environment, which is the honest nil); the four
-      ;; unsupported names exist and signal; print-object is callable DIRECTLY, with
-      ;; and without a user method on the object.
+      ;; new type names resolve; user-homedir-pathname is a directory, in a WASI guest
+      ;; given no environment too; the four unsupported names exist and signal;
+      ;; print-object is callable DIRECTLY, with and without a user method on the
+      ;; object.
       (print (with-compilation-unit (:override nil) 1 2))
       (print (list *load-verbose* *load-print*))
       (print *debugger-hook*)
@@ -29633,7 +29633,8 @@ cases:
                    (typep "s" 'file-stream)))
       (print (let ((s (make-string-input-stream "z")))
                (list (typep s 'file-stream) (typep s 'string-stream) (typep s 'stream))))
-      (print (let ((h (user-homedir-pathname))) (or (null h) (pathnamep h))))
+      (print (let ((h (user-homedir-pathname)))
+               (list (pathnamep h) (pathname-name h) (pathname-type h) (char (reverse (namestring h)) 0))))
       (print (symbol-name (copy-symbol 'stdnames-sym)))
       (print (list (handler-case (compile-file "x") (error (e) :cf))
                    (handler-case (compile-file-pathname "x") (error (e) :cfp))
@@ -29654,7 +29655,7 @@ cases:
       T
       (T T NIL NIL)
       (NIL T T)
-      T
+      (T NIL NIL #\/)
       "STDNAMES-SYM"
       (:CF :CFP :DBG)
       42
