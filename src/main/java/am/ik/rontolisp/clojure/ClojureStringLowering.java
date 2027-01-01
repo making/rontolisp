@@ -25,6 +25,7 @@ import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.SourceLocation;
+import am.ik.rontolisp.UnmergedPath;
 import am.ik.rontolisp.reader.LispReadException;
 import org.jspecify.annotations.Nullable;
 
@@ -1353,7 +1354,7 @@ final class ClojureStringLowering {
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(file, ClojureIoLowering.hostFilePath(path)),
 						ClojureLowerUtil.list(text, spelled))),
-				ClojureIoLowering.spitArm(file, text, appending, plain));
+				ClojureIoLowering.spitArm(file, text, appending, UnmergedPath.around(plain)));
 	}
 
 	/** {@code spit} as a value: path, content and an optional append flag. */
@@ -1465,10 +1466,10 @@ final class ClojureStringLowering {
 				new LispCons(ClojureLowerUtil.list(List.of(acc)), ClojureLowerUtil.cons(step, List.of())));
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(file, ClojureIoLowering.hostFilePath(path)))),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("with-open-file"),
+				UnmergedPath.around(ClojureLowerUtil.list(ClojureLowerUtil.sym("with-open-file"),
 						ClojureLowerUtil.list(List.of(stream, file)),
 						ClojureLowerUtil.list(ClojureLowerUtil.sym("labels"), ClojureLowerUtil.list(List.of(binding)),
-								ClojureLowerUtil.list(self, ClojureLowering.NIL_CONST))));
+								ClojureLowerUtil.list(self, ClojureLowering.NIL_CONST)))));
 	}
 
 	/** {@code line-seq} as a value: a one-argument lambda over the same read. */

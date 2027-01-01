@@ -1202,6 +1202,17 @@ class LoadInlinerTest {
 			assertThat(LoadInliner.inline(LispReader.readAllFromString(asked), loaderOf(Map.of()))).singleElement()
 				.satisfies(form -> assertThat(form.print()).startsWith("(WITH-OPEN-FILE (IN "));
 		}
+		// A relative path is merged with *default-pathname-defaults* as the program runs:
+		// one that can give the variable a value opens the file then.
+		String relative = "(with-open-file (in \"pom.xml\") (read-line in))";
+		assertThat(inline(relative, Map.of())).singleElement()
+			.satisfies(form -> assertThat(form.print()).startsWith("(WITH-INPUT-FROM-STRING (IN "));
+		for (String given : List.of("(let ((*default-pathname-defaults* #P\"/d/\")) %s)",
+				"(defun f () (setq *default-pathname-defaults* #P\"/d/\")) %s",
+				"(uiop:with-pathname-defaults (#P\"/d/\") %s)")) {
+			assertThat(inline(given.formatted(relative), Map.of()).getLast().print()).as(given)
+				.contains("(WITH-OPEN-FILE (IN \"pom.xml\")");
+		}
 	}
 
 	@Test

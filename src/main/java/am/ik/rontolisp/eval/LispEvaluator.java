@@ -2457,6 +2457,7 @@ public final class LispEvaluator {
 		// backends' embedded readers.
 		this.globalEnv.setReadTimeEvalResolver(this::resolveReadTimeEval);
 		this.globalEnv.setPhysicalNamestringResolver(this::physicalNamestring);
+		this.globalEnv.setPathDefaulter(this::defaultedPath);
 		// Symbol interning for the runtime readers: a token is homed in the package
 		// current WHEN it is read, as CL's reader interns in *package* -- a macro that
 		// reads a name at expansion time (cl-pdf's AFM parser) expands inside its
@@ -3793,10 +3794,11 @@ public final class LispEvaluator {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
 						LispNames.FILE_WRITE_DATE + " expects 1 argument, got " + args.size());
 			}
-			if (PathnameOps.designatorNamestring(args.get(0)) == null) {
-				throw OperandTypeException.notAPathname(args.get(0));
+			LispVal file = defaultedPath(args.get(0));
+			if (PathnameOps.designatorNamestring(file) == null) {
+				throw OperandTypeException.notAPathname(file);
 			}
-			LispVal physical = apply(resolveFunction(LispNames.FILE_PATH_NAMESTRING_INTERNAL), List.of(args.get(0)),
+			LispVal physical = apply(resolveFunction(LispNames.FILE_PATH_NAMESTRING_INTERNAL), List.of(file),
 					this.globalEnv);
 			String path = physical instanceof LispString s ? s.value() : null;
 			Long universal = path == null ? null : this.sourceLoader.writeDate(path);
@@ -5354,7 +5356,7 @@ public final class LispEvaluator {
 				return apply(resolveFunction(LispNames.LOAD_SOURCE_INTERNAL), List.of(args.get(0), LispNil.INSTANCE),
 						this.globalEnv);
 			}
-			String path = PathnameOps.designatorNamestring(args.get(0));
+			String path = PathnameOps.designatorNamestring(defaultedPath(args.get(0)));
 			if (path == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
 			}
@@ -18640,6 +18642,24 @@ public final class LispEvaluator {
 		LispVal physical = apply(resolveFunction(LispNames.PHYSICAL_NAMESTRING_INTERNAL),
 				List.of(new LispString(namestring)), this.globalEnv);
 		return physical instanceof LispString s ? s.value() : namestring;
+	}
+
+	/**
+	 * The path a file built-in acts on: its designator merged with the value
+	 * {@code *default-pathname-defaults*} has now. The merge is the prelude's
+	 * ({@link LispNames#DEFAULTED_PATH_INTERNAL}), which an empty pathname, the
+	 * variable's first value, does not need.
+	 * @param designator the designator given
+	 * @return the one to act on
+	 */
+	private LispVal defaultedPath(LispVal designator) {
+		String variable = LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR;
+		LispVal defaults = this.dynamicBindings.isBound(variable) ? this.dynamicBindings.get(variable)
+				: this.globalEnv.lookupOrNull(variable);
+		if (defaults == null || "".equals(PathnameOps.designatorNamestring(defaults))) {
+			return designator;
+		}
+		return apply(resolveFunction(LispNames.DEFAULTED_PATH_INTERNAL), List.of(designator), this.globalEnv);
 	}
 
 	private LispVal symbolValueOf(String name) {
