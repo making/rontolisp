@@ -14964,8 +14964,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/**
 		 * The locals no suspend site emitted from here on spills, because nothing after
-		 * it reads them: those of a finished statement of a guarded sequence, and an
-		 * await's own temporary once it has landed. Locals are never recycled, so a
+		 * it reads them: those of a finished statement of a guarded sequence, an await's
+		 * own temporary once it has landed, and what an exit takes through the cleanups
+		 * it runs, written and read between two sites. Locals are never recycled, so a
 		 * statement's are read by its own code alone, and a back edge reaching that code
 		 * again rebinds them first.
 		 */

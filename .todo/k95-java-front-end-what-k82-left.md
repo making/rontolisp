@@ -5,7 +5,7 @@ Difficulty: High
 **Important -- licence and naming: read `.kb/java-frontend-provenance.md` before writing
 anything.** The library is Java source embedded in every compiled program.
 
-What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and seven rounds of this item
+What follows is what j98, k03, k05, k12, k26, k47, k55, k60, k71, k82 and eight rounds of this item
 left, most valuable first. **Done** (each in `.kb/java-frontend.md`; the directory of the k95 artefacts
 in brackets, its README the numbers):
 
@@ -36,10 +36,11 @@ in brackets, its README the numbers):
   reference says, `String.transform`.
 
 **The generators find nothing more** where they reach, but the few things the README's "Left" of the sixth and
-the seventh round lists, each rare. What they do not reach: a program that starts threads on wasm
-(r40 holds two wrong answers of one), files and streams of bytes (`java.io`, `java.nio.file`), what a locale or
-a `Scanner` reads, libraries' code. New seeds of `wild.py` and `functions.py`
-are the likeliest to refuse something more; a snippet of an everyday idiom in `fuzz/snippets/` found as much.
+the seventh round lists, each rare. What they do not reach: on wasm, threads that wait for one another beyond
+what `fuzz/futures.py` writes (the one thread of `fuzz/suspending.py`, the eighth round's, sleeps), files and
+streams of bytes (`java.io`, `java.nio.file`), what a locale or a `Scanner` reads, libraries' code. New seeds of
+`wild.py` and `functions.py` are the likeliest to refuse something more; a snippet of an everyday idiom in
+`fuzz/snippets/` found as much.
 
 **How a member's answer is learned**: a Java program printing a transcript, run under a
 JDK and under the four backends and compared -- a grid where the cases can be listed, a
