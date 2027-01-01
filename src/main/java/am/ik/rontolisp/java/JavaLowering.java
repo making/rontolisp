@@ -4871,6 +4871,7 @@ final class JavaLowering implements JavaEmitter.Context {
 					"new " + target.simpleName() + constructorParameters(resolved.method()), null);
 		}
 		enumUniverse(resolved.method(), site);
+		tells(resolved.method(), resolved.arguments());
 		raises(node, caret, resolved.thrown(), null);
 		checkAccess(resolved.method().isPrivate, resolved.method().declaration, resolved.method().owner,
 				target.simpleName() + resolved.method().parameterList(), pos);
@@ -10490,20 +10491,93 @@ final class JavaLowering implements JavaEmitter.Context {
 	}
 
 	/**
-	 * Notes the pattern a call of a member taking one of {@code MessageFormat} gives, or
-	 * every type past a member after which a message may be formatted.
+	 * Notes what a call of a member of the library tells
+	 * ({@link JavaIntrinsics#telling}).
 	 */
-	private void namesMessagePattern(Method method, List<Typed> arguments) {
-		Integer index = JavaIntrinsics.messagePattern(method.owner.name + "." + method.signature());
-		if (index == null) {
+	private void tells(Method method, List<Typed> arguments) {
+		JavaIntrinsics.Telling telling = JavaIntrinsics.telling(method.owner.name + "." + method.signature());
+		if (telling != null) {
+			telling.tell(this, arguments);
+		}
+	}
+
+	/**
+	 * {@link #tells} of a call reflection makes, which is the program's and may give any
+	 * argument.
+	 */
+	private void reflectionTells(Method method, List<Typed> arguments) {
+		if (this.classes.session) {
+			// every question's answer is that the program may
 			return;
 		}
-		if (index < 0) {
-			namesMessage(null);
+		JavaClasses.Unit around = this.unit;
+		this.unit = this.classes.unit(this.declared.get(0));
+		try {
+			tells(method, arguments);
+		}
+		finally {
+			this.unit = around;
+		}
+	}
+
+	@Override
+	public void namesDatePattern(@Nullable String pattern) {
+		if (this.unit.source().library() || this.classes.everyDateLetter) {
+			// the library's own calls pass on a pattern a call of the program's named
+			return;
+		}
+		boolean named = pattern == null;
+		if (pattern == null) {
+			this.classes.everyDateLetter = true;
 		}
 		else {
-			names(arguments.get(index), JavaIntrinsics.MESSAGE_NAMING);
+			boolean quoted = false;
+			for (int i = 0; i < pattern.length(); i++) {
+				char c = pattern.charAt(i);
+				int end = i + 1;
+				while (end < pattern.length() && pattern.charAt(end) == c) {
+					end++;
+				}
+				if (c == '\'') {
+					quoted ^= (end - i) % 2 != 0;
+				}
+				else if (!quoted) {
+					named |= noteDateLetter(c);
+					if (end - i > 2 ? c == 'M' || c == 'L' : c == 'y' || c == 'Y') {
+						named |= noteDateLetter(end - i > 2 ? JavaIntrinsics.WORDS : JavaIntrinsics.TWO_DIGITS);
+					}
+				}
+				i = end - 1;
+			}
 		}
+		if (named) {
+			// what was lowered for patterns naming none of these letters is lowered again
+			this.classes.changed();
+		}
+	}
+
+	/** Notes a letter, or a mark, of a date pattern where a question asks for it. */
+	private boolean noteDateLetter(char letter) {
+		return JavaIntrinsics.asksDateLetter(letter) && this.classes.dateLetters.add(letter);
+	}
+
+	@Override
+	public void setsOffset() {
+		if (!this.unit.source().library() && !this.classes.offsetsSet) {
+			this.classes.offsetsSet = true;
+			this.classes.changed();
+		}
+	}
+
+	@Override
+	public boolean offsetsSet() {
+		return asked("offsetsSet", () -> this.classes.session || this.classes.offsetsSet);
+	}
+
+	@Override
+	public boolean namesDateLetter(String letters) {
+		return asked("namesDateLetter " + letters, () -> this.classes.session || this.classes.everyDateLetter
+				|| letters.chars().anyMatch(letter -> this.classes.dateLetters.contains((char) letter)));
 	}
 
 	@Override
@@ -27824,6 +27898,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			given.add(taking);
 			forms.add(taking.form());
 		}
+		reflectionTells(implementation, given);
 		LispVal answer;
 		boolean held = this.heldCalls;
 		this.heldCalls = true;
@@ -28210,13 +28285,17 @@ final class JavaLowering implements JavaEmitter.Context {
 		uses(declaration);
 		makes(declaration);
 		List<LispVal> given = new ArrayList<>();
+		List<Typed> taken = new ArrayList<>();
 		int at = 0;
 		if (declaration.hasOuterInstance()) {
 			given.add(givenArgument(arguments, at++));
 		}
 		for (JavaType parameter : constructor.parameters) {
-			given.add(argument(givenArgument(arguments, at++), parameter));
+			LispVal argument = argument(givenArgument(arguments, at++), parameter);
+			given.add(argument);
+			taken.add(new Typed(argument, parameter));
 		}
+		reflectionTells(constructor, taken);
 		// of none, a function of none, as Constructor calls it
 		return list(cl("lambda"), given.isEmpty() ? NIL : list(arguments), form(JavaNames.creator(constructor), given));
 	}
@@ -29702,7 +29781,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 			walksFormat(text, array);
 		}
-		namesMessagePattern(method, resolved.arguments());
+		tells(method, resolved.arguments());
 		Callee callee = callee(method, resolved.arguments(), method.isStatic || method.isPrivate ? null : in);
 		List<LispVal> arguments = callee.method().told != null ? callee.forms() : toldCaller(method, callee.forms());
 		if (mark != null && !arguments.isEmpty()) {
@@ -30869,7 +30948,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		}
 		raises(creation, pos, resolved.thrown(), null);
 		enumUniverse(resolved.method(), type);
-		namesMessagePattern(resolved.method(), resolved.arguments());
+		tells(resolved.method(), resolved.arguments());
 		if (resolved.method().emitter != null) {
 			this.classes.intrinsicsCalled.add(resolved.method());
 			LispVal value = resolved.method().emitter.emit(this,
@@ -30972,6 +31051,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			arguments = callee.forms();
 			gives(above, callee.arguments());
 			enumUniverse(above, extendedType);
+			tells(resolved.method(), resolved.arguments());
 			// its constructor throws what the one it hands its arguments to does
 			raises(creation, pos, resolved.thrown(), null);
 		}

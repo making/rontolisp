@@ -642,6 +642,21 @@ final class JavaClasses {
 	boolean everyLetter;
 
 	/**
+	 * The letters the constant patterns of the program's {@code SimpleDateFormat}s name
+	 * outside their quoted texts, of those a question of the library asks for, with a
+	 * mark of a month in words and of a year of one letter or two.
+	 */
+	final Set<Character> dateLetters = new java.util.TreeSet<>();
+
+	/** Whether the program gives a date format a pattern computed where it runs. */
+	boolean everyDateLetter;
+
+	/**
+	 * Whether the program can set a calendar's {@code ZONE_OFFSET} or {@code DST_OFFSET}.
+	 */
+	boolean offsetsSet;
+
+	/**
 	 * The conversions the constant controls of the program's formats name that a format's
 	 * walk leaves out: {@code h}, {@code g}, {@code a} and {@code t}, the library's, and
 	 * {@code f} and {@code e}, a function of the run time's, whatever their case,

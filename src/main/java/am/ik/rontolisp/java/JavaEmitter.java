@@ -592,6 +592,25 @@ interface JavaEmitter {
 		boolean namesLetter(String letters);
 
 		/**
+		 * Notes the pattern of a {@code SimpleDateFormat} the program gives where this is
+		 * called: the letters of a constant one are ones its date patterns can name, and
+		 * one computed where it runs ({@code null} here) can name them all.
+		 */
+		void namesDatePattern(@Nullable String pattern);
+
+		/** Whether a date pattern of the program can name one of these letters. */
+		boolean namesDateLetter(String letters);
+
+		/**
+		 * Notes that the program can set an offset field of a calendar where this is
+		 * called.
+		 */
+		void setsOffset();
+
+		/** Whether the program can set an offset field of a calendar. */
+		boolean offsetsSet();
+
+		/**
 		 * Notes the pattern of a {@code MessageFormat} the program gives where this is
 		 * called: a constant one names a format type where it holds one, and one computed
 		 * where it runs ({@code null} here) can name them all.

@@ -250,17 +250,25 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
     }
 
     public long getTimeInMillis() {
-        if (!isTimeSet) {
-            complete();
+        if (pending()) {
+            if (!isTimeSet) {
+                complete();
+            }
         }
         return time;
     }
 
     public void setTimeInMillis(long millis) {
+        if (offsets()) {
+            if (isTimeSet && areFieldsSet && time == millis) {
+                // the instant it has: an offset field the program set stays
+                return;
+            }
+            kept = 0;
+        }
         time = millis;
         isTimeSet = true;
         areFieldsSet = false;
-        kept = 0;
         for (int field = 0; field < FIELD_COUNT; field++) {
             isSet[field] = false;
             order[field] = 0;
@@ -329,16 +337,20 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
             order[field] = 0;
         }
         nextOrder = 2;
-        kept = 0;
+        if (offsets()) {
+            kept = 0;
+        }
         refused = null;
         isTimeSet = false;
         areFieldsSet = false;
     }
 
     protected void complete() {
-        if (!isTimeSet) {
-            computeTime();
-            isTimeSet = true;
+        if (pending()) {
+            if (!isTimeSet) {
+                computeTime();
+                isTimeSet = true;
+            }
         }
         if (!areFieldsSet) {
             computeFields();
@@ -361,7 +373,9 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
             // computation takes its fields in the zone; a set before it joins the fields as
             // they stand
             areFieldsSet = false;
-            kept = 0;
+            if (offsets()) {
+                kept = 0;
+            }
         }
     }
 
@@ -370,6 +384,19 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
      * by whether it reaches setLenient.
      */
     static native boolean strict();
+
+    /**
+     * Whether the program can set an offset field of a calendar, ZONE_OFFSET or DST_OFFSET,
+     * or a date format reads one: answered by the compiler.
+     */
+    static native boolean offsets();
+
+    /**
+     * Whether a calendar of the program can have fields set whose instant is not computed
+     * yet: the program reaches a set or a clear, or makes a calendar of its own. Answered by
+     * the compiler.
+     */
+    static native boolean pending();
 
     public boolean isLenient() {
         if (strict()) {

@@ -263,30 +263,117 @@ final class JavaIntrinsics {
 				&& (method.name.equals("format") || method.name.equals("formatted"));
 	}
 
-	/**
-	 * The members taking a pattern of {@code MessageFormat}, by the index of the pattern:
-	 * a call of one names the format types its pattern holds. {@code -1}: a member past
-	 * which any message may be formatted with parameters ({@code LogRecord}'s), naming
-	 * every type. The library's own calls pass on a pattern a call of the program's
-	 * named.
-	 */
-	private static final Map<String, Integer> MESSAGE_PATTERNS = Map.of("java.text.MessageFormat.<init>(String)", 0,
-			"java.text.MessageFormat.<init>(String,java.util.Locale)", 0,
-			"java.text.MessageFormat.applyPattern(String)", 0, "java.text.MessageFormat.format(String,Object[])", 0,
-			"java.util.logging.Logger.log(java.util.logging.Level,String,Object)", 1,
-			"java.util.logging.Logger.log(java.util.logging.Level,String,Object[])", 1,
-			"java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object)", 3,
-			"java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object[])", 3,
-			"java.util.logging.LogRecord.setParameters(Object[])", -1);
-
 	/** A message's pattern names the format types it holds. */
-	static final JavaEmitter.Naming MESSAGE_NAMING = (lowering, text) -> lowering.namesMessage(text);
+	private static final JavaEmitter.Naming MESSAGE_NAMING = (lowering, text) -> lowering.namesMessage(text);
+
+	/** A date format's pattern names its letters. */
+	private static final JavaEmitter.Naming DATE_NAMING = (lowering, text) -> lowering.namesDatePattern(text);
+
+	/** What a call of a member of the library tells the lowering by what it gives it. */
+	@FunctionalInterface
+	interface Telling {
+
+		void tell(Context lowering, List<Typed> arguments);
+
+		/** A text given tells what it names. */
+		static Telling of(int index, JavaEmitter.Naming naming) {
+			return (lowering, arguments) -> lowering.names(arguments.get(index), naming);
+		}
+
+		/** Styles of a date and a time, each {@code -1} where there is none. */
+		static Telling ofStyles(int date, int time) {
+			return (lowering, arguments) -> namesDateStyles(lowering, date, time);
+		}
+
+		/**
+		 * Styles given, of a date and a time, by their places among the arguments, each
+		 * {@code -1} where there is none.
+		 */
+		static Telling ofGivenStyles(int date, int time) {
+			return (lowering, arguments) -> namesDateStyles(lowering, style(arguments, date), style(arguments, time));
+		}
+
+		private static int style(List<Typed> arguments, int index) {
+			return index < 0 ? -1
+					: arguments.get(index).constant() instanceof Number style ? style.intValue() : ANY_STYLE;
+		}
+
+	}
+
+	/** A style of a date or a time computed where the program runs. */
+	private static final int ANY_STYLE = 4;
 
 	/**
-	 * The index of the pattern of a member taking one of {@code MessageFormat}, or null.
+	 * Notes the letters of the patterns the styles of a date and a time have in the
+	 * library's kinds of locale ({@code DateFormat.Styles.PATTERNS}: eight a kind, the
+	 * dates' before the times').
 	 */
-	static @Nullable Integer messagePattern(String member) {
-		return MESSAGE_PATTERNS.get(member);
+	private static void namesDateStyles(Context lowering, int date, int time) {
+		String[] pieces = lowering.libraryText("java.text.DateFormat.Styles", "PATTERNS").split("\\|");
+		StringBuilder named = new StringBuilder();
+		for (int i = 0; i < pieces.length; i++) {
+			int style = i % 8 < 4 ? date : time;
+			if (style == ANY_STYLE || style == i % 4) {
+				named.append(pieces[i]).append('|');
+			}
+		}
+		lowering.namesDatePattern(named.toString());
+	}
+
+	/**
+	 * The members of the library a call of the program's tells something by: a pattern of
+	 * {@code MessageFormat} or {@code SimpleDateFormat} the format types or the letters
+	 * it holds; a parameter given to a {@code LogRecord} that any message may be
+	 * formatted with one; a localized pattern, in the letters of the format's symbols,
+	 * that any letter may be named; the styles of a date and a time the letters of their
+	 * patterns; a field set of a calendar that it is an offset. The library's own calls
+	 * pass on what a call of the program's told.
+	 */
+	private static final Map<String, Telling> TELLING = Map.ofEntries(
+			Map.entry("java.text.MessageFormat.<init>(String)", Telling.of(0, MESSAGE_NAMING)),
+			Map.entry("java.text.MessageFormat.<init>(String,java.util.Locale)", Telling.of(0, MESSAGE_NAMING)),
+			Map.entry("java.text.MessageFormat.applyPattern(String)", Telling.of(0, MESSAGE_NAMING)),
+			Map.entry("java.text.MessageFormat.format(String,Object[])", Telling.of(0, MESSAGE_NAMING)),
+			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object)",
+					Telling.of(1, MESSAGE_NAMING)),
+			Map.entry("java.util.logging.Logger.log(java.util.logging.Level,String,Object[])",
+					Telling.of(1, MESSAGE_NAMING)),
+			Map.entry("java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object)",
+					Telling.of(3, MESSAGE_NAMING)),
+			Map.entry("java.util.logging.Logger.logp(java.util.logging.Level,String,String,String,Object[])",
+					Telling.of(3, MESSAGE_NAMING)),
+			Map.entry("java.util.logging.LogRecord.setParameters(Object[])",
+					(lowering, arguments) -> lowering.namesMessage(null)),
+			Map.entry("java.text.SimpleDateFormat.<init>(String)", Telling.of(0, DATE_NAMING)),
+			Map.entry("java.text.SimpleDateFormat.<init>(String,java.util.Locale)", Telling.of(0, DATE_NAMING)),
+			Map.entry("java.text.SimpleDateFormat.<init>(String,java.text.DateFormatSymbols)",
+					Telling.of(0, DATE_NAMING)),
+			Map.entry("java.text.SimpleDateFormat.applyPattern(String)", Telling.of(0, DATE_NAMING)),
+			Map.entry("java.text.SimpleDateFormat.applyLocalizedPattern(String)",
+					(lowering, arguments) -> lowering.namesDatePattern(null)),
+			Map.entry("java.text.SimpleDateFormat.<init>()", Telling.ofStyles(3, 3)),
+			Map.entry("java.text.DateFormat.getInstance()", Telling.ofStyles(3, 3)),
+			Map.entry("java.text.DateFormat.getDateInstance()", Telling.ofStyles(2, -1)),
+			Map.entry("java.text.DateFormat.getTimeInstance()", Telling.ofStyles(-1, 2)),
+			Map.entry("java.text.DateFormat.getDateTimeInstance()", Telling.ofStyles(2, 2)),
+			Map.entry("java.text.DateFormat.getDateInstance(int)", Telling.ofGivenStyles(0, -1)),
+			Map.entry("java.text.DateFormat.getDateInstance(int,java.util.Locale)", Telling.ofGivenStyles(0, -1)),
+			Map.entry("java.text.DateFormat.getTimeInstance(int)", Telling.ofGivenStyles(-1, 0)),
+			Map.entry("java.text.DateFormat.getTimeInstance(int,java.util.Locale)", Telling.ofGivenStyles(-1, 0)),
+			Map.entry("java.text.DateFormat.getDateTimeInstance(int,int)", Telling.ofGivenStyles(0, 1)),
+			Map.entry("java.text.DateFormat.getDateTimeInstance(int,int,java.util.Locale)",
+					Telling.ofGivenStyles(0, 1)),
+			Map.entry("java.util.Calendar.set(int,int)", (lowering, arguments) -> {
+				// ZONE_OFFSET and DST_OFFSET, or a field computed where the program runs
+				if (!(arguments.get(0).constant() instanceof Number field) || field.intValue() == 15
+						|| field.intValue() == 16) {
+					lowering.setsOffset();
+				}
+			}));
+
+	/** What a call of a member tells, or {@code null} for one that tells nothing. */
+	static @Nullable Telling telling(String member) {
+		return TELLING.get(member);
 	}
 
 	/**
@@ -866,6 +953,65 @@ final class JavaIntrinsics {
 			Map.entry("java.time.format.Patterns.offsets()", "XxZ"), Map.entry("java.time.format.Patterns.pads()", "p"),
 			Map.entry("java.time.format.Patterns.optionals()", "["));
 
+	/** What reads a date by a date format's pattern. */
+	private static final String DATE_READ = "java.text.SimpleDateFormat.parse";
+
+	/**
+	 * What a question of SimpleDateFormat is answered by.
+	 *
+	 * @param letters the letters of a pattern it asks for, with {@link #WORDS} for a
+	 * month in words and {@link #TWO_DIGITS} for a year of one letter or two
+	 * @param read whether they matter only where the program reads a date; a date format
+	 * of the program's own, which sees its calendar, answers it then
+	 * @param members what a program reaching one of them answers it by, whatever its
+	 * patterns name
+	 */
+	private record DateAsked(String letters, boolean read, List<String> members) {
+
+		boolean answer(Context lowering) {
+			return (!this.read || lowering.reaches(DATE_READ)) && lowering.namesDateLetter(this.letters)
+					|| this.members.stream().anyMatch(lowering::reaches)
+					|| this.read && lowering.makesOther("java.text.DateFormat", "java.text.SimpleDateFormat");
+		}
+
+	}
+
+	/**
+	 * The questions answered by the letters the program's date patterns name: a week
+	 * year, a zone or an offset, a word -- or what makes symbols --, the century a year
+	 * of two digits is read in -- or what tells where it starts.
+	 */
+	private static final Map<String, DateAsked> DATE_LETTERS = Map.of("java.text.SimpleDateFormat.weekYears()",
+			new DateAsked("Y", false, List.of()), "java.text.SimpleDateFormat.zones()",
+			new DateAsked("zZX", false, List.of()), "java.text.SimpleDateFormat.words()",
+			new DateAsked("GEa" + WORDS, false, List.of("java.text.DateFormatSymbols.<init>")),
+			"java.text.SimpleDateFormat.centuries()",
+			new DateAsked(String.valueOf(TWO_DIGITS), true, List.of("java.text.SimpleDateFormat.set2DigitYearStart",
+					"java.text.SimpleDateFormat.get2DigitYearStart", "java.text.DateFormat.getCalendar")));
+
+	/**
+	 * Whether the program can set an offset field of a calendar, or a date format read
+	 * one.
+	 */
+	private static final String OFFSETS_SET = "java.util.Calendar.offsets()";
+
+	/** What reads the offset of a text by a date format's pattern. */
+	private static final String OFFSET_READ = "java.text.SimpleDateFormat.zone";
+
+	/**
+	 * Whether a calendar of the program can have fields set whose instant is not computed
+	 * yet: the program sets or clears one, or makes a calendar of its own.
+	 */
+	private static final String FIELDS_PENDING = "java.util.Calendar.pending()";
+
+	/** What leaves the fields of a calendar pending. */
+	private static final List<String> FIELDS_SET = List.of("java.util.Calendar.set", "java.util.Calendar.clear");
+
+	/** Whether a question of a date format asks for a letter of its pattern. */
+	static boolean asksDateLetter(char letter) {
+		return DATE_LETTERS.values().stream().anyMatch(asked -> asked.letters().indexOf(letter) >= 0);
+	}
+
 	/**
 	 * The questions answered by whether the program makes an instance of a class of the
 	 * library: the words of a quarter where it makes the fields of IsoFields, the
@@ -975,6 +1121,8 @@ final class JavaIntrinsics {
 	 */
 	static boolean watched(String member) {
 		return REACHES.containsValue(member) || member.equals(LOCALE_MADE) || ENDING.contains(member)
+				|| member.equals(OFFSET_READ) || FIELDS_SET.contains(member) || member.equals(DATE_READ)
+				|| DATE_LETTERS.values().stream().anyMatch(asked -> asked.members().contains(member))
 				|| member.equals(ANNOTATIONS_LISTED) || member.equals(REST) || GROUP_ASKING.contains(member)
 				|| member.startsWith("java.lang.ThreadGroup.") || SOCKETS_MADE.contains(member) || member.equals(UNITS)
 				|| member.equals(FORMATTER_PUT);
@@ -1102,16 +1250,33 @@ final class JavaIntrinsics {
 			case TO_HOST -> lowering.hostLogs();
 			case TOLD_AT_ONCE -> lowering.threadsAtOnce();
 			case MESSAGE_TYPED -> lowering.messageTyped();
+			case OFFSETS_SET -> offsetsSet(lowering);
+			case FIELDS_PENDING -> fieldsPending(lowering);
 			case ADJUSTERS -> lowering.makesOwn(ADJUSTER);
 			default -> OTHERS.containsKey(member)
 					? Boolean.valueOf(lowering.makesOther(OTHERS.get(member).get(0), OTHERS.get(member).get(1)))
 					: CALENDARS.contains(member) ? Boolean.valueOf(lowering.asksCalendars())
 							: PATTERN_LETTERS.containsKey(member)
 									? Boolean.valueOf(lowering.namesLetter(PATTERN_LETTERS.get(member)))
-									: MADE.containsKey(member) ? Boolean.valueOf(lowering.makesClass(MADE.get(member)))
-											: REACHES.containsKey(member)
-													? Boolean.valueOf(lowering.reaches(REACHES.get(member))) : null;
+									: DATE_LETTERS.containsKey(member)
+											? Boolean.valueOf(DATE_LETTERS.get(member).answer(lowering))
+											: MADE.containsKey(member)
+													? Boolean.valueOf(lowering.makesClass(MADE.get(member)))
+													: REACHES.containsKey(member)
+															? Boolean.valueOf(lowering.reaches(REACHES.get(member)))
+															: null;
 		};
+	}
+
+	/** The answer to {@link #OFFSETS_SET}. */
+	private static boolean offsetsSet(Context lowering) {
+		return lowering.offsetsSet() || lowering.reaches(OFFSET_READ);
+	}
+
+	/** The answer to {@link #FIELDS_PENDING}. */
+	private static boolean fieldsPending(Context lowering) {
+		return FIELDS_SET.stream().anyMatch(lowering::reaches)
+				|| lowering.makesOther("java.util.Calendar", "java.util.GregorianCalendar");
 	}
 
 	/** The intrinsic classes, as the class table asks for them. */
@@ -4339,6 +4504,10 @@ final class JavaIntrinsics {
 		});
 		PATTERN_LETTERS.forEach((question, letters) -> natives.put(question,
 				(lowering, call) -> lowering.namesLetter(letters) ? JavaForms.T : JavaForms.NIL));
+		DATE_LETTERS.forEach((question, asked) -> natives.put(question,
+				(lowering, call) -> asked.answer(lowering) ? JavaForms.T : JavaForms.NIL));
+		natives.put(OFFSETS_SET, (lowering, call) -> offsetsSet(lowering) ? JavaForms.T : JavaForms.NIL);
+		natives.put(FIELDS_PENDING, (lowering, call) -> fieldsPending(lowering) ? JavaForms.T : JavaForms.NIL);
 		MADE.forEach((question, made) -> natives.put(question,
 				(lowering, call) -> lowering.makesClass(made) ? JavaForms.T : JavaForms.NIL));
 		OTHERS.forEach((question, classes) -> natives.put(question,

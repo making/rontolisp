@@ -1698,8 +1698,8 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 
 **寛容でない暦は、JDK が拒否するものを JDK と同じ言葉で拒否します。** 例外は次の 2 つで、
 `UnsupportedOperationException` を投げます。月の週で指した 1582 年 10 月の日と、西暦 1 年より前の
-日付の `getWeekYear` です（その範囲の JDK の週の年には規則が見つかりませんでした）。
-`setWeekDate` と `getWeeksInWeekYear` は名前を示して拒否します。
+週の日付（`setWeekDate`）です。西暦 1 年より前の日付の `getWeekYear` と `getWeeksInWeekYear` は、
+寛容な暦でも同じように拒否します。その範囲の JDK の週の年には規則が見つかりませんでした。
 
 **`SimpleDateFormat` が書いて読むゾーンの名前は、UTC と GMT のものだけです。** 文字 `z` は
 `UTC`、`GMT`、それぞれの完全な名前、ID が示すオフセット（`GMT+09:00`、`Etc/GMT+5`）を書きます。
@@ -1718,8 +1718,8 @@ tz データベースのすべての地域を持ちます。`.wasm` では一つ
 protected の `numberFormat` は、プログラムのどこかが `getNumberFormat` を呼ぶときに設定されます。
 語は記号（`DateFormatSymbols`）のものを使い、プログラム独自の暦の `getDisplayName` は呼びません。
 
-**日付の書式にないもの。** 名前を示して拒否するのは、週の年の読み取り（文字 `Y`。書くことは
-西暦 1 年以降でできます）と、`DateFormatSymbols.getZoneStrings`、`setZoneStrings` です。
+**日付の書式にないもの。** 名前を示して拒否するのは、西暦 1 年より前の日付の週の年（文字 `Y`）を
+書くことと、`DateFormatSymbols.getZoneStrings`、`setZoneStrings` です。
 `DateFormat.Field` と `formatToCharacterIterator` はありません。`getAvailableLocales` は、
 ライブラリがテキストを書く 5 つのロケールを返します。`DateFormatSymbols.hashCode` は rontolisp
 独自の数値です。
