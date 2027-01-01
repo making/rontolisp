@@ -2533,8 +2533,8 @@ class WasmLispCompilerIntegrationTest {
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
 		// A program that signals its raw failures itself gives the text, and calls no
-		// function by its name; it prints atoms alone, but the payload of a WIT call's
-		// error arm whole.
+		// function by its name, nor one that takes another count; it prints atoms alone,
+		// but the payload of a WIT call's error arm whole.
 		assertThat(compileAndRun("""
 				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
 				(defun rontolisp::%raw-index-failure (index length)
@@ -2554,7 +2554,7 @@ class WasmLispCompilerIntegrationTest {
 				"type"
 				"null"
 				"type"
-				"Function expects 1 argument, got 0"
+				"type"
 				"~a-2"
 				"zero"
 				(:A "b")""");

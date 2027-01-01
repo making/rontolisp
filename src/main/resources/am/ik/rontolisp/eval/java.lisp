@@ -195,7 +195,8 @@ Caused by: " (%substring line 27 (length line)))
 ;; outside an array, a structure's accessor, an array's element or a string's character
 ;; read on NIL, which is null, a value of another class used or called -- else nil. A
 ;; call of what is no function names neither a datum nor a type; one of a Boolean, which
-;; is a symbol, is of an undefined function.
+;; is a symbol, is of an undefined function; one of a function that takes another number
+;; of arguments, a lambda of another interface, is a program error by its text.
 (defun rontolisp::%java-host-text (condition)
   (cond ((typep condition 'division-by-zero)
          "java.lang.ArithmeticException: / by zero")
@@ -207,12 +208,23 @@ Caused by: " (%substring line 27 (length line)))
                        (type-error-expected-type condition))
                   "java.lang.NullPointerException")
                  (t "java.lang.ClassCastException"))))
-        ;; the condition named, a module of Java alone would hold it
+        ;; the conditions named, a module of Java alone would hold them
         #-rontolisp-java-alone
         ((and (typep condition 'undefined-function)
               (rontolisp::%java-boolean-p (cell-error-name condition)))
          "java.lang.ClassCastException")
+        #-rontolisp-java-alone
+        ((and (typep condition 'program-error)
+              (rontolisp::%java-count-report-p
+               (rontolisp::%java-condition-text condition)))
+         "java.lang.ClassCastException")
         (t nil)))
+
+;; Whether the text of an error is the host's of a function called with a number of
+;; arguments it does not take (ClosRegistry.ARITY_MESSAGE_PREFIX).
+#-rontolisp-java-alone
+(defun rontolisp::%java-count-report-p (text)
+  (eql (rontolisp::%java-text-at "Function expects " text) 0))
 
 ;; The same failures of a module whose program is Java alone, which signals them itself
 ;; where its code meets them (LispNames.RAW_FAILURE_INTERNAL): no condition is built and
@@ -293,7 +305,8 @@ Caused by: " (%substring line 27 (length line)))
                (eql
                 (rontolisp::%java-text-at "The function T is undefined" text) 0)
                (eql (rontolisp::%java-text-at "The function :FALSE is undefined"
-                                              text) 0))
+                                              text) 0)
+               (rontolisp::%java-count-report-p text))
            "java.lang.ClassCastException")
           (t nil))))
 

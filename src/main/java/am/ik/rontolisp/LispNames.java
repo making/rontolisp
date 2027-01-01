@@ -3297,9 +3297,10 @@ public final class LispNames {
 	 * The function a program that signals the raw failures of its wasm-GC module itself
 	 * defines, {@code (defun rontolisp::%raw-failure (datum) ...)}, beside
 	 * {@link #RAW_INDEX_FAILURE_INTERNAL} and {@link #RAW_DIVISION_FAILURE_INTERNAL}: the
-	 * landing of a value of the wrong type calls it and constructs no condition. The
-	 * program is written in one language whose run time reports a failure by an exception
-	 * of its own ({@code .kb/error-handling.md}).
+	 * landing of a value of the wrong type, one called that is no function of the call's
+	 * argument count among them, calls it and constructs no condition. The program is
+	 * written in one language whose run time reports a failure by an exception of its own
+	 * ({@code .kb/error-handling.md}).
 	 */
 	public static final String RAW_FAILURE_INTERNAL = "%RAW-FAILURE";
 
