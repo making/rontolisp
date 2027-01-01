@@ -8771,11 +8771,13 @@ public final class LispMacroExpander {
 	}
 
 	// Scans a keyword/value argument tail starting at the given index for the named
-	// keyword, returning the form following the first match, or null when absent.
+	// keyword, returning the form following the first match, or null when absent. A
+	// quoted nil is the literal nil, which the callers take for no :key or :end.
 	private static @Nullable LispVal keywordValue(List<LispVal> parts, int start, String keyword) {
 		for (int i = start; i + 1 < parts.size(); i += 2) {
 			if (parts.get(i) instanceof LispSymbol kw && keyword.equals(kw.name())) {
-				return parts.get(i + 1);
+				LispVal value = parts.get(i + 1);
+				return quotedDatum(value) instanceof LispNil ? LispNil.INSTANCE : value;
 			}
 		}
 		return null;
