@@ -162,9 +162,47 @@ public final class WasmRefTypeFolder {
 	 */
 	public static byte[] fold(byte[] module, java.util.function.IntPredicate assignedAtStart,
 			Map<Integer, Classifier> classifiers, Map<Integer, Search> searches) {
+		return fold(module, assignedAtStart, classifiers, searches, null);
+	}
+
+	/**
+	 * A struct type whose values are told apart by their first field, an i32 a
+	 * constructor is handed: a constant, what another value of the type holds there, or
+	 * one the static data holds, in a function that reads it there. Any other number may
+	 * be every one.
+	 *
+	 * @param type the type's index
+	 * @param tabled the numbers the static data holds to make a value by
+	 * @param readers the functions that read one there, by index
+	 * @param tests the functions {@code (reference, number) -> i32} and
+	 * {@code (reference, first, span) -> i32} that ask whether the reference is to a
+	 * value of that number, or of one from the first on and below it by less than the
+	 * span; each a {@link Classifier} too
+	 */
+	public record Identities(int type, java.util.Set<Integer> tabled, java.util.Set<Integer> readers,
+			java.util.Set<Integer> tests) {
+	}
+
+	/**
+	 * Folds as {@link #fold(byte[], java.util.function.IntPredicate, Map, Map)} does, and
+	 * a compare of such a struct's first field with a number no live constructor writes:
+	 * nothing is a value of it.
+	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param assignedAtStart which global indices the start function assigns first
+	 * @param classifiers the classifiers, by function index
+	 * @param searches the searches, by function index
+	 * @param identities the struct type, or null for none
+	 * @return the module with its function bodies rewritten; the input itself when
+	 * nothing could be decided or the module is not closed (see the class note)
+	 */
+	public static byte[] fold(byte[] module, java.util.function.IntPredicate assignedAtStart,
+			Map<Integer, Classifier> classifiers, Map<Integer, Search> searches, @Nullable Identities identities) {
 		@Nullable Model model = Model.parse(module);
 		if (model == null) {
 			return module;
+		}
+		if (identities != null) {
+			model.made = new Made(identities, model.typeClassSet[identities.type()]);
 		}
 		model.assignedAtStart = assignedAtStart;
 		classifiers.forEach((function, classifier) -> model.classifiers.put(function, model.answers(classifier)));
@@ -218,10 +256,93 @@ public final class WasmRefTypeFolder {
 	private static final int COPY_REACH = 256;
 
 	/**
-	 * A symbolic i32: the value is a known constant, the truth of a type test, or what a
-	 * classifier answers.
+	 * A symbolic i32: the value is a known constant, the truth of a type test, what a
+	 * classifier answers, or the number that tells a value from the others of its type.
 	 */
-	private sealed interface Sym permits Const, Bool, Answer {
+	private sealed interface Sym permits Const, Bool, Answer, Identity {
+
+	}
+
+	/** The first field of a value of the {@link Identities}' type, less a constant. */
+	private record Identity(int less) implements Sym {
+	}
+
+	/**
+	 * The numbers the live constructors of the {@link Identities}' type write, as far as
+	 * the walks have come, and who was told that none of a run is one: the functions to
+	 * walk again once one is.
+	 */
+	private static final class Made {
+
+		final Identities of;
+
+		/** The indices of the type. */
+		final BitSet types;
+
+		private final java.util.TreeSet<Integer> numbers = new java.util.TreeSet<>();
+
+		/** Whether a constructor is handed a number that may be every one. */
+		private boolean any;
+
+		/** By a run's first number and its span, the functions told of it. */
+		private final Map<Long, BitSet> told = new HashMap<>();
+
+		Made(Identities of, BitSet types) {
+			this.of = of;
+			this.types = types;
+		}
+
+		/**
+		 * Whether nothing made is of the run.
+		 * @param first its first number
+		 * @param span how many it is
+		 * @param f the function that asks, walked again once the answer is another
+		 */
+		boolean none(int first, int span, int f) {
+			@Nullable Integer next = this.any ? Integer.valueOf(first) : this.numbers.ceiling(first);
+			if (next != null && Integer.compareUnsigned(next - first, span) < 0) {
+				return false;
+			}
+			this.told.computeIfAbsent((long) first << 32 | span & 0xFFFFFFFFL, run -> new BitSet()).set(f);
+			return true;
+		}
+
+		/**
+		 * A constructor is handed the number.
+		 * @return the functions told that nothing is of it, none where it is no news
+		 */
+		BitSet writes(int number) {
+			BitSet misled = new BitSet();
+			if (!this.any && this.numbers.add(number)) {
+				this.told.entrySet().removeIf(entry -> {
+					int first = (int) (entry.getKey() >> 32);
+					if (Integer.compareUnsigned(number - first, entry.getKey().intValue()) >= 0) {
+						return false;
+					}
+					misled.or(entry.getValue());
+					return true;
+				});
+			}
+			return misled;
+		}
+
+		/**
+		 * A constructor is handed a number the code does not say.
+		 * @param f the function it stands in
+		 * @return the functions told that nothing is of it
+		 */
+		BitSet writesUnsaid(int f) {
+			BitSet misled = new BitSet();
+			if (this.of.readers().contains(f)) {
+				this.of.tabled().forEach(number -> misled.or(writes(number)));
+			}
+			else if (!this.any) {
+				this.any = true;
+				this.told.values().forEach(misled::or);
+				this.told.clear();
+			}
+			return misled;
+		}
 
 	}
 
@@ -353,6 +474,15 @@ public final class WasmRefTypeFolder {
 		@Nullable List<Val> thenVals;
 
 		/**
+		 * The one constant what was delivered to this label of one i32 is, null where it
+		 * is more than that.
+		 */
+		@Nullable Const constant;
+
+		/** Whether anything was. */
+		boolean delivered;
+
+		/**
 		 * Whether any branch (or catch) delivered to this label, as opposed to falling
 		 * through.
 		 */
@@ -398,6 +528,15 @@ public final class WasmRefTypeFolder {
 
 		int arity() {
 			return this.kind == KIND_LOOP ? this.params.size() : this.results.size();
+		}
+
+		// A scalar arrives at the label.
+		void takes(@Nullable Sym value) {
+			if (!this.persistent && this.results.size() == 1) {
+				@Nullable Const now = value instanceof Const c && (!this.delivered || c.equals(this.constant)) ? c : null;
+				this.constant = now;
+				this.delivered = true;
+			}
 		}
 
 	}
@@ -568,6 +707,9 @@ public final class WasmRefTypeFolder {
 
 		// By function index (fold's fourth argument).
 		final Map<Integer, Search> searches = new HashMap<>();
+
+		// What the values of fold's fifth argument are told apart by, null without one.
+		@Nullable Made made;
 
 		final @Nullable BitSet[][] tagSets;
 
@@ -1157,6 +1299,14 @@ public final class WasmRefTypeFolder {
 			}
 		}
 
+		// Walks the functions again that were told of a number nothing was made of.
+		void misled(BitSet functions) {
+			if (!functions.isEmpty()) {
+				this.changed = true;
+				markAll(functions);
+			}
+		}
+
 		private void markAll(@Nullable BitSet functions) {
 			if (functions != null) {
 				for (int g = functions.nextSetBit(0); g >= 0; g = functions.nextSetBit(g + 1)) {
@@ -1394,6 +1544,10 @@ public final class WasmRefTypeFolder {
 
 		BitSet assigned = new BitSet();
 
+		// The casts and field reads the emitting walk has seen that no value arriving
+		// there makes trap.
+		final BitSet passing = new BitSet();
+
 		Walk(Model m, int f, int global, boolean emitting) {
 			this.m = m;
 			this.f = f;
@@ -1544,13 +1698,49 @@ public final class WasmRefTypeFolder {
 			return this.impurePrefix[to] - this.impurePrefix[from] == 0;
 		}
 
+		// Whether the emitting walk can leave a range out: every instruction pure, or
+		// one of `passing`, or a block whose branches stay in the range. Not one that
+		// starts with a block taking parameters, which are in front of it.
+		private boolean inert(int from, int to) {
+			if (pureRange(from, to)) {
+				return true;
+			}
+			int depth = 0;
+			for (int k = from; k < to; k++) {
+				Instr in = this.code.get(k);
+				switch (in.op) {
+					case 0x02, 0x04 -> {
+						if (k == from && !blockType(in).params().isEmpty()) {
+							return false;
+						}
+						depth++;
+					}
+					case 0x0B -> depth--;
+					case 0x05 -> {
+					}
+					case 0x0C, 0x0D, 0xD5, 0xD6 -> {
+						if (in.a >= depth) {
+							return false;
+						}
+					}
+					default -> {
+						boolean castBranch = in.op == 0xFB && (in.sub == 0x18 || in.sub == 0x19);
+						if (castBranch ? in.a >= depth : !pureRange(k, k + 1) && !this.passing.get(k)) {
+							return false;
+						}
+					}
+				}
+			}
+			return true;
+		}
+
 		// Replaces the expression that produced `v` (ending just before instruction i) by
 		// nothing when it is pure, else keeps it and drops its value.
 		private void discard(Val v, int i) {
 			if (this.out == null) {
 				return;
 			}
-			if (pureRange(v.spanStart(), i)) {
+			if (inert(v.spanStart(), i)) {
 				this.out.truncate(this.emitPos[v.spanStart()]);
 			}
 			else {
@@ -1572,7 +1762,7 @@ public final class WasmRefTypeFolder {
 		// Folds a binary expression over a and b (consumer i) to the constant c.
 		private void foldPairTo(Val a, Val b, Instr in, int i, int c) {
 			if (this.out != null) {
-				if (pureRange(a.spanStart(), i)) {
+				if (inert(a.spanStart(), i)) {
 					this.out.truncate(this.emitPos[a.spanStart()]);
 				}
 				else {
@@ -1845,6 +2035,9 @@ public final class WasmRefTypeFolder {
 				if (vals.get(k).ref()) {
 					deliver(target, k, vals.get(k).refSet());
 				}
+				else {
+					target.takes(vals.get(k).sym());
+				}
 			}
 			if (target.kind != KIND_LOOP) {
 				target.arrivals.add((BitSet) this.assigned.clone());
@@ -1985,7 +2178,8 @@ public final class WasmRefTypeFolder {
 					int @Nullable [][] answers = this.m.classifiers.get(callee);
 					@Nullable Answer answer = null;
 					if (answers != null) {
-						Val v = peekN(arity).get(0);
+						List<Val> asked = peekN(arity);
+						Val v = asked.get(0);
 						if (v.refSet().isEmpty()) {
 							// As a test of a value no source produces (stepTest).
 							popN(arity);
@@ -1995,10 +2189,10 @@ public final class WasmRefTypeFolder {
 							return unreachable(fr);
 						}
 						answer = new Answer(v.local(), v.getPos(), v.refSet(), answers);
-						@Nullable Const only = answer.only();
+						@Nullable Const only = asksForNone(callee, asked) ? new Const(0) : answer.only();
 						if (only != null) {
 							popN(arity);
-							for (int k = 1; k < arity && this.out != null && !pureRange(v.spanStart(), i); k++) {
+							for (int k = 1; k < arity && this.out != null && !inert(v.spanStart(), i); k++) {
 								this.out.write(0x1A); // drop
 							}
 							foldTo(v, i, only.value());
@@ -2138,6 +2332,9 @@ public final class WasmRefTypeFolder {
 						}
 						for (int k = 0; k < delivered.size(); k++) {
 							deliver(target, k, delivered.get(k));
+							if (delivered.get(k) == null) {
+								target.takes(null);
+							}
 						}
 						if (target.kind != KIND_LOOP) {
 							target.arrivals.add((BitSet) this.assigned.clone());
@@ -2349,11 +2546,7 @@ public final class WasmRefTypeFolder {
 			}
 			if (!fr.unreachable) {
 				List<Val> vals = popN(fr.results.size());
-				for (int k = 0; k < vals.size(); k++) {
-					if (vals.get(k).ref()) {
-						deliver(fr, k, vals.get(k).refSet());
-					}
-				}
+				joinCarried(fr, vals);
 				fr.thenFellThrough = true;
 				fr.thenVals = vals;
 				fr.arrivals.add((BitSet) this.assigned.clone());
@@ -2394,7 +2587,6 @@ public final class WasmRefTypeFolder {
 				this.targeted[fr.opener] = fr.branchedTo;
 			}
 			Frame outer = top();
-			@Nullable Const either = eitherWay(fr, fallVals);
 			boolean after;
 			switch (fr.kind) {
 				case KIND_LOOP -> after = fell;
@@ -2428,6 +2620,10 @@ public final class WasmRefTypeFolder {
 					after = !fr.arrivals.isEmpty();
 				}
 			}
+			// What every way to the end leaves, a test of a local whose arms both answer
+			// no among them: `(and a b)` with a `b` that can not hold, say.
+			@Nullable Const either = after && fr.kind != KIND_LOOP && fr.folded == FOLD_NONE ? fr.constant : null;
+			int valueStart = fr.kind == KIND_IF ? fr.condStart : fr.opener;
 			if (fr.kind == KIND_LOOP) {
 				if (fallVals != null) {
 					pushAll(fallVals);
@@ -2443,7 +2639,7 @@ public final class WasmRefTypeFolder {
 					pushAll(armVals);
 				}
 				else if (either != null) {
-					push(Val.i32(either, fr.condStart));
+					push(Val.i32(either, valueStart));
 				}
 				else {
 					pushAll(valuesOf(fr.results, fr.carried, fr.opener));
@@ -2456,12 +2652,11 @@ public final class WasmRefTypeFolder {
 					this.assigned = merged;
 				}
 			}
-			if (either != null && this.out != null && pureRange(fr.opener + 1, fr.elseIndex)
-					&& pureRange(fr.elseIndex + 1, i)) {
-				// The test and its arms make nothing but the constant.
+			if (either != null && this.out != null && inert(fr.opener, i + 1)) {
+				// The block makes nothing but the constant, and an `if` its test.
 				this.out.truncate(this.emitPos[fr.opener]);
-				if (pureRange(fr.condStart, fr.opener)) {
-					this.out.truncate(this.emitPos[fr.condStart]);
+				if (inert(valueStart, fr.opener)) {
+					this.out.truncate(this.emitPos[valueStart]);
 				}
 				else {
 					this.out.write(0x1A); // drop
@@ -2483,16 +2678,6 @@ public final class WasmRefTypeFolder {
 				return unreachable(outer);
 			}
 			return i + 1;
-		}
-
-		// The constant both arms of an undecided `if` leave, or null: `(and a b)` with
-		// a `b` that can not hold, say.
-		private static @Nullable Const eitherWay(Frame fr, @Nullable List<Val> fallVals) {
-			if (fr.kind != KIND_IF || fr.folded != FOLD_NONE || fr.branchedTo || fr.thenVals == null || fallVals == null
-					|| fallVals.size() != 1) {
-				return null;
-			}
-			return fallVals.get(0).sym() instanceof Const c && c.equals(fr.thenVals.get(0).sym()) ? c : null;
 		}
 
 		/**
@@ -2572,6 +2757,9 @@ public final class WasmRefTypeFolder {
 			for (int k = 0; k < vals.size(); k++) {
 				if (vals.get(k).ref()) {
 					deliver(fr, k, vals.get(k).refSet());
+				}
+				else {
+					fr.takes(vals.get(k).sym());
 				}
 			}
 		}
@@ -2668,6 +2856,31 @@ public final class WasmRefTypeFolder {
 			return i + 1;
 		}
 
+		// Whether the first field of a struct type is what its values are told apart by.
+		private boolean identifies(int t) {
+			return this.m.made != null && this.m.made.types.get(t);
+		}
+
+		// A live constructor, or a store to the field, makes a value of a number: one the
+		// code says, another value's, which something made, or one it does not say.
+		private void identified(@Nullable Sym number) {
+			Made made = java.util.Objects.requireNonNull(this.m.made);
+			if (number instanceof Const c) {
+				this.m.misled(made.writes(c.value()));
+			}
+			else if (!(number instanceof Identity same) || same.less() != 0) {
+				this.m.misled(made.writesUnsaid(this.f));
+			}
+		}
+
+		// Whether a call asks a test of the identities for a run nothing made is of.
+		private boolean asksForNone(int callee, List<Val> args) {
+			@Nullable Made made = this.m.made;
+			return made != null && made.of.tests().contains(callee) && args.get(1).sym() instanceof Const first
+					&& (args.size() == 2 ? made.none(first.value(), 1, this.f) : args.get(2).sym() instanceof Const span
+							&& made.none(first.value(), span.value(), this.f));
+		}
+
 		private int stepGc(int i, Instr in) {
 			int t = (int) in.a;
 			switch (in.sub) {
@@ -2679,6 +2892,9 @@ public final class WasmRefTypeFolder {
 							this.m.joinField(t, this.m.fieldSets[t][k], args.get(k).refSet());
 						}
 					}
+					if (identifies(t)) {
+						identified(args.get(0).sym());
+					}
 					push(Val.ref(allocated(t, i), args.isEmpty() ? i : args.get(0).spanStart()));
 				}
 				case 0x01 -> { // struct.new_default
@@ -2686,20 +2902,29 @@ public final class WasmRefTypeFolder {
 					BitSet field : this.m.fieldSets[t]) {
 						this.m.joinField(t, field, this.m.nullSet);
 					}
+					if (identifies(t)) {
+						identified(new Const(0));
+					}
 					push(Val.ref(allocated(t, i), i));
 				}
 				case 0x02, 0x03, 0x04 -> { // struct.get(_s|_u)
 					Val ref = pop();
 					Model.reads(this.m.fieldReaders, t, this.f);
+					if (!ref.refSet().intersects(this.m.nullSet)) {
+						this.passing.set(i);
+					}
 					@Nullable BitSet field = this.m.fieldSets[t][(int) in.b];
 					push(field != null ? Val.ref((BitSet) field.clone(), ref.spanStart())
-							: Val.scalar(ref.spanStart()));
+							: Val.i32(in.b == 0 && identifies(t) ? new Identity(0) : null, ref.spanStart()));
 				}
 				case 0x05 -> { // struct.set
 					Val v = pop();
 					pop();
 					if (v.ref()) {
 						this.m.joinField(t, this.m.fieldSets[t][(int) in.b], v.refSet());
+					}
+					else if (in.b == 0 && identifies(t)) {
+						identified(v.sym());
 					}
 				}
 				case 0x06 -> { // array.new
@@ -2791,6 +3016,9 @@ public final class WasmRefTypeFolder {
 							this.out.write(0x00);
 						}
 						return unreachable(top());
+					}
+					if (narrowed.equals(v.refSet())) {
+						this.passing.set(i);
 					}
 					push(new Val(true, narrowed, null, v.local(), v.getPos(), v.spanStart()));
 				}
@@ -3051,6 +3279,12 @@ public final class WasmRefTypeFolder {
 					if (a.sym() instanceof Answer answer && b.sym() instanceof Const) {
 						return stepAnswer(i, in, answer, a, b);
 					}
+					if (a.sym() instanceof Identity number && b.sym() instanceof Const c
+							&& java.util.Objects.requireNonNull(this.m.made)
+								.none(number.less() + c.value(), 1, this.f)) {
+						foldPairTo(a, b, in, i, in.op == 0x46 ? 0 : 1);
+						return i + 1;
+					}
 					if (b.sym() instanceof Const cb && cb.value() == 0 && a.sym() instanceof Bool ba) {
 						// `x == 0` is `not x`; `x != 0` is `x` for a 0/1 value.
 						boolean flip = in.op == 0x46;
@@ -3068,6 +3302,23 @@ public final class WasmRefTypeFolder {
 						return i + 1;
 					}
 					push(Val.scalar(a.spanStart()));
+					emit(in);
+					return i + 1;
+				}
+				case 0x6B, 0x49 -> { // i32.sub / i32.lt_u
+					Val b = pop();
+					Val a = pop();
+					@Nullable Sym less = null;
+					if (a.sym() instanceof Identity number && b.sym() instanceof Const c) {
+						if (in.op == 0x6B) {
+							less = new Identity(number.less() + c.value());
+						}
+						else if (java.util.Objects.requireNonNull(this.m.made).none(number.less(), c.value(), this.f)) {
+							foldPairTo(a, b, in, i, 0);
+							return i + 1;
+						}
+					}
+					push(Val.i32(less, a.spanStart()));
 					emit(in);
 					return i + 1;
 				}

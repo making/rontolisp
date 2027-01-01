@@ -6,7 +6,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.codegen.wasm.WasmLispCompiler;
@@ -152,6 +155,7 @@ class WasmRefTypeFolderTest {
 					case 0x18 -> "br_on_cast " + in.a;
 					case 0x19 -> "br_on_cast_fail " + in.a;
 					case 0x1C -> "ref.i31";
+					case 0x1D -> "i31.get_s";
 					case 0x00 -> "struct.new " + in.a;
 					case 0x02 -> "struct.get " + in.a + "." + in.b;
 					default -> String.format("gc 0x%02X", in.sub);
@@ -425,21 +429,10 @@ class WasmRefTypeFolderTest {
 			i32(w, 0);
 			w.write(Instruction.END);
 		});
-		byte[] m = body(w -> {
-			local(w, 0);
-			refTest(w, 0);
-			w.write(Instruction.IF, Type.I32.code());
-			local(w, 0);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
-			w.writeHeapType(0);
-			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
-			w.writeUnsignedLeb128(0);
-			w.writeUnsignedLeb128(0);
+		byte[] m = body(w -> numbered(w, () -> {
 			local(w, 1);
-			w.write(Instruction.I32_EQ, Instruction.ELSE);
-			i32(w, 0);
-			w.write(Instruction.END);
-		});
+			w.write(Instruction.I32_EQ);
+		}));
 		byte[] made = body(w -> local(w, 0));
 		byte[] asked = body(w -> {
 			local(w, 0);
@@ -485,6 +478,94 @@ class WasmRefTypeFolderTest {
 		assertThat(mnemonics(code(folded, 6))).containsExactly("i32.const 0", "local.get 0", "call 5", "i32.const 9",
 				"0x1A", "0x1A", "i32.const 0", "0x6A", "end");
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("17");
+	}
+
+	// Whether local 0 is a struct{i32} whose number `holds` answers of.
+	private static void numbered(WasmWriter w, Runnable holds) {
+		local(w, 0);
+		refTest(w, 0);
+		w.write(Instruction.IF, Type.I32.code());
+		local(w, 0);
+		w.write(Instruction.GC_PREFIX, Instruction.REF_CAST);
+		w.writeHeapType(0);
+		w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		w.writeUnsignedLeb128(0);
+		w.writeUnsignedLeb128(0);
+		holds.run();
+		w.write(Instruction.ELSE);
+		i32(w, 0);
+		w.write(Instruction.END);
+	}
+
+	@Test
+	void aTestForANumberNoConstructorWritesIsFalse() throws Exception {
+		// f is handed an i31, a struct{i32} of 7 and what h makes of its second argument,
+		// 9. Whether that is one of 9, asked of m and in line, or of 8 to 10 is no
+		// question where the caller says what h reads is 12, and nothing of the question
+		// is left; whether it is one of 7 stays one. Where h is a function of which the
+		// caller says nothing, or the number 9, every question stays.
+		byte[] m = body(w -> numbered(w, () -> {
+			local(w, 1);
+			w.write(Instruction.I32_EQ);
+		}));
+		byte[] f = body(w -> {
+			local(w, 0);
+			i32(w, 9);
+			call(w, 0);
+			w.write(Instruction.BLOCK, Type.I32.code());
+			w.write(Instruction.BLOCK, Type.EQ.code());
+			local(w, 0);
+			brOnCastFail(w, 0, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+			w.writeUnsignedLeb128(0);
+			w.writeUnsignedLeb128(0);
+			i32(w, 9);
+			w.write(Instruction.I32_EQ, Instruction.BR);
+			w.writeUnsignedLeb128(1);
+			w.write(Instruction.END, Instruction.DROP);
+			i32(w, 0);
+			w.write(Instruction.END, Instruction.I32_ADD);
+			numbered(w, () -> {
+				i32(w, 8);
+				w.write(Instruction.I32_SUB);
+				i32(w, 3);
+				w.write(Instruction.I32_LT_U);
+			});
+			w.write(Instruction.I32_ADD);
+			local(w, 0);
+			i32(w, 7);
+			call(w, 0);
+			w.write(Instruction.I32_ADD);
+		});
+		byte[] h = body(w -> {
+			local(w, 1);
+			w.write(Instruction.GC_PREFIX, Instruction.STRUCT_NEW);
+			w.writeUnsignedLeb128(0);
+			call(w, 1);
+		});
+		byte[] g = body(w -> {
+			i31(w, 5);
+			call(w, 1);
+			struct(w, 7);
+			call(w, 1);
+			w.write(Instruction.I32_ADD);
+			nil(w);
+			i32(w, 9);
+			call(w, 2);
+			i32(w, 10);
+			w.write(Instruction.I32_MUL, Instruction.I32_ADD);
+		});
+		byte[] module = module(new int[] { 7, 1, 7, 2 }, List.of(m, f, h, g), Map.of("g", 3));
+		BiFunction<Set<Integer>, Set<Integer>, byte[]> fold = (tabled, readers) -> WasmRefTypeFolder.fold(module,
+				global -> false, Map.of(0, new WasmRefTypeFolder.Classifier(Map.of(0, new int[] { 0, 1 }), 0)),
+				Map.of(), new WasmRefTypeFolder.Identities(0, tabled, readers, Set.of(0)));
+
+		assertThat(mnemonics(code(fold.apply(Set.of(12), Set.of(2)), 1))).containsExactly("i32.const 0", "i32.const 0",
+				"0x6A", "i32.const 0", "0x6A", "local.get 0", "i32.const 7", "call 0", "0x6A", "end");
+		for (byte[] folded : List.of(fold.apply(Set.of(12), Set.of()), fold.apply(Set.of(9), Set.of(2)))) {
+			assertThat(mnemonics(code(folded, 1))).isEqualTo(mnemonics(code(module, 1)));
+			assertThat(validateAndInvoke(folded, "g")).isEqualTo("31");
+		}
 	}
 
 	@Test
@@ -675,7 +756,8 @@ class WasmRefTypeFolderTest {
 			i31(w, 5);
 			refTest(w, Type.I31);
 			w.write(Instruction.IF, Type.I32.code());
-			i32(w, 7);
+			i31(w, 7);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 			w.write(Instruction.BR);
 			w.writeUnsignedLeb128(1);
 			w.write(Instruction.ELSE);
@@ -685,7 +767,8 @@ class WasmRefTypeFolderTest {
 		});
 		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 2 }, List.of(g), Map.of("g", 0)));
 
-		assertThat(mnemonics(code(folded, 0))).containsExactly("block", "i32.const 7", "br 0", "end", "end");
+		assertThat(mnemonics(code(folded, 0))).containsExactly("block", "i32.const 7", "ref.i31", "i31.get_s", "br 0",
+				"end", "end");
 		assertThat(validateAndInvoke(folded, "g")).isEqualTo("7");
 	}
 
@@ -715,8 +798,9 @@ class WasmRefTypeFolderTest {
 		// Each outer if is decided, so its arm is spliced in bare, and its constant is
 		// then what the inner if reads: the then arm's in the first function, the else
 		// arm's in the second. A merge is no such value, and the if behind it stays --
-		// unless both arms of an undecided if leave the same constant, as (and a b)
-		// does where b can not hold.
+		// unless every way to its end leaves the same constant: a block's branches and
+		// its last value, or both arms of an undecided if, as (and a b) does where b can
+		// not hold.
 		byte[] thenArm = body(w -> {
 			i31(w, 5);
 			refTest(w, Type.I31);
@@ -745,10 +829,11 @@ class WasmRefTypeFolderTest {
 			i32(w, 9);
 			w.write(Instruction.END);
 		});
-		byte[] merge = body(w -> {
+		IntFunction<byte[]> merging = branched -> body(w -> {
 			w.write(Instruction.BLOCK, Type.I32.code());
-			i32(w, 1);
-			i32(w, 0);
+			i32(w, branched);
+			i31(w, 0);
+			w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 			w.write(Instruction.BR_IF);
 			w.writeUnsignedLeb128(0);
 			w.write(Instruction.DROP);
@@ -782,17 +867,20 @@ class WasmRefTypeFolderTest {
 			call(w, 3);
 			w.write(Instruction.I32_ADD);
 		});
-		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 2, 2, 2, 1, 2 },
-				List.of(thenArm, elseArm, merge, either, callsEither), Map.of("t", 0, "e", 1, "m", 2, "b", 4)));
+		byte[] folded = WasmRefTypeFolder.fold(module(new int[] { 2, 2, 2, 1, 2, 2 },
+				List.of(thenArm, elseArm, merging.apply(0), either, callsEither, merging.apply(1)),
+				Map.of("t", 0, "e", 1, "m", 2, "b", 4, "s", 5)));
 
 		assertThat(mnemonics(code(folded, 3))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(validateAndInvoke(folded, "b")).isEqualTo("14");
 		assertThat(mnemonics(code(folded, 0))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(mnemonics(code(folded, 1))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(mnemonics(code(folded, 2))).contains("if", "else");
+		assertThat(mnemonics(code(folded, 5))).doesNotContain("if").endsWith("i32.const 7", "end");
 		assertThat(validateAndInvoke(folded, "t")).isEqualTo("7");
 		assertThat(validateAndInvoke(folded, "e")).isEqualTo("7");
 		assertThat(validateAndInvoke(folded, "m")).isEqualTo("7");
+		assertThat(validateAndInvoke(folded, "s")).isEqualTo("7");
 	}
 
 	@Test

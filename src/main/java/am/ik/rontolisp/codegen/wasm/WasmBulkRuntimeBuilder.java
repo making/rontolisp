@@ -444,6 +444,16 @@ final class WasmBulkRuntimeBuilder {
 	}
 
 	/**
+	 * The ones of {@link #idTests} that ask for a layout.
+	 * @param importShift what the functions' indices are moved by
+	 * @return their indices
+	 */
+	static java.util.Set<Integer> layoutTests(int importShift) {
+		int first = WasmLispCompiler.FUNC_BULK_BASE + importShift;
+		return java.util.Set.of(first + OBJ_IS, first + OBJ_IN);
+	}
+
+	/**
 	 * What the id tests answer by their first argument's representation, for the
 	 * type-test fold: 0 of anything but their struct, as the type test in line does.
 	 * @param instanceType the type index of an instance, -1 where the module has none

@@ -276,7 +276,10 @@ segment as one active segment per surviving run, **each at the address it alread
   `StringTable.addLayoutRecord`, `addLayoutText`): a record's address is in the body that makes or
   tests the instance. Two blobs hold such addresses where no scan sees them and pin what they name
   (`pinLayoutRecord`): the `#S` reader's directory and the image's instance maker's table. A new
-  one owes the same.
+  one owes the same, and its function is a reader of `WasmRefTypeFolder.Identities`
+  (`WasmLispCompiler.layoutReaders`): a test for a layout nothing the module runs makes is false, so
+  only what is made keeps a record ([wasm-ref-type-fold.md](wasm-ref-type-fold.md), "A number a struct's
+  values are told apart by").
 - **A closure's funcId is such a constant** (the `TYPE_CLOSURE` field is i32): on Preview 1 /
   `--no-wasi` the funcIds (~330 on a small program) fall inside the blob that starts at 256, so each
   live one keeps the string it lands in. Exact size equality across a funcId shift holds only under

@@ -111,6 +111,20 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   its class's, so member sets alone would call a literal symbol's and a made one's disjoint). The
   backend's is `%getf-runtime` ([getf-runtime.md](getf-runtime.md)).
   `WasmRefTypeFolderTest#aSearchCallAnswersAsItsLoopWouldWhereTheCallStands`.
+- **A number a struct's values are told apart by** (2027-01-01): `fold(.., identities)` takes the
+  caller's word for the type whose first field that is (`Identities`), and a test for a number no live
+  constructor writes is false: `struct.get 0` answers an `Identity`, and a compare with a constant
+  (`eq`, `ne`, `sub; lt_u`, a call of one of the named tests) asks `Made.none`, which keeps who was
+  told so; a constructor walked later that writes the number walks them again. What a constructor is
+  handed is a constant, what another value holds (`copy-structure`), or, in a function named as a
+  reader of the static data, each number that data holds; **any other number makes every one possible**,
+  so a new way to make a value folds nothing wrongly. The backend's are the instances' layout records,
+  read out of data by the `#S` reader and the start-up image's makers
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "String blob: droppable
+  ranges"). A type name, a printed slot or a condition's report is read through an instance, so of a
+  made one alone. Rejected: a member of the sets for each number (0.1-0.6% of a module for about twice
+  the compile time).
+  `WasmRefTypeFolderTest#aTestForANumberNoConstructorWritesIsFalse`.
 - **A global the start function assigns** (2026-11-16): `fold(module, assignedAtStart)` takes the
   caller's word for the globals whose declared value nobody reads, and does not walk their
   initializers, so the null they are declared with is no member of their set. The backend's are
@@ -151,10 +165,12 @@ off for that module** -- silently, by design; the loss is size, never an answer.
   boolean box its caller tests is one more: all of it needs the first decision to reach the next. Without
   this the rewrite left `i32.const 0; if` for a second run to fold, and two more runs of the whole pass
   gave what this does in one (`(nreverse acc)` 14,013 / 1,658 / 1,224 bytes, here 1,210).
-- **An undecided `if` whose arms leave one constant is that constant** (2026-12-24, `Walk.eitherWay`):
-  `(and a b)` with a `b` that can not hold. The merge dropped it, the peepholes then made
-  `i32.const 0; if` of it, and the arm behind stayed, with all it makes counted as reachable
-  (`ch03/mnist-show.lisp` 48,231 -> 44,433).
+- **A block every way to whose end leaves one constant is that constant**, a branch to it or an arm of
+  an undecided `if` (2026-12-24; any block 2027-01-01, `Frame.takes`): `(and a b)` with a `b` that can
+  not hold. The merge dropped it, the peepholes then made `i32.const 0; if` of it, and the arm behind
+  stayed, with all it makes counted as reachable (`ch03/mnist-show.lisp` 48,231 -> 44,433). The block
+  goes with it where it does nothing else (`Walk.inert`): pure instructions, a cast or a field read no
+  value there makes trap, branches that stay inside.
 - **A guard of a copy refines the local the copy was read from** (2026-12-24, `Walk.copiedFrom`):
   `(let ((t x)) (if t ..))` tests `t`, and what the guard says holds for `x` as it was read for the
   copy, so a later test of `x` is decided. Three conditions make every path to the guard run through

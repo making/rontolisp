@@ -2117,6 +2117,13 @@ class WasmLispCompilerTest {
 		byte[] module = compile("(defstruct (zztop (:conc-name q-)) a) (print (make-zztop :a 1))");
 		assertThat(occurrences(module, "%struct-ZZTOP")).isEqualTo(1);
 		assertThat(occurrences(module, "ZZTOP")).isEqualTo(1);
+		// Where nothing makes one, a test for it is false at every level, and its record
+		// and that name go with the test.
+		String asked = "(defstruct zztop a) (defstruct other b) (defun f (x) (typep x 'zztop)) "
+				+ "(print (list (f (make-other :b 1)) (f 5)))";
+		for (OptimizeLevel level : List.of(OptimizeLevel.DEFAULT, OptimizeLevel.SIZE)) {
+			assertThat(occurrences(compile(asked, level), "ZZTOP")).as(level.name()).isZero();
+		}
 	}
 
 	@Test
