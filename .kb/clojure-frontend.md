@@ -1139,7 +1139,7 @@ for line. The first probes' gaps are pinned by clojure-spec cases named after ea
 | datascript 1.8.1 | = | = | = | = | its indexes are persistent-sorted-set's port, `datascript.storage` its storage-less `.cljs` ("ClojureScript ports"); wasm warns `JAVA:CALL`/`JAVA:NEW`/`JAVA:STATIC` off the path |
 | specter 1.1.6 | = | = | = | = | riddley is the built-in one ("riddley (j27)"); without a host, `MutableCell` and `Util` are read from their class files ("Portable reading of a dependency's Java class"); wasm warns `JAVA:NEW`/`JAVA:FIELD` off the path. A path closing over a local compiles through `eval` at its first call, refused on wasm ("Lowering at run time"); `setval` of `NONE` over a lazy seq answers it reversed on every backend (`(empty (range 3))` is nil here, so its `list?` arm misses). An 8-line probe with a `MAP-VALS` and a `MAP-KEYS` transform, 2026-12-25: a map transform goes through `PersistentHashMap/EMPTY` ("Persistent queues"); the JVM class runs with specter's jar on its class path |
 | malli 0.20.3 | = | = | = | = | needs every site-independent core value shared program-wide (`%clojure-shared-value`); `type` of a pattern is the host class, the designator where no host is. Print probe lines with `pr-str`: bare `println` shows an undecoded `"1"` as `1` |
-| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, half a minute of lowering per program; wasm not attempted |
+| core.async 1.6.681 | = | = | - | - | "core.async and tools.analyzer.jvm (g87)": a 12-line probe (`go-loop`, `alts!`, `timeout`, a `try` around a park, binding conveyance, `thread`, `pipe`, a transducer channel, `mult`, nested `go`, a hinted local across a park), 2026-12-24; `go` expands through tools.analyzer.jvm 1.2.3 at macro time, 10 to 20 s of lowering per program ("Late bodies"); wasm not attempted |
 
 ### core.async and tools.analyzer.jvm (g87)
 
@@ -1148,7 +1148,8 @@ Probe `{:deps {org.clojure/core.async {:mvn/version "1.6.681"}}}`,
 1.9.865, has the same `go`). **It prints `1` on the interpreter and as a JVM class, from the
 jars as they are** (2026-12-24). The channel half (`impl.protocols`, `.buffers`, `.channels`,
 `.timers` ...) loads verbatim; `go` runs tools.analyzer.jvm 1.2.3's `analyze` at macro time on
-every body, the namespace's own 19 while `clojure.core.async` loads.
+every body, the namespace's own 19 included (on the interpreter only the ones a program names:
+"Late bodies").
 
 - **What the chain took, each a general rule** (its section in parentheses): the namespaces and
   mappings a macro body asks for, the image's class walk, a constructor head in a syntax-quote
@@ -1173,18 +1174,21 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
      parks a caught exception in its `AtomicReferenceArray` and picks its catch from what
      comes back: an `ex-info` came back a plain host exception (no `ex-data`, no
      `ExceptionInfo` class), and a runtime error did not cross.
-- **Cost** (a shared machine under load 60-90, 2026-12-25; the oracle: 11.5 s wall, 48 s
-  CPU): the one-line probe 26-32 s wall and 88-101 s CPU on the interpreter, 25-29 s of it
-  the main thread's -- a closed pass stopped after 5 s, 43 of its 62 namespaces loaded, one
-  open pass, then the 2,976 forms loaded and run; requiring `impl.ioc-macros` alone (the
-  analyzer and the go macros, no go block) 12.6 s wall and 51 s CPU. The same day before
-  the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU, an open pass of 72-84 s
-  (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall and 4 min 29 s
-  CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
-- **The native binary refuses it** (2026-12-25): `error reading field TYPE:
-  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the namespace's first go block, 7 s
-  in. Registering reflection does not suffice: the analyzer proxies `ThreadLocal`, a class
-  made at run time, and calls `org.objectweb.asm.Type` of a dependency's jar.
+- **Cost with every body in place** (a shared machine under load 60-90, 2026-12-25; the oracle:
+  11.5 s wall, 48 s CPU; the interpreter's since: "Late bodies"): the one-line probe 26-32 s wall
+  and 88-101 s CPU on the interpreter, 25-29 s of it the main thread's -- a closed pass stopped
+  after 5 s, 43 of its 62 namespaces loaded, one open pass, then the 2,976 forms loaded and run;
+  requiring `impl.ioc-macros` alone (the analyzer and the go macros, no go block) 12.6 s wall and
+  51 s CPU. The same day before the two rules below: 1 min 25 s to 1 min 43 s wall, 155-179 s CPU,
+  an open pass of 72-84 s (24.5 s with them). `-o P.class` of the one-line probe: 1 min 36 s wall
+  and 4 min 29 s CPU, 43 class files of 15.2 MB (2 min 36 s and 5 min 21 s before them).
+- **The native binary refuses it**: `error reading field TYPE:
+  java.lang.NoSuchFieldException: TYPE` (`Void/TYPE`) at the first go block it lowers, the
+  program's own since the late bodies (4 s in, 2027-01-01; the namespace's first, 7 s in,
+  2026-12-25). A program of channels and `thread` alone lowers in 3 s and stops as it runs, at
+  `(ThreadLocal.)` of `impl.dispatch`. Registering reflection does not suffice for a go block:
+  the analyzer proxies `ThreadLocal`, a class made at run time, and calls
+  `org.objectweb.asm.Type` of a dependency's jar.
 - **Where the open pass went** (sampled 2026-12-25 by the name of the function the image
   runs and by `expandMacro`'s CPU): 80.5 of 83.7 s were macro bodies, 78.7 s of it the 20
   go blocks of `clojure.core.async` (0.46 s for the probe's own, 1.0-12.9 s for one of the
@@ -1205,12 +1209,7 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   `uniquify-locals` 7% (x48), building the AST 6% (x27), `validate` 5% (x7), every other pass
   under 5%. By function it is as flat: 1.4 M calls a block, the most called
   (`%clojure-interface-entry`) 8% of the calls and 3% of the time. So a pass has nothing to
-  fix; the two ways left are a faster image and running less of it: the namespace's own 20 go
-  blocks expand for every program that requires it, 57% of the lowering thread. With the 49
-  definitions below `go-loop` cut from a copy of the namespace the probe starts in 16-19 s
-  (68-73 s of CPU) where the whole one takes 32 (98-100 s); a prototype lowering a required
-  file's functions when they are first looked up took the lowering thread from 31-37 s of CPU
-  to 13-15 s and its allocation from 7.5 to 2.4 GB, 135 of 735 functions lowered.
+  fix; the two ways left are a faster image and running less of it ("Late bodies").
 - **The rest of the lowering thread** (JFR, the one-line probe, the same day): the image runs
   for 67% of it, the lowering proper is 13%, package resolution 6%, the `java:` declarations
   3-4%, the mappings 3%. Of the process's 88-101 s of CPU, 63-71 s are the JIT's and the
@@ -1235,8 +1234,10 @@ every body, the namespace's own 19 while `clojure.core.async` loads.
   4. A frame is read through one function defined when the pass ends ("Vars and metadata",
      `Var`'s frame statics): a `^:dynamic` var the program declares below its go blocks
      lowered the open pass again.
-  Still a pass more: a dynamic var declared below a `bound-fn*` or a `future` (a capture
-  standing where it is called).
+  A dynamic var declared below a `bound-fn*` or a `future` lowers only what a compiler takes
+  once more ("Vars and metadata", "Bound functions"); on the interpreter the probe with one
+  took 19.9 s before that and 10.3 s since (2027-01-01). Still a pass more, and no late body:
+  an `alter-var-root` of a var no `#'x` names (27.9 s, 8.7 GB).
 - **Size of what uses none of it** (2026-12-25, against the tree before): `examples/clojure`'s
   `demo.clj`, `collections.clj`, `state.clj`, `text.clj`, `java-interop.clj` and `macros.clj`
   byte-identical as wasm P1 and as JVM classes (`macros.clj` 558,662 B and 1,916,665 B),
@@ -3156,6 +3157,59 @@ in the hand-off to the compiler it carries.
   `#aClosedPassStopsWhereItsProgramTurnsOutOpen`;
   `ClojureSessionTest#evalLowersThroughTheSessionsOneLoweringInAMacroBodyAndAsAnInputRuns`,
   `#aDeclaredNameStaysOpenForALaterBuffer`.
+- **What a refused datum had loaded stays the lowering's**, so its forms run ahead of the next
+  one's (`ClojureLowering.hoisted`; `ClojureSessionTest#aBufferRequiresAProjectNamespaceAndALaterOneCallsIt`).
+- **A namespace the oracle starts with goes ahead of the whole program** on the interpreter
+  (`ClojureLowering.loadAhead`), not ahead of the datum that loads it: an `eval` above that
+  datum lowers against it (`ClojureLateBodiesTest#aProgramHoldsTheBodiesItsFormsName`). A JVM
+  class still runs its statements at the datum, so there `(eval '(clojure.main/demunge "a_b"))`
+  above the program's own first `clojure.main` name finds `spellings` unbound (2027-01-01).
+
+### Late bodies
+
+**Invariant: in the open pass of a program the interpreter runs, a plain first `defn` of a
+dependency's jar whose body holds a core.async `go` or `go-loop`, or names a function that
+waits, registers in place and lowers its body where a form first names the function; that body
+lowers to what it lowers to in place** (`ClojureLateBodies`). Closed passes, sessions and
+everything a compiler takes lower every body in place, so no compiled byte moves.
+
+- **Why only those.** Of the 15.05 s the 736 functions of core.async's 62 namespaces that could
+  wait take to lower, the 681 naming no program macro take 0.53 s and 17 around a go block
+  14.2 s (2027-01-01). 35 wait; the one-line probe names none of them, the 12-line one eight.
+- **The trigger is the lookup** (`ClojureLowering.lookupVar`): a function runs only where a form
+  names it. A caller that only asks takes `varNamed`, or runs under `ClojureLateBodies.asking`
+  (the pre-scan; a mapping the image lists, whose roots are read by name: `rootOf`).
+- **Where the forms go**: while the program lowers, where the definition stands (`settle`),
+  since an `eval` may run before the form that named the function; as it runs, ahead of the
+  datum at hand.
+- **Names are the definition's.** Each name of the `defn` is recorded with its meaning there. A
+  form about to change one -- a definition, alias, refer, import, macro flag -- lowers the
+  bodies holding it first (`changing`), and one of what an expansion runs -- a definition in, a
+  `defmethod` for a loaded namespace core.async requires -- lowers them all (`patches`). A
+  change nothing announced is a miss: the program lowers again with the body in place
+  (`inPlace`). A name that is the body's local and is defined below the function triggers
+  nothing (`mix`'s `solo-mode`).
+- **What keeps a body in place**: any other program macro (it may count its calls), a verb of
+  the lowering, a `clojure.test` name, a name nothing binds (the refusal before the program
+  starts), a var declared, valued or redefined.
+- **Threads.** A run-time call lowers and evaluates what goes ahead of its own form under one
+  lock (`ClojureRunTime.lower`'s `ahead`): released between the two, 8 threads naming a
+  library's functions met an undefined one in 2 of 3 runs. While a body waits, the call runs on
+  a 16 MiB thread, since the first mention may stand on a pool thread's default stack, which a
+  deep body overflowed: 0.35 ms a call in place of 0.12 (load 60).
+- **A refusal** inside a waiting body comes where a form first names it, with the library's
+  file and line, and never for a function nothing names; the page says so.
+- Not met: a `remove-method`, `prefer-method` or global `derive` of the program's an
+  analyzer's dispatch meets reaches the bodies that lower after it.
+- Measured 2027-01-01 (alternating runs, load 16-55; wall / process CPU / main thread's CPU /
+  its allocation), the outputs the oracle's:
+
+  | | every body in place | late |
+  |---|---|---|
+  | one-line probe | 18.0-19.5 s / 79-83 s / 17.2-18.8 s / 7.7 GB | 9.7-11.0 s / 60-64 s / 9.1-10.3 s / 2.6 GB |
+  | 12-line probe | 22.2-42.8 s / 91-123 s / 21.1-38.0 s / 9.8 GB | 17.1-30.1 s / 83-106 s / 16.2-25.6 s / 5.7 GB |
+- Pins: `ClojureLateBodiesTest` (a stand-in for core.async in a jar: what a program and a
+  running program name, 8 threads and a small stack, a name nothing binds).
 
 ## The IFn dispatcher stays at the call site
 
@@ -4840,11 +4894,13 @@ User-facing deviations of this section and the next: `doc/en/clojure/deviations.
   `with-local-vars` cells. A core special is
   captured by its `clojure.core/` var, so a program var shadowing its name (tools.reader's
   `*suppress-read*`) is captured as itself. A capture standing where it is called (`bound-fn*`,
-  a future's conveyance; `captureHere`) enumerates the `ClojureLowering.dynamicVars` declared so
+  a future's conveyance; `captureHere`) calls the frame function above in an open program the
+  interpreter runs; anywhere else it enumerates the `ClojureLowering.dynamicVars` declared so
   far, so a pass declaring more after the first one lowers again (`capturedDynamics`; a pass
-  declaring none after it does not); depth counters start at zero before
-  anything runs, so a capture ahead of a `def` skips that var. Pin: clojure-spec
-  `bound-fn-captures-the-creation-bindings`.
+  declaring none after it does not), since the call would move every compiled capture's bytes.
+  Depth counters start at zero before anything runs, so a capture ahead of a `def` skips that
+  var. Pins: clojure-spec `bound-fn-captures-the-creation-bindings`,
+  `ClojureLoweringTest#aClosedPassStopsWhereItsProgramTurnsOutOpen` (the passes).
 - **Local vars**: `with-local-vars` runs the inits after every cell exists and lowers the body
   behind the `try` barrier. A cell carries a root of its own, the fifth slot of its vector,
   starting as the unbound root: deref reads the bound value under the extent and the root

@@ -81,7 +81,7 @@
 | `define-method-combination` | `(define-method-combination name lambda-list (group...) form...)`, `(define-method-combination name :operator op)` | `(:method-combination name ...)` で選ぶメソッドコンビネーションを、実効メソッドを計算する form か、メソッドに適用する演算子で定義します |
 | `define-compiler-macro` | `(define-compiler-macro name (params...) body...)` | `name` の呼び出しをコンパイル時に書き換えます。`&whole` フォームを返すと辞退します。ヒントであり、本体がシグナルした場合・`name` が標準演算子の場合・`apply`/`funcall` 経由の場合は無視されます |
 | `typep` | `(typep x '(unsigned-byte 8))` | `typecase` の指定子集合に対する型判定。指定子はリテラル(クオートされた)型に限られます |
-| `slot-boundp` | `(slot-boundp obj 'slot)` | スロットが値を保持しているか: 未知のスロット、`:initform` なしで書かれ値も与えられていないスロット、`slot-makunbound` で空にしたスロットは `nil` |
+| `slot-boundp` | `(slot-boundp obj 'slot)` | スロットが値を保持しているか: `:initform` なしで書かれ値も与えられていないスロット、`slot-makunbound` で空にしたスロットは `nil`、クラスにないスロットはエラー |
 | `slot-makunbound` | `(slot-makunbound obj 'slot)` | スロットを未束縛にしてインスタンスを返します。以後の読み取りは `unbound-slot` をシグナルします |
 | `slot-exists-p` | `(slot-exists-p obj 'slot)` | インスタンスのクラスがそのスロットを宣言しているか(束縛の有無は無関係)。インスタンスでない値には `nil` |
 | `print-unreadable-object` | `(print-unreadable-object (obj stream :type t) body...)` | 本体出力を `#<[type ]...>` で囲んで書き、nil を返します(`:identity` は受理のみでアドレスは出力しません) |

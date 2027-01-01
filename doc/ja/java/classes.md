@@ -34,7 +34,7 @@
 | 列挙型 | `values()`、`valueOf(String)`、`Enum.valueOf(Class, String)`、`name`、`ordinal`、`compareTo`、`getDeclaringClass`、`toString` |
 | レコード | アクセサ、`equals`、`hashCode`、`toString` |
 | 配列 | `length`、`clone()` |
-| `String` | `length`、`charAt`、`isEmpty`、`isBlank`、`equals`、`equalsIgnoreCase`、`compareTo`、`compareToIgnoreCase`、`hashCode`、`substring`、`subSequence`、開始位置の指定がある、またはない、文字列または文字の `indexOf` と `lastIndexOf`、範囲を取る `indexOf`、`codePointAt`、`codePointBefore`、`codePointCount`、`offsetByCodePoints`、`regionMatches`、`contentEquals`、`getChars`、`indent`、`stripIndent`、`translateEscapes`、`contains`、`startsWith`、`endsWith`、`toUpperCase`、`toLowerCase`、`trim`、`strip`、`stripLeading`、`stripTrailing`、`repeat`、`replace`、`replaceAll`、`replaceFirst`、`matches`、`concat`、`toCharArray`、`split`、`intern`、`formatted`、引数なし、`Charset`、文字セットの名前を取る `getBytes`、`Locale` を取る `toUpperCase` と `toLowerCase`。`String.valueOf`、`String.copyValueOf`、`String.join`、`Locale` の指定がある、またはない `String.format`、`String.CASE_INSENSITIVE_ORDER`。`new String()`、`String`・`StringBuilder`・`StringBuffer` を取る `new String`、`new String(char[])`、`new String(char[], int, int)`、範囲と、`Charset` または文字セットの名前を指定できる `new String(byte[])`、`chars`、`codePoints`、`lines` |
+| `String` | `length`、`charAt`、`isEmpty`、`isBlank`、`equals`、`equalsIgnoreCase`、`compareTo`、`compareToIgnoreCase`、`hashCode`、`substring`、`subSequence`、開始位置の指定がある、またはない、文字列または文字の `indexOf` と `lastIndexOf`、範囲を取る `indexOf`、`codePointAt`、`codePointBefore`、`codePointCount`、`offsetByCodePoints`、`regionMatches`、`contentEquals`、`getChars`、`indent`、`stripIndent`、`translateEscapes`、`transform`、`contains`、`startsWith`、`endsWith`、`toUpperCase`、`toLowerCase`、`trim`、`strip`、`stripLeading`、`stripTrailing`、`repeat`、`replace`、`replaceAll`、`replaceFirst`、`matches`、`concat`、`toCharArray`、`split`、`intern`、`formatted`、引数なし、`Charset`、文字セットの名前を取る `getBytes`、`Locale` を取る `toUpperCase` と `toLowerCase`。`String.valueOf`、`String.copyValueOf`、`String.join`、`Locale` の指定がある、またはない `String.format`、`String.CASE_INSENSITIVE_ORDER`。`new String()`、`String`・`StringBuilder`・`StringBuffer` を取る `new String`、`new String(char[])`、`new String(char[], int, int)`、範囲と、`Charset` または文字セットの名前を指定できる `new String(byte[])`、`chars`、`codePoints`、`lines` |
 | `StringBuilder`、`StringBuffer` | 引数なし、容量、文字列を取るコンストラクタ。値、または文字列か `char[]` の範囲を取る `append`、値、または文字列か `char[]` の範囲を取る `insert`、`getChars`、`ensureCapacity`（何もしません）、`reverse`、`setLength`、`setCharAt`、`deleteCharAt`、`delete`、`replace`、開始位置の指定がある、またはない `indexOf` と `lastIndexOf`、`appendCodePoint`、`codePointAt`、`codePointBefore`、文字列またはコードポイントを取る `repeat`、`compareTo`、`toString`、`length`、`isEmpty`、`charAt`、`substring`、`subSequence`、`chars`、`codePoints`。それぞれ自分のクラスの `Comparable` です |
 | `CharSequence` | `length`、`charAt`、`subSequence`、`isEmpty`、`chars`、`codePoints`、`CharSequence.compare`。`String` と `StringBuilder` は `CharSequence` です |
 | `Appendable` | `CharSequence`、その範囲、`char` を取る `append`。`StringBuilder`、`Writer`、`PrintStream` は `Appendable` です |
@@ -250,7 +250,7 @@
 
 `String.format`、`formatted`、`printf`、`Formatter` が受け付ける変換は `%d`、`%s`、`%S`、`%f`、
 `%e`、`%E`、`%g`、`%G`、`%a`、`%A`、`%x`、`%X`、`%o`、`%c`、`%b`、`%h`、`%H`、`%n`、`%%` と、`long`、
-`Date`、`java.time` の日付と時刻のクラスに対するすべての文字の `%t` と `%T` です。フラグ `-`、`0`、`+`、
+`Date`、`Calendar`、`java.time` の日付と時刻のクラスに対するすべての文字の `%t` と `%T` です。フラグ `-`、`0`、`+`、
 空白、`,`、`(`、`#` と、幅、精度、引数の番号（`%2$s`）または直前の指定子と同じ引数（`%<s`）を指定できます。`BigInteger` は `%d`、`%x`、`%X`、
 `%o` で書けます。符号は数字の前に付きます。`BigDecimal` は `%f`、`%e`、`%E`、`%g`、`%G` で書け、その
 数値自身の桁を四捨五入します。`Formattable` は `%s` と `%S` で自分自身を書きます。

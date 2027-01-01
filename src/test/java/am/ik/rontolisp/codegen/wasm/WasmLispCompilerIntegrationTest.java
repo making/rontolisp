@@ -2531,8 +2531,9 @@ class WasmLispCompilerIntegrationTest {
 				"two 1 2"
 				"three 1 2 3"
 				"#<SIMPLE-ERROR :FORMAT-CONTROL TE :FORMAT-ARGUMENTS (1)>\"""");
-		// A program that signals its raw failures itself gives the text; it prints
-		// atoms alone, but the payload of a WIT call's error arm whole.
+		// A program that signals its raw failures itself gives the text, and calls no
+		// function by its name; it prints atoms alone, but the payload of a WIT call's
+		// error arm whole.
 		assertThat(compileAndRun("""
 				(defun rontolisp::%raw-failure (datum) (%error (if datum "type" "null")))
 				(defun rontolisp::%raw-index-failure (index length)
@@ -2542,6 +2543,8 @@ class WasmLispCompilerIntegrationTest {
 				(defun te (thunk) (handler-case (funcall thunk) (error (e) (princ-to-string e))))
 				(print (te (lambda () (car 5))))
 				(print (te (lambda () (funcall (car (list nil))))))
+				(print (te (lambda () (funcall (car (list 'te))))))
+				(print (te (lambda () (funcall (car (list #'te))))))
 				(print (te (lambda () (aref (vector 1) 3))))
 				(print (te (lambda () (truncate 1 (car (list 0))))))
 				(print (handler-case (error 'rontolisp:wit-error :payload (list :a "b"))
@@ -2549,6 +2552,8 @@ class WasmLispCompilerIntegrationTest {
 				""")).isEqualTo("""
 				"type"
 				"null"
+				"type"
+				"Function expects 1 argument, got 0"
 				"~a-2"
 				"zero"
 				(:A "b")""");
@@ -5214,6 +5219,38 @@ class WasmLispCompilerIntegrationTest {
 				"(defgeneric gsz (x)) (defmethod gsz ((x integer)) (* x 2))"
 						+ " (defmethod gsz ((x string)) 999) (defmethod gsz (x) 'other)"
 						+ " (print (gsz 21)) (print (gsz 'sym))",
+				// A clause or a method selected by a value the program gets another way
+				// (compiler/ProgramShapes): assigned, passed by a function taken as a
+				// value, defaulted, answered by a local function, stored into a special
+				// or a list by another holder of it, passed by a type or a control string
+				// that names it.
+				"""
+						(defun kind (x) (typecase x (string :string) (function :function) (otherwise :other)))
+						(defgeneric size (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+						(defun assigned () (let ((x 5)) (setq x "s") (size x)))
+						(defun taken ()
+						  (flet ((kind (x) (typecase x (string :string) (otherwise :other))))
+						    (list (kind 5) (mapcar #'kind '("s")))))
+						(defun defaulted (&optional (x "s")) (typecase x (string :string) (otherwise :other)))
+						(defun made () #'car)
+						(defun remade () (flet ((made () "s")) (kind (made))))
+						(defvar *v* 5)
+						(defun put (v) (setq *v* v))
+						(defun rebound () (let ((*v* 5)) (put "s") (typecase *v* (string :string) (otherwise :other))))
+						(defun wrap (app) (lambda (env) (funcall app env)))
+						(defun stored ()
+						  (let ((l (list #'wrap)))
+						    (rplaca l (lambda (app) app "s"))
+						    (typecase (reduce #'funcall l :initial-value #'made :from-end t) (string :string) (otherwise :other))))
+						(defgeneric area (x) (:method ((x integer)) :integer) (:method ((x string)) :string))
+						(defgeneric show (s x &rest more)
+						  (:method (s (x integer) &rest more) more (format s "int"))
+						  (:method (s (x string) &rest more) more (format s "str")))
+						(defun named () (list (area 5) (typecase "s" ((satisfies area) :named)) (show nil 5) (format nil "~/show/" "s")))
+						(print (list (assigned) (taken) (defaulted) (defaulted 5) (remade) (rebound) (stored)))
+						(print (list (kind (made)) (kind (reduce #'funcall (list #'wrap #'wrap) :initial-value #'made :from-end t))))
+						(print (named))
+						""",
 				// A ladder arm lives while a kept function makes its value: through
 				// every dispatcher shape, a closure made only inside another closure, a
 				// name only the registry answers (its row is the value), and a #'name
@@ -10044,7 +10081,9 @@ class WasmLispCompilerIntegrationTest {
 		// Substitution, let-shadowing, nesting, setq write-through, a lambda-body
 		// reference at top level and the same inside a defun (the capture of n is
 		// visible only THROUGH the substitution -- an unboxed local has no cell for the
-		// closure to load), and the dbi shape (setf through a slot-value expansion).
+		// closure to load), and the dbi shape (setf through a slot-value expansion). What
+		// is stored through one decides how the variable is held: a string in a local
+		// that began a fixnum, a loop's own variable, an array of another element type.
 		assertThat(compileAndRun("""
 				(symbol-macrolet ((x 42)) (print (list (let ((x 1)) x) x)))
 				(symbol-macrolet ((x 1)) (symbol-macrolet ((x 2)) (print x)))
@@ -10057,7 +10096,18 @@ class WasmLispCompilerIntegrationTest {
 				(symbol-macrolet ((auto-commit (slot-value *c* 'auto-commit)))
 				  (setf auto-commit 'on)
 				  (print auto-commit))
-				""")).isEqualTo("(1 42)\n2\n(99 2)\n100\n100\nON");
+				(defun sm-kind ()
+				  (let ((x 5)) (symbol-macrolet ((y x)) (setq y "s")) (typecase x (string :string) (otherwise :other))))
+				(print (sm-kind))
+				(defun sm-loop ()
+				  (let ((seen nil)) (dotimes (i 6) (push i seen) (symbol-macrolet ((y i)) (incf y))) seen))
+				(print (sm-loop))
+				(defun sm-array ()
+				  (let ((a (make-array 2 :element-type 'double-float :initial-element 1d0)))
+				    (symbol-macrolet ((b a)) (setq b (vector :x :y)))
+				    (aref a 1)))
+				(print (sm-array))
+				""")).isEqualTo("(1 42)\n2\n(99 2)\n100\n100\nON\n:STRING\n(4 2 0)\n:Y");
 	}
 
 	@Test
@@ -10538,25 +10588,26 @@ class WasmLispCompilerIntegrationTest {
 				+ " (print (list (%class-designator (make-instance 'co-pt :x 1)) (%class-designator 42)))"))
 			.isEqualTo("INTEGER\nSTRING\nSYMBOL\nKEYWORD\nFLOAT\nCONS\nNULL\nBOOLEAN\nHASH-TABLE\nFUNCTION\n"
 					+ "(T T T CO-PT)\n(|%class-CO-PT| INTEGER)");
-		// Real unboundness: the supplied slot is bound, an unknown one is
-		// not, and slot-makunbound puts it back to unbound.
-		assertThat(compileAndRun(
-				"(defclass sb-pt () ((x :initarg :x) (y :initarg :y)))" + " (let ((p (make-instance 'sb-pt :x 1 :y 2)))"
-						+ " (print (slot-boundp p 'x)) (print (slot-boundp p 'sb-absent))"
-						+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
-			.isEqualTo("T\nNIL\nNIL");
+		// Real unboundness: the supplied slot is bound, slot-makunbound puts it back to
+		// unbound, and an unknown one is an error.
+		assertThat(compileAndRun("(defclass sb-pt () ((x :initarg :x) (y :initarg :y)))"
+				+ " (let ((p (make-instance 'sb-pt :x 1 :y 2)))" + " (print (slot-boundp p 'x))"
+				+ " (print (handler-case (slot-boundp p 'sb-absent) (error (e) (princ-to-string e))))"
+				+ " (slot-makunbound p 'x) (print (slot-boundp p 'x)))"))
+			.isEqualTo("T\n\"The slot SB-ABSENT is missing\"\nNIL");
 		// slot-exists-p: an unbound slot EXISTS, an undeclared one does not, a
 		// non-instance answers nil, and a RUNTIME name (mito's col-type probe) asks the
 		// instance's own layout: another class's slot is none of its own, to a read and
 		// a write alike, whatever the program's classes hold.
 		assertThat(compileAndRun("(defclass se-box () ((a :initarg :a) (b :initform 7)))"
 				+ " (defclass se-bag () ((c :initform 1) (d :initform 2) (e :initform 3)))"
-				+ " (defun se-look (o n) (list (slot-exists-p o n) (slot-boundp o n)"
+				+ " (defun se-look (o n) (list (slot-exists-p o n)"
+				+ " (handler-case (slot-boundp o n) (error () :none))"
 				+ " (handler-case (slot-value o n) (error () :none))"
 				+ " (handler-case (setf (slot-value o n) 9) (error () :none))))" + " (let ((o (make-instance 'se-box)))"
 				+ " (print (list (slot-exists-p o 'a) (slot-exists-p o 'b) (slot-exists-p o 'zz) (slot-exists-p 42 'a)))"
 				+ " (print (mapcar (lambda (n) (se-look o n)) '(a b e))) (print (se-look 42 'a)))"))
-			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL NIL :NONE :NONE))\n(NIL NIL :NONE :NONE)");
+			.isEqualTo("(T T NIL NIL)\n((T NIL :NONE 9) (T T 7 9) (NIL :NONE :NONE :NONE))\n(NIL :NONE :NONE :NONE)");
 		// A slot NO class declares is a run-time error, never a compile-time one: the
 		// eagerly expanding compile path must not fail the build over a read that may
 		// never execute (fast-io's open-stream-p reads a typo'd slot name).
@@ -10734,45 +10785,6 @@ class WasmLispCompilerIntegrationTest {
 				(defun qd-key (op) (case op (funcall 'format) (t 'other)))
 				(print (list (qd-cat '("a" "b")) (qd-fmt '(1 2)) (qd-key 'funcall)))
 				""")).isEqualTo("(\"ab\" \"1-2\" FORMAT)");
-	}
-
-	@Test
-	void computedCompoundSubtypepSpecifiers() throws Exception {
-		// The WASM twin of JvmLispCompilerTest#compileComputedCompoundSubtypepSpecifiers.
-		assertThat(compileAndRun("""
-				(defstruct stc-pt x y)
-				(deftype stc-num () '(or integer float))
-				(defun stp (a b) (subtypep a b))
-				(print
-				  (list (list (stp '(or fixnum ratio) 'number)
-				              (stp '(integer 0 10) 'integer)
-				              (stp '(integer 0 10) 'number)
-				              (stp 'integer '(integer 0 10))
-				              (stp '(unsigned-byte 8) 'integer)
-				              (stp '(and integer ratio) 'number)
-				              (stp 'fixnum '(and integer real))
-				              (stp 'fixnum '(and integer string))
-				              (stp '(vector t 3) '(or array hash-table))
-				              (stp 'nil '(integer 0 10))
-				              (stp '(integer 0 10) t))
-				        (list (stp '(simple-array t (2 2)) 'array)
-				              (stp '(simple-vector 4) 'vector)
-				              (stp '(simple-vector 4) 'sequence)
-				              (stp '(string 2) 'string)
-				              (stp (type-of (make-array 4)) 'vector)
-				              (stp (type-of (make-array '(2 3))) 'array)
-				              (stp (type-of "abc") 'sequence)
-				              (stp (type-of (make-hash-table)) 'hash-table)
-				              (stp (type-of (make-stc-pt)) 'structure-object)
-				              (stp (type-of (make-array 4)) (type-of (make-array 4))))
-				        (list (stp 'stc-num 'number)
-				              (stp 'fixnum '(and))
-				              (stp '(not integer) 'number)
-				              (stp '(satisfies oddp) 'number)
-				              (stp '(and) 'number)
-				              (stp '(member 1 2) 'number)
-				              (stp '(eql 1) 'number))))
-				""")).isEqualTo("((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL))");
 	}
 
 	@Test
@@ -15426,13 +15438,11 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileAndRunUpgradedComplexPartType() throws Exception {
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'single-float))")).isEqualTo("SINGLE-FLOAT");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'real))")).isEqualTo("REAL");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type '(integer 0 10)))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (funcall #'upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (handler-case (upgraded-complex-part-type 'string) (error (e) :caught)))"))
-			.isEqualTo(":CAUGHT");
+		assertThat(compileAndRun("""
+				(print (list (upgraded-complex-part-type 'single-float) (upgraded-complex-part-type '(integer 0 10))
+				             (funcall #'upgraded-complex-part-type '(mod 5))
+				             (handler-case (upgraded-complex-part-type 'string) (error () :caught))))
+				""")).isEqualTo("(SINGLE-FLOAT (INTEGER 0 10) (MOD 5) :CAUGHT)");
 		assertThat(compileAndRunExpectTrap("(print (upgraded-complex-part-type 'complex))")).contains("unreachable");
 	}
 
@@ -19925,45 +19935,11 @@ class WasmLispCompilerIntegrationTest {
 	}
 
 	@Test
-	void compileSubtypepIntegerIntervals() throws Exception {
-		// subtypep decides INTEGER INTERVALS: (unsigned-byte n), (signed-byte n),
-		// (integer lo hi), (mod n), bit and the unsized byte names each denote an
-		// interval, and one interval is a subtype of another exactly when it is
-		// contained -- literal or computed, identical on all four backends.
-		assertThat(compileAndRun(
-				"""
-						(defun probe (a b) (subtypep a b))
-						(print (list (subtypep '(unsigned-byte 1) '(unsigned-byte 8)) (subtypep '(unsigned-byte 9) '(unsigned-byte 8))
-						             (subtypep '(signed-byte 5) '(signed-byte 8)) (subtypep '(integer 0 5) '(unsigned-byte 8))
-						             (subtypep 'bit '(unsigned-byte 8)) (subtypep '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						             (subtypep '(integer -1 5) '(unsigned-byte 8)) (subtypep '(mod 256) '(unsigned-byte 8))
-						             (subtypep '(unsigned-byte 8) '(integer 0 (256)))))
-						(print (list (probe '(unsigned-byte 1) '(unsigned-byte 8)) (probe '(unsigned-byte 9) '(unsigned-byte 8))
-						             (probe '(integer 0 5) '(signed-byte 8)) (probe 'bit '(integer 0 1))
-						             (probe '(signed-byte 8) 'unsigned-byte)
-						           (probe '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						           (probe '(integer 2 99) '(or (integer 0 1) (integer 100 200)))))
-						"""))
-			.isEqualTo("(T NIL T T T T NIL T T)\n(T NIL T T NIL T NIL)");
-	}
-
-	@Test
-	void compileSubtypepValidP() throws Exception {
-		// The valid-p twin of LispEvaluatorTest.subtypepAnswersCommonLispValidP: a
-		// LITERAL pair folds to a constant here, a COMPUTED one goes through the
-		// injected %subtypep-valid-runtime beside the %subtypep-runtime dispatch, and
-		// the two must answer alike.
-		assertThat(compileAndRun("""
-				(defun probe (a b) (multiple-value-list (subtypep a b)))
-				(print (multiple-value-list (subtypep 'integer 'number)))
-				(print (multiple-value-list (subtypep 'number 'integer)))
-				(print (multiple-value-list (subtypep '(satisfies foo) 'integer)))
-				(print (multiple-value-list (subtypep '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol))))
-				(print (probe 'string 'sequence))
-				(print (probe 'number 'integer))
-				(print (probe '(member 1 2) 'integer))
-				(print (probe '(integer 0 10) 'integer))
-				""")).isEqualTo("(T T)\n(NIL T)\n(NIL NIL)\n(NIL NIL)\n(T T)\n(NIL T)\n(NIL NIL)\n(T T)");
+	void subtypepAnswersLiteralAndComputedSpecifiersAlike() throws Exception {
+		for (boolean component : new boolean[] { false, true }) {
+			assertThat(compileAndRunWithDir(am.ik.rontolisp.SubtypepFixture.PROGRAM, component))
+				.isEqualTo(am.ik.rontolisp.SubtypepFixture.EXPECTED);
+		}
 	}
 
 	@Test
@@ -21187,6 +21163,28 @@ class WasmLispCompilerIntegrationTest {
 		String answers = runModule(compile(values), "tabled-callees.wasm");
 		assertThat(answers).endsWith("(1 12))");
 		assertThat(runModule(tabled, "tabled-callees-size.wasm")).isEqualTo(answers);
+		// Where no apply runs, each per-arity dispatcher resolves and reports for itself,
+		// but for the shape of a callee it cannot serve: one function they hand it to
+		// tells that, by the number of the function.
+		String funcalled = """
+				(defun one (x) x)
+				(defun more (x &rest r) (list x r))
+				(defun try (thunk)
+				  (handler-case (funcall thunk)
+				    (error (c) (princ-to-string c))))
+				(defvar *gs* (list (lambda () 1) #'one (lambda (x) (list x)) (lambda (x y) (list y x)) (lambda (x y z) (list z y x))
+				                   (lambda (a b c d e) (list a e)) #'more (lambda (x &optional y) (list x y)) #'cons
+				                   'more 'nosuch nil 42))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20)))) *gs*))
+				(print (mapcar (lambda (g) (try (lambda () (funcall g 10 20 30)))) *gs*))
+				""";
+		String reports = runModule(compile(funcalled), "told-misses.wasm");
+		assertThat(reports).contains(
+				"\"Function expects 5 arguments, got 0\" \"Function expects at least 1 argument, got 0\"",
+				"(\"Function expects 0 arguments, got 1\" 10 (10)", "\"CONS expects 2 arguments, got 3\" (10 (20 30))");
+		assertThat(runModule(compile(funcalled, OptimizeLevel.SIZE), "told-misses-size.wasm")).isEqualTo(reports);
 	}
 
 	@Test
@@ -26645,8 +26643,10 @@ class WasmLispCompilerIntegrationTest {
 				(print (list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				             (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				             (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))))
-				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
+				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))
+				             (handler-case (tp #'car '(function (t) t)) (error () :signals))
+				             (handler-case (typep 3 '(integer n)) (error () :signals))))
+				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS :SIGNALS :SIGNALS)");
 	}
 
 	@Test

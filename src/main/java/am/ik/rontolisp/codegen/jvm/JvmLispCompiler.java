@@ -8,6 +8,7 @@ import java.lang.classfile.constantpool.StringEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1247,7 +1248,8 @@ public final class JvmLispCompiler implements LispCompiler {
 	 * package they come from imports nothing, which is what makes the output run with no
 	 * rontolisp jar on the classpath ({@code .kb/jvm-export.md}). Valid after
 	 * {@link #compile}.
-	 * @return each file's path within an output tree (or jar), mapped to its bytes
+	 * @return each file's path within an output tree (or jar), mapped to its bytes, a
+	 * class ahead of the ones extending it
 	 */
 	public Map<String, byte[]> runtimeClassFiles() {
 		if (!this.needsHandleRuntime && !this.needsHttpRuntime && !this.needsFetchRuntime && !this.needsAsyncRuntime
@@ -1340,7 +1342,7 @@ public final class JvmLispCompiler implements LispCompiler {
 				files.putAll(JvmHttpHandlerRuntimeBuilder.warRuntimeClassFiles());
 			}
 		}
-		return Map.copyOf(files);
+		return Collections.unmodifiableMap(files);
 	}
 
 	@Override
@@ -1997,6 +1999,9 @@ public final class JvmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A store through a symbol macro is one of the variable it stands for: every pass
+		// from here on that asks what a form assigns reads it so.
+		program = LispMacroExpander.withoutSymbolMacrolets(program);
 		// A program whose symbols print by the current package alone has the answers as
 		// functions the raw prin1 asks (compiler/PackagePrinter); the classes of a linked
 		// compile print alike.
@@ -2044,7 +2049,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		// Splice top-level (progn ...)/(eval-when ...) so Pass 1 collects the defuns
 		// nested in them (the CLI already flattens via UserMacroExpander; this keeps
 		// direct compiler invocations equivalent).
-		program = LispMacroExpander.flattenCompiledTopLevel(program);
+		program = LispMacroExpander.flattenTopLevel(program);
 		if (this.optimize.eliminatesDeadCode()) {
 			// A typecase clause whose type no call site's argument can have is dead code
 			// the class shaker cannot see, because its reachability is by NAME

@@ -56,9 +56,20 @@ Deliberately deferred (scope was kept to one clean GUI demo; the existing
   to an accessible interface declaration. Conversion rules documented in the
   guide (both languages).
 
-- **Native-image reflection config (optional).** Interpreting interop in the
-  native binary is unusable because arbitrary `Class.forName` is not registered
-  (the native binary CAN compile a `java:` program to a `.class` since
-  2026-07-02 — the bridge template bytes are a registered resource). A curated reflect-config could enable a fixed allow-list of classes
-  in the native binary, but Swing/AWT in a native image is its own (largely
-  experimental) problem — out of scope unless specifically requested.
+- **What the native binary interprets of `java:` (measured 2027-01-01).** Of the
+  47 `lisp` blocks of the guide that a JVM runs, the binary prints the same for 31;
+  the numbers and the shapes of the rest are in `.kb/java-interop.md`, "Native
+  image". Two of the shapes are worth a fix whatever the image holds:
+  - a member or a proxy the image has no metadata for ends the program with
+    GraalVM's `MissingReflectionRegistrationError` and its trace, which no
+    `handler-case` sees. The playground's image already says it in words
+    (`JavaInterop.heldNote`, `proxyClassNeeded`, `Target_JavaInterop` of
+    `src/web/java`); the binary could say the same.
+  - a receiver declared of a class the image does not hold
+    (`java.util.Collection` over an `ArrayList`, `remove` of an integer) is taken
+    as of its run-time class, so the call selects another overload and answers
+    silently. It should be refused.
+
+  A curated reflect-config could enable a fixed allow-list of classes; Swing/AWT in
+  a native image is its own (largely experimental) problem — out of scope unless
+  specifically requested.

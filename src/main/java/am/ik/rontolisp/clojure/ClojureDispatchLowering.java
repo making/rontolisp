@@ -1674,6 +1674,9 @@ final class ClojureDispatchLowering {
 			return printDupForm(ctx, items);
 		}
 		String key = multimethodKey(ctx, name);
+		if (ctx.late != null) {
+			ctx.late.extending(key);
+		}
 		if (ClojureTestLowering.isReportMultimethod(key)) {
 			// a defmethod on the test runtime's multimethod uses it: the runtime
 			// (with the method tables) travels with the program

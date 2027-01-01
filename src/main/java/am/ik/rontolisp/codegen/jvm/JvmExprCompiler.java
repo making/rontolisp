@@ -1546,8 +1546,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandPprintLogicalBlock(cons), ctx, className);
 			case LispNames.WITH_INPUT_FROM_STRING ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandWithInputFromString(cons), ctx, className);
-			case LispNames.PUSHNEW ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandPushnew(cons), ctx, className);
+			case LispNames.PUSHNEW -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandPushnew(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.DEFTYPE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandDeftype(cons), ctx, className);
 			case LispNames.DEFINE_CONDITION ->
@@ -1728,7 +1728,7 @@ final class JvmExprCompiler {
 						ctx.usesSynonymStreams, ctx.usesStreamValues, ctx.closRegistry), ctx, className);
 			case LispNames.SLOT_VALUES_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandSlotValues(cons, ctx.closRegistry), ctx, className);
-			case LispNames.SLOT_BOUNDP ->
+			case LispNames.SLOT_BOUNDP, LispNames.SLOT_HELD_P_INTERNAL ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandSlotBoundp(cons, ctx.closRegistry), ctx, className);
 			case LispNames.SLOT_EXISTS_P -> JvmExprCompiler
 				.compileExpr(LispMacroExpander.expandSlotExistsP(cons, ctx.closRegistry), ctx, className);
@@ -1993,9 +1993,12 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(pairs != null ? pairs : store != null ? store : LispMacroExpander
 					.expandSetf(cons, ctx.structAccessors, ctx.closRegistry, ctx::assignableByCall), ctx, className);
 			}
-			case LispNames.PUSH -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPush(cons), ctx, className);
-			case LispNames.POP -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPop(cons), ctx, className);
-			case LispNames.REMF -> JvmExprCompiler.compileExpr(LispMacroExpander.expandRemf(cons), ctx, className);
+			case LispNames.PUSH ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandPush(cons, ctx::assignableByCall), ctx, className);
+			case LispNames.POP ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandPop(cons, ctx::assignableByCall), ctx, className);
+			case LispNames.REMF ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandRemf(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.LET_STAR -> {
 				// A pass-through lowering: the expansion sits where this form sat, so
 				// it inherits the tail spine (JvmBodyOutliner) and the tail mark.
@@ -2019,8 +2022,10 @@ final class JvmExprCompiler {
 			case LispNames.RETURN_FROM -> JvmReturnFromCompiler.compile(cons, ctx, className);
 			case LispNames.UNWIND_PROTECT -> JvmUnwindProtectCompiler.compile(cons, ctx, className);
 			case LispNames.RETURN -> JvmReturnCompiler.compile(cons, ctx, className);
-			case LispNames.INCF -> JvmExprCompiler.compileExpr(LispMacroExpander.expandIncf(cons), ctx, className);
-			case LispNames.DECF -> JvmExprCompiler.compileExpr(LispMacroExpander.expandDecf(cons), ctx, className);
+			case LispNames.INCF ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandIncf(cons, ctx::assignableByCall), ctx, className);
+			case LispNames.DECF ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandDecf(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.FORMAT -> {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandFormat(cons), ctx, className);
 				// A literal-nil destination is a string PRODUCER: its capture
@@ -2704,7 +2709,8 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandNotevery(cons), ctx, className);
 			case LispNames.PROG2 -> JvmExprCompiler.compileExpr(LispMacroExpander.expandProg2(cons), ctx, className);
 			case LispNames.PSETQ -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPsetq(cons), ctx, className);
-			case LispNames.PSETF -> JvmExprCompiler.compileExpr(LispMacroExpander.expandPsetf(cons), ctx, className);
+			case LispNames.PSETF ->
+				JvmExprCompiler.compileExpr(LispMacroExpander.expandPsetf(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.TYPECASE ->
 				compileExpansion(cons, LispMacroExpander.expandTypecase(cons, ctx.closRegistry), ctx, className);
 			case LispNames.ETYPECASE ->
@@ -2775,9 +2781,10 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandMultipleValueSetq(cons), ctx, className);
 			case LispNames.MULTIPLE_VALUE_PROG1 ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandMultipleValueProg1(cons), ctx, className);
-			case LispNames.ROTATEF ->
-				JvmExprCompiler.compileExpr(LispMacroExpander.expandRotatef(cons), ctx, className);
-			case LispNames.SHIFTF -> JvmExprCompiler.compileExpr(LispMacroExpander.expandShiftf(cons), ctx, className);
+			case LispNames.ROTATEF -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandRotatef(cons, ctx::assignableByCall), ctx, className);
+			case LispNames.SHIFTF -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandShiftf(cons, ctx::assignableByCall), ctx, className);
 			case LispNames.LOAD_TIME_VALUE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandLoadTimeValue(cons), ctx, className);
 			case LispNames.BYTE -> JvmExprCompiler.compileExpr(LispMacroExpander.expandByte(cons), ctx, className);

@@ -58,6 +58,9 @@ public final class WasmProgram {
 	/** The extension of the file a class is read from. */
 	public static final String EXTENSION = ".java";
 
+	/** What ends the name of the file that notes how long the JVM took, in seconds. */
+	private static final String TOOK = ".took";
+
 	/** An annotation {@code @WitExport} written in a file, by either of its names. */
 	private static final Pattern WIT_EXPORT = Pattern.compile("@\\s*(am\\.ik\\.rontolisp\\.wit\\.)?WitExport\\b");
 
@@ -224,7 +227,7 @@ public final class WasmProgram {
 		Files.write(this.statusFile, status, StandardCharsets.UTF_8);
 		Files.setLastModifiedTime(this.statusFile, FileTime.fromMillis(started));
 		if (seconds >= 0) {
-			Files.writeString(tookFile(this.statusFile), Long.toString(seconds), StandardCharsets.UTF_8);
+			tookInTheJvm(this.statusFile, seconds);
 		}
 		Files.writeString(beside(this.statusFile, ".last"), ProgressLines.time(this.took) + " " + compiler,
 				StandardCharsets.UTF_8);
@@ -451,8 +454,41 @@ public final class WasmProgram {
 	 * @return the seconds, or -1 where no compile in the JVM is on record
 	 */
 	static long secondsInTheJvm(Path statusFile) {
+		return seconds(tookFile(statusFile));
+	}
+
+	/**
+	 * Notes how long a compile of an output, or a run of tests, took in the JVM, where no
+	 * native binary was there to do it ({@link #secondsInTheJvm}).
+	 * @param statusFile the output's status file, or a run's, beside which it is noted
+	 * @param seconds the seconds
+	 */
+	static void tookInTheJvm(Path statusFile, long seconds) throws IOException {
+		Files.writeString(tookFile(statusFile), Long.toString(seconds), StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * How long the longest took of what the JVM did last, the compiles and the runs of
+	 * tests whose status files are in a directory or below it.
+	 * @param directory the directory, which may not be there
+	 * @return the seconds, or -1 where none is on record
+	 */
+	static long longestInTheJvm(Path directory) {
+		try (Stream<Path> files = Files.walk(directory)) {
+			return files.filter(file -> file.toString().endsWith(TOOK))
+				.mapToLong(WasmProgram::seconds)
+				.max()
+				.orElse(-1);
+		}
+		catch (IOException | UncheckedIOException ex) {
+			return -1;
+		}
+	}
+
+	/** The seconds noted in a file, or -1. */
+	private static long seconds(Path took) {
 		try {
-			return Long.parseLong(Files.readString(tookFile(statusFile), StandardCharsets.UTF_8).strip());
+			return Long.parseLong(Files.readString(took, StandardCharsets.UTF_8).strip());
 		}
 		catch (IOException | NumberFormatException ex) {
 			return -1;
@@ -476,7 +512,7 @@ public final class WasmProgram {
 
 	/** Where a compile in the JVM notes its seconds: {@code <output>.took}. */
 	private static Path tookFile(Path statusFile) {
-		return beside(statusFile, ".took");
+		return beside(statusFile, TOOK);
 	}
 
 	/** The warnings file beside the status file: {@code <output>.warnings}. */

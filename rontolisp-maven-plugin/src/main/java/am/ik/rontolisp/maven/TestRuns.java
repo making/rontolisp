@@ -92,20 +92,48 @@ public final class TestRuns {
 	/** A rove test defined in a file, by either of its names. */
 	private static final Pattern DEFTEST = Pattern.compile("\\(\\s*(rove:)?deftest\\s", Pattern.CASE_INSENSITIVE);
 
-	/** A test a Java run reports as failed or in error. */
-	private static final Pattern JAVA_PROBLEM = Pattern.compile("^(?!Tests run:)(.+) <<< (FAILURE|ERROR)!$");
+	/** What a run is of, which says how it reports its tests. */
+	private enum Tests {
 
-	/** A test rove's summary lists as failed. */
-	private static final Pattern ROVE_FAILED = Pattern.compile("^    - (.+)$");
+		/** JUnit's: a line for each test that failed, and the sums at the end. */
+		JAVA("^(?!Tests run:)(.+) <<< (FAILURE|ERROR)!$",
+				"^Tests run: \\d+, Failures: \\d+, Errors: \\d+, Skipped: \\d+$"),
+
+		/** Rove's: a summary at the end, with a line for each test that failed. */
+		ROVE("^    - (.+)$", "^Summary:$");
+
+		private final Pattern failed;
+
+		private final Pattern reported;
+
+		Tests(String failed, String reported) {
+			this.failed = Pattern.compile(failed);
+			this.reported = Pattern.compile(reported);
+		}
+
+	}
+
+	/** What starts the line saying why rontolisp made nothing of the tests. */
+	private static final String ERROR = "error: ";
 
 	/** The name of the class a JVM run compiles to. */
 	private static final String CLASS_NAME = "RontolispTests";
 
 	/**
-	 * What the sources a program is read from hold at most, in bytes of their files and
-	 * jars, for its compile to end before the code of the JIT's top tier has paid for
-	 * being made: JUnit, Mockito and a small library are fewer, Spring is more.
+	 * What the interpreter is given ahead of a run of tests. The stack it has of its own
+	 * holds fewer calls than a JDK's thread may of a recursion run once, and by the
+	 * native binary, whose frames are larger than those of a JVM's JIT compiler, fewer
+	 * than in a JVM.
 	 */
+	private static final String STACK = "--stack=64";
+
+	/** The variables a JVM reads options from. */
+	private static final List<String> JVM_OPTIONS = List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS");
+
+	/** An option that sets a system property, or a file of options that may. */
+	private static final Pattern PROPERTY = Pattern.compile("(^|[\\s\"'])(-D|@)");
+
+	/** What few sources hold at most, in bytes of their files and jars ({@link #few}). */
 	private static final long FEW_SOURCES = 4_000_000;
 
 	/**
@@ -113,6 +141,15 @@ public final class TestRuns {
 	 * AssertJ is the project's own.
 	 */
 	private static final Pattern ASSERTJ = Pattern.compile("(assertj-core|byte-buddy)-.*");
+
+	/** The JVM a run is in, as a line of the build names it. */
+	static final String JVM = "a JVM of its own";
+
+	/**
+	 * What has a JVM print what the build reads: in the encoding of the environment, a C
+	 * locale's, a letter that is none of ASCII's is a question mark.
+	 */
+	private static final List<String> UTF_8 = List.of("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8");
 
 	private final Path baseDirectory;
 
@@ -123,6 +160,16 @@ public final class TestRuns {
 	private final Consumer<String> log;
 
 	private final @Nullable Consumer<String> details;
+
+	/** The native binary that does what a JVM does otherwise, or {@code null}. */
+	private @Nullable NativeBinary binary;
+
+	/** Whether the binary runs the interpreter's tests too, and not only compiles. */
+	private boolean interprets;
+
+	/** What is told why a run the binary was given is a JVM's. */
+	private Consumer<String> declined = line -> {
+	};
 
 	/**
 	 * @param baseDirectory the project's directory, where every process runs
@@ -140,6 +187,23 @@ public final class TestRuns {
 		this.optimize = optimize;
 		this.log = log;
 		this.details = details;
+	}
+
+	/**
+	 * Has the rontolisp native binary do what a JVM does otherwise: the same artifacts
+	 * and the same lines, with no JIT compiler to warm up. What it does not end as a
+	 * compile or a run ends is done again in a JVM, as if there were no binary.
+	 * @param binary the binary, or {@code null} for a JVM
+	 * @param interprets whether it runs the interpreter's tests too, and not only
+	 * compiles those of the other backends
+	 * @param declined what is told that a JVM takes the binary's place, and why
+	 * @return these runs
+	 */
+	TestRuns by(@Nullable NativeBinary binary, boolean interprets, Consumer<String> declined) {
+		this.binary = binary;
+		this.interprets = interprets;
+		this.declined = declined;
+		return this;
 	}
 
 	/**
@@ -241,28 +305,20 @@ public final class TestRuns {
 		for (Path file : files) {
 			command.add(file.toString());
 		}
-		return run(command, compileOptions(sourcePath, ownAssertj, System.getenv()),
-				this.outputDirectory.resolve("java"), backend, JAVA_PROBLEM, false);
+		return run(command, compileOptions(few(sourcePath, ownAssertj), System.getenv()),
+				this.outputDirectory.resolve("java"), backend, Tests.JAVA);
 	}
 
 	/**
-	 * The options of the JVM that compiles a program: the JIT's first tier alone where
-	 * the sources are few, a quarter less of the time and of the CPU a quarter is left.
-	 * What the environment says of the tiers stands: an option of the command line would
-	 * win over it.
+	 * Whether the sources a program is read from are few: JUnit, Mockito and a small
+	 * library, which are read before a JIT compiler has paid for its code. Spring's are
+	 * not.
 	 * @param sourcePath the directories and jars the program is read from
 	 * @param ownAssertj whether AssertJ is read from them
-	 * @param environment the environment the JVM is started in
-	 * @return the options
+	 * @return whether they are
 	 * @throws IOException if a directory cannot be read
 	 */
-	static List<String> compileOptions(List<Path> sourcePath, boolean ownAssertj, Map<String, String> environment)
-			throws IOException {
-		boolean said = Stream.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
-			.anyMatch(name -> environment.getOrDefault(name, "").contains("Tiered"));
-		if (said || !isVmOption("TieredStopAtLevel")) {
-			return List.of();
-		}
+	static boolean few(List<Path> sourcePath, boolean ownAssertj) throws IOException {
 		long bytes = 0;
 		for (Path root : sourcePath) {
 			try (Stream<Path> files = Files.exists(root) ? Files.walk(root) : Stream.empty()) {
@@ -273,7 +329,37 @@ public final class TestRuns {
 					.sum();
 			}
 		}
-		return bytes <= FEW_SOURCES ? List.of("-XX:TieredStopAtLevel=1") : List.of();
+		return bytes <= FEW_SOURCES;
+	}
+
+	/**
+	 * The options of the JVM that compiles a program: the JIT's first tier alone where
+	 * the sources are few, a quarter less of the time and of the CPU a quarter is left.
+	 * What the environment says of the tiers stands: an option of the command line would
+	 * win over it.
+	 * @param few whether the sources of the program are few
+	 * @param environment the environment the JVM is started in
+	 * @return the options
+	 */
+	static List<String> compileOptions(boolean few, Map<String, String> environment) {
+		boolean said = JVM_OPTIONS.stream().anyMatch(name -> environment.getOrDefault(name, "").contains("Tiered"));
+		return few && !said && isVmOption("TieredStopAtLevel") ? List.of("-XX:TieredStopAtLevel=1") : List.of();
+	}
+
+	/**
+	 * What sets system properties for every JVM of the environment: tests that reach the
+	 * network run by a proxy's, or trust a store's certificates, which the native binary
+	 * does not read there.
+	 * @param environment the environment the tests run in
+	 * @return the variable's name, or {@code null}
+	 */
+	static @Nullable String settingProperties(Map<String, String> environment) {
+		for (String name : JVM_OPTIONS) {
+			if (PROPERTY.matcher(environment.getOrDefault(name, "")).find()) {
+				return name;
+			}
+		}
+		return null;
 	}
 
 	/** Whether the JVM of this build, which every run is started with, has an option. */
@@ -310,41 +396,46 @@ public final class TestRuns {
 		String relative = tree.relativize(file).toString().replace(File.separatorChar, '/');
 		return run(command, List.of(),
 				this.outputDirectory.resolve("lisp").resolve(relative.replaceFirst("\\.lisp$", "")), backend,
-				ROVE_FAILED, true);
+				Tests.ROVE);
 	}
 
 	/**
 	 * {@code rontolisp test} with the arguments, on a backend: the run itself, or its
-	 * compile into the directory, in a JVM of the options, and then the artifact.
+	 * compile into the directory, in a JVM of the options or by the native binary, and
+	 * then the artifact.
 	 * @return the failure, or {@code null} where the run ended with 0
 	 */
 	private @Nullable String run(List<String> arguments, List<String> compileOptions, Path directory, Backend backend,
-			Pattern problem, boolean summary) throws IOException, InterruptedException {
-		String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-		List<String> command = new ArrayList<>(List.of(java));
-		if (backend != Backend.INTERPRETER) {
-			command.addAll(compileOptions);
+			Tests tests) throws IOException, InterruptedException {
+		List<String> test = new ArrayList<>(List.of("test"));
+		test.addAll(arguments);
+		Ended ended;
+		if (backend == Backend.INTERPRETER) {
+			NativeBinary interpreter = this.interprets ? this.binary : null;
+			this.log.accept("  interpreter: " + NativeBinary.shown(interpreter, "interprets", JVM));
+			test.addFirst(STACK);
+			long started = System.nanoTime();
+			ended = ran("reading and running the tests", interpreter == null ? null : interpreter.command(test),
+					inAJvm(List.of(), test), tests);
+			if (this.interprets && interpreter == null && ended.reported()) {
+				Files.createDirectories(directory);
+				WasmProgram.tookInTheJvm(directory.resolve("interpreter.status"), seconds(started));
+			}
 		}
-		command.addAll(List.of("-cp", rontolispJar(), RontoLispCli.class.getName(), "test"));
-		command.addAll(arguments);
-		@Nullable List<String> artifact = null;
-		Path compiled = null;
-		if (backend != Backend.INTERPRETER) {
+		else {
 			Path output = directory.resolve(backend.name().toLowerCase(Locale.ROOT));
 			Files.createDirectories(output);
-			compiled = output.resolve(backend == Backend.JVM ? CLASS_NAME + ".class" : "tests.wasm");
-			command.addAll(List.of("-o", compiled.toString(), "--optimize=" + this.optimize,
+			Path compiled = output.resolve(backend == Backend.JVM ? CLASS_NAME + ".class" : "tests.wasm");
+			test.addAll(List.of("-o", compiled.toString(), "--optimize=" + this.optimize,
 					this.details == null ? "--progress" : "--progress=details"));
 			if (backend == Backend.COMPONENT) {
-				command.add("--component");
+				test.add("--component");
 			}
-			artifact = backend == Backend.JVM ? List.of(java, "-cp", output.toString(), CLASS_NAME)
-					: wasmtime(backend, compiled);
-		}
-		Ended ended = compiled == null ? ran("reading and running the tests", command, problem, summary)
-				: compiled(command, compiled, problem, summary);
-		if (ended.status() == 0 && artifact != null) {
-			ended = ran("running the tests", artifact, problem, summary);
+			ended = compiled(test, compileOptions, compiled, tests);
+			if (ended.status() == 0) {
+				ended = ran("running the tests", null, backend == Backend.JVM
+						? java(List.of(), output.toString(), CLASS_NAME) : wasmtime(backend, compiled), tests);
+			}
 		}
 		if (ended.status() == 0) {
 			return null;
@@ -353,6 +444,23 @@ public final class TestRuns {
 				? (ended.errors().isEmpty() ? "it exited " + ended.status() : String.join("\n", ended.errors()))
 				: "failed: " + String.join(", ", ended.problems());
 		return "rontolisp test on " + backend + ": " + what;
+	}
+
+	/** The rontolisp of the plugin with the arguments, in a JVM of the options. */
+	private static List<String> inAJvm(List<String> options, List<String> arguments) {
+		List<String> command = new ArrayList<>(java(options, rontolispJar(), RontoLispCli.class.getName()));
+		command.addAll(arguments);
+		return command;
+	}
+
+	/** A class run by the JVM the build runs on. */
+	private static List<String> java(List<String> options, String classPath, String mainClass) {
+		List<String> command = new ArrayList<>();
+		command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+		command.addAll(UTF_8);
+		command.addAll(options);
+		command.addAll(List.of("-cp", classPath, mainClass));
+		return command;
 	}
 
 	/**
@@ -372,42 +480,92 @@ public final class TestRuns {
 		return command;
 	}
 
-	/** What a process said and how it ended. */
-	private record Ended(int status, List<String> problems, List<String> errors) {
+	/**
+	 * What a process said and how it ended.
+	 *
+	 * @param status its status
+	 * @param problems the tests that failed
+	 * @param errors why rontolisp made nothing of the tests
+	 * @param reported whether it told how the tests went
+	 */
+	private record Ended(int status, List<String> problems, List<String> errors, boolean reported) {
+
+		/**
+		 * Whether it ended as rontolisp ends, and not as a process that was ended or ran
+		 * out of memory.
+		 */
+		boolean asRontolisp() {
+			return this.status == 0 || this.status == 2 || this.status == 1
+					&& (this.reported || this.errors.stream().anyMatch(line -> line.startsWith(ERROR)));
+		}
+
 	}
 
-	/** Compiles the tests to an artifact, telling the stages of the compile. */
-	private Ended compiled(List<String> command, Path artifact, Pattern problem, boolean summary)
+	/**
+	 * Compiles the tests to an artifact, telling the stages of the compile and, where no
+	 * native binary was there to make it, noting how long it took in a JVM.
+	 */
+	private Ended compiled(List<String> test, List<String> options, Path artifact, Tests tests)
 			throws IOException, InterruptedException {
 		long started = System.nanoTime();
 		String shown = artifact.startsWith(this.baseDirectory) ? this.baseDirectory.relativize(artifact).toString()
 				: artifact.toString();
+		this.log.accept("  compiler: " + NativeBinary.shown(this.binary, "compiles", JVM));
 		this.log.accept("  compiling the tests to " + shown);
-		Ended ended = ended(command, problem, summary, true);
+		Ended ended = ended(this.binary == null ? null : this.binary.command(test), inAJvm(options, test), tests, true);
+		long took = System.nanoTime() - started;
 		if (ended.status() == 0) {
+			if (this.binary == null) {
+				WasmProgram.tookInTheJvm(artifact.resolveSibling(artifact.getFileName() + ".status"), seconds(started));
+			}
 			this.log.accept("  compiled the tests to " + shown + ": " + WasmProgram.size(artifact) + " in "
-					+ ProgressLines.time(System.nanoTime() - started));
+					+ ProgressLines.time(took));
 		}
 		return ended;
 	}
 
 	/** Runs the tests, telling how long they run. */
-	private Ended ran(String stage, List<String> command, Pattern problem, boolean summary)
+	private Ended ran(String stage, @Nullable List<String> byTheBinary, List<String> command, Tests tests)
 			throws IOException, InterruptedException {
 		try (ProgressLines progress = new ProgressLines(line -> this.log.accept("  " + line), null)) {
 			progress.stage(stage);
-			Ended ended = ended(command, problem, summary, false);
+			Ended ended = ended(byTheBinary, command, tests, false);
 			progress.done();
 			return ended;
 		}
 	}
 
 	/**
+	 * Runs the native binary where it does what the command does, and the command where
+	 * it does not, or where the binary does not start or does not end as rontolisp ends
+	 * -- or refuses a rove file, whose macros may call a Java class that a JVM has and
+	 * the binary does not hold.
+	 */
+	private Ended ended(@Nullable List<String> byTheBinary, List<String> command, Tests tests, boolean compile)
+			throws IOException, InterruptedException {
+		if (byTheBinary != null) {
+			String reason;
+			try {
+				Ended ended = ended(byTheBinary, tests, compile);
+				if (ended.status() == 0 || tests == Tests.JAVA && ended.asRontolisp()) {
+					return ended;
+				}
+				reason = byTheBinary.get(0) + (ended.asRontolisp() ? " refused the tests" : " ended with status "
+						+ ended.status() + " and no " + (compile ? "error of the compile" : "report of the tests"));
+			}
+			catch (IOException ex) {
+				reason = String.valueOf(ex.getMessage());
+			}
+			this.declined.accept((compile ? "compiling" : "interpreting") + " in " + JVM + ": " + reason);
+		}
+		return ended(command, tests, compile);
+	}
+
+	/**
 	 * Runs a process in the project's directory, telling each line it prints: of a
 	 * compile, the stage it is in ({@code --progress}) as the build says one.
 	 */
-	private Ended ended(List<String> command, Pattern problem, boolean summary, boolean compile)
-			throws IOException, InterruptedException {
+	private Ended ended(List<String> command, Tests tests, boolean compile) throws IOException, InterruptedException {
 		if (this.details != null) {
 			this.details.accept("running " + BinaryCompile.withoutCredentials(String.join(" ", command)));
 		}
@@ -423,7 +581,7 @@ public final class TestRuns {
 		process.getOutputStream().close();
 		List<String> problems = new ArrayList<>();
 		List<String> errors = new ArrayList<>();
-		boolean summarized = !summary;
+		boolean reported = false;
 		try (BufferedReader lines = process.inputReader(StandardCharsets.UTF_8)) {
 			for (String line; (line = lines.readLine()) != null;) {
 				if (compile && line.startsWith(BinaryCompile.PROGRESS)) {
@@ -435,17 +593,22 @@ public final class TestRuns {
 					continue;
 				}
 				this.log.accept(line);
-				summarized |= line.equals("Summary:");
-				Matcher matched = problem.matcher(line);
-				if (summarized && matched.matches()) {
-					problems.add(matched.group(1));
+				reported |= tests.reported.matcher(line).matches();
+				Matcher failed = tests.failed.matcher(line);
+				if (failed.matches() && (reported || tests == Tests.JAVA)) {
+					problems.add(failed.group(1));
 				}
-				if (line.startsWith("error: ") || line.startsWith("rontolisp: ")) {
+				if (line.startsWith(ERROR) || line.startsWith("rontolisp: ")) {
 					errors.add(line);
 				}
 			}
 		}
-		return new Ended(process.waitFor(), problems, errors);
+		return new Ended(process.waitFor(), problems, errors, reported);
+	}
+
+	/** The whole seconds since a time of {@link System#nanoTime()}. */
+	private static long seconds(long started) {
+		return (System.nanoTime() - started) / 1_000_000_000L;
 	}
 
 	private static String joined(List<Path> paths) {

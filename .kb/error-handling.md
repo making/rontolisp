@@ -81,9 +81,11 @@ A condition is a CLOS-subset instance ([instance-syntax.md](instance-syntax.md))
   `arithmetic-error`, `program-error`, `parse-error` (so `reader-error`), `package-error`,
   `file-error` and the two `cell-error` leaves -- because that pair is how a BUILT-IN error carries
   its message. A report-less user subclass prints it: `#<MY-PE :FORMAT-CONTROL NIL
-  :FORMAT-ARGUMENTS NIL :POS 1>`. Second ancestors on seeds (lite multiple parents): `reader-error`
+  :FORMAT-ARGUMENTS NIL :POS 1>`. Second superclasses of seeds (`SECOND_SUPERCLASSES`): `reader-error`
   -> `stream-error` (CLHS 9.1.2), `simple-type-error` / `simple-error` / `simple-warning` ->
-  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure).
+  `simple-condition` (so a `simple-condition` clause catches a `check-type` failure), in the precedence
+  list too, where CLHS has them: a method on `simple-condition` runs ahead of one on `error`. ci-spec
+  `standard-type-names-answer-literal-and-computed`.
 - **Trap**: a seeded class's hand-built factory instance (`newEndOfFileCondition`,
   `newReaderErrorCondition`) must mirror its seed's slot order exactly; the report partition groups
   by slot position, so a drift reads the wrong slots silently instead of failing.
@@ -295,6 +297,9 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   SLOT-LAYOUT parent chain, else CLHS's `simple-condition` report. Groups are keyed by report owner /
   slot-index pair, NOT one clause per class: cl-postgres registers 100+ condition classes
   ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
+- **A report of the run time's own may answer its text**: `(lambda (c) (%normalize-string text))`, one
+  parameter, no stream to take it (`renderedReport`); `java.lisp`'s thrown object alone has one
+  ([java-frontend.md](java-frontend.md), "Exceptions").
 - **`%format-condition` renders through `%fmt-render`** ([format.md](format.md)). A FUNCTION control
   is called through FIXED-ARITY `funcall`s for 0-3 arguments: `apply` would drag the whole wasm eval
   runtime into every program that prints a condition. A control that is neither a string nor a
@@ -328,7 +333,7 @@ is IMPOSSIBILITY-based.
   never a lost signal.
 - **Passing over the quoted tables that keep it off would buy nothing** (2026-12-25, `--optimize=size`,
   raw): a program over `closer-mop:class-slots`, a jzon one, hello-clack and hello-ningle bail at
-  several forms each (`%typep-tag-table%`, `%subtypep-ancestor-table%`, `%class-meta-table%`,
+  several forms each (`%typep-tag-table%`, `%subtypep-names%`, `%class-meta-table%`,
   the chunks of `allocate-instance` and `%class-direct-subclasses`, `closer-mop:ensure-class`'s
   `eval`, `%fdefinition`, `#'error`), and
   narrowing whatever the scan meets takes 0, 0, 225 and 232 B off 147,133, 222,846, 371,739 and
@@ -569,8 +574,23 @@ report spells its payload (a component's `java.net.http` failure says `(:DNS-ERR
 elsewhere `_prin1_to_str` is a call of `_princ_to_str`, the run time's own texts spelling numbers
 with it (`_print_val` and the symbol escaping; hello-mvcfn-spring's Worker 547,759 / 367,559 ->
 545,901 / 366,956 B raw / gzip -9, rest-controller's 1,289,529 / 792,161 -> 1,287,820 / 791,861,
-k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445). A wrong argument count keeps its
-report. The interpreter and the JVM signal their conditions as ever. Pins:
+k17's `init/size/Lazy2T` 43,640 / 23,947 -> 42,076 / 23,445).
+
+A call of a function value there fails as text too (2027-01-01):
+- **A wrong argument count throws `(nil . message)`**, its words as they were and no `program-error`,
+  whose layout goes with the class nothing asks for. A Java `catch` sees the `RuntimeException` of
+  that text, as on the interpreter and the JVM. No value such a program holds is a built-in function's,
+  so the module has no `_arity_message`.
+- **A symbol is no function**: the run time's own Lisp hands none to a call (a quoted symbol of
+  `java.lisp`, `http-server.lisp`, `http-reactor.lisp` and `runner-sockets.lisp` is a type, a class or a
+  table's test, one of `http-serve.lisp` a handler the module is compiled with), and what a symbol is in
+  Java, a Boolean read as a function, fails as any other value does. So
+  `WasmLispCompiler.designatorSymbolArrives` is false, no name has a registry row, and a dispatcher asks
+  one question, whether the value is a closure, with one arm for what is none
+  (`NotFunctionReport.alike`, `unnamed`). **Lisp of the run time that calls a symbol owes another
+  answer there**: it would be reported as no function.
+
+The interpreter and the JVM signal their conditions as ever. Pins:
 `LispMacroExpanderTest#conditionNarrowingMarksProgramErrorConstructibleOnlyBehindALandingPad`,
 `WasmLispCompilerTest#aHandlerBindHandlerThatPrintsItsConditionCarriesOnlyTheReportsItCanReach`,
 `WasmLispCompilerIntegrationTest#aConditionCarryingRenderedTextReportsItOnce`, java-spec
@@ -2407,7 +2427,7 @@ VALUE compiled. Pinned by ci-spec `wrong-arity-funcall-signals-program-error` an
   Where fewer bytes, the report is made and thrown in one function (`_arity_err (shape, got)`,
   `buildArityErrBody`) every reporting dispatcher and `_arity_chk` call. At the size levels a per-arity
   dispatcher may report nothing itself: a wrong count goes to the spread dispatcher with its arguments
-  in a list, and the report is `_arity_chk`'s
+  in a list, and the report is `_arity_chk`'s, or, where no `apply` runs, to `_arity_miss`
   ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The spread dispatcher hands
   a short list to a per-arity one").
 - **`apply` is covered by a COUNT GUARD, not by a dispatch miss**. Neither of its shapes can miss: a

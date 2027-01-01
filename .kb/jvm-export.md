@@ -371,7 +371,7 @@ that writes `@WitExport`, and the program is the classes it marks, a component's
     its download left (`.<asset>*.download`) the next download removes, an hour old. Measured against a local server, the Linux binary (252,184,984
     B): 6 s in a JVM of `-Xmx256m` (the body goes to a file), 60 ms for the 304.
   - **`auto` downloads for a program worth it**: with no binary kept, the release is asked
-    only once a compile of the output has taken 10 s in the JVM (`SLOW_COMPILE_SECONDS`;
+    only once a compile of the output has taken 10 s in the JVM (`SLOW_SECONDS`;
     `<output>.took` beside the status file, written by a compile in the JVM alone), so a
     build's first compile is what it was and a program of seconds downloads nothing;
     `binary` asks whatever a compile took. Measured (2026-12-22, `examples/java/yavi`'s
@@ -464,10 +464,13 @@ by the command line a user types, `java -cp <the plugin's rontolisp jar>
 am.ik.rontolisp.cli.RontoLispCli test ...`, a process a backend in `${basedir}` (surefire's
 working directory; an in-process interpreter run would read a relative path against the
 directory Maven was started in), and for a compiled backend the artifact after it
-(`target/rontolisp/test/...`: `java -cp`, `wasmtime run`). Every line is logged at INFO; a
+(`target/rontolisp/test/...`: `java -cp`, `wasmtime run`) -- or the native binary's
+`rontolisp test ...` (below). Every line is logged at INFO; a
 failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) or the
 `error:` line is the `MojoFailureException`, every backend run first. A compile runs under
-`--progress`, its lines said as the `wasm` goal says a stage.
+`--progress`, its lines said as the `wasm` goal says a stage. A JVM is given
+`-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8`: the goal reads UTF-8, which the binary prints
+in any locale, and a JVM in a C locale printed a `?` for each letter outside ASCII.
 
 - **Which half**: a project with `src/test/lisp` is a Lisp one -- each file of it whose text
   holds a `deftest` is a run (`rontolisp test` takes one rove target), `--system-path
@@ -598,14 +601,100 @@ failed test's name (`... <<< FAILURE!` / `<<< ERROR!`, rove's `Summary:` list) o
     memory. A larger heap to begin with gains nothing on 4 processors, which begin with 256 MB:
     `CounterTest` at the first tier 6.0-6.9 / 9-10, with `-Xms1g` 7.0-7.4 / 10; spring-di 156 CPU s
     and 1.6 GB, with `-Xms2g` 151 and 1.9.
-  - **The native binary takes a third to a half of the first tier's time** (one of 2026-12-30; load
-    25-33): `CounterTest` 2.0 / 2.0 as a component, 1.7 / 1.8 as JVM classes, 0.9 / 1.1 interpreted
-    (a JVM 3.2 / 21); a test with a mock 5.2 / 7.2; spring-di 23 / 36. The goal does not start it yet.
+- **The native binary does a JVM's work where the `wasm` goal would have one** (2027-01-01;
+  `AbstractEngineMojo`: `engine`, `binary`, `binaryReleases` and the look-up, both goals';
+  `TestRuns.by`). It compiles the tests of every compiled backend and interprets the Java tests.
+  - **What took 10 s in a JVM brings it**: `auto` asks the release after a compile of the project, or
+    a run of its Java tests on the interpreter, that long -- the longest `.took` under
+    `target/rontolisp` (`WasmProgram.longestInTheJvm`): an output's of the `wasm` goal,
+    `test/**/<artifact>.took`, `test/java/interpreter.took`, each written where no binary was there.
+    A run notes its time only if it reported its tests: one refused in a second tells nothing of the
+    next. So a run a JVM ends in seconds downloads nothing. Where a JVM would do it all, none is
+    looked for. **Seen once from the release** (2027-01-01, this plugin over the published snapshot's
+    jar and digests): a run of 14.9 s in a JVM; the next build downloaded 226 MiB in 23 s and ran by
+    the binary; the third, and an offline one, found it, and so did another project's first build
+    (0.8 s for `CounterTest`). With none kept, offline or the asset not there (404): a JVM.
+  - **Two kinds of run on the interpreter stay a JVM's**: a rove file, whatever `engine` says, and
+    under `auto` Java tests where `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or `_JAVA_OPTIONS` sets a
+    system property (`TestRuns.settingProperties`). The binary reads none of them, and the proxies and
+    the trust store of `java.net.http` reach a test (measured; `user.timezone`, `user.language`,
+    `file.encoding`, `java.io.tmpdir`, `-Xint` and `-ea` change no line of one).
+  - **What the binary does not end as rontolisp ends is run again in a JVM**, under a `[WARNING]`:
+    any status but 0, 2, and 1 with a report of the tests or an `error: ` line (a signal; out of
+    memory, which is a trace and status 1 in both). What the front end refuses it refuses in both,
+    so a Java compile's `error: ` stands; **a rove file's compile that the binary refuses is made
+    again**, since a macro may call a Java class it does not hold (`AtomicLong`'s constructor), and a
+    rove file on the interpreter is a JVM's whatever `engine` says.
+  - **Both say the same** (2027-01-01, a JVM and a binary built here; every line, the status and how
+    the build ends): `java-spec.yaml`'s corpus as one program (4,333 lines, 102 s and 49) and its 80
+    standalone Java cases (585 s and 194, four at once), the suites of
+    `JavaSpecE2eTest#theSuitesOfTheTreesModulesRunUnchanged`, `CounterTest`, `AppTest` of
+    `examples/java/java-calls-rust`, and through the goal probes of failures of JUnit and AssertJ,
+    causes, `printStackTrace`, both standard streams, system properties, the environment, the working
+    directory, `@TempDir`, charsets, `TZ`, locales, threads and sockets. What differs:
+    - A JVM in a locale that is not UTF-8's (`C`, `ja_JP.eucJP`) garbles an environment value outside
+      it and has no file of such a name, whatever `-Dsun.jnu.encoding` says; the binary reads UTF-8
+      in any, as a compiled module does. Such tests pass by the binary alone; the binary keeps them.
+    - An overflow of the stack comes at another depth, the same `error: stack overflow` in both.
+      **So a run has `--stack=64`** (`TestRuns.STACK`), not the command's own 16 MiB, where the
+      published binary held 7,200 to 14,400 calls of four shapes of recursion and a JVM 8,400 to
+      17,100 once compiled; a JDK's own thread (1 MiB) holds 4,800 to 17,600 the first time. At 64
+      the binary holds 27,000 to 58,000, a JVM 22,000 to 44,000 the first time (one shape 70,000
+      once compiled). On a thread a test starts, `--stack` says nothing: a JVM interprets some
+      1,000 calls there, the binary 4,000 and more.
+    - A test that calls `System.exit(3)` leaves no report, so it runs again in a JVM and fails the same.
+  - **Tests that compute for long are the JVM's gain** (`engine=embedded`, which the manual names for
+    them): the JIT has processors to spare, and a run of 15 s of calls alone, or of 70 s, is up to a
+    sixth sooner there; nothing tells before a run what its tests compute. Interpreted, wall / CPU s
+    and resident size, a JVM against the published binary (its profile:
+    [spring-native-lessons.md](spring-native-lessons.md)), in turn at load 12-54, 4 processors by
+    `taskset`:
+
+    | | a JVM | the binary |
+    |---|---|---|
+    | `CounterTest` | 3.0-4.3 / 20-21, 0.8 GB | 0.7-0.9 / 0.7-0.9, 0.35 GB |
+    | `AppTest` (by a binary built here) | 10.4-10.6 | 3.4-3.9 |
+    | the tree's suites (the same) | 3.8-8.3 | 1.0-2.4 |
+    | a test that computes for 10 s | 12.0-15.4 / 43-50 | 9.4-11.2 / 11-12 |
+    | `fib(34)` | 14.3-17.6 / 38-39, 1.7 GB | 17.0-18.9 / 17-19, 1.6 GB |
+    | the same on 4 processors | 15.2-16.6 / 22-24, 1.9 GB | 17.0-17.4 / 17, 1.6 GB |
+    | for 70 s (calls, arrays, maps, a sort, doubles) | 72-75 / 110-113, 2.3 GB | 75-87 / 82-93, 1.6 GB |
+    | the same on 4 processors | 102 / 117 | 87 / 87 |
+    | `examples/java/spring-boot-test` | 131-140 / 457-466, 4.0-4.6 GB | 104-114 / 138-150, 2.4-2.7 GB |
+    | the same on 4 processors | 241 / 438, 3.9 GB | 128 / 150, 2.9 GB |
+    | the example and the test of 70 s in one run | 280 / 622, 3.9 GB | 226 / 296, 2.3 GB |
+
+    A binary built here has no profile: 114 / 115 for the 70 s, 96 / 115 for the example (a JVM 111 / 403
+    beside it). The seven cases of `java-spec.yaml` with `tests:` print the same 4,260 lines, but for
+    times, by both, in 0.3 to 0.7 of the JVM's 7 to 29 s by that binary.
+  - Compiled at `off`, the same bytes, a JVM (few sources: its first tier) against a binary built here,
+    in turn at load 15-49; on 4 processors with a heap of 4 GB:
+
+    | | a JVM | the binary |
+    |---|---|---|
+    | `CounterTest`, component | 4.7 / 11, 0.6 GB | 1.6 / 2.0, 0.5 GB |
+    | the same, JVM classes | 4.2 / 9 | 1.5 / 2.0 |
+    | a rove file of one test, JVM classes | 9.5-15.1 / 72-92 | 3.1-5.4 / 3.5-6.2 |
+    | `examples/java/spring-boot-test`, component | 176 / 714, 3.7 GB | 161 / 292, 2.8 GB |
+    | the same on 4 processors | 197 / 466, 2.9 GB | 154 / 234, 2.9 GB |
+    | the same, JVM classes | 204 / 727, 3.8 GB | 218 / 337, 2.5 GB |
+    | four test classes with `@MockitoBean`, component | 165 / 670, 4.1 GB | 171 / 303, 3.0 GB |
+    | the same on 4 processors | | 162 / 243, 2.9 GB |
+
+    So on 64 processors a binary without a profile makes a large compile no sooner, for less than half
+    of the CPU and a quarter less memory (the published one, an older compiler with its profile, took
+    174 / 301 for the example's component). **The least heap the goal gives a binary, 2 GB, holds the
+    largest runs**: the example interpreted 94 / 153, 1.8 GB; the mocks' component 156 / 289, 2.2 GB, the
+    same bytes.
 - Skipped by `rontolisp.skip`, `skipTests` and `maven.test.skip`; no staleness (surefire
   runs every time).
 - `MavenBuildE2eTest#anExampleWithNoMainClassBuildsToTheComponentOfItsWorld` (the example's
-  pom has the goal; a failing file of another package on the four backends, `-DskipTests`)
-  and `#aRealBuildCompilesTheLispBeforeTheJavaAndJarsBoth` (a rove file, passing then failing).
+  pom has the goal; a failing file of another package on the four backends, by JVMs and by what
+  stands for the binary, one compile of it ended by a signal; `-DskipTests`),
+  `#aRealBuildCompilesTheLispBeforeTheJavaAndJarsBoth` (a rove file, passing then failing; a
+  compile the binary refuses) and
+  `#aSpringBootApplicationOfTheCheckoutBuildsToAComponentAndAWorkerWithOnePackage` (Spring's
+  sources interpreted by a binary that is there); `TestRunsTest` (what the environment sets).
 
 ## Tests
 

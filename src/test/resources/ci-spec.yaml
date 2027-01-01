@@ -13978,7 +13978,6 @@ cases:
       14
       #S(CI-LIT-PKG::LIT-PT :X CI-LIT-PKG::LIT-FOO)
   - name: make-load-form-literal-object
-    sbcl: 'implementation-dependent: creation form make-load-form-saving-slots returns'
     source: |
       ;; CLHS 3.2.4.4: an object a macro splices into its own expansion is dumped
       ;; through its own make-load-form method, not by structure -- which is the only
@@ -14002,9 +14001,29 @@ cases:
       (defparameter *mlf-pt* (make-mlf-pt :x 3 :y "four"))
       (defmacro mlf-splice-pt () *mlf-pt*)
       (defmacro mlf-splice-pts () `'(,*mlf-pt* ,(make-mlf-pt :x *mlf-pt*)))
-      (print (multiple-value-list (make-load-form *mlf-pt*)))
       (print (list (mlf-pt-x (mlf-splice-pt)) (mlf-pt-y (mlf-splice-pt))
                    (eq (first (mlf-splice-pts)) (mlf-pt-x (second (mlf-splice-pts))))))
+      ;; Its forms evaluated as a loader does, the creation form and then the
+      ;; initialization form over what that made: a slot the caller does not name, or
+      ;; unbound in the object, is unbound, and one that no object has is no slot to save.
+      (defclass mlf-parts () ((a :initarg :a) (b :initarg :b) (c :initarg :c) (d :allocation :class :initform 9)))
+      (defun mlf-rebuilt (object &rest options)
+        (multiple-value-bind (creation initialization) (apply #'make-load-form-saving-slots object options)
+          (let ((new (eval creation)))
+            (eval (subst new object initialization))
+            (and (not (eq new object)) (eq (class-of new) (class-of object)) new))))
+      (defun mlf-slots (object)
+        (mapcar (lambda (slot) (and (slot-boundp object slot) (slot-value object slot))) '(a b c d)))
+      (print (list (mlf-pt-y (mlf-rebuilt *mlf-pt*)) (mlf-pt-x (mlf-rebuilt *mlf-pt* :slot-names '(x)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2 :c 3) :slot-names '(a c none)))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :b 2) :slot-names nil))
+                   (mlf-slots (mlf-rebuilt (make-instance 'mlf-parts :a 1 :c "3") :environment nil))))
+      ;; A method leaves out the slot nothing can spell.
+      (defclass mlf-kept () ((name :initarg :name) (cache :initarg :cache)))
+      (defmethod make-load-form ((k mlf-kept) &optional env)
+        (make-load-form-saving-slots k :slot-names '(name) :environment env))
+      (defmacro mlf-splice-kept () (make-instance 'mlf-kept :name "kept" :cache (make-hash-table)))
+      (print (slot-value (mlf-splice-kept) 'name))
       ;; A class of another package holding an object only its own method makes: the
       ;; tag its creation form quotes carries the package's name, which is no package
       ;; qualifier (coalton's source-file). The package has a cons of its own (coalton's
@@ -14036,8 +14055,9 @@ cases:
       (in-package :cl-user)
     expected: |
       "dumped"
-      ((%OBJ-NEW '|%struct-MLF-PT| '3 '"four") NIL)
       (3 "four" T)
+      ("four" 3 (1 NIL 3 9) (NIL NIL NIL 9) (1 NIL "3" 9))
+      "kept"
       (42 T "dumped" T :SPOTS 7 (:OWN 1 2))
       ("mlf/dir/" T T NIL T NIL)
   - name: setf-function-definitions
@@ -14048,9 +14068,53 @@ cases:
       (print *sf-mode*)
       (funcall #'(setf sf-mode) :sgml)
       (print *sf-mode*)
+      ;; The standard accessors have such functions too (CLHS 5.1.2.9 leaves which to the
+      ;; implementation; SBCL's): each answers the value and stores it where its place does.
+      ;; What is printed of a list is the accessors that did not.
+      (defun sf-tree (depth) (if (= depth 0) nil (cons (sf-tree (- depth 1)) (sf-tree (- depth 1)))))
+      (defmacro sf-not-stored (object &rest names)
+        `(append ,@(mapcar (lambda (name)
+                             `(let ((o ,object))
+                                (if (and (eq (funcall #'(setf ,name) :n o) :n) (eq (,name o) :n)) nil (list ',name))))
+                           names)))
+      (print (sf-not-stored (sf-tree 5) car cdr caar cadr cdar cddr caaar caadr cadar caddr cdaar cdadr cddar cdddr
+                            caaaar caaadr caadar caaddr cadaar cadadr caddar cadddr cdaaar cdaadr cdadar cdaddr
+                            cddaar cddadr cdddar cddddr))
+      (print (sf-not-stored (list 1 2 3 4 5 6 7 8 9 10) first second third fourth fifth sixth seventh eighth ninth
+                            tenth rest))
+      (let ((v (vector 1 2 3)) (m (make-array '(2 2) :initial-element 0)) (s (make-string 3 :initial-element #\a))
+            (o (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0 :fill-pointer 3))
+            (l (list 1 2 3)) (h (make-hash-table)))
+        (print (list (mapcar #'(setf svref) '(:p :q) (list v v) '(0 2)) v))
+        (print (list (apply #'(setf aref) 5 m '(1 0)) (funcall #'(setf row-major-aref) 6 m 1) m))
+        (print (list (funcall #'(setf char) #\x s 0) (funcall #'(setf schar) #\y s 1) (funcall #'(setf elt) #\z s 2) s))
+        (print (list (funcall #'(setf aref) 200 o 0) (funcall #'(setf fill-pointer) 1 o) o))
+        (print (list (funcall #'(setf nth) :n 1 l) (funcall #'(setf elt) :e l 2) l))
+        (print (list (funcall #'(setf gethash) 1 :k h) (funcall #'(setf gethash) 2 :d h 0) (gethash :k h) (gethash :d h))))
+      (defclass sf-point () ((x :initform 1)))
+      (let ((p (make-instance 'sf-point)))
+        (print (list (funcall #'(setf slot-value) 5 p 'x) (slot-value p 'x))))
+      (mapc #'(setf symbol-value) '(1 2) '(sf-one sf-two))
+      (defun sf-installed () :defined)
+      (defun (setf sf-pair) (new x) (list :defined new x))
+      (funcall #'(setf symbol-function) (lambda () :installed) 'sf-installed)
+      (funcall #'(setf fdefinition) (lambda (new x) (list new x)) '(setf sf-pair))
+      (funcall #'(setf symbol-plist) (list :a 1) 'sf-one)
+      (print (list (symbol-value 'sf-one) (symbol-value 'sf-two) (sf-installed) (funcall #'(setf sf-pair) 1 2)
+                   (get 'sf-one :a)))
     expected: |
       :HTML5
       :SGML
+      NIL
+      NIL
+      ((:P :Q) #(:P 2 :Q))
+      (5 6 #2A((0 6) (5 0)))
+      (#\x #\y #\z "xyz")
+      (200 1 #(200))
+      (:N :E (1 :N :E))
+      (1 2 1 2)
+      (5 5)
+      (1 2 :INSTALLED (1 2) 1)
   - name: setf-apply-place-of-any-function
     source: |
       (defvar *sap-log* nil)
@@ -14642,7 +14706,11 @@ cases:
     source: |
       (defclass csm-a () ((x :initarg :x :accessor csm-val)))
       (defclass csm-b () ((log :initform nil :reader csm-log)))
-      (defmethod (setf csm-val) (new (b csm-b)) (setf (slot-value b 'log) (list :wrote new)) new)
+      ;; The block of a method's body has the name of the place.
+      (defmethod (setf csm-val) (new (b csm-b))
+        (setf (slot-value b 'log) (list :wrote new))
+        (return-from csm-val new)
+        (setf (slot-value b 'log) :late))
       (let ((a (make-instance 'csm-a :x 1))
             (b (make-instance 'csm-b)))
         (setf (csm-val a) 2)
@@ -14650,7 +14718,9 @@ cases:
         (print (list (csm-val a) (csm-log b))))
       (defclass csm-box () ((v :initform 0 :reader csm-content)))
       (defgeneric (setf csm-content) (new box)
-        (:method (new (b csm-box)) (setf (slot-value b 'v) new)))
+        (:method (new (b csm-box))
+          (return-from csm-content (setf (slot-value b 'v) new))
+          (setf (slot-value b 'v) :late)))
       (let ((b (make-instance 'csm-box)))
         (setf (csm-content b) 9)
         (funcall #'(setf csm-content) 11 b)
@@ -14716,6 +14786,27 @@ cases:
                (program-error () :program-error)))
       (print (handler-case (eval '(defclass clos-dup-bad3 () ((s :initarg :a)) (:default-initargs :a 1 :a 2)))
                (program-error () :program-error)))
+      ;; So are the malformed options of a defgeneric, and a type or an operator the
+      ;; standard names is not the program's to define (CLHS 11.1.2.1.2): it stays what
+      ;; it is.
+      (defmacro clos-mc-defined (form)
+        `(handler-case (progn ,form :defined) (program-error () :program-error) (error () :error)))
+      (print (list (clos-mc-defined (defgeneric clos-mc-bad (x y) (:argument-precedence-order x)))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x) (:documentation "a") (:documentation "b")))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x) (:unknown-option nil)))
+                   (clos-mc-defined (defgeneric clos-mc-bad (x &optional (y 1))))
+                   (clos-mc-defined (defgeneric clos-mc-good (x &optional (y)) (:argument-precedence-order x)
+                                      (declare (optimize speed)) (declare (optimize safety))))))
+      (print (mapcar (lambda (result) (not (eq result :defined)))
+                     (list (clos-mc-defined (defclass integer () ()))
+                           (clos-mc-defined (define-condition type-error () ()))
+                           (clos-mc-defined (defstruct (hash-table (:conc-name clos-mc-)) a))
+                           (clos-mc-defined (deftype symbol () 'string))
+                           (clos-mc-defined (defgeneric when (x)))
+                           (clos-mc-defined (defmethod if ((x integer)) x)))))
+      (defgeneric clos-mc-typed (x) (:method ((x integer)) :integer) (:method ((x hash-table)) :hash-table)
+        (:method (x) :other))
+      (print (list (clos-mc-typed 1) (clos-mc-typed (make-hash-table)) (clos-mc-typed "s") (typep "s" 'symbol)))
     expected: |
       (:AROUND :DONE T)
       (:BEFORE-DOG :BEFORE-ANIMAL :PRIMARY-DOG :PRIMARY-ANIMAL :AFTER-ANIMAL :AFTER-DOG)
@@ -14728,6 +14819,9 @@ cases:
       :PROGRAM-ERROR
       :PROGRAM-ERROR
       :PROGRAM-ERROR
+      (:PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :PROGRAM-ERROR :DEFINED)
+      (T T T T T T)
+      (:INTEGER :HASH-TABLE :OTHER NIL)
   - name: pathname-family-and-broadcast-streams
     source: |
       ;; The pathname DECOMPOSITION rule: the LAST dot separates the type, and a
@@ -17355,6 +17449,12 @@ cases:
       (defmethod ci-stn-kind ((x logical-pathname)) :logical)
       (defmethod ci-stn-kind ((x restart)) :restart)
       (defmethod ci-stn-kind ((x t)) :other)
+      (defgeneric ci-stn-order (c) (:method-combination list))
+      (defmacro ci-stn-in-order (&rest types)
+        `(progn ,@(mapcar (lambda (type) `(defmethod ci-stn-order list ((c ,type)) ',type)) types)))
+      (ci-stn-in-order condition serious-condition error warning simple-condition type-error parse-error stream-error)
+      (print (mapcar (lambda (type) (ci-stn-order (make-condition type)))
+                     '(simple-error simple-type-error simple-warning reader-error)))
       (print (list (mapcar #'class-name (mapcar #'find-class '(logical-pathname restart structure-class)))
                    (class-name (class-of (find-class 'structure-class)))
                    (ci-stn-kind (make-random-state)) (ci-stn-kind #p"/x") (ci-stn-kind (list 1))
@@ -17385,6 +17485,7 @@ cases:
       (T T NIL T T "a 1")
       (:ARITHMETIC :ARITHMETIC :ARITHMETIC :ARITHMETIC :SERIOUS NIL)
       :OTHER
+      ((SIMPLE-CONDITION ERROR SERIOUS-CONDITION CONDITION) (SIMPLE-CONDITION TYPE-ERROR ERROR SERIOUS-CONDITION CONDITION) (SIMPLE-CONDITION WARNING CONDITION) (PARSE-ERROR STREAM-ERROR ERROR SERIOUS-CONDITION CONDITION))
       ((LOGICAL-PATHNAME RESTART STRUCTURE-CLASS) STANDARD-CLASS :RANDOM-STATE :OTHER :OTHER (T :RESTART))
       ((T T) (T T) (T T))
       NIL
@@ -18816,6 +18917,13 @@ cases:
       (print (handler-case (assert nil (ci-dsm-slot0) "at ~A" ci-dsm-slot0)
                (error (c) (princ-to-string c))))
       (print (let ((ci-dsm-slot0 7)) ci-dsm-slot0))
+      ;; An expansion may name a symbol macro of the form around it.
+      (defmacro ci-dsm-twice () '(* 2 ci-dsm-x))
+      (define-symbol-macro ci-dsm-pair (list ci-dsm-x (ci-dsm-twice)))
+      (defclass ci-dsm-d () ((x :initform 3 :accessor ci-dsm-d-x)))
+      (print (list (symbol-macrolet ((ci-dsm-x 5)) ci-dsm-pair)
+                   (with-accessors ((ci-dsm-x ci-dsm-d-x)) (make-instance 'ci-dsm-d) ci-dsm-pair)
+                   (with-slots ((ci-dsm-x x)) (make-instance 'ci-dsm-d) ci-dsm-pair)))
       ;; A case key spelling the name is data (serapeum's internal definitions).
       (defun ci-dsm-kind (x) (case (car x) (define-symbol-macro :dsm) (t :other)))
       (print (list (ci-dsm-kind '(define-symbol-macro a b)) (ci-dsm-kind '(x))))
@@ -18849,6 +18957,7 @@ cases:
       (44 #(44 0 0))
       "at 44"
       7
+      ((5 10) (3 6) (3 6))
       (:DSM :OTHER)
       (45 45 45)
       (5 5)
@@ -21994,7 +22103,7 @@ cases:
                      (eq (class-of lbr-p) (find-class 'lbr-pt))
                      (eq (class-of 42) (find-class 'integer))
                      (%class-designator lbr-p)))
-        (print (list (slot-boundp lbr-p 'lbr-x) (slot-boundp lbr-p 'lbr-z)))
+        (print (slot-boundp lbr-p 'lbr-x))
         (slot-makunbound lbr-p 'lbr-x)
         (print (slot-boundp lbr-p 'lbr-x)))
       (handler-case (error "lbr ~a" 7)
@@ -22016,14 +22125,13 @@ cases:
       (INTEGER STRING NULL BOOLEAN)
       (INTEGER STRING)
       (LBR-PT T T |%class-LBR-PT|)
-      (T NIL)
+      T
       NIL
       "lbr 7"
       NIL
       "aXYZef"
       el
   - name: runtime-type-dispatch-residue
-    sbcl: 'deviation: slot-boundp of no slot answers nil'
     source: |
       (define-condition rtd-parse-error (simple-error)
         ((rtd-line :initarg :rtd-line))
@@ -22037,17 +22145,22 @@ cases:
       (defun rtd-st (rtd-a rtd-b) (subtypep rtd-a rtd-b))
       (print (list (rtd-st 'integer 'number) (rtd-st 'string 'integer) (rtd-st 'rtd-parse-error 'error)))
       (defclass rtd-pt () ((rtd-x :initarg :rtd-x :type integer) (rtd-y :initarg :rtd-y :type list)))
+      ;; A slot the object does not have is an error to slot-boundp, with-slots reads none.
+      (defmacro rtd-asked (form) `(handler-case ,form (error () :missing)))
       (let ((rtd-p (make-instance 'rtd-pt :rtd-x 5 :rtd-y nil)))
         (dolist (rtd-name '(rtd-x rtd-y))
           (print (list rtd-name (slot-value rtd-p rtd-name) (slot-boundp rtd-p rtd-name)
-                       (slot-boundp 42 rtd-name))))
-        (print (mapcar (lambda (rtd-name) (slot-boundp rtd-p rtd-name)) (list 'rtd-x 'rtd-line :rtd-x))))
+                       (rtd-asked (slot-boundp 42 rtd-name)))))
+        (print (mapcar (lambda (rtd-name) (rtd-asked (slot-boundp rtd-p rtd-name))) (list 'rtd-x 'rtd-line :rtd-x)))
+        (print (list (rtd-asked (slot-boundp rtd-p 'rtd-line)) (rtd-asked (slot-boundp rtd-p 'rtd-none))
+                     (rtd-asked (slot-boundp 42 'rtd-x)) (with-slots (rtd-x rtd-line) rtd-p rtd-x))))
     expected: |
       :RTD-CAUGHT
       (T NIL T)
-      (RTD-X 5 T NIL)
-      (RTD-Y NIL T NIL)
-      (T NIL NIL)
+      (RTD-X 5 T :MISSING)
+      (RTD-Y NIL T :MISSING)
+      (T :MISSING :MISSING)
+      (:MISSING :MISSING :MISSING 5)
   - name: read-time-eval-residue
     source: |
       (defvar +rte-six+ #.(* 2 3))
@@ -24254,6 +24367,18 @@ cases:
         (let ((rtd-ty 'standard-object)) (print (typep rtd-d rtd-ty)))
         (let ((rtd-ty 'structure-object)) (print (typep rtd-p rtd-ty)))
         (let ((rtd-ty 'rtd-no-such-type)) (print (handler-case (typep 1 rtd-ty) (error () :signals)))))
+      ;; A list that is no specifier signals too: a dotted one, one of arguments its head
+      ;; does not take, and a function or values type, which only declares.
+      (defmacro rtd-tests (&rest tests)
+        `(print (list ,@(mapcar (lambda (test) `(handler-case (if ,test t nil) (error () :signals))) tests))))
+      (rtd-tests (typep 3 '(integer rtd-n)) (typep "x" '(integer 0 (rtd-n))) (typep 3 '(integer 1 2 3))
+                 (typep 3 '(member . 3)) (typep 3 '(unsigned-byte rtd-n)) (typep 3 '(mod)) (typep "abc" '(string rtd-n))
+                 (typep #(1) '(vector t rtd-n)) (typep #(1) '(array t (rtd-n))) (typep #(1) '(simple-vector 1 1)))
+      (rtd-tests (typep nil '(function () t)) (typep #'car '(function (t) t)) (typep nil '(values t))
+                 (let ((rtd-ty '(function (t) t))) (typep #'car rtd-ty)) (let ((rtd-ty '(values t))) (typep 1 rtd-ty)))
+      (rtd-tests (typep 3 '(integer (0) *)) (typep 7/2 '(real 1/3 3.5)) (typep 3 '(unsigned-byte *)) (typep "abc" '(string 3))
+                 (typep #(1) '(vector t 1)) (typep #(1) '(array t 1)) (typep #(1) '(array * (*)))
+                 (typep (make-array nil :initial-element 0) '(array t nil)))
       ;; A COMPUTED error condition type with initargs goes through the shared
       ;; %error-runtime dispatch (cl-postgres' (error (get-error-type code) ...)).
       (define-condition rtd-err (error) ((code :initarg :code :reader rtd-err-code)))
@@ -24274,6 +24399,9 @@ cases:
       T
       T
       :SIGNALS
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS)
+      (:SIGNALS :SIGNALS :SIGNALS :SIGNALS :SIGNALS)
+      (T T T T T T T T)
       (:CAUGHT 42)
       6
       NIL
@@ -25461,6 +25589,38 @@ cases:
                             (list l n)))
                    (progn (eval '(define-modify-macro ci-order-add (&optional (d 1)) +))
                           (eval (list 'let '((x 0)) (list 'ci-order-add 'x '(setf x 1)))))))
+      ;; A variable among a place's subforms is read in its turn: what a form behind it or
+      ;; the store into another place assigns is not what the place is read and stored by.
+      ;; Each line: the answer, i, the vector s first held, and s.
+      (define-modify-macro ci-order-up (&rest ignored) (lambda (c &rest ignored) (declare (ignore ignored)) (char-upcase c)))
+      (defmacro ci-order-setq (variable value) `(setq ,variable ,value))
+      (defvar *ci-order-at* 0)
+      (defun ci-order-at (i) (setq *ci-order-at* i))
+      (defmacro ci-order-each (&rest forms)
+        `(progn ,@(mapcar (lambda (form)
+                            `(print (let* ((s (vector 1 (list 2) nil 4)) (o s) (i 0)) (list ,form i o s))))
+                          forms)))
+      (ci-order-each
+        (incf (aref s (progn (setq s (vector 7)) 0)) 10)
+        (push 0 (svref s (progn (ci-order-setq s (vector 7)) 0)))
+        (pop (elt s (progn (multiple-value-setq (i s) (values 1 (list 7))) i)))
+        (pushnew 0 (elt s (1+ i)) :test (lambda (x y) (setq i 1) (eql x y)))
+        (setf (values (aref s i) (aref s (incf i))) (values 8 9))
+        (setf (ldb (byte 4 4) (aref s i)) (progn (setq i 2) 3))
+        (setf (getf (aref s (incf i 2)) (incf i)) (incf i))
+        (list (rotatef i (aref s i)) (shiftf i (aref s (1- i)) 9))
+        (rotatef (aref s i) (aref s (setq i 2)) (aref s i))
+        (psetf (aref s i) (incf i) (aref s (incf i)) i)
+        (flet ((next () (incf i))) (rotatef (aref s i) (aref s (next))))
+        (progn (setq *ci-order-at* 0) (incf (aref s *ci-order-at*) (ci-order-at 2))))
+      ;; A string literal is written by a copy the variable is given, once in a form.
+      (setf (ci-order-cell 0) #\k)
+      (print (let ((a "abc") (b "abc") (c "abc") (d "abc") (cell (list #\z)) (i 0))
+               (psetf (char a 0) #\z (char a 2) (char a 0))
+               (rotatef (aref b i) (schar b (incf i)) (elt b (progn (ci-order-at 2) 2)))
+               (rotatef (char c (symbol-macrolet ((y c)) (setq y (copy-seq "xyz")) 0)) (ci-order-cell 0) (car cell))
+               (ci-order-up (char d (progn (ci-order-at 1) 1)) (ci-order-at 2))
+               (list a b c d (ci-order-cell 0) cell)))
       ;; Of a keyword spelled twice the leftmost value counts (CLHS 3.4.1.4) and both are
       ;; evaluated: the call, the applied function, and the reversed trace of the call.
       (defmacro ci-order-twice (op args key first second)
@@ -25567,6 +25727,19 @@ cases:
       ((2 2) (1 1 ((A 1 K 9))))
       ((2 1 2) ((0 :A :B) 5) (A (1 1)) ((1 :A) (2 :A)) (1 2 3 4 5 6 7 8))
       ((1 1) (((0 3) 5) 3) 2)
+      (11 0 #(11 (2) NIL 4) #(7))
+      ((0 . 1) 0 #((0 . 1) (2) NIL 4) #(7))
+      (2 1 #(1 NIL NIL 4) (7))
+      ((0 2) 1 #(1 (0 2) NIL 4) #(1 (0 2) NIL 4))
+      (8 1 #(8 9 NIL 4) #(8 9 NIL 4))
+      (3 2 #(49 (2) NIL 4) #(49 (2) NIL 4))
+      (4 4 #(1 (2) (3 4) 4) #(1 (2) (3 4) 4))
+      ((NIL 1) 0 #(9 (2) NIL 4) #(9 (2) NIL 4))
+      (NIL 2 #(NIL (2) 1 4) #(NIL (2) 1 4))
+      (NIL 2 #(1 (2) 2 4) #(1 (2) 2 4))
+      (NIL 1 #((2) 1 NIL 4) #((2) 1 NIL 4))
+      (3 0 #(3 (2) NIL 4) #(3 (2) NIL 4))
+      ("zba" "bca" "xyz" "aBc" #\z (#\a))
       ((2 2 (2 1)) (NIL NIL (2 1)) (0 0 (2 1)) (3 3 (2 1)))
       ((16 16 (2 1)) ((1 0 0) (1 0 0) (2 1)) (#(0 2 3) #(0 2 3) (2 1)) ((1 7 8) (1 7 8) (2 1)) (#(7 2 3) #(7 2 3) (2 1)))
       ((#(1 1) #(1 1) (2 1)) (#(1 2) #(1 2) (2 1)) (#(1 1) #(1 1) (2 1)) 1 (#(1 2 3) #(1 2 3) (2 1)) (#(3 4) #(3 4) (2 1)))
@@ -25732,8 +25905,9 @@ cases:
                      (eq (class-of dog) class)
                      (slot-value dog 'name)
                      (typep dog 'fcm-animal)))
-        (setf (find-class 'fcm-dog) class)
-        (print (eq (find-class 'fcm-dog) class)))
+        (let ((asked 0))
+          (setf (find-class 'fcm-dog (incf asked)) class)
+          (print (list asked (eq (find-class 'fcm-dog) class)))))
       (defclass fcm-again () ((x :initform 1 :reader fcm-x)))
       (fcm-forget 'fcm-again)
       (print (find-class 'fcm-again nil))
@@ -25754,7 +25928,7 @@ cases:
       (T FCM-DOG T T 42)
       (T NIL T T T NIL T T T T)
       (NIL :SIGNALED FCM-DOG T "rex" T)
-      T
+      (1 T)
       NIL
       (FCM-AGAIN 2)
       NIL
@@ -25954,6 +26128,42 @@ cases:
       (defmethod dmc-u ((x number)) :number)
       (defmethod dmc-v (x) x)
       (print (list *dmc-times* (dmc-m 1) (dmc-m 1.5) *dmc-last* (dmc-u 1) (dmc-v 1)))
+      ;; One a handler-case guards, in a package that only uses cl; every section of an
+      ;; :arguments lambda list, matched to the generic's by section.
+      (defpackage :ci-dmc (:use :cl))
+      (in-package :ci-dmc)
+      (handler-case
+          (define-method-combination collect () ((methods *))
+            (:arguments a &optional (b :none b-given) &rest r &key ((:zed z) (list a b)) &aux (x (list z)))
+            `(list ,a ,b ,b-given ,r ,z ,x ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+        (error () (print :refused)))
+      (defgeneric three (p q &optional s &key zed) (:method-combination collect))
+      (defmethod three (p q &optional s &key zed) (list p q s zed))
+      (print (list (three 1 2) (three 1 2 3) (three 1 2 3 :zed 4)))
+      (defgeneric none () (:method-combination collect))
+      (defmethod none () :none)
+      (print (none))
+      ;; Two methods of one group with the same specializers, an order that is none, an
+      ;; unknown combination and a malformed definition are errors.
+      (define-method-combination both () ((firsts (:a)) (others * :order (car (list :most-specific-last))))
+        `(list ,@(mapcar (lambda (m) `(call-method ,m)) (append firsts others))))
+      (defgeneric ordered (x) (:method-combination both))
+      (defmethod ordered :a ((x integer)) :a)
+      (defmethod ordered :b ((x integer)) :b)
+      (defmethod ordered :b ((x number)) :number)
+      (defgeneric pair (x) (:method-combination both))
+      (defmethod pair :b ((x integer)) :b)
+      (defmethod pair :c ((x integer)) :c)
+      (define-method-combination by-order (order) ((methods * :order order))
+        `(list ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+      (defgeneric disordered (x) (:method-combination by-order :sideways))
+      (defmethod disordered (x) x)
+      (print (mapcar (lambda (call) (handler-case (funcall call) (error () :refused)))
+                     (list (lambda () (ordered 1)) (lambda () (pair 1)) (lambda () (disordered 1))
+                           (lambda () (defgeneric unknown (x) (:method-combination no-such-combination)))
+                           (lambda () (define-method-combination odd :operator))
+                           (lambda () (define-method-combination grouped () ((methods)))))))
+      (in-package :cl-user)
     expected: |
       ((22 9) (:AROUND-A :A :AFTER-A))
       ((230 105) (:AROUND-C :AROUND-A :BEFORE-B :A :B :AFTER-A :AFTER-B))
@@ -25973,6 +26183,9 @@ cases:
       (:INTEGER :BEFORE-NUMBER)
       ((:A :STANDARD-OBJECT) (:ST :STRUCTURE-OBJECT))
       (DMC-TIMES 6 3 DMC-LAST (:NONE :NUMBER :INTEGER) ("closed" 1))
+      ((1 :NONE NIL NIL (1 :NONE) ((1 :NONE)) (1 2 NIL NIL)) (1 3 T NIL (1 3) ((1 3)) (1 2 3 NIL)) (1 3 T (:ZED 4) 4 (4) (1 2 3 4)))
+      (NIL :NONE NIL NIL (NIL :NONE) ((NIL :NONE)) :NONE)
+      ((:A :NUMBER :B) :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
   - name: built-in-class-is-a-metaclass
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -28888,6 +29101,16 @@ cases:
                        (handler-case (progn (change-class x 'clsurf-to) :changed) (error () :refused)))
                      (list (make-instance 'clsurf-kept) (make-clsurf-struct) (make-condition 'simple-error)
                            5 (list 1 2) "string" 'symbol #'car)))
+      ;; An initialization argument a call writes is a symbol and a value.
+      (print (let ((class 'clsurf-to))
+               (mapcar (lambda (thunk)
+                         (handler-case (progn (funcall thunk) :made) (program-error () :malformed)))
+                       (list (lambda () (make-instance 'clsurf-to :a))
+                             (lambda () (make-instance class :a))
+                             (lambda () (make-instance 'clsurf-to '(a) 1))
+                             (lambda () (change-class (make-instance 'clsurf-kept) 'clsurf-to :a))
+                             (lambda () (change-class (make-instance 'clsurf-kept) class '(a) 1))
+                             (lambda () (make-instance class :a 1))))))
     expected: |
       (CLSURF-SUB 1 42 7)
       (:T 42 1 NIL)
@@ -28900,6 +29123,7 @@ cases:
       (1 :CELL NIL)
       (:GIVEN 2 NIL)
       (:CHANGED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED :REFUSED)
+      (:MALFORMED :MALFORMED :MALFORMED :MALFORMED :MALFORMED :MADE)
   - name: clos-slot-options-and-metaobject-types
     sbcl: 'extension: bundled library (closer-mop)'
     source: |
@@ -32444,7 +32668,7 @@ cases:
       T
       NIL
       INTEGER
-      INTEGER
+      (INTEGER 0 10)
       5
       #C(5.0 0.0)
       #C(5.0 0.0)
@@ -33184,17 +33408,32 @@ cases:
       (7 3 T T)
       NIL
       (5 0 6)
-  - name: runtime-subtypep-beside-circular-deftypes
-    sbcl: 'SBCL: hangs on circular deftypes (expansion must terminate, so undefined)'
+  - name: subtypep-of-unknown-and-undecided-types
+    sbcl: 'SBCL: hangs on circular deftypes, takes two equal lists for eql ones, and decides more pairs'
     source: |
       (deftype sc-self () 'sc-self)
       (deftype sc-ping () '(or sc-pong integer))
       (deftype sc-pong () '(or sc-ping string))
-      (defun stp (a b) (subtypep a b))
-      (print (list (stp 'fixnum 'sc-self) (stp 'sc-self 'sc-self)
-                   (stp 'fixnum 'sc-ping) (stp 'character 'sc-ping)))
+      (defun scu (a b)
+        (let ((answer (multiple-value-list (subtypep a b))))
+          (cond ((first answer) 1) ((second answer) 0) (t '?))))
+      ;; A deftype whose expansion never ends names no type, as a name nothing defines.
+      (print (list (scu 'fixnum 'sc-self) (scu 'sc-self 'sc-self) (scu 'fixnum 'sc-ping) (scu 'sc-ping 'integer)
+                   (scu 'sc-none 'integer) (scu 'integer 'sc-none) (scu 'sc-none 'sc-none) (scu 'sc-none t)
+                   (scu nil 'sc-none) (scu '(sc-none 3) 'integer) (scu 'integer '(vector sc-none))))
+      ;; Two objects that are equal are not eql, so the types that hold one each are two.
+      (print (let ((a (list 1)) (b (list 1)))
+               (list (scu (list 'eql a) (list 'eql b)) (scu (list 'member a) (list 'member b a))
+                     (scu (list 'cons (list 'eql a)) (list 'cons (list 'eql a))))))
+      ;; Pairs the rules do not decide, whose truth is either.
+      (print (list (scu '(integer 2 99) '(or (integer 0 1) (integer 100 200))) (scu 'rational '(or integer float))
+                   (scu '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol)) (scu '(and) 'number)
+                   (scu '(not integer) 'number) (scu '(satisfies oddp) 'number) (scu '(member 1 2) 'integer)
+                   (scu '(rational 5 5) 'integer) (scu '(integer 4611686018427387904) 'bignum)))
     expected: |
-      (NIL T T NIL)
+      (? 1 ? ? ? ? 1 1 1 ? 0)
+      (0 1 1)
+      (? ? ? ? ? ? ? ? ?)
   - name: simple-type-name-subtypep-lattice
     sbcl: 'implementation-dependent: base-char may equal character, so base-string equals string'
     source: |
@@ -33224,30 +33463,6 @@ cases:
                     (sts 'vector '(simple-vector 4)))))
     expected: |
       ((T NIL T NIL T NIL) (T T T NIL NIL NIL) (T T T T) (T NIL T NIL T NIL))
-  - name: bit-type-lattice
-    source: |
-      (defun bts (a b) (subtypep a b))
-      (defun btt (v s) (typep v s))
-      (print
-        (list (list (subtypep 'bit 'integer)
-                    (subtypep 'bit 'bit)
-                    (subtypep 'integer 'bit)
-                    (subtypep 'bit 'number))
-              (list (bts 'bit 'integer)
-                    (bts 'bit 'bit)
-                    (bts 'integer 'bit)
-                    (bts 'bit 'number))
-              (list (typep 0 'bit)
-                    (typep 1 'bit)
-                    (typep 2 'bit)
-                    (typep -1 'bit)
-                    (typep 1.0 'bit))
-              (list (btt 0 'bit)
-                    (btt 1 'bit)
-                    (btt 2 'bit)
-                    (btt (car (list 1)) (car (list 'bit))))))
-    expected: |
-      ((T T NIL T) (T T NIL T) (T T NIL NIL NIL) (T T NIL T))
   - name: typep-and-subtypep-accept-class-metaobjects-as-type-specifiers
     source: |
       (defclass mo-super () ())
@@ -39023,8 +39238,8 @@ cases:
       (print (typep 4 'my-even)) (print (typep 3 'my-even))
       (print (typep '((a . 1)) 'my-alist)) (print (typep '(a b) 'my-alist))
       (print (typep 7 'my-int)) (print (typep 'x 'my-int))
-      ;; A deftype below the top level defines its type as it runs.
-      (defun my-define-small () (deftype my-small () '(integer 0 9)) :defined)
+      ;; A deftype below the top level defines its type as it runs and answers the name.
+      (defun my-define-small () (deftype my-small () '(integer 0 9)))
       (print (list (my-define-small) (typep 3 'my-small) (typep 30 'my-small)))
       ;; Its expander is a function of the scopes around the definition.
       (defmacro my-test (type) `(list (typep 3 ',type) (typep 7 ',type)))
@@ -39062,7 +39277,7 @@ cases:
       NIL
       T
       NIL
-      (:DEFINED T NIL)
+      (MY-SMALL T NIL)
       ((T NIL) (T NIL) (T NIL) (T NIL))
       (1 (T NIL) (T T))
       ((T NIL) (T NIL) (T T) (T NIL))
@@ -40115,65 +40330,93 @@ cases:
       T
       (T T T T T T T T)
       (:FUNCTION :MACRO :SPECIAL-FORM :FUNCTION NIL NIL NIL)
-  - name: subtypep-reads-array-specifiers
+  - name: subtypep-of-literal-and-computed-specifiers
     source: |
-      ;; An array specifier compares by element type, dimensions and simplicity, against a
-      ;; name of the family or a compound, literal or computed; against any other name it
-      ;; is the vector or array it is. Two enumerations compare by their elements, and a
-      ;; deftype against a compound is its expansion against it. The pairs serapeum's
-      ;; dispatch and exhaustiveness macros ask are here. SBCL 2.2.9 agrees.
-      (deftype sras-string () 'simple-string)
-      (deftype sras-keys () '(member :a :b :c))
-      (defmacro sras (&rest pairs)
-        `(print (list ,@(mapcar (lambda (pair)
-                                  `(list (multiple-value-list (subtypep ',(first pair) ',(second pair)))
-                                         (let ((a ',(first pair)) (b ',(second pair)))
-                                           (multiple-value-list (subtypep a b)))))
-                                pairs))))
-      (sras ((simple-array character (*)) string)
-            ((simple-array character (*)) simple-string)
-            ((simple-array character (3)) (simple-array character (*)))
-            ((vector character 3) string)
-            ((array bit (*)) bit-vector)
-            ((simple-array t (*)) simple-vector)
-            (simple-vector (simple-array t (*)))
-            ((simple-array character (*)) (simple-array character))
-            ((simple-array character (* *)) (array * 2)))
-      (sras ((simple-array character (*)) vector)
-            ((simple-array character (*)) sequence)
-            ((simple-array fixnum (* *)) array)
-            ((simple-array character (*)) (or integer string)))
-      (sras (string (simple-array character (*)))
-            ((array character (*)) simple-string)
-            ((vector t) string)
-            ((simple-array fixnum (* *)) vector)
-            (bit-vector (simple-array bit (*)))
-            ((simple-array character (3)) (simple-array character (4)))
-            ((simple-array character (*)) (simple-array character (* *))))
-      (deftype sras-name () '(and symbol (not (member t nil))))
-      (deftype sras-designator () '(or null sras-name function))
-      (sras (sras-name sras-designator))
-      (sras ((simple-array character (*)) sras-string)
-            (sras-string (array * (*)))
-            ((member :a) (member :a :b))
-            ((eql :a) (member :a :b))
-            ((member :a) sras-keys)
-            (sras-keys (member :a :b :c :d)))
-      (sras ((member :a :b) (eql :a))
-            ((member :d) sras-keys)
-            (sras-keys (member :a :b)))
-      (print (list (subtypep '(simple-array fixnum (* *)) 'sequence)
-                   (subtypep '(simple-array character (*)) 'integer)
-                   (let ((a '(simple-array fixnum (* *)))) (subtypep a 'sequence))
-                   (let ((a '(simple-array character (*)))) (subtypep a 'integer))))
+      ;; Two literal specifiers fold where they are compiled, two computed ones ask the
+      ;; run-time half: a row asks both of each pair and prints once what they agree on,
+      ;; 1 for t t and 0 for nil t. SBCL 2.2.9 agrees.
+      (defstruct sty-pt x y)
+      (defclass sty-base () ())
+      (defclass sty-derived (sty-base) ())
+      (deftype sty-num () '(or integer float))
+      (deftype sty-upto (n) (list 'integer 0 n))
+      (deftype sty-string () 'simple-string)
+      (deftype sty-keys () '(member :a :b :c))
+      (deftype sty-name () '(and symbol (not (member t nil))))
+      (deftype sty-designator () '(or null sty-name function))
+      (defun sty-code (answer)
+        (cond ((first answer) 1) ((second answer) 0) (t '?)))
+      (defun sty-ask (a b) (sty-code (multiple-value-list (subtypep a b))))
+      (defmacro sty (&rest pairs)
+        `(let ((literal (list ,@(mapcar (lambda (p)
+                                          `(sty-code (multiple-value-list (subtypep ',(first p) ',(second p)))))
+                                        pairs)))
+               (computed (mapcar (lambda (p) (sty-ask (first p) (second p))) ',pairs)))
+           (print (if (equal literal computed) literal (list literal computed)))))
+      ;; The standard names: atom is every type but the ones with a cons.
+      (sty (null atom) (keyword atom) (ratio atom) (sty-pt atom) (sty-derived atom) (error atom) (atom atom) (cons atom)
+           (list atom) (sequence atom) (t atom) (atom t))
+      (sty (bit unsigned-byte) (integer signed-byte) (signed-byte integer) (null boolean) (boolean null)
+           (logical-pathname pathname) (structure-class class) (standard-char character) (character standard-char)
+           (sty-derived sty-base) (sty-base sty-derived) (sty-pt structure-object) (sty-pt sty-base))
+      ;; A range of reals is a kind and two bounds.
+      (sty ((unsigned-byte 1) (unsigned-byte 8)) ((unsigned-byte 9) (unsigned-byte 8)) ((signed-byte 5) (signed-byte 8))
+           ((integer 0 5) (signed-byte 8)) ((signed-byte 8) unsigned-byte) (bit (unsigned-byte 8))
+           ((or (integer 0 1) (integer 100 200)) (unsigned-byte 8)) ((integer -1 5) (unsigned-byte 8))
+           ((mod 256) (unsigned-byte 8)) ((unsigned-byte 8) (integer 0 (256))) ((integer (0) (2)) bit)
+           ((and (integer 0) (integer * 5)) (integer 0 5)) ((mod 5) number) ((integer 0 5) string) ((integer 5 3) string)
+           (integer (integer 0 10)) ((integer 0 10) integer) (nil (integer 0 10)) (bignum (integer 0)) ((unsigned-byte 64) bignum))
+      (sty ((float 0f0 10f0) (real 0 10)) ((integer 0 10) (rational 0 10)) ((rational 0 10) (integer 0 10))
+           ((real (0) 5) (real 0 5)) ((real 0 5) (real (0) 5)) ((real 0 5) (real * 5)) ((real * 5) (real 0 5))
+           ((rational 1/3 1/2) (real 1/4 3/4)) ((rational 0 1/3) (rational 0 3/10)) ((single-float 0f0 1f0) (single-float 0f0 2f0))
+           ((single-float (0f0) 1f0) (single-float 0f0 1f0)) ((single-float 0f0 1f0) (single-float (0f0) 1f0))
+           ((single-float -1f0 0f0) float) (ratio (rational 0 1)) ((rational 0 1) ratio) (fixnum (rational 0))
+           ((real 1 0) nil) ((real 5 5) nil) ((rational (5) 5) string))
+      (sty ((simple-array character (*)) string) ((simple-array character (*)) simple-string)
+           ((simple-array character (3)) (simple-array character (*))) ((vector character 3) string)
+           ((array bit (*)) bit-vector) ((simple-array t (*)) simple-vector) (simple-vector (simple-array t (*)))
+           ((simple-array character (* *)) (array * 2)) ((simple-array character (*)) sequence)
+           ((simple-array fixnum (* *)) array) ((simple-array character (*)) (or integer string))
+           ((array t 9) (array t (* * * * * * * * *))) ((array t nil) (array t 0)))
+      (sty (string (simple-array character (*))) ((array character (*)) simple-string) ((vector t) string)
+           ((simple-array fixnum (* *)) vector) ((simple-array fixnum (* *)) sequence) (bit-vector (simple-array bit (*)))
+           ((simple-array character (3)) (simple-array character (4))) ((simple-array character (*)) (simple-array character (* *)))
+           ((array t 9) (array * 8)) ((simple-array character (*)) integer) ((vector (unsigned-byte 8)) (vector t)))
+      (sty ((cons integer t) (cons number t)) ((cons number t) (cons integer t)) (cons (cons * *)) (cons (cons integer))
+           ((cons integer t) list) ((cons (or integer string) null) (cons atom list)) ((cons nil t) nil) ((cons nil t) float)
+           ((cons t (cons nil)) nil) ((cons integer) nil) (list (cons t t)))
+      (sty ((complex integer) (complex rational)) ((complex rational) (complex integer)) (complex (complex *))
+           (complex (complex integer)) ((complex integer) complex) ((complex single-float) number) ((complex integer) real)
+           ((unsigned-byte 8) complex) (complex (unsigned-byte 8)))
+      ;; An enumeration holds what is eql to one of its elements.
+      (sty ((member :a) (member :a :b)) ((eql :a) (member :a :b)) ((member :a :b) (eql :a)) ((member 1 2) (member 2 1 3))
+           ((eql 1) (eql 1)) ((member :a) sty-keys) (sty-keys (member :a :b :c :d))
+           ((member :d) sty-keys) (sty-keys (member :a :b)))
+      (sty (sty-num number) ((or float integer) sty-num) (rational (or ratio integer))
+           ((and integer ratio) number) (fixnum (and integer real)) (fixnum (and integer string)) (fixnum (and)) ((or) integer)
+           ((vector t 3) (or array hash-table)) ((not number) (not integer)) ((not integer) (not number))
+           ((and integer (satisfies oddp)) integer) (sty-name sty-designator) (sty-string (array * (*)))
+           ((simple-array character (*)) sty-string) ((sty-upto 5) (sty-upto 9)) ((sty-upto 9) (sty-upto 5))
+           ((sty-upto 5) unsigned-byte))
+      ;; Specifiers the program never spells.
+      (print (list (sty-ask (type-of (make-array 4)) 'vector) (sty-ask (type-of (make-array '(2 3))) 'array)
+                   (sty-ask (type-of (make-array '(2 3))) 'vector) (sty-ask (type-of "abc") 'sequence)
+                   (sty-ask (type-of (make-hash-table)) 'hash-table) (sty-ask (type-of (make-sty-pt)) 'structure-object)
+                   (sty-ask (type-of (make-array 4)) (type-of (make-array 4)))
+                   (sty-ask (find-class 'sty-derived) (find-class 'sty-base)) (sty-ask (find-class 'sty-base) 'atom)
+                   (sty-ask (list 'integer 0 5) (list 'integer 0 9))))
     expected: |
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)))
-      (((T T) (T T)))
-      (((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)) ((T T) (T T)))
-      (((NIL T) (NIL T)) ((NIL T) (NIL T)) ((NIL T) (NIL T)))
-      (NIL NIL NIL NIL)
+      (1 1 1 1 1 1 1 0 0 0 0 1)
+      (1 1 1 1 0 1 1 1 0 1 0 1 0)
+      (1 0 1 1 0 1 1 0 1 1 1 1 1 0 1 0 1 1 0 0)
+      (1 1 0 1 0 1 0 1 0 1 1 0 1 0 0 0 1 0 1)
+      (1 1 1 1 1 1 1 1 1 1 1 1 1)
+      (0 0 0 0 0 0 0 0 0 0 0)
+      (1 0 1 0 1 1 1 1 1 0 0)
+      (1 0 1 0 1 1 0 0 0)
+      (1 1 0 1 1 1 1 0 0)
+      (1 1 1 1 1 0 1 1 1 1 0 1 1 1 1 1 0 1)
+      (1 1 0 1 1 1 1 1 1 1)
   - name: type-specifier-of-a-declaration-is-no-macro-call
     source: |
       ;; serapeum's -> is a type and a macro, and declaims in a labels: the walk over a
@@ -47393,10 +47636,9 @@ standalone:
                     (typep (car (list 1.0)) (car (list 'bfloat16))))))
     stdout: |
       ((T T T NIL NIL NIL) (T T T NIL NIL NIL) (NIL NIL))
-  # bit is (integer 0 1): a lattice edge below integer, with a typep test to
+  # bit is (integer 0 1): below integer and unsigned-byte, with a typep test to
   # match, so the literal fold and the computed/runtime dispatch agree on all
-  # four backends. The lattice is edges only, so bit is NOT below
-  # unsigned-byte here (CL would answer T); that range reasoning is out of scope.
+  # four backends.
   - name: bit-type-lattice
     source: |
       (defun bt-sub (a b) (subtypep a b))
@@ -47430,7 +47672,7 @@ standalone:
                     (typecase 2 (bit 'is-bit) (integer 'is-int) (t 'other))
                     (check-type 1 bit))))
     stdout: |
-      ((T T NIL T NIL NIL) (T T NIL T NIL NIL) (T T NIL NIL NIL NIL) (T T NIL T T NIL) (IS-BIT IS-INT NIL))
+      ((T T NIL T T NIL) (T T NIL T T NIL) (T T NIL NIL NIL NIL) (T T NIL T T NIL) (IS-BIT IS-INT NIL))
   # The array predicate trio and the bounds check without signaling: each
   # predicate answers exactly what its typep specifier does, and
   # array-in-bounds-p never signals -- a non-array, a rank/subscript-count
@@ -48663,6 +48905,65 @@ standalone:
     stdout: |
       (3 1)
       (3 1)
+  # A store through a symbol macro is one of the variable it stands for, whatever
+  # asks what a body assigns: how a local is held, whether a loop counts, whether a
+  # global or a stream variable is ever stored.
+  - name: a-store-through-a-symbol-macro-is-one-of-its-variable
+    source: |
+      ;; Standalone: some of what asks is off in a program that evaluates.
+      (defun ci-sma-kind () (let ((x 5)) (symbol-macrolet ((y x)) (setq y "s")) (typecase x (string :string) (otherwise :other))))
+      (print (ci-sma-kind))
+      (defun ci-sma-nested () (let ((x 1.5)) (symbol-macrolet ((y x)) (symbol-macrolet ((z y)) (setf z (list :nested)))) x))
+      (print (ci-sma-nested))
+      (defmacro ci-sma-with (name place &body body) `(symbol-macrolet ((,name ,place)) ,@body))
+      (defun ci-sma-made () (let ((x #\a) (w 7)) (ci-sma-with y x (rotatef y w)) (list x w)))
+      (print (ci-sma-made))
+      (defun ci-sma-made-here ()
+        (let ((x 1) (n 0))
+          (macrolet ((m (&body body) `(symbol-macrolet ((y x) (c n)) ,@body)))
+            (m (psetq y (cons c :there) c (+ c 1.5))))
+          (list x n)))
+      (print (ci-sma-made-here))
+      ;; The variable of a loop, a declared parameter, an array read by its declared type.
+      (defun ci-sma-loop () (let ((seen nil)) (dotimes (i 6) (push i seen) (symbol-macrolet ((y i)) (incf y))) seen))
+      (print (ci-sma-loop))
+      (defun ci-sma-parameter (x) (declare (fixnum x)) (symbol-macrolet ((y x)) (incf y 10)) x)
+      (print (ci-sma-parameter 5))
+      (defun ci-sma-array ()
+        (let ((a (make-array 2 :element-type 'double-float :initial-element 1d0)))
+          (symbol-macrolet ((b a)) (setq b (vector :x :y)))
+          (aref a 1)))
+      (print (ci-sma-array))
+      ;; An operand read ahead of the store keeps its value.
+      (defun ci-sma-operand () (let ((x 1)) (list (* x 2 (symbol-macrolet ((y x)) (setq y 10) 5) x) x)))
+      (print (ci-sma-operand))
+      (defun ci-sma-place ()
+        (let ((x 1) (a (vector 0 0 0))) (setf (aref a x) (symbol-macrolet ((y x)) (setq y 2) 9)) (list x a)))
+      (print (ci-sma-place))
+      ;; A global whose only stores are through one.
+      (defun ci-sma-store () (symbol-macrolet ((y *ci-sma-global*)) (setq y 1)))
+      (print (boundp '*ci-sma-global*))
+      (ci-sma-store)
+      (print (boundp '*ci-sma-global*))
+      (defvar *ci-sma-sink* (make-string-output-stream))
+      (defun ci-sma-rebind ()
+        (symbol-macrolet ((y *terminal-io*)) (setq y (make-two-way-stream (make-string-input-stream "") *ci-sma-sink*))))
+      (ci-sma-rebind)
+      (write-string "to the sink" t)
+      (print (get-output-stream-string *ci-sma-sink*))
+    stdout: |
+      :STRING
+      (:NESTED)
+      (7 #\a)
+      ((0 . :THERE) 1.5)
+      (4 2 0)
+      15
+      :Y
+      (100 10)
+      (2 #(0 9 0))
+      NIL
+      T
+      "to the sink"
   - name: uncaught-simple-error-report
     source: |
       (print (handler-case (error "caught: ~a" 2) (error (e) (princ-to-string e))))
@@ -49160,6 +49461,19 @@ standalone:
                      (eq (closer-mop:slot-definition-name
                           (first (closer-mop:class-slots (class-of cell))))
                          'sap-other::v))))
+      ;; A slot the class does not have asks slot-missing, and none of the four generics.
+      (defmethod slot-missing ((class sap-meta) object name operation &optional (new nil new-p))
+        (push (if new-p (list name operation new) (list name operation)) *sap-log*)
+        :missing)
+      (let ((p (make-instance 'sap-point :x 1)) (name 'sap-none))
+        (setq *sap-log* nil)
+        (print (list (slot-value p 'sap-none) (slot-value p name) (setf (slot-value p name) 5)
+                     (slot-boundp p 'sap-none) (slot-boundp p name) (eq (slot-makunbound p name) p)))
+        (print (reverse *sap-log*))
+        ;; with-slots reads what its body reads.
+        (setq *sap-log* nil)
+        (print (with-slots (x sap-none) p x))
+        (print *sap-log*))
     stdout: |
       ((:WRITE X 1) :BOUNDP (:WRITE Y 2))
       (10 20 T)
@@ -49167,6 +49481,10 @@ standalone:
       (NIL (:UNBOUND X) 1 1)
       ((:READ X) (:READ Y) :BOUNDP (:WRITE X 3) (:WRITE Y 4) (:READ X) (:READ Y) :MAKUNBOUND :BOUNDP (:READ X))
       (50 T)
+      (:MISSING :MISSING 5 T T T)
+      ((SAP-NONE SLOT-VALUE) (SAP-NONE SLOT-VALUE) (SAP-NONE SETF 5) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-BOUNDP) (SAP-NONE SLOT-MAKUNBOUND))
+      10
+      ((:READ X))
   - name: slot-access-generics-called-with-no-method
     source: |
       ;; A program calling the slot-access protocol's generics has them with their system
@@ -49598,6 +49916,28 @@ standalone:
                      (handler-case (add-method (ensure-generic-function 'gfp-only)
                                                (find-method *gfp-over* nil '(integer)))
                        (error () :signaled)))))
+      ;; A method's lambda list is congruent with the generic's, which has no method to
+      ;; compare: the last defgeneric's, whatever the metaobject was made with.
+      (defun gfp-added (gf lambda-list)
+        (handler-case
+            (progn
+              (add-method gf
+                          (make-instance 'standard-method :lambda-list lambda-list :qualifiers ()
+                                         :specializers (loop for parameter in lambda-list
+                                                             until (member parameter lambda-list-keywords)
+                                                             collect (find-class 'integer))
+                                         :function (constantly :added)))
+              (funcall gf 1))
+          (program-error () :incongruent)))
+      (defgeneric gfp-keyed (x &key a))
+      (print (mapcar (lambda (lambda-list) (gfp-added #'gfp-keyed lambda-list))
+                     '((x y) (x &optional a) (x) (x &key b) (x &key b (a 1)) (x &key &allow-other-keys) (x &rest a))))
+      (defgeneric gfp-rekeyed (x &key a) (:generic-function-class standard-generic-function)
+        (:method ((x symbol) &key a) (list a)))
+      (find-method #'gfp-rekeyed '() (list (find-class 'symbol)))
+      (defgeneric gfp-rekeyed (x) (:generic-function-class standard-generic-function)
+        (:method ((x symbol)) :symbol))
+      (print (list (gfp-added #'gfp-rekeyed '(x)) (gfp-rekeyed 'a)))
       ;; The classes below integer, float and the sequence classes are classes too.
       (defgeneric gfp-narrow (x))
       (defmethod gfp-narrow ((x integer)) (list :integer))
@@ -49699,14 +50039,22 @@ standalone:
         (setq *gfp-ran* nil)
         (print (list (multiple-value-list (funcall (car entry) 1)) (multiple-value-list (funcall (car entry) 2))
                      (reverse *gfp-ran*))))
-      ;; Under one define-method-combination defined the change takes effect or signals.
+      ;; Under one define-method-combination defined a call the change is for takes it or
+      ;; signals, any other is what it was.
       (define-method-combination gfp-chained () ((methods (gfp-chained) :required t))
         `(list ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
       (defgeneric gfp-defined (x) (:method-combination gfp-chained))
       (defmethod gfp-defined gfp-chained ((x integer)) :integer)
       (defmethod gfp-defined gfp-chained ((x number)) :number)
-      (let ((refused (handler-case (progn (gfp-take #'gfp-defined 'integer 'gfp-chained) nil) (error () t))))
-        (print (equal (gfp-defined 1) (if refused '(:integer :number) '(:number)))))
+      (gfp-take #'gfp-defined 'integer 'gfp-chained)
+      (print (list (if (member (handler-case (gfp-defined 1) (error () :signaled)) '((:number) :signaled) :test #'equal)
+                       t
+                       nil)
+                   (gfp-defined 1.5)))
+      ;; The first method on an initialization generic once the protocol is there.
+      (defclass gfp-again () ((n :initarg :n :initform 0 :accessor gfp-again-n)))
+      (defmethod reinitialize-instance :after ((object gfp-again) &key) (incf (gfp-again-n object)))
+      (print (gfp-again-n (reinitialize-instance (make-instance 'gfp-again :n 1) :n 2)))
     stdout: |
       ((:DOG :ANIMAL "rex") (:ANIMAL "cat"))
       (9 16 :ZERO GFP-AREA 2 T T)
@@ -49731,6 +50079,8 @@ standalone:
       (:DEFMETHOD (:ADDED-BEFORE :DEFMETHOD))
       ((:DEFMETHOD-2 (:ADDED-BEFORE :DEFMETHOD-2)) NIL)
       ((:ERROR NIL) (((:BEFORE) (INTEGER))) :SIGNALED)
+      (:INCONGRUENT :INCONGRUENT :INCONGRUENT :INCONGRUENT :ADDED :ADDED :ADDED)
+      (:ADDED :SYMBOL)
       ((((NIL (FIXNUM)) (NIL (INTEGER))) (:FIXNUM :INTEGER)) (((NIL (DOUBLE-FLOAT)) (NIL (FLOAT))) (:DOUBLE-FLOAT :FLOAT)) (((NIL (SIMPLE-VECTOR)) (NIL (VECTOR))) (:SIMPLE-VECTOR :VECTOR)) (((NIL (VECTOR))) (:VECTOR)))
       ((:VECTOR) NIL)
       ((:SIMPLE-VECTOR :VECTOR) (:FIXNUM :INTEGER) (:DOUBLE-FLOAT :FLOAT))
@@ -49747,7 +50097,8 @@ standalone:
       ((NIL) (1 2) (NIL T :T))
       ((1 2) (T) (NIL :T T))
       ((1 2) (1 2) (NIL :T T :T))
-      T
+      (T (:NUMBER))
+      3
   # Alone: it names neither find-method nor compute-applicable-methods, so the compiled
   # program has no table of its defmethods' methods.
   - name: methods-added-and-removed-without-a-method-table
@@ -50067,7 +50418,7 @@ standalone:
                    (slot-boundp *oc-new* 'u) (slot-value *oc-new* 'sh) (slot-value *oc-new* '|s p|)))
       (print (%obj-print-frame *oc-old*))
       (defclass oc-a () ((c :initform 3) (b :initform 5) (u) (sh :initform 0 :allocation :class) (|s p| :initform 1)))
-      (print (list (slot-boundp *oc-new* 'a) (slot-value *oc-new* 'b) (slot-value *oc-new* '|s p|)
+      (print (list (slot-exists-p *oc-new* 'a) (slot-value *oc-new* 'b) (slot-value *oc-new* '|s p|)
                    (slot-value *oc-new* 'sh)))
     stdout: |
       (T 10 2 NIL 7 2)

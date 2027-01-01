@@ -523,50 +523,6 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileComputedCompoundSubtypepSpecifiers() throws Exception {
-		// The JVM half of the compound subtypep: %subtypep-runtime routes a CONS on
-		// either side through the head reduction before scanning the by-NAME ancestor
-		// table, so a computed compound answers exactly what the interpreter's Java
-		// subtypep answers. Same program, same answers, as
-		// LispEvaluatorTest#evalComputedCompoundSubtypepSpecifiers and
-		// WasmLispCompilerIntegrationTest#computedCompoundSubtypepSpecifiers.
-		assertThat(compileAndRun("""
-				(defstruct stc-pt x y)
-				(deftype stc-num () '(or integer float))
-				(defun stp (a b) (subtypep a b))
-				(print
-				  (list (list (stp '(or fixnum ratio) 'number)
-				              (stp '(integer 0 10) 'integer)
-				              (stp '(integer 0 10) 'number)
-				              (stp 'integer '(integer 0 10))
-				              (stp '(unsigned-byte 8) 'integer)
-				              (stp '(and integer ratio) 'number)
-				              (stp 'fixnum '(and integer real))
-				              (stp 'fixnum '(and integer string))
-				              (stp '(vector t 3) '(or array hash-table))
-				              (stp 'nil '(integer 0 10))
-				              (stp '(integer 0 10) t))
-				        (list (stp '(simple-array t (2 2)) 'array)
-				              (stp '(simple-vector 4) 'vector)
-				              (stp '(simple-vector 4) 'sequence)
-				              (stp '(string 2) 'string)
-				              (stp (type-of (make-array 4)) 'vector)
-				              (stp (type-of (make-array '(2 3))) 'array)
-				              (stp (type-of "abc") 'sequence)
-				              (stp (type-of (make-hash-table)) 'hash-table)
-				              (stp (type-of (make-stc-pt)) 'structure-object)
-				              (stp (type-of (make-array 4)) (type-of (make-array 4))))
-				        (list (stp 'stc-num 'number)
-				              (stp 'fixnum '(and))
-				              (stp '(not integer) 'number)
-				              (stp '(satisfies oddp) 'number)
-				              (stp '(and) 'number)
-				              (stp '(member 1 2) 'number)
-				              (stp '(eql 1) 'number))))
-				""")).isEqualTo("((T T T NIL T T T NIL T T T) (T T T T T T T T T T) (T T NIL NIL NIL NIL NIL))");
-	}
-
-	@Test
 	void compileArrayPredicatesAndInBounds() throws Exception {
 		// The JVM half of LispEvaluatorTest#evalArrayPredicatesAndInBounds: the
 		// three predicates and the bounds check are prelude defuns, so the
@@ -2566,13 +2522,22 @@ class JvmLispCompilerTest {
 		assertThat(compileAndRun("(let ((n 10)) (symbol-macrolet ((big (* n n))) (print (funcall (lambda () big)))))"))
 			.isEqualTo("100");
 		// The same shape inside a defun. The lambda body spells only the macro name, so
-		// the capture of n is visible only THROUGH the substitution: the capture walk
-		// expands it (FreeVarAnalyzer.collectCapturedVars), or the binding is left with
-		// no cell for the closure to load.
+		// the capture of n is visible only THROUGH the substitution.
 		assertThat(compileAndRun("""
 				(defun sm-square () (let ((n 10)) (symbol-macrolet ((big (* n n))) (funcall (lambda () big)))))
 				(print (sm-square))
 				""")).isEqualTo("100");
+		// A store through one is a store of the variable: the only one of a global, which
+		// boundp has to ask for, and one behind the read of a place's index.
+		assertThat(compileAndRun("""
+				(defun sm-store () (symbol-macrolet ((y *sm-global*)) (setq y 1)))
+				(print (boundp '*sm-global*))
+				(sm-store)
+				(print (boundp '*sm-global*))
+				(defun sm-place ()
+				  (let ((x 1) (a (vector 0 0 0))) (setf (aref a x) (symbol-macrolet ((y x)) (setq y 2) 9)) (list x a)))
+				(print (sm-place))
+				""")).isEqualTo("NIL\nT\n(2 #(0 9 0))");
 	}
 
 	@Test
@@ -8396,13 +8361,11 @@ class JvmLispCompilerTest {
 
 	@Test
 	void compileAndRunUpgradedComplexPartType() throws Exception {
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'single-float))")).isEqualTo("SINGLE-FLOAT");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type 'real))")).isEqualTo("REAL");
-		assertThat(compileAndRun("(print (upgraded-complex-part-type '(integer 0 10)))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (funcall #'upgraded-complex-part-type 'integer))")).isEqualTo("INTEGER");
-		assertThat(compileAndRun("(print (handler-case (upgraded-complex-part-type 'string) (error (e) :caught)))"))
-			.isEqualTo(":CAUGHT");
+		assertThat(compileAndRun("""
+				(print (list (upgraded-complex-part-type 'single-float) (upgraded-complex-part-type '(integer 0 10))
+				             (funcall #'upgraded-complex-part-type '(mod 5))
+				             (handler-case (upgraded-complex-part-type 'string) (error () :caught))))
+				""")).isEqualTo("(SINGLE-FLOAT (INTEGER 0 10) (MOD 5) :CAUGHT)");
 		assertThatThrownBy(() -> compileAndRun("(print (upgraded-complex-part-type 'complex))"))
 			.isInstanceOf(Exception.class);
 	}
@@ -9625,17 +9588,6 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileAndRunSubtypep() throws Exception {
-		assertThat(compileAndRun("(print (subtypep 'cons 'list))")).isEqualTo("T");
-		assertThat(compileAndRun("(print (subtypep 'integer 'number))")).isEqualTo("T");
-		assertThat(compileAndRun("(print (subtypep 'string 'number))")).isEqualTo("NIL");
-		assertThat(compileAndRun("(print (subtypep 'single-float 'float))")).isEqualTo("T");
-		assertThat(
-				compileAndRun("(defclass base () ()) (defclass derived (base) ()) (print (subtypep 'derived 'base))"))
-			.isEqualTo("T");
-	}
-
-	@Test
 	void compileAndRunTagbodyGo() throws Exception {
 		// Backward go: a plain counting loop.
 		assertThat(compileAndRun("(let ((i 0)) (tagbody top (setq i (+ i 1)) (if (< i 3) (go top))) (print i))"))
@@ -10150,10 +10102,11 @@ class JvmLispCompilerTest {
 		// unbound-slot.
 		assertThat(compileAndRun("(defclass sb-pt () ((x :initarg :x) (y :initform 9)))"
 				+ " (let ((p (make-instance 'sb-pt)))" + " (print (slot-boundp p 'x)) (print (slot-boundp p 'y))"
-				+ " (print (slot-boundp p 'sb-absent))" + " (setf (slot-value p 'x) 1) (print (slot-boundp p 'x))"
+				+ " (print (handler-case (slot-boundp p 'sb-absent) (error (e) (princ-to-string e))))"
+				+ " (setf (slot-value p 'x) 1) (print (slot-boundp p 'x))"
 				+ " (slot-makunbound p 'x) (print (slot-boundp p 'x))"
 				+ " (print (handler-case (slot-value p 'x) (unbound-slot (e) (list :unbound (slot-value e 'name))))))"))
-			.isEqualTo("NIL\nT\nNIL\nT\nNIL\n(:UNBOUND X)");
+			.isEqualTo("NIL\nT\n\"The slot SB-ABSENT is missing\"\nT\nNIL\n(:UNBOUND X)");
 	}
 
 	@Test
@@ -13553,45 +13506,9 @@ class JvmLispCompilerTest {
 	}
 
 	@Test
-	void compileSubtypepIntegerIntervals() throws Exception {
-		// subtypep decides INTEGER INTERVALS: (unsigned-byte n), (signed-byte n),
-		// (integer lo hi), (mod n), bit and the unsized byte names each denote an
-		// interval, and one interval is a subtype of another exactly when it is
-		// contained -- literal or computed, identical on all four backends.
-		assertThat(compileAndRun(
-				"""
-						(defun probe (a b) (subtypep a b))
-						(print (list (subtypep '(unsigned-byte 1) '(unsigned-byte 8)) (subtypep '(unsigned-byte 9) '(unsigned-byte 8))
-						             (subtypep '(signed-byte 5) '(signed-byte 8)) (subtypep '(integer 0 5) '(unsigned-byte 8))
-						             (subtypep 'bit '(unsigned-byte 8)) (subtypep '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						             (subtypep '(integer -1 5) '(unsigned-byte 8)) (subtypep '(mod 256) '(unsigned-byte 8))
-						             (subtypep '(unsigned-byte 8) '(integer 0 (256)))))
-						(print (list (probe '(unsigned-byte 1) '(unsigned-byte 8)) (probe '(unsigned-byte 9) '(unsigned-byte 8))
-						             (probe '(integer 0 5) '(signed-byte 8)) (probe 'bit '(integer 0 1))
-						             (probe '(signed-byte 8) 'unsigned-byte)
-						           (probe '(or (integer 0 1) (integer 100 200)) '(unsigned-byte 8))
-						           (probe '(integer 2 99) '(or (integer 0 1) (integer 100 200)))))
-						"""))
-			.isEqualTo("(T NIL T T T T NIL T T)\n(T NIL T T NIL T NIL)");
-	}
-
-	@Test
-	void compileSubtypepValidP() throws Exception {
-		// The valid-p twin of LispEvaluatorTest.subtypepAnswersCommonLispValidP: a
-		// LITERAL pair folds to a constant here, a COMPUTED one goes through the
-		// injected %subtypep-valid-runtime beside the %subtypep-runtime dispatch, and
-		// the two must answer alike.
-		assertThat(compileAndRun("""
-				(defun probe (a b) (multiple-value-list (subtypep a b)))
-				(print (multiple-value-list (subtypep 'integer 'number)))
-				(print (multiple-value-list (subtypep 'number 'integer)))
-				(print (multiple-value-list (subtypep '(satisfies foo) 'integer)))
-				(print (multiple-value-list (subtypep '(and (cons symbol *) (cons * symbol)) '(cons symbol symbol))))
-				(print (probe 'string 'sequence))
-				(print (probe 'number 'integer))
-				(print (probe '(member 1 2) 'integer))
-				(print (probe '(integer 0 10) 'integer))
-				""")).isEqualTo("(T T)\n(NIL T)\n(NIL NIL)\n(NIL NIL)\n(T T)\n(NIL T)\n(NIL NIL)\n(T T)");
+	void subtypepAnswersLiteralAndComputedSpecifiersAlike() throws Exception {
+		assertThat(compileAndRun(am.ik.rontolisp.SubtypepFixture.PROGRAM))
+			.isEqualTo(am.ik.rontolisp.SubtypepFixture.EXPECTED);
 	}
 
 	@Test
@@ -16560,8 +16477,10 @@ class JvmLispCompilerTest {
 				(print (list (tp 3 'octet) (tp 300 'octet) (tp 3 'byte-buffer) (tp "ab" 'str) (tp 3 'str)
 				             (tp 3 (list 'or 'octet 'null)) (tp "x" (list 'or 'octet 'null))
 				             (coerce 3 (car (list 'octet))) (coerce (list #\\a #\\b) (car (list 'str)))
-				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))))
-				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS)");
+				             (typep 3 'octet) (handler-case (tp 3 'no-such-type) (error () :signals))
+				             (handler-case (tp #'car '(function (t) t)) (error () :signals))
+				             (handler-case (typep 3 '(integer n)) (error () :signals))))
+				""")).isEqualTo("(T NIL T T NIL T NIL 3 \"ab\" T :SIGNALS :SIGNALS :SIGNALS)");
 	}
 
 	@Test

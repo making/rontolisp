@@ -23,7 +23,9 @@ import am.ik.rontolisp.java.JavaEmitter.Typed;
 import am.ik.rontolisp.java.JavaType.ArrayType;
 import am.ik.rontolisp.java.JavaType.ClassType;
 import am.ik.rontolisp.java.JavaType.Primitive;
+import am.ik.rontolisp.java.JavaType.TypeParameter;
 import am.ik.rontolisp.java.JavaType.Variable;
+import am.ik.rontolisp.java.JavaType.Wildcard;
 import org.jspecify.annotations.Nullable;
 
 import static am.ik.rontolisp.java.JavaForms.call;
@@ -176,6 +178,8 @@ final class JavaIntrinsics {
 	 * makes an instance of a class under one of the library's.
 	 */
 	private static final String MILLIS = CONVERSIONS + ".millis()";
+
+	private static final String GIVEN_CALENDARS = CONVERSIONS + ".calendars()";
 
 	private static final Map<String, String> FORMAT_ARGUMENTS = Map.of(CONVERSIONS + ".exacts()", EXACT,
 			CONVERSIONS + ".dates()", "java.util.Date", CONVERSIONS + ".temporals()",
@@ -358,6 +362,8 @@ final class JavaIntrinsics {
 	private static final String LOCALE = "java.util.Locale";
 
 	private static final String COMPARATOR = "java.util.Comparator";
+
+	private static final String FUNCTION = "java.util.function.Function";
 
 	private static final String SYSTEM = "java.lang.System";
 
@@ -1057,6 +1063,9 @@ final class JavaIntrinsics {
 		if (member.equals(MILLIS)) {
 			return lowering.formats(JavaEmitter.Formatted.MILLIS);
 		}
+		if (member.equals(GIVEN_CALENDARS)) {
+			return lowering.formatsCalendars();
+		}
 		if (member.equals(HALVES)) {
 			return lowering.halvesPairs();
 		}
@@ -1169,6 +1178,9 @@ final class JavaIntrinsics {
 		}
 		if (intrinsic.equals(STRING) && member.equals("CASE_INSENSITIVE_ORDER")) {
 			return List.of(COMPARATOR);
+		}
+		if (intrinsic.equals(STRING) && member.equals("transform")) {
+			return List.of(FUNCTION);
 		}
 		if (intrinsic.equals(SYSTEM) && member.equals("getProperties")) {
 			return List.of(PROPERTIES_CLASS);
@@ -1320,6 +1332,18 @@ final class JavaIntrinsics {
 					new ClassType(named, List.of(new ClassType(intrinsic, List.of()))), true, true, null, null);
 			order.accessor = new JavaClass.Accessor("rontolisp.internal.CaseInsensitive", "order");
 			intrinsic.fields.add(order);
+		}
+		if (named.name.equals(FUNCTION) && text) {
+			TypeParameter made = new TypeParameter("R", true, false);
+			JavaClass.Method transform = new JavaClass.Method(intrinsic, "transform",
+					List.of(new ClassType(named,
+							List.of(new Wildcard(null, new ClassType(intrinsic, List.of())),
+									new Wildcard(new Variable(made), null)))),
+					new Variable(made), false, false, null,
+					(lowering, call) -> lowering.library(SUPPORT, "transform", List.of(call.self(), call.argument(0))),
+					false);
+			transform.typeParameters = List.of(made);
+			intrinsic.methods.add(transform);
 		}
 		if (named.name.equals("java.lang.Iterable") && text) {
 			intrinsic.methods.add(new JavaClass.Method(intrinsic, "join",
@@ -4217,7 +4241,10 @@ final class JavaIntrinsics {
 				(lowering, call) -> lowering.makesUnder(supertype) ? JavaForms.T : JavaForms.NIL));
 		natives.put(MILLIS,
 				(lowering, call) -> lowering.formats(JavaEmitter.Formatted.MILLIS) ? JavaForms.T : JavaForms.NIL);
+		natives.put(GIVEN_CALENDARS, (lowering, call) -> lowering.formatsCalendars() ? JavaForms.T : JavaForms.NIL);
 		natives.put(CONVERSIONS + ".refuse(String,String)", runtime("raise"));
+		natives.put("java.util.Calendar.zone0(String,int,boolean,int)", library("java.time.format.ZoneNames", "name"));
+		natives.put("java.util.Calendar.fixed0(String,int,boolean)", library("java.time.format.ZoneNames", "fixed"));
 		natives.put(CONVERSIONS + ".written0(String,int,String,int,int)",
 				(lowering, call) -> runtimeCall("format-text", call.argument(0), call("code-char", call.argument(1)),
 						call.argument(2), call.argument(3), call.argument(4)));

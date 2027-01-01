@@ -725,7 +725,7 @@ final class ClojureProtocolLowering {
 		ClojureLowering.TypeDef def = new ClojureLowering.TypeDef(record, fields, name,
 				ctx.currentNs.replace('-', '_') + "." + name, mutable, body.methods(), body.protocols(), interfaces,
 				-1);
-		ctx.types.put(ClojureLowering.varKey(ctx.currentNs, name), def);
+		ctx.declareType(name, def);
 		ctx.globals.put(ctx.intern("->" + name, false), ClojureLowering.Kind.FUNCTION);
 		if (record) {
 			ctx.globals.put(ctx.intern("map->" + name, false), ClojureLowering.Kind.FUNCTION);
@@ -2145,7 +2145,7 @@ final class ClojureProtocolLowering {
 		ClojureLowering.TypeDef def = new ClojureLowering.TypeDef(false, recordFields(ctx, equivalent), name, className,
 				mutableFields(ctx, equivalent), body.methods(), body.protocols(),
 				interfaceNames(ctx, equivalent.subList(3, equivalent.size()), "deftype*", false), drops);
-		ctx.types.put(ClojureLowering.varKey(ctx.currentNs, name), def);
+		ctx.declareType(name, def);
 		return def;
 	}
 

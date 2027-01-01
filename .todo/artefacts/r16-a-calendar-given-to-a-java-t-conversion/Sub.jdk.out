@@ -1,0 +1,43 @@
+H 23: clone lenienttrue get11
+I 11: clone lenienttrue get11
+k 23: clone lenienttrue get11
+l 11: clone lenienttrue get11
+M 59: clone lenienttrue get12
+S 59: clone lenienttrue get13
+L 999: clone lenienttrue get14
+N 999000000: clone lenienttrue get14
+p pm: clone lenienttrue get9
+z +0000: clone lenienttrue get15 get16
+Z GMT: clone lenienttrue zone get16
+s 1798761599: clone lenienttrue millis
+Q 1798761599999: clone lenienttrue millis
+B December: clone lenienttrue get2
+b Dec: clone lenienttrue get2
+h Dec: clone lenienttrue get2
+A Thursday: clone lenienttrue get7
+a Thu: clone lenienttrue get7
+C 25: clone lenienttrue get1
+Y 2569: clone lenienttrue get1
+y 69: clone lenienttrue get1
+j 365: clone lenienttrue get6
+m 12: clone lenienttrue get2
+d 31: clone lenienttrue get5
+e 31: clone lenienttrue get5
+R 23:59: clone lenienttrue get11 get12
+T 23:59:59: clone lenienttrue get11 get12 get13
+r 11:59:59 PM: clone lenienttrue get11 get12 get13 get9
+D 12/31/69: clone lenienttrue get2 get5 get1
+F 2569-12-31: clone lenienttrue get1 get2 get5
+c Thu Dec 31 23:59:59 GMT 2569: clone lenienttrue get7 get2 get5 get11 get12 get13 zone get16 get1
+2026-03-03
+2026-03-31
+2026-03-03 false
+MONTH: 1 -> 2
+EST/EDT GMT-05:00/GMT-04:00 GMT-05:00/GMT-04:00 EST/EDT America/New_York
+GMT/BST GMT/GMT+01:00 GMT/BST GMT/BST Europe/London
+JST/JDT GMT+09:00/GMT+10:00 JST/JDT JST/JDT Asia/Tokyo
+GMT+09:00/GMT+09:00 GMT+09:00/GMT+09:00 GMT+09:00/GMT+09:00 GMT+09:00/GMT+09:00 GMT+09:00
+UTC/UTC UTC/UTC UTC/UTC UTC/UTC UTC
+GMT-05:00/GMT-05:00 GMT-05:00/GMT-05:00 GMT-05:00/GMT-05:00 GMT-05:00/GMT-05:00 Etc/GMT+5
+GMT+05:45/GMT+05:45 GMT+05:45/GMT+05:45 GMT+05:45/GMT+05:45 NPT/GMT+05:45 Asia/Kathmandu
+GMT+01:00

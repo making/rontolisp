@@ -8,15 +8,14 @@ holds the ordering, the owner and the reason.
 
 **Re-measure before you read.** `ansi-test/measure.sh` with no argument rewrites the checked-in
 baseline; pass every chapter name instead and it writes `results/partial.md` (2026-12-25, 64 cores
-at load ~80: 10 minutes for the interpreter, 11 for wasm and 6 for the JVM, and `objects` up to 40
-more on the two, see "What the driver itself costs"). Rank from
+at load ~80: 10 minutes for the interpreter, 11 for wasm and 6 for the JVM). Rank from
 `results/logs/*.log`, not from the report's reason table -- see "How to count".
 
 ## Where it stands (2026-12-25, suite revision `ca06bd9`)
 
 | backend | before | after |
 |---|---|---|
-| interpreter | 19,527 / 21,894 (89.2%) | not run again as a whole; `objects` 644 -> 661, `structures` 1,141 -> 1,344, `data-and-control-flow` 1,350 -> 1,378, `eval-and-compile` 263 -> 282 |
+| interpreter | 19,527 / 21,894 (89.2%) | not run again as a whole; `objects` 644 -> 803 (2027-01-01; JVM and wasm 719 -> 773), `types-and-classes` 493 -> 607 (2027-01-01; JVM 497 -> 595, wasm 496 -> 594), `structures` 1,141 -> 1,344, `data-and-control-flow` 1,350 -> 1,378, `eval-and-compile` 263 -> 282 |
 | wasm (Preview 1) | 19,256 / 21,920 (87.8%, the report of 2026-12-23) | 20,410 / 21,923 (93.1%) |
 | JVM | 19,269 / 21,920 (87.9%, the report of 2026-12-23) | 20,442 / 21,922 (93.2%) |
 
@@ -54,9 +53,8 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 
 | # | family | rows | owner |
 |---|---|---:|---|
-| 2 | the object system: a subclass of a class defined again reads another slot's value, `call-next-method` a macro hides (interpreter), an `eval`'d `defmethod` whose error ends the interpreter (27), `define-method-combination` (32), `defclass`'s duplicates (8) | ~70 | `.todo/p56` |
 | 3 | small wrong answers: `#'bit` of another rank, a modify macro's order, `sort` and `subseq` of a dotted list (the ~75 rows counted 2026-12-25 are answered but `gensym`'s five, `.todo/156`'s; the suite not run again) | - | `.todo/p84` |
-| 4 | types: `coerce` to a literal type answers another type, `(subtypep x 'atom)`, the intervals of the float types | 140, 73 of them the intervals | `.todo/035` |
+| 4 | types: `deftype` under a compiled `eval` (12), a class without a name (3), a class object as the type of `coerce` (1); the other 17 of the chapter are decided (2027-01-01) | 16 | `.todo/035` |
 | 5 | logical pathnames as files (11), `close` of a composite stream (4), a wild name where one file is named (7), the version of a pathname (12) | ~40 | `.todo/p58` |
 | 6 | conditions: `ecase` signals no `type-error` (13 rows of `data-and-control-flow`), restarts of a condition, `assert`'s `continue` | ~70 | `.todo/039` |
 | 7 | the printer: the printer variables inside an array (47), `*print-circle*` (13), `readtable-case`, a symbol that reads back as a number; and a list the ordinary operators lay out on one line | ~130 | `.todo/041` |
@@ -73,9 +71,9 @@ that is not checked; the count (failing rows on wasm) orders within a class.
 - A float is a double and `single-float` a subset of its values (`doc/en/reference/data-types.md`):
   about 100 rows of `numbers`, the trigonometric functions over a `float` prototype most of all.
 - A vector of element type `nil` is no string: about 45 rows, most of what `strings` has left.
-- `(type-of #'g)` of a generic is a function, `defgeneric` answers the name, `remove-method` takes no
-  `defmethod`'s method, and no MOP (`.kb/clos.md`, "Out of scope"): `defgeneric.1`-`.8`,
-  `defmethod.1`-`.11`, `ensure-generic-function.*`, `remove-method.*`.
+- All that `objects` has left (60 rows on the interpreter, 2027-01-01; `.kb/clos.md`, "Out of scope"):
+  `(type-of #'g)` of a generic is a function, `ensure-generic-function` checks nothing, an initarg
+  nothing declares is accepted, and the smaller ones listed there.
 - `slot-value` as a first-class function. It is in `CL_MACROS` by design.
 - `compile-file` and `compile-file-pathname`: 24 rows and the 14 of `make-load-form.order`.
 - A package's value is its name's keyword (`.kb/packages.md`): `rename-package.*`, `delete-package.*`, about 20.
@@ -93,7 +91,7 @@ runtime, so most causes coincide; measure a fix on both.
 | cause | wasm | JVM | owner |
 |---|---:|---:|---|
 | `set-syntax-from-char` of a pair of characters | 81 | 81 | `.todo/h77` |
-| `objects`: a method combination defined inside a `handler-case` is unknown to the `defgeneric` beside it, which refuses the build (28), the forms of `make-load-form-saving-slots` under `eval` (11), a malformed `defmethod` under `eval` (13), a class whose superclass comes later (4) | 60 | 60 | `.todo/p56` |
+| `objects`: a definition (27) or a call (2) of a form `eval` computes, two literal `defgeneric`s (2027-01-01) | 31 | 31 | stays out (`doc/en/guides/eval-limitations.md`, `.kb/clos.md`, "Out of scope") |
 | a definition made of data the program computes (`documentation.*` in `environment`) | 20 | 20 | stays out (`.kb/eval-runtime.md`) |
 | an `eval`'d `defgeneric` or `defclass` of a computed name (`complement.9`, `psetf.35`, `rotatef.35`; the `defsetf` and `constantp` rows of this line pass, 2026-12-27) | 3 | 3 | stays out (`doc/en/guides/eval-limitations.md`) |
 | `misc.162`/`.175`/`.176`/`.280`/`.527`/`.530`/`.533`: random `(compile nil lambda)` forms | 7 | 7 | none: find the causes first |
@@ -106,13 +104,10 @@ The other way round, `make-symbol.6` and `copy-symbol.4`/`.5` pass compiled and 
 `.todo/156`.
 
 **What the driver itself costs**: a refusal without a position is bisected, 6 to 8 compiles of the
-chapter each. The 18 forms of `objects` that the compiler refuses are of that kind (a
-`:method-combination` it does not know, `defclass :metaclass`, a quoted function), about 120 compiles
-and 40 minutes; with the 18 commented out in a copy of the suite, which is what the bisection arrives
-at, the chapter ran in one minute, and so its numbers above were taken. They name no position because they
-stand in the call of a user macro (the suite's `report-and-ignore-errors`); the same form at the top
-level, in a `handler-case` or in another package names its line (`.kb/source-positions.md`, "Phase
-2"). The cheapest thing to fix before the next measurement.
+chapter each. No form of `objects` is one any more: the chapter takes 30 s on the JVM and 50 s on wasm
+(2027-01-01). Such a form stands in the call of a user macro (the suite's `report-and-ignore-errors`);
+the same form at the top level, in a `handler-case` or in another package names its line
+(`.kb/source-positions.md`, "Phase 2").
 
 ## The second instrument: the _Practical Common Lisp_ corpus
 
@@ -123,9 +118,8 @@ printing operators, which lay no list out at the right margin (three systems dif
 
 ## Reading caveat
 
-A lost form hides the tests behind it, so a chapter that has one is measured optimistically: the 18 of `objects`,
-and on every backend the loops over random symbols that do not end (`hash-tables`, `packages`,
-`printer`).
+A lost form hides the tests behind it, so a chapter that has one is measured optimistically: on every
+backend the loops over random symbols that do not end (`hash-tables`, `packages`, `printer`).
 Closing a gap can LOWER a chapter's rate by admitting tests -- that is progress.
 
 `ansi-test/README.md`, "What the numbers are not": the suite tests full ANSI CL, which rontolisp

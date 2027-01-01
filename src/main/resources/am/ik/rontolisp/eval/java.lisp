@@ -34,15 +34,17 @@
 ;; answering the object's toString(), which the report of an uncaught one asks. No
 ;; variable or slot here is named as a function of the prelude is: the name alone
 ;; keeps that function in the program (`describe` kept 10 KB of wasm in every
-;; program that throws, .kb/java-frontend.md, "Exceptions").
+;; program that throws, .kb/java-frontend.md, "Exceptions"). The report answers its
+;; text rather than write it, which would take a string stream
+;; (LispMacroExpander.renderedReport); a toString() of null is the text null.
 (define-condition rontolisp::%java-throwable (error)
   ((object :initarg :object :reader rontolisp::%java-throwable-object)
    (to-string :initarg :to-string :reader rontolisp::%java-throwable-describe))
   (:report
-   (lambda (condition stream)
-     (write-string (funcall (rontolisp::%java-throwable-describe condition)
-                            (rontolisp::%java-throwable-object condition))
-                   stream))))
+   (lambda (condition)
+     (%normalize-string
+      (or (funcall (rontolisp::%java-throwable-describe condition)
+                   (rontolisp::%java-throwable-object condition)) "null")))))
 
 ;; An exception the run time raises: a simple error whose text is what a JDK prints for
 ;; it, "java.lang.X" or "java.lang.X: message" -- a text, not a condition class of its
@@ -183,11 +185,11 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-raised-text (condition)
   (if (typep condition 'simple-error)
       (let ((text (simple-condition-format-control condition)))
-        (if (and (stringp text) (> (length text) 5)
-                 (string= (%substring text 0 5) "java."))
-            text
-            nil))
+        (if (and (stringp text) (rontolisp::%java-raised-p text)) text nil))
       nil))
+
+(defun rontolisp::%java-raised-p (text)
+  (and (> (length text) 5) (string= (%substring text 0 5) "java.")))
 
 ;; The text of the exception a condition of the host is -- a division by zero, an index
 ;; outside an array, a structure's accessor, an array's element or a string's character
@@ -313,13 +315,27 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The same in a program that throws objects: one is reported by its toString(), which
 ;; is its condition's report.
-#-rontolisp-java-groups
+#-(or rontolisp-java-groups rontolisp-java-alone)
 (defun rontolisp::%java-uncaught-thrown-line (condition text)
   (if (and condition (typep condition 'rontolisp::%java-throwable))
       (progn
         (finish-output)
         (%string-concat "Exception in thread \"main\" " text))
       (rontolisp::%java-uncaught-line condition text)))
+
+;; In a module of Java alone, which reads no failure of the host's. The prefix is cut
+;; and compared with what the name of a thrown object's class takes; a program that
+;; throws nothing has a use for neither, and searches.
+#+(and rontolisp-java-alone (not rontolisp-java-groups))
+(defun rontolisp::%java-uncaught-thrown-line (condition text)
+  (finish-output)
+  (let ((text (%normalize-string text)))
+    (%string-concat "Exception in thread \"main\" "
+                    (if (or (and condition
+                                 (typep condition 'rontolisp::%java-throwable))
+                            (rontolisp::%java-raised-p text))
+                        text
+                        (%string-concat "java.lang.RuntimeException: " text)))))
 
 ;; Where the program names a thread's group, a handler the main thread has takes what it
 ;; left uncaught instead: nothing is written here, and a JDK's status 1 follows.
@@ -1322,8 +1338,8 @@ Caused by: " (%substring line 27 (length line)))
 
 (defun rontolisp::%java-null-switch () (rontolisp::%java-npe))
 
-;; A switch that covers its selector's type by its cases reaches this only when the
-;; lowering is wrong.
+;; What no case takes though the switch covers its selector's type: a record whose
+;; component is null where the cases name the component's subtypes (JLS 14.11.3).
 (defun rontolisp::%java-no-match ()
   (rontolisp::%java-raise "java.lang.MatchException" nil))
 

@@ -473,7 +473,7 @@ the executable's directory.
 - **Derived forms** (tier 4, `eval/DeployForms`, pinned by `AsdfProgramOpE2eTest`): rontolisp arms of
   `command-line-arguments` and `envvar`; `runtime-directory` from argv0 only when it names a file; the
   dump's entry-point closure becomes `(call-dumped-entry ENTRY *build-time* *source-checksum*
-  *data-location*)`.
+  *data-location*)`; the text of the foreign libraries' `:deploy` hook is `#+cffi` as the hook is.
 - **Replacement `.asd`** (tier 2, `deploy-rontolisp.asd`): no cffi on a `.wasm` (refuses `ffi:`).
 - `register-immutable-system`/`register-preloaded-system` are recorded only; a restart's `&optional`
   default is pinned by ci-spec `restart-system`.
@@ -972,8 +972,8 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
 - **sxql** — `SxqlE2eTest` (all four, as SBCL); ci-spec `sxql-enablement-language-group`. It reads slots
   through names of its other packages ([clos.md](clos.md), "A slot name known at run time").
   **`subtypep`** walks struct `:include` ancestry, user deftypes and `(or ...)` on either side; the shared
-  `LispMacroExpander.subtypep` serves the interpreter and the fold, and `subtypepUniverse` keeps
-  `%subtypep-ancestor-table%` identical. Residue: lisp-namespace's `pprint-logical-block` compiles to a
+  `LispMacroExpander.subtypep` serves the interpreter and the fold, and the emitted `%subtypep-names%` is
+  generated from it. Residue: lisp-namespace's `pprint-logical-block` compiles to a
   call-time error stub.
 - **The mito-closure tolerance batch** — parse-level widenings, each a whitelist entry and **never a
   sink**. Ignoring esrap's `perform :after` capability pushes is a **VERIFIED decision** (zero `#+esrap.`

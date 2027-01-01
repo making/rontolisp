@@ -394,13 +394,15 @@
           nil))
     hit))
 
-(defun %gf-check-combination (key)
-  ;; A combination define-method-combination defined is applied where the dispatcher
-  ;; is generated.
-  (let ((combination (%gf-defined-combination key)))
-    (if combination
-        (error "The methods of ~S cannot be added or removed at run time under its method combination ~S, which define-method-combination defined."
-               key combination)
+(defun %gf-check-combination (row args order combination)
+  ;; What the dispatcher of a generic asks of a call whose COMBINATION
+  ;; define-method-combination defined: it was applied where the dispatcher was
+  ;; generated, whose answer stands while the ROW has no method for the arguments.
+  (dolist (element (cdr row))
+    (if (%gf-runtime-entry (if (consp element) (car element) element) args
+                           order)
+        (error "~S: the method combination ~S, which define-method-combination defined, cannot combine a method added or removed at run time."
+               (car row) combination)
         nil)))
 
 (defun %gf-table-set (key elements)
@@ -481,6 +483,56 @@
                               (slot-value method 'qualifiers)
                               (slot-value method 'specializers)))) methods))))
 
+;; Congruent lambda lists (CLHS 7.6.4). A defmethod's is checked where it is compiled:
+;; the check is there for a program that names add-method or ensure-method
+;; (GenericFunctions.forms).
+#+rontolisp-adds-methods
+(defun %gf-section (keyword lambda-list)
+  (%gf-required-args (cdr (member keyword lambda-list))))
+
+#+rontolisp-adds-methods
+(defun %gf-takes-more-p (lambda-list)
+  (if (or (member '&rest lambda-list) (member '&key lambda-list)) t nil))
+
+#+rontolisp-adds-methods
+(defun %gf-keyword-names (lambda-list)
+  (mapcar (lambda (parameter)
+            (let ((name (if (consp parameter) (car parameter) parameter)))
+              (symbol-name (if (consp name) (car name) name))))
+          (%gf-section '&key lambda-list)))
+
+#+rontolisp-adds-methods
+(defun %gf-takes-keywords-p (lambda-list names)
+  ;; By name, by &allow-other-keys, or by &rest and no &key.
+  (or (not (member '&key lambda-list)) (member '&allow-other-keys lambda-list)
+      (let ((own (%gf-keyword-names lambda-list)))
+        (null
+         (remove-if (lambda (name) (member name own :test #'equal)) names)))))
+
+#+rontolisp-adds-methods
+(defun %gf-check-congruent (gf method methods declared)
+  ;; The lambda list is the last defgeneric's (DECLARED is the generic's row of
+  ;; %gf-declarations%), else the metaobject's. A generic nobody gave one has that of
+  ;; its methods, whose keywords are not its own.
+  (let* ((given
+          (or (%gf-static-lambda-list (%gf-key (slot-value gf 'name)))
+              (car (cdr (cdr (cdr declared)))) (slot-value gf 'lambda-list)))
+         (generic
+          (or given (if methods (slot-value (car methods) 'lambda-list) nil)))
+         (own (slot-value method 'lambda-list)))
+    (if (or (null generic) (null own)
+            (and (= (length (%gf-required-args own))
+                    (length (%gf-required-args generic)))
+                 (= (length (%gf-section '&optional own))
+                    (length (%gf-section '&optional generic)))
+                 (eq (%gf-takes-more-p own) (%gf-takes-more-p generic))
+                 (%gf-takes-keywords-p own (%gf-keyword-names given))))
+        nil
+        (%program-error
+         (format nil
+                 "~S cannot be added to ~S: the lambda list ~S is not congruent with ~S."
+                 method gf own generic)))))
+
 (defgeneric add-method (generic-function method))
 
 (defmethod add-method ((gf standard-generic-function) (method standard-method))
@@ -504,11 +556,13 @@
            (error "~S is a method of ~S: it cannot be added to ~S." method owner
                   gf))
           (t
-           (if (and declared
+           #+rontolisp-adds-methods
+           (%gf-check-congruent gf method methods declared)
+           (if (and old declared
                     (equal (%gf-key (slot-value method '%static-key)) key))
                ;; What was OLD in the dispatcher is METHOD now.
-               (if old (setf (slot-value old '%static-key) nil) nil)
-               (%gf-check-combination key))
+               (setf (slot-value old '%static-key) nil)
+               nil)
            (if old (remove-method gf old) nil)
            (setf (slot-value method 'generic-function) gf)
            (setf (slot-value gf 'methods)
@@ -541,7 +595,6 @@
   (if (member method (%gf-methods gf (%gf-static-table gf gf)) :test #'eq)
       (let* ((key (%gf-key (slot-value gf 'name)))
              (row (cdr (%gf-runtime-methods key))))
-        (if (slot-value method '%static-key) (%gf-check-combination key) nil)
         (setf (slot-value gf 'methods)
               (remove method (slot-value gf 'methods) :test #'eq))
         (%gf-table-set key

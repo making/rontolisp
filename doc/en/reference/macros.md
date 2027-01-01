@@ -82,7 +82,7 @@ description and a runnable example you can evaluate in your browser.
 | `define-method-combination` | `(define-method-combination name lambda-list (group...) form...)`, `(define-method-combination name :operator op)` | Define a method combination for `(:method-combination name ...)`, by forms computing the effective method or by an operator over the methods |
 | `define-compiler-macro` | `(define-compiler-macro name (params...) body...)` | Rewrite calls to `name` at compile time; returning the `&whole` form declines. A hint: it is ignored when the body signals, when `name` is a standard operator, or under `apply`/`funcall` |
 | `typep` | `(typep x '(unsigned-byte 8))` | Type test over the `typecase` specifier set; the specifier must be a literal (quoted) type |
-| `slot-boundp` | `(slot-boundp obj 'slot)` | Whether the slot holds a value: `nil` for an unknown slot, one written with no `:initform` and never supplied, or one `slot-makunbound` emptied |
+| `slot-boundp` | `(slot-boundp obj 'slot)` | Whether the slot holds a value: `nil` for one written with no `:initform` and never supplied, or one `slot-makunbound` emptied; an error for a slot the class does not have |
 | `slot-makunbound` | `(slot-makunbound obj 'slot)` | Makes the slot unbound and returns the instance; a later read signals `unbound-slot` |
 | `slot-exists-p` | `(slot-exists-p obj 'slot)` | Whether the instance's class declares the slot, regardless of boundness; `nil` for a non-instance |
 | `print-unreadable-object` | `(print-unreadable-object (obj stream :type t) body...)` | Writes `#<[type ]...>` around the body's output; returns nil (`:identity` accepted, prints no address) |

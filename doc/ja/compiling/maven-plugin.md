@@ -419,9 +419,26 @@ Hello World!
 
 - `interpreter`（既定。事前のコンパイルがないので最も速い）、`jvm`、`wasm`（WASI Preview 1）、
   `component`（WASI 0.3）です。最後の 2 つは `PATH` 上の `wasmtime` が必要です。
+  インタプリタは [`--stack=64`](../getting-started/file-interpretation.md#recursion-depth) で
+  実行します。
 - `-Drontolisp.backends=interpreter,jvm,wasm,component` で 4 つすべてで実行します。
   コンパイルするバックエンドでは、テストの実行の前に、コンパイルの各段階と出力の大きさが
   ログに出ます。
+- rontolisp のネイティブバイナリがあれば、JVM の代わりにそのバイナリを使います。使う
+  バイナリは `wasm` ゴールと同じく `<engine>`、`<binary>`、`<binaryReleases>` で決まります
+  （[Java のプロジェクト](#a-java-project)）。バイナリは、テストのコンパイルと、インタプリタ
+  での Java のテストの実行を受け持ちます。JVM で数秒かかる実行は、4 分の 1 から 3 分の 1 の
+  時間で終わります。`auto` では、プロジェクトの出力かテストのコンパイル、またはインタプリタ
+  での Java のテストの実行に JVM で 10 秒以上かかったあとのビルドで、バイナリをダウンロード
+  します。それまではすべて JVM で行います。
+- `-Drontolisp.engine=embedded` を指定すると、コンパイルも実行もすべて JVM で行います。数十秒
+  以上計算するテストのための指定です。JVM の JIT コンパイラがテストを機械語にするので、
+  プロセッサに余裕があれば、所要時間が最大で 6 分の 1 ほど短くなります。
+- インタプリタでの実行には、常に JVM を使うものが 2 つあります。1 つは rove のスイートで、
+  `java:` からどのクラスでも呼べるようにするためです。もう 1 つは、環境変数が JVM の
+  システムプロパティを設定しているとき（`JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=...`）の、`auto`
+  での Java のテストです。バイナリはこの設定を読みません。どちらを使っているかはログに出ます
+  （`interpreter: ...`、`compiler: ...`）。テストの出力とビルドの結果は、どちらでも同じです。
 - 失敗したテストは、バックエンドごとにその名前を示してビルドを失敗させます。`-DskipTests`、
   `-Dmaven.test.skip=true`、`-Drontolisp.skip=true` でゴールを飛ばします。
 
@@ -461,6 +478,7 @@ $ mvn test
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
 [INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
 [INFO]   files: shop/CartTest.java, shop/PriceTest.java
+[INFO]   interpreter: rontolisp {{rontolisp-release}} (...) in a JVM of its own, Java 25.0.5
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...
@@ -532,6 +550,9 @@ $ mvn test
 | `systemPath` | | | `--system-path`: Lisp のテストのシステムを探す追加のディレクトリ |
 | `dists` | | | `--dist`: `ql:quickload` がダウンロードしてよい dist |
 | `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: Java のテストの AssertJ を、サブセットの一部で試さずに最初からプロジェクトの依存の sources jar から読む（[Java のプログラムをテストする](../java/testing.md)） |
+| `engine` | `rontolisp.engine` | `auto` | テストのコンパイルと、インタプリタでの Java のテストの実行を受け持つもの。値の意味は [`wasm`](#wasm) と同じで、`embedded` ではテストの実行ごとに別の JVM を使う（[テスト](#tests)） |
+| `binary` | `rontolisp.binary` | | リリースのバイナリの代わりに使うネイティブバイナリ。`wasm` と同じ |
+| `binaryReleases` | `rontolisp.binaryReleases` | プロジェクトのリリース | バイナリのダウンロード元。`wasm` と同じ |
 | `optimize` | `rontolisp.testOptimize` | `off` | コンパイルするバックエンドの成果物の [`--optimize`](wasm.md#optimize-tree-shaking)。成果物は 1 回しか実行しないので、既定はコンパイルが最も速い `off`。プログラムと同じ条件でコンパイルするなら `default` か `size` |
 | `javaParameters` | `rontolisp.javaParameters` | `maven-compiler-plugin` が `src/test/java` をコンパイルする設定 | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): パラメータの名前を残す。コンパイラプラグインの `<parameters>` が `true` か、`<compilerArgs>` に `-parameters` があれば有効 |
 | `skip` | `rontolisp.skip` | `false` | ゴールを飛ばす |

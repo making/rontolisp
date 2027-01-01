@@ -351,7 +351,7 @@
 | `imagpart` | `(imagpart #c(1 2))`、`(imagpart 5.5)` | `2`、`0.0`(実数はゼロ、浮動小数点数には浮動小数点数のゼロを答えます) |
 | `conjugate` | `(conjugate #c(1 2))` | `#C(1 -2)`(実数はその数自身を答えます) |
 | `phase` | `(phase 5)`、`(phase -5)` | `0.0`、円周率(複素平面上の偏角で、常に浮動小数点数です) |
-| `upgraded-complex-part-type` | `(upgraded-complex-part-type 'integer)` | `INTEGER`(`real` の下位型名はそのまま答え、複合指定子は先頭を答えます) |
+| `upgraded-complex-part-type` | `(upgraded-complex-part-type 'integer)` | `INTEGER`(`real` の下位型はそのまま答えます) |
 | `logand` | `(logand 12 10)`, `(logand 12 10 6)` | `8`, `0`(可変長引数のビット単位AND。`(logand)` は `-1`) |
 | `logior` | `(logior 12 10)`, `(logior 1 2 4 8)` | `14`, `15`(可変長引数のビット単位OR。`(logior)` は `0`) |
 | `logxor` | `(logxor 12 10)` | `6`(可変長引数のビット単位XOR。`(logxor)` は `0`) |
@@ -415,7 +415,7 @@
 | `vector-push` | `(vector-push x v)` | フィルポインタの位置に `x` を格納しインデックスを返す。満杯なら `nil` |
 | `vector-pop` | `(vector-pop v)` | フィルポインタをデクリメントし、通過した要素を返す |
 | `vector-push-extend` | `(vector-push-extend x v &optional ext)` | `vector-push` と同様だが満杯時にベクタを拡張する |
-| `subtypep` | `(subtypep 'integer 'number)` | `t` -- 組み込み型の束と `defclass`/コンディション階層に対して判定。主値のみで、未知の組は `nil`。コンパイラはリテラル指定子をコンパイル時に畳み込みます |
+| `subtypep` | `(subtypep 'integer 'number)` | `t` -- 組み込み型の束と `defclass`/コンディション階層に対して判定。第 2 値は主値が決定かどうかを表します。コンパイラはリテラル指定子をコンパイル時に畳み込みます |
 | `mask-field` | `(mask-field (byte 4 4) 255)` | `240` -- `ldb` のフィールドを元の位置のまま返します |
 | `deposit-field` | `(deposit-field 0 (byte 4 0) 255)`、`(deposit-field 5 (byte 4 4) 0)` | `240`、`0` -- バイトフィールドを `newbyte` の同じ位置のビットで置き換えます(`dpb` の下位ビットとは異なります) |
 | `ldb-test` | `(ldb-test (byte 4 4) 255)`、`(ldb-test (byte 4 4) 15)` | `T`、`NIL` -- バイトフィールドに1のビットがあるかどうか |

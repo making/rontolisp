@@ -58,7 +58,6 @@ public class Four {
 	static <T> T within(String name, int seconds, long stack, Callable<T> body) throws Exception {
 		FutureTask<T> task = new FutureTask<>(body);
 		Thread thread = new Thread(null, task, name, stack);
-		thread.setDaemon(true);
 		thread.start();
 		try {
 			return task.get(seconds, TimeUnit.SECONDS);
@@ -113,6 +112,56 @@ public class Four {
 		return loaded(dir.resolve("classes"), p.name, "jdk");
 	}
 
+	/** The program without the tests ("//<<n" .. "//>>n", "//==n") the front end refuses, each refusal said. */
+	static Program settled(Program p, Path dir) {
+		String file = dir.resolve(p.name + ".java").toString();
+		for (int round = 0; round < 60; round++) {
+			String said;
+			String source = p.source;
+			try {
+				LispEvaluator evaluator = new LispEvaluator(new PrintStream(new ByteArrayOutputStream()), new ByteArrayInputStream(new byte[0]));
+				said = within("lower-" + p.name, 120, 256L << 20, () -> {
+					SourceLanguage.forFile(file, null).read(source, Features.INTERPRETER, file, SourceStandards.DEFAULT, evaluator.sourceLoader());
+					return "";
+				});
+			}
+			catch (Exception e) {
+				said = String.valueOf(e.getMessage() == null ? e.toString() : e.getMessage());
+			}
+			java.util.regex.Matcher at = java.util.regex.Pattern.compile("\\.java:(\\d+):(\\d+): ").matcher(said);
+			if (said.isEmpty() || !at.find()) {
+				if (!said.isEmpty()) {
+					OUT.println("REFUSED " + p.name + " " + cut(said));
+				}
+				return p;
+			}
+			String[] lines = p.source.split("\n", -1);
+			int line = Integer.parseInt(at.group(1)) - 1;
+			int from = line;
+			int to = line;
+			while (from >= 0 && !lines[from].trim().matches("//<<\\d+")) {
+				from--;
+			}
+			while (to < lines.length && !lines[to].trim().matches("//>>\\d+")) {
+				to++;
+			}
+			if (from < 0 || to == lines.length) {
+				OUT.println("REFUSED " + p.name + " outside a test: " + cut(said));
+				return p;
+			}
+			String number = lines[from].trim().substring(4);
+			OUT.println("REFUSED " + p.name + " t" + number + ": " + said.substring(at.end()) + "\n    " + cut(lines[line].trim()) + "\n    column " + at.group(2));
+			StringBuilder kept = new StringBuilder();
+			for (int i = 0; i < lines.length; i++) {
+				if ((i < from || i > to) && !lines[i].endsWith("//==" + number)) {
+					kept.append(lines[i]).append(i < lines.length - 1 ? "\n" : "");
+				}
+			}
+			p = new Program(p.name, kept.toString());
+		}
+		return p;
+	}
+
 	static Ended interpreted(Program p, Path dir) {
 		Path file = dir.resolve(p.name + ".java");
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -129,7 +178,7 @@ public class Four {
 					}
 				}
 				catch (LispExitSignal exit) {
-					return exit.code() == 0 ? "" : "exit " + exit.code();
+					return exit.code() == 0 ? "" : "threw";
 				}
 				finally {
 					for (Thread left : evaluator.stopThreads()) {
@@ -174,7 +223,7 @@ public class Four {
 				Path classes = dir.resolve("jvm");
 				Files.createDirectories(classes);
 				String note = compiled(file, classes.resolve(p.name + ".class"));
-				return note.isEmpty() ? loaded(classes, p.name, "jvm") : new Ended("", note);
+				return note.isEmpty() ? ended(new ProcessBuilder("java", "-Xshare:auto", "-XX:TieredStopAtLevel=1", "-cp", classes.toString(), p.name), dir, leg) : new Ended("", note);
 			}
 			default: {
 				Path module = dir.resolve(p.name + "-" + leg + ".wasm");
@@ -186,16 +235,25 @@ public class Four {
 				if (!note.isEmpty()) {
 					return new Ended("", note);
 				}
-				Path out = dir.resolve(leg + ".out");
-				Process process = new ProcessBuilder("wasmtime", "run", module.toString())
-					.redirectInput(new File("/dev/null")).redirectOutput(out.toFile()).redirectError(dir.resolve(leg + ".err").toFile()).start();
-				if (!process.waitFor(60, TimeUnit.SECONDS)) {
-					process.destroyForcibly();
-					return new Ended(Files.readString(out), "timeout");
-				}
-				return new Ended(Files.readString(out), process.exitValue() == 0 ? "" : "exit " + process.exitValue() + " " + Files.readString(dir.resolve(leg + ".err")));
+				return ended(new ProcessBuilder("wasmtime", "run", module.toString()), dir, leg);
 			}
 		}
+	}
+
+	/** What a process of a leg printed; an uncaught exception is its exit status and its first line. */
+	static Ended ended(ProcessBuilder builder, Path dir, char leg) throws Exception {
+		Path out = dir.resolve(leg + ".out");
+		Path err = dir.resolve(leg + ".err");
+		Process process = builder.redirectInput(new File("/dev/null")).redirectOutput(out.toFile()).redirectError(err.toFile()).start();
+		if (!process.waitFor(60, TimeUnit.SECONDS)) {
+			process.destroyForcibly();
+			return new Ended(Files.readString(out), "timeout");
+		}
+		String said = Files.readString(err);
+		String prefix = "Exception in thread \"main\" ";
+		String note = process.exitValue() == 0 ? "" : said.startsWith(prefix) && process.exitValue() == 1
+				? "threw " + said.substring(prefix.length()).split("\n")[0] : "exit " + process.exitValue() + " " + said;
+		return new Ended(Files.readString(out), note);
 	}
 
 	public static void main(String[] args) throws Exception {
@@ -212,6 +270,7 @@ public class Four {
 			count++;
 			Path dir = work.resolve(p.name).toAbsolutePath();
 			Files.createDirectories(dir);
+			p = settled(p, dir);
 			long t0 = System.nanoTime();
 			Ended jdk = jdk(p, dir);
 			Files.writeString(dir.resolve("jdk.txt"), jdk.out + (jdk.note.isEmpty() ? "" : "\n[" + jdk.note + "]\n"));
@@ -238,12 +297,13 @@ public class Four {
 						lines.add("  " + leg + (i + 1) + " " + test + " jdk: " + cut(x) + "\n  " + leg + (i + 1) + " " + test + " ron: " + cut(y));
 					}
 				}
-				if (lines.isEmpty() && jdk.note.equals(lisp.note)) {
+				boolean noted = jdk.note.equals(lisp.note) || jdk.note.startsWith("threw") && lisp.note.equals("threw");
+				if (lines.isEmpty() && noted) {
 					continue;
 				}
 				bad = true;
 				report.append(" ").append(leg).append(":").append(lines.size()).append("/").append(n - 1);
-				if (!jdk.note.equals(lisp.note)) {
+				if (!noted) {
 					report.append("\n  jdk note: ").append(cut(jdk.note.replace("\n", " | "))).append("\n  ron note: ").append(cut(lisp.note.replace("\n", " | ")));
 				}
 				for (int i = 0; i < Math.min(lines.size(), 4); i++) {

@@ -23,6 +23,11 @@ import org.jspecify.annotations.Nullable;
  * the image that its boot reads -- the build time and source checksum it prints, where
  * the data went -- and {@code call-dumped-entry} sets them, makes {@code deployed-p} true
  * as the build did, and boots as deploy does.
+ *
+ * <p>
+ * The documentation: the {@code :deploy} hook of the foreign libraries is defined
+ * {@code #+cffi}, and deploy's {@code (setf documentation)} signals for a hook that is
+ * not there, so its text is read {@code #+cffi} too.
  */
 final class DeployForms {
 
@@ -38,6 +43,8 @@ final class DeployForms {
 	private static final String ENTRY_MARKER = "(lambda ()\n                           (call-entry-prepared entry-point))";
 
 	private static final String DEPLOY_METHOD_MARKER = "(defmethod deploy ((op deploy-op) &key type entry-point)";
+
+	private static final String HOOK_DOCUMENTATION_MARKER = "  (hook (:deploy foreign-libraries)";
 
 	private static final String DUMPED_ENTRY = """
 			;; rontolisp: what the build leaves in the image, carried into the program the image
@@ -55,8 +62,8 @@ final class DeployForms {
 	}
 
 	/**
-	 * Rewrites {@code toolkit.lisp} and {@code deploy.lisp}; any other component is left
-	 * alone.
+	 * Rewrites {@code toolkit.lisp}, {@code deploy.lisp} and {@code documentation.lisp};
+	 * any other component is left alone.
 	 * @param componentFile the component's path relative to the system
 	 * @param source its text
 	 * @return the rewritten text, or {@code null} when the component is not one of these
@@ -78,6 +85,8 @@ final class DeployForms {
 						"(list 'call-dumped-entry entry-point *build-time* *source-checksum* *data-location*)");
 				yield replaceOnce(componentFile, out, DEPLOY_METHOD_MARKER, DUMPED_ENTRY + DEPLOY_METHOD_MARKER);
 			}
+			case "documentation.lisp" ->
+				replaceOnce(componentFile, source, HOOK_DOCUMENTATION_MARKER, "  #+cffi\n" + HOOK_DOCUMENTATION_MARKER);
 			default -> null;
 		};
 	}

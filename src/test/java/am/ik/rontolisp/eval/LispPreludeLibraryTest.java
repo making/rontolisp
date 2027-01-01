@@ -133,6 +133,20 @@ class LispPreludeLibraryTest {
 			.contains("%FUNCTION-NAME");
 		assertThat(splicedNames("(print (mapcar #'fdefinition (list (list 'setf 'g))))")).as("#'fdefinition")
 			.contains("%FUNCTION-NAME", "%FDEFINITION");
+		// The (setf name) function of a standard accessor is a definition here: with the
+		// place alone, none; where the program spells its name, that one.
+		String place = "(defun g (x y) (setf (car x) y (cdr x) y))";
+		assertThat(splicedNames(place)).as(place).isEmpty();
+		for (String named : List.of("#'(setf car)", "(fdefinition '(setf car))", "(fboundp '(setf car))",
+				"(eval '(funcall #'(setf car) 1 (list 2)))")) {
+			assertThat(splicedNames(place + "(print " + named + ")")).as(named)
+				.contains("%setf-CAR")
+				.doesNotContain("%setf-CDR", "%FUNCTION-NAME");
+		}
+		assertThat(splicedNames("(print (list #'(setf fdefinition) '(setf g)))")).as("#'(setf fdefinition)")
+			.contains("%setf-FDEFINITION", "%FUNCTION-NAME");
+		assertThat(splicedNames("(print #'(setf macro-function))")).as("#'(setf macro-function)")
+			.contains("%setf-MACRO-FUNCTION", "%SET-MACRO-FUNCTION");
 	}
 
 	// A coerce to a type known only at run time calls character inside the expression

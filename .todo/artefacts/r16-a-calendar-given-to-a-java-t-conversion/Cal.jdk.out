@@ -1,0 +1,105 @@
+2027-01-01 08:59:59.999 +0900 GMT+09:00|Fri Jan 01 08:59:59 GMT+09:00 2027|1798761599
+tokyo: H=08 I=08 k=8 l=8 M=59 S=59 L=999 N=999000000 p=am z=+0900 Z=GMT+09:00 s=1798761599 Q=1798761599999 B=January b=Jan h=Jan A=Friday a=Fri C=20 Y=2027 y=27 j=001 m=01 d=01 e=1 R=08:59 T=08:59:59 r=08:59:59 AM D=01/01/27 F=2027-01-01 c=Fri Jan 01 08:59:59 GMT+09:00 2027
+  upper: JANUARY|JAN|FRIDAY|FRI|AM|GMT+09:00|FRI JAN 01 08:59:59 GMT+09:00 2027|08:59:59 AM
+  : Jan Jan Fri Fri am GMT+09:00 08:59:59 AM Fri Jan 01 08:59:59 GMT+09:00 2027
+  en_GB: January Jan Friday Fri am GMT+09:00 08:59:59 AM Fri Jan 01 08:59:59 GMT+09:00 2027
+  en_CA: January Jan Friday Fri a.m. GMT+09:00 08:59:59 A.M. Fri Jan 01 08:59:59 GMT+09:00 2027
+new york winter: H=18 I=06 k=18 l=6 M=59 S=59 L=999 N=999000000 p=pm z=-0500 Z=EST s=1798761599 Q=1798761599999 B=December b=Dec h=Dec A=Thursday a=Thu C=20 Y=2026 y=26 j=365 m=12 d=31 e=31 R=18:59 T=18:59:59 r=06:59:59 PM D=12/31/26 F=2026-12-31 c=Thu Dec 31 18:59:59 EST 2026
+  upper: DECEMBER|DEC|THURSDAY|THU|PM|EST|THU DEC 31 18:59:59 EST 2026|06:59:59 PM
+  : Dec Dec Thu Thu pm GMT-05:00 06:59:59 PM Thu Dec 31 18:59:59 GMT-05:00 2026
+  en_GB: December Dec Thursday Thu pm GMT-05:00 06:59:59 PM Thu Dec 31 18:59:59 GMT-05:00 2026
+  en_CA: December Dec Thursday Thu p.m. EST 06:59:59 P.M. Thu Dec 31 18:59:59 EST 2026
+new york summer: H=09 I=09 k=9 l=9 M=46 S=40 L=123 N=123000000 p=am z=-0400 Z=EDT s=1783000000 Q=1783000000123 B=July b=Jul h=Jul A=Thursday a=Thu C=20 Y=2026 y=26 j=183 m=07 d=02 e=2 R=09:46 T=09:46:40 r=09:46:40 AM D=07/02/26 F=2026-07-02 c=Thu Jul 02 09:46:40 EDT 2026
+  upper: JULY|JUL|THURSDAY|THU|AM|EDT|THU JUL 02 09:46:40 EDT 2026|09:46:40 AM
+  : Jul Jul Thu Thu am GMT-04:00 09:46:40 AM Thu Jul 02 09:46:40 GMT-04:00 2026
+  en_GB: July Jul Thursday Thu am GMT-04:00 09:46:40 AM Thu Jul 02 09:46:40 GMT-04:00 2026
+  en_CA: July Jul Thursday Thu a.m. EDT 09:46:40 A.M. Thu Jul 02 09:46:40 EDT 2026
+london summer: H=14 I=02 k=14 l=2 M=46 S=40 L=123 N=123000000 p=pm z=+0100 Z=BST s=1783000000 Q=1783000000123 B=July b=Jul h=Jul A=Thursday a=Thu C=20 Y=2026 y=26 j=183 m=07 d=02 e=2 R=14:46 T=14:46:40 r=02:46:40 PM D=07/02/26 F=2026-07-02 c=Thu Jul 02 14:46:40 BST 2026
+  upper: JULY|JUL|THURSDAY|THU|PM|BST|THU JUL 02 14:46:40 BST 2026|02:46:40 PM
+  : Jul Jul Thu Thu pm GMT+01:00 02:46:40 PM Thu Jul 02 14:46:40 GMT+01:00 2026
+  en_GB: July Jul Thursday Thu pm BST 02:46:40 PM Thu Jul 02 14:46:40 BST 2026
+  en_CA: July Jul Thursday Thu p.m. BST 02:46:40 P.M. Thu Jul 02 14:46:40 BST 2026
+kolkata: H=19 I=07 k=19 l=7 M=16 S=40 L=123 N=123000000 p=pm z=+0530 Z=IST s=1783000000 Q=1783000000123 B=July b=Jul h=Jul A=Thursday a=Thu C=20 Y=2026 y=26 j=183 m=07 d=02 e=2 R=19:16 T=19:16:40 r=07:16:40 PM D=07/02/26 F=2026-07-02 c=Thu Jul 02 19:16:40 IST 2026
+  upper: JULY|JUL|THURSDAY|THU|PM|IST|THU JUL 02 19:16:40 IST 2026|07:16:40 PM
+  : Jul Jul Thu Thu pm GMT+05:30 07:16:40 PM Thu Jul 02 19:16:40 GMT+05:30 2026
+  en_GB: July Jul Thursday Thu pm IST 07:16:40 PM Thu Jul 02 19:16:40 IST 2026
+  en_CA: July Jul Thursday Thu p.m. IST 07:16:40 P.M. Thu Jul 02 19:16:40 IST 2026
+utc: H=00 I=12 k=0 l=12 M=00 S=00 L=000 N=000000000 p=am z=+0000 Z=UTC s=0 Q=0 B=January b=Jan h=Jan A=Thursday a=Thu C=19 Y=1970 y=70 j=001 m=01 d=01 e=1 R=00:00 T=00:00:00 r=12:00:00 AM D=01/01/70 F=1970-01-01 c=Thu Jan 01 00:00:00 UTC 1970
+  upper: JANUARY|JAN|THURSDAY|THU|AM|UTC|THU JAN 01 00:00:00 UTC 1970|12:00:00 AM
+  : Jan Jan Thu Thu am UTC 12:00:00 AM Thu Jan 01 00:00:00 UTC 1970
+  en_GB: January Jan Thursday Thu am UTC 12:00:00 AM Thu Jan 01 00:00:00 UTC 1970
+  en_CA: January Jan Thursday Thu a.m. UTC 12:00:00 A.M. Thu Jan 01 00:00:00 UTC 1970
+gmt: H=00 I=12 k=0 l=12 M=00 S=00 L=001 N=001000000 p=am z=+0000 Z=GMT s=0 Q=1 B=January b=Jan h=Jan A=Thursday a=Thu C=19 Y=1970 y=70 j=001 m=01 d=01 e=1 R=00:00 T=00:00:00 r=12:00:00 AM D=01/01/70 F=1970-01-01 c=Thu Jan 01 00:00:00 GMT 1970
+  upper: JANUARY|JAN|THURSDAY|THU|AM|GMT|THU JAN 01 00:00:00 GMT 1970|12:00:00 AM
+  : Jan Jan Thu Thu am GMT 12:00:00 AM Thu Jan 01 00:00:00 GMT 1970
+  en_GB: January Jan Thursday Thu am GMT 12:00:00 AM Thu Jan 01 00:00:00 GMT 1970
+  en_CA: January Jan Thursday Thu a.m. GMT 12:00:00 A.M. Thu Jan 01 00:00:00 GMT 1970
+unknown: H=00 I=12 k=0 l=12 M=00 S=00 L=001 N=001000000 p=am z=+0000 Z=GMT s=0 Q=1 B=January b=Jan h=Jan A=Thursday a=Thu C=19 Y=1970 y=70 j=001 m=01 d=01 e=1 R=00:00 T=00:00:00 r=12:00:00 AM D=01/01/70 F=1970-01-01 c=Thu Jan 01 00:00:00 GMT 1970
+  upper: JANUARY|JAN|THURSDAY|THU|AM|GMT|THU JAN 01 00:00:00 GMT 1970|12:00:00 AM
+  : Jan Jan Thu Thu am GMT 12:00:00 AM Thu Jan 01 00:00:00 GMT 1970
+  en_GB: January Jan Thursday Thu am GMT 12:00:00 AM Thu Jan 01 00:00:00 GMT 1970
+  en_CA: January Jan Thursday Thu a.m. GMT 12:00:00 A.M. Thu Jan 01 00:00:00 GMT 1970
+before 1970: H=18 I=06 k=18 l=6 M=59 S=59 L=999 N=999000000 p=pm z=-0500 Z=EST s=0 Q=-1 B=December b=Dec h=Dec A=Wednesday a=Wed C=19 Y=1969 y=69 j=365 m=12 d=31 e=31 R=18:59 T=18:59:59 r=06:59:59 PM D=12/31/69 F=1969-12-31 c=Wed Dec 31 18:59:59 EST 1969
+  upper: DECEMBER|DEC|WEDNESDAY|WED|PM|EST|WED DEC 31 18:59:59 EST 1969|06:59:59 PM
+  : Dec Dec Wed Wed pm GMT-05:00 06:59:59 PM Wed Dec 31 18:59:59 GMT-05:00 1969
+  en_GB: December Dec Wednesday Wed pm GMT-05:00 06:59:59 PM Wed Dec 31 18:59:59 GMT-05:00 1969
+  en_CA: December Dec Wednesday Wed p.m. EST 06:59:59 P.M. Wed Dec 31 18:59:59 EST 1969
+before 1900: H=13 I=01 k=13 l=1 M=39 S=59 L=877 N=877000000 p=pm z=-0500 Z=EST s=-3000000000 Q=-3000000000123 B=December b=Dec h=Dec A=Monday a=Mon C=18 Y=1874 y=74 j=341 m=12 d=07 e=7 R=13:39 T=13:39:59 r=01:39:59 PM D=12/07/74 F=1874-12-07 c=Mon Dec 07 13:39:59 EST 1874
+  upper: DECEMBER|DEC|MONDAY|MON|PM|EST|MON DEC 07 13:39:59 EST 1874|01:39:59 PM
+  : Dec Dec Mon Mon pm GMT-05:00 01:39:59 PM Mon Dec 07 13:39:59 GMT-05:00 1874
+  en_GB: December Dec Monday Mon pm GMT-05:00 01:39:59 PM Mon Dec 07 13:39:59 GMT-05:00 1874
+  en_CA: December Dec Monday Mon p.m. EST 01:39:59 P.M. Mon Dec 07 13:39:59 EST 1874
+before 1582: H=20 I=08 k=20 l=8 M=29 S=59 L=999 N=999000000 p=pm z=-0330 Z=GMT-03:30 s=-12219292800 Q=-12219292800001 B=October b=Oct h=Oct A=Thursday a=Thu C=15 Y=1582 y=82 j=277 m=10 d=04 e=4 R=20:29 T=20:29:59 r=08:29:59 PM D=10/04/82 F=1582-10-04 c=Thu Oct 04 20:29:59 GMT-03:30 1582
+  upper: OCTOBER|OCT|THURSDAY|THU|PM|GMT-03:30|THU OCT 04 20:29:59 GMT-03:30 1582|08:29:59 PM
+  : Oct Oct Thu Thu pm GMT-03:30 08:29:59 PM Thu Oct 04 20:29:59 GMT-03:30 1582
+  en_GB: October Oct Thursday Thu pm GMT-03:30 08:29:59 PM Thu Oct 04 20:29:59 GMT-03:30 1582
+  en_CA: October Oct Thursday Thu p.m. GMT-03:30 08:29:59 P.M. Thu Oct 04 20:29:59 GMT-03:30 1582
+day of change: H=00 I=12 k=0 l=12 M=00 S=00 L=000 N=000000000 p=am z=+0000 Z=GMT s=-12219292800 Q=-12219292800000 B=October b=Oct h=Oct A=Friday a=Fri C=15 Y=1582 y=82 j=278 m=10 d=15 e=15 R=00:00 T=00:00:00 r=12:00:00 AM D=10/15/82 F=1582-10-15 c=Fri Oct 15 00:00:00 GMT 1582
+  upper: OCTOBER|OCT|FRIDAY|FRI|AM|GMT|FRI OCT 15 00:00:00 GMT 1582|12:00:00 AM
+  : Oct Oct Fri Fri am GMT 12:00:00 AM Fri Oct 15 00:00:00 GMT 1582
+  en_GB: October Oct Friday Fri am GMT 12:00:00 AM Fri Oct 15 00:00:00 GMT 1582
+  en_CA: October Oct Friday Fri a.m. GMT 12:00:00 A.M. Fri Oct 15 00:00:00 GMT 1582
+year 1: H=00 I=12 k=0 l=12 M=00 S=00 L=000 N=000000000 p=am z=+0000 Z=GMT s=-62135769600 Q=-62135769600000 B=January b=Jan h=Jan A=Saturday a=Sat C=00 Y=0001 y=01 j=001 m=01 d=01 e=1 R=00:00 T=00:00:00 r=12:00:00 AM D=01/01/01 F=0001-01-01 c=Sat Jan 01 00:00:00 GMT 0001
+  upper: JANUARY|JAN|SATURDAY|SAT|AM|GMT|SAT JAN 01 00:00:00 GMT 0001|12:00:00 AM
+  : Jan Jan Sat Sat am GMT 12:00:00 AM Sat Jan 01 00:00:00 GMT 0001
+  en_GB: January Jan Saturday Sat am GMT 12:00:00 AM Sat Jan 01 00:00:00 GMT 0001
+  en_CA: January Jan Saturday Sat a.m. GMT 12:00:00 A.M. Sat Jan 01 00:00:00 GMT 0001
+bc: H=23 I=11 k=23 l=11 M=59 S=59 L=999 N=999000000 p=pm z=+0000 Z=GMT s=-62135769600 Q=-62135769600001 B=December b=Dec h=Dec A=Friday a=Fri C=00 Y=0001 y=01 j=366 m=12 d=31 e=31 R=23:59 T=23:59:59 r=11:59:59 PM D=12/31/01 F=0001-12-31 c=Fri Dec 31 23:59:59 GMT 0001
+  upper: DECEMBER|DEC|FRIDAY|FRI|PM|GMT|FRI DEC 31 23:59:59 GMT 0001|11:59:59 PM
+  : Dec Dec Fri Fri pm GMT 11:59:59 PM Fri Dec 31 23:59:59 GMT 0001
+  en_GB: December Dec Friday Fri pm GMT 11:59:59 PM Fri Dec 31 23:59:59 GMT 0001
+  en_CA: December Dec Friday Fri p.m. GMT 11:59:59 P.M. Fri Dec 31 23:59:59 GMT 0001
+bc 500: H=05 I=05 k=5 l=5 M=19 S=59 L=999 N=999000000 p=am z=+0000 Z=GMT s=-78000000000 Q=-78000000000001 B=April b=Apr h=Apr A=Tuesday a=Tue C=05 Y=0503 y=03 j=108 m=04 d=18 e=18 R=05:19 T=05:19:59 r=05:19:59 AM D=04/18/03 F=0503-04-18 c=Tue Apr 18 05:19:59 GMT 0503
+  upper: APRIL|APR|TUESDAY|TUE|AM|GMT|TUE APR 18 05:19:59 GMT 0503|05:19:59 AM
+  : Apr Apr Tue Tue am GMT 05:19:59 AM Tue Apr 18 05:19:59 GMT 0503
+  en_GB: April Apr Tuesday Tue am GMT 05:19:59 AM Tue Apr 18 05:19:59 GMT 0503
+  en_CA: April Apr Tuesday Tue a.m. GMT 05:19:59 A.M. Tue Apr 18 05:19:59 GMT 0503
+year 12345: H=20 I=08 k=20 l=8 M=26 S=40 L=000 N=000000000 p=pm z=+0000 Z=GMT s=327400000000 Q=327400000000000 B=November b=Nov h=Nov A=Wednesday a=Wed C=123 Y=12344 y=44 j=327 m=11 d=22 e=22 R=20:26 T=20:26:40 r=08:26:40 PM D=11/22/44 F=12344-11-22 c=Wed Nov 22 20:26:40 GMT 12344
+  upper: NOVEMBER|NOV|WEDNESDAY|WED|PM|GMT|WED NOV 22 20:26:40 GMT 12344|08:26:40 PM
+  : Nov Nov Wed Wed pm GMT 08:26:40 PM Wed Nov 22 20:26:40 GMT 12344
+  en_GB: November Nov Wednesday Wed pm GMT 08:26:40 PM Wed Nov 22 20:26:40 GMT 12344
+  en_CA: November Nov Wednesday Wed p.m. GMT 08:26:40 P.M. Wed Nov 22 20:26:40 GMT 12344
+simple zone: H=05 I=05 k=5 l=5 M=23 S=03 L=501 N=501000000 p=am z=+0100 Z=GMT+01:00 s=1798777383 Q=1798777383501 B=January b=Jan h=Jan A=Friday a=Fri C=20 Y=2027 y=27 j=001 m=01 d=01 e=1 R=05:23 T=05:23:03 r=05:23:03 AM D=01/01/27 F=2027-01-01 c=Fri Jan 01 05:23:03 GMT+01:00 2027
+  upper: JANUARY|JAN|FRIDAY|FRI|AM|GMT+01:00|FRI JAN 01 05:23:03 GMT+01:00 2027|05:23:03 AM
+  : Jan Jan Fri Fri am GMT+01:00 05:23:03 AM Fri Jan 01 05:23:03 GMT+01:00 2027
+  en_GB: January Jan Friday Fri am GMT+01:00 05:23:03 AM Fri Jan 01 05:23:03 GMT+01:00 2027
+  en_CA: January Jan Friday Fri a.m. GMT+01:00 05:23:03 A.M. Fri Jan 01 05:23:03 GMT+01:00 2027
+carried: H=02 I=02 k=2 l=2 M=02 S=01 L=000 N=000000000 p=am z=+0000 Z=GMT s=1772589721 Q=1772589721000 B=March b=Mar h=Mar A=Wednesday a=Wed C=20 Y=2026 y=26 j=063 m=03 d=04 e=4 R=02:02 T=02:02:01 r=02:02:01 AM D=03/04/26 F=2026-03-04 c=Wed Mar 04 02:02:01 GMT 2026
+  upper: MARCH|MAR|WEDNESDAY|WED|AM|GMT|WED MAR 04 02:02:01 GMT 2026|02:02:01 AM
+  : Mar Mar Wed Wed am GMT 02:02:01 AM Wed Mar 04 02:02:01 GMT 2026
+  en_GB: March Mar Wednesday Wed am GMT 02:02:01 AM Wed Mar 04 02:02:01 GMT 2026
+  en_CA: March Mar Wednesday Wed a.m. GMT 02:02:01 A.M. Wed Mar 04 02:02:01 GMT 2026
+false 2
+strict: 2028-03-01
+null|null|      null|null      |NULL
+[Fri Jan 01 08:59:59 GMT+09:00 2027][2027-01-01                    ][     JANUARY]
+2027-01-01 08:59:59 7
+D 01/01/27
+w java.util.UnknownFormatConversionException: Conversion = 'tw'
+W java.util.UnknownFormatConversionException: Conversion = 'tW'
+x java.util.UnknownFormatConversionException: Conversion = 'tx'
+G java.util.UnknownFormatConversionException: Conversion = 'tG'
+u java.util.UnknownFormatConversionException: Conversion = 'tu'
+v java.util.UnknownFormatConversionException: Conversion = 'tv'
+n java.util.UnknownFormatConversionException: Conversion = 'tn'
+E java.util.UnknownFormatConversionException: Conversion = 'tE'

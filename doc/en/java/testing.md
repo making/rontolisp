@@ -384,9 +384,11 @@ test as its `ApplicationEvents`, as the plugin's goal does: a `RuntimeHintsRegis
 program's has to.
 
 [`examples/java/spring-boot-test`](https://github.com/making/rontolisp/tree/develop/examples/java/spring-boot-test)
-is a project with such tests. A run compiles Spring with the application: one or two minutes on
-the interpreter, two or three minutes and 4 GB of memory for a component, which then runs in half a
-minute.
+is a project with such tests. A run compiles Spring with the application. By the rontolisp native
+binary, which the plugin's goal uses where it can ([Tests](../compiling/maven-plugin.md#tests)),
+that takes about two minutes on the interpreter, and about three minutes and 3 GB of memory for a
+component, which then runs in half a minute. A JVM takes 4 GB, and up to twice the time on a machine
+of few processors.
 
 ## What there is of AssertJ
 

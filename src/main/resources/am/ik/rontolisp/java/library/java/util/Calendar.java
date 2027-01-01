@@ -536,4 +536,46 @@ public abstract class Calendar implements Serializable, Cloneable, Comparable<Ca
         return copy;
     }
 
+    /**
+     * What a format's %t reads of a calendar: its fields as rontolisp.internal.Dates.fields
+     * answers an instant's, in its own zone, then its milliseconds and its daylight saving's.
+     * A copy made lenient is asked, as a JDK asks one: what the program set stays as it set
+     * it.
+     */
+    static long[] formatted(Calendar given) {
+        Calendar c = (Calendar) given.clone();
+        if (strict()) {
+            c.setLenient(true);
+        }
+        int daylight = c.get(DST_OFFSET);
+        return new long[] { c.get(YEAR), c.get(MONTH) + 1, c.get(DATE), c.get(DAY_OF_WEEK) - 1, c.get(HOUR_OF_DAY),
+                c.get(MINUTE), c.get(SECOND), c.get(MILLISECOND), (c.get(ZONE_OFFSET) + daylight) / 1000,
+                c.get(DAY_OF_YEAR), c.getTimeInMillis(), daylight };
+    }
+
+    /**
+     * The short name of a calendar's zone in a kind of locale (Conversions.words), its
+     * fields those above: the name of its id in the time its daylight saving says, as a
+     * custom id names itself; of an id with no name, the zone's own offset in that time.
+     */
+    static String zoneNamed(Calendar calendar, long[] fields, int kind) {
+        TimeZone zone = calendar.getTimeZone();
+        String id = zone.namedBy();
+        boolean daylight = fields[11] != 0;
+        String name = TimeZone.regional() ? zone0(id, kind, false, daylight ? 1 : 0) : fixed0(id, kind, false);
+        if (name != null) {
+            return name;
+        }
+        if (id.startsWith("GMT")) {
+            return id;
+        }
+        int offset = (zone.getRawOffset() + (daylight ? zone.getDSTSavings() : 0)) / 1000;
+        return NamedZone.custom(offset < 0, Math.abs(offset)).getID();
+    }
+
+    /** java.time's short name of a zone, null of one with none, and of a fixed one alone. */
+    private static native String zone0(String id, int kind, boolean full, int time);
+
+    private static native String fixed0(String id, int kind, boolean full);
+
 }

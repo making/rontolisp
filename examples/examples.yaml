@@ -1541,7 +1541,7 @@ examples:
       which only the socket transports look at (the interpreter, the JVM and a
       --native executable, whose runner serves; no leg here builds one).
   - path: net/hello-clack-accesslog.lisp
-    backends: [jvm-compile, war-compile, wasm-component]
+    backends: [jvm-compile, war-compile, wasm-component, wasm-reactor]
     note: >-
       the same application with lack's OWN accesslog middleware composed around
       it by lack:builder -- the middleware quickloaded unpatched, so what this
@@ -1553,9 +1553,11 @@ examples:
       itself goes to the transport's standard output on every leg here -- the
       terminal, the Servlet container's log, and `stdout [0] ::` under
       `wasmtime serve`, where the request carries no peer address and the line
-      opens with NIL. No wasm-reactor leg, and not because it fails to compile:
-      a --no-wasi module's standard output is a discarding sink, so the default
-      logger would write nowhere on a Worker.
+      opens with NIL. The wasm-reactor leg is for what the BUILD says, not for a
+      Worker to deploy: a --no-wasi module's standard output is a discarding
+      sink, so the default logger would write nowhere there, but the application
+      a builder composes is a function as much as a bare one, so clackup's
+      pathname branch is as dead and the build as quiet.
   - path: net/httpbin-clack.lisp
     backends: [jvm-compile, war-compile, wasm-component, wasm-reactor]
     note: >-
@@ -1564,8 +1566,7 @@ examples:
       copy) as its deployed Worker, because :server :rontolisp takes the reactor
       shape under --no-wasi. What this pins is that the file the Worker ships is
       still a portable Clack application -- an application FUNCTION plus a
-      middleware applied directly, which is also the spelling that keeps
-      clackup's pathname branch provably dead -- on every transport
+      middleware applied directly -- on every transport
       :server :rontolisp picks between: the two that bind a socket (a blocking
       server, hence compile-only; Preview 1 has no incoming TCP), the Servlet
       war a container deploys, and the reactor a host calls. Its --no-wasi leg

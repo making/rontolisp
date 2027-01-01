@@ -411,9 +411,24 @@ green run is no proof of the program rontolisp makes. Each run is a process of i
 the project's directory, once per backend `<backends>` names:
 
 - `interpreter` (the default, the quickest: it compiles nothing first), `jvm`, `wasm`
-  (WASI Preview 1) and `component` (WASI 0.3); the last two need `wasmtime` on `PATH`.
+  (WASI Preview 1) and `component` (WASI 0.3); the last two need `wasmtime` on `PATH`. The
+  interpreter runs with [`--stack=64`](../getting-started/file-interpretation.md#recursion-depth).
 - `-Drontolisp.backends=interpreter,jvm,wasm,component` runs on all four. A compiled run
   says the stages of its compile, and the size of the artifact, before the tests run.
+- The rontolisp native binary takes the place of a JVM where `<engine>`, `<binary>` and
+  `<binaryReleases>` find one, as they do for the `wasm` goal
+  ([A Java project](#a-java-project)): it compiles the tests, and runs the interpreter's Java
+  tests, a run of a few seconds in a quarter to a third of a JVM's time. `auto` downloads it
+  once a compile of the project, of an output or of the tests, or a run of its Java tests on
+  the interpreter has taken ten seconds in a JVM; before that a JVM does it all.
+- `-Drontolisp.engine=embedded` leaves everything to JVMs. It is for tests that compute for
+  tens of seconds: a JVM's JIT compiler makes machine code of them, and with processors to
+  spare for it they end up to a sixth sooner.
+- On the interpreter a JVM always runs a rove suite, whose `java:` calls may name any class,
+  and under `auto` also Java tests in an environment that sets system properties for JVMs
+  (`JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=...`), which the binary does not take. The log names
+  the one at work (`interpreter: ...`, `compiler: ...`); the tests print the same, and the
+  build ends the same.
 - A failed test fails the build with its name, for each backend. `-DskipTests`,
   `-Dmaven.test.skip=true` and `-Drontolisp.skip=true` skip the goal.
 
@@ -452,6 +467,7 @@ $ mvn test
 [INFO] rontolisp test on the interpreter: 2 files of src/test/java
 [INFO]   (the default; -Drontolisp.backends=component, wasm or jvm runs them compiled)
 [INFO]   files: shop/CartTest.java, shop/PriceTest.java
+[INFO]   interpreter: rontolisp {{rontolisp-release}} (...) in a JVM of its own, Java 25.0.5
 [INFO] Running shop.CartTest
 [INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0 <<< FAILURE! -- in shop.CartTest
 ...
@@ -521,6 +537,9 @@ A JVM that runs a class compiled with `simd` gets the vector kernels only with
 | `systemPath` | | | `--system-path`: more directories a Lisp test's systems are found in |
 | `dists` | | | `--dist`: the dists `ql:quickload` may download from |
 | `assertjFromSourcePath` | `rontolisp.assertjFromSourcePath` | `false` | `--assertj-from-source-path`: the Java tests' AssertJ from the sources jar of the project's dependency at once, not first the subset's part of it ([Testing a Java program](../java/testing.md)) |
+| `engine` | `rontolisp.engine` | `auto` | What compiles the tests and runs the interpreter's Java tests, as for [`wasm`](#wasm), `embedded` being a JVM of the run's own ([Tests](#tests)) |
+| `binary` | `rontolisp.binary` | | The native binary to use in the place of the release's, as for `wasm` |
+| `binaryReleases` | `rontolisp.binaryReleases` | the project's releases | Where the binary is downloaded from, as for `wasm` |
 | `optimize` | `rontolisp.testOptimize` | `off` | [`--optimize`](wasm.md#optimize-tree-shaking) of a compiled backend's artifact, which is run once: `off` compiles it soonest; `default` or `size` as the program is compiled |
 | `javaParameters` | `rontolisp.javaParameters` | what `maven-compiler-plugin` compiles `src/test/java` with | [`--java-parameters`](../java/index.md#parameter-names---java-parameters): parameters keep their names; on where the compiler plugin's `<parameters>` is `true` or `-parameters` is among its `<compilerArgs>` |
 | `skip` | `rontolisp.skip` | `false` | Skips the goal |

@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispInteger;
@@ -83,9 +84,12 @@ final class NestedClassDefinitions {
 	/** The class definitions below the top-level form being walked, by identity. */
 	private final Set<LispCons> definitions = Collections.newSetFromMap(new IdentityHashMap<>());
 
+	private final Function<LispCons, @Nullable LispVal> refusal;
+
 	private int cells;
 
-	private NestedClassDefinitions() {
+	private NestedClassDefinitions(Function<LispCons, @Nullable LispVal> refusal) {
+		this.refusal = refusal;
 	}
 
 	/**
@@ -172,10 +176,12 @@ final class NestedClassDefinitions {
 	 * top-level form it stood in, leaving a {@link #MARKER} in its place, followed by the
 	 * class object ({@code define-condition}: the name) where the form's value is used.
 	 * @param program the top-level forms
+	 * @param refusal the form that stands for a definition no registry takes, which
+	 * signals where the definition stood, or null for any other
 	 * @return the program and what the walk needs to put the markers back
 	 */
-	static Split split(List<LispVal> program) {
-		NestedClassDefinitions state = new NestedClassDefinitions();
+	static Split split(List<LispVal> program, Function<LispCons, @Nullable LispVal> refusal) {
+		NestedClassDefinitions state = new NestedClassDefinitions(refusal);
 		BitSet definers = SymbolCensus.of(program)
 			.placesHolding(LispNames.DEFCLASS, LispNames.DEFINE_CONDITION, LispNames.DEFSTRUCT, LispNames.DEFTYPE);
 		List<LispVal> out = null;
@@ -553,11 +559,15 @@ final class NestedClassDefinitions {
 	 * is used.
 	 */
 	private LispVal hoist(LispCons definition, Scope scope, boolean used) {
+		LispVal refused = this.refusal.apply(definition);
+		if (refused != null) {
+			return refused;
+		}
 		if (isTypeDefinition(definition)) {
 			// What a type is, is known at compile time: the definition registers it,
-			// and it answers nil where it stood, as a top-level one does.
+			// and only its value is left where it stood.
 			this.hoisted.add(definition);
-			return LispNil.INSTANCE;
+			return used ? quotedName(definition, definition.toList().get(1)) : LispNil.INSTANCE;
 		}
 		List<LispVal> forms = new ArrayList<>();
 		LispCons closed = replacingLaterForms(definition, new LaterForms() {
@@ -592,11 +602,15 @@ final class NestedClassDefinitions {
 			forms.add(listOf(MARKER, List.of(new LispInteger(id))));
 		}
 		if (used) {
-			LispVal quoted = SourceProvenance.inherit(definition, (LispCons) listOf(LispNames.QUOTE, List.of(name)));
+			LispVal quoted = quotedName(definition, name);
 			forms.add(LispNames.DEFCLASS.equals(((LispSymbol) definition.car()).name())
 					? listOf(LispNames.FIND_CLASS, List.of(quoted)) : quoted);
 		}
 		return forms.isEmpty() ? LispNil.INSTANCE : forms.size() == 1 ? forms.get(0) : listOf(LispNames.PROGN, forms);
+	}
+
+	private static LispVal quotedName(LispCons definition, LispVal name) {
+		return SourceProvenance.inherit(definition, (LispCons) listOf(LispNames.QUOTE, List.of(name)));
 	}
 
 	/** The call of a new cell, which {@code forms} set to the function. */

@@ -193,8 +193,10 @@ final class WasmExprCompiler {
 				// The setf it expands to, as a statement too: a loop's (incf i) stores
 				// and stops, where the expansion compiled as a value boxed the sum to
 				// drop it.
-				compileForEffect(LispNames.INCF.equals(sym.name()) ? LispMacroExpander.expandIncf(cons)
-						: LispMacroExpander.expandDecf(cons), ctx);
+				compileForEffect(
+						LispNames.INCF.equals(sym.name()) ? LispMacroExpander.expandIncf(cons, ctx::assignableByCall)
+								: LispMacroExpander.expandDecf(cons, ctx::assignableByCall),
+						ctx);
 				return;
 			}
 			// Statement position propagates through the sequencing forms, so a
@@ -1941,7 +1943,8 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandPprintLogicalBlock(cons), ctx, tail);
 			case LispNames.WITH_INPUT_FROM_STRING ->
 				compileExpansion(LispMacroExpander.expandWithInputFromString(cons, ctx.ehMode), ctx, tail);
-			case LispNames.PUSHNEW -> compileExpansion(LispMacroExpander.expandPushnew(cons), ctx, tail);
+			case LispNames.PUSHNEW ->
+				compileExpansion(LispMacroExpander.expandPushnew(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.DEFTYPE -> compileExpansion(LispMacroExpander.expandDeftype(cons), ctx, tail);
 			case LispNames.DEFINE_CONDITION ->
 				// Like defclass: top-level define-conditions are spliced into their
@@ -2183,7 +2186,7 @@ final class WasmExprCompiler {
 				compileClassSite(cons, LispNames.CLASS_DESIGNATOR_RUNTIME, ctx, tail);
 			case LispNames.SLOT_VALUES_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandSlotValues(cons, ctx.closRegistry), ctx, tail);
-			case LispNames.SLOT_BOUNDP ->
+			case LispNames.SLOT_BOUNDP, LispNames.SLOT_HELD_P_INTERNAL ->
 				compileExpansion(LispMacroExpander.expandSlotBoundp(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.SLOT_EXISTS_P ->
 				compileExpansion(LispMacroExpander.expandSlotExistsP(cons, ctx.closRegistry), ctx, tail);
@@ -2593,9 +2596,11 @@ final class WasmExprCompiler {
 							ctx::assignableByCall), ctx, tail);
 				}
 			}
-			case LispNames.PUSH -> compileExpansion(LispMacroExpander.expandPush(cons), ctx, tail);
-			case LispNames.POP -> compileExpansion(LispMacroExpander.expandPop(cons), ctx, tail);
-			case LispNames.REMF -> compileExpansion(LispMacroExpander.expandRemf(cons), ctx, tail);
+			case LispNames.PUSH ->
+				compileExpansion(LispMacroExpander.expandPush(cons, ctx::assignableByCall), ctx, tail);
+			case LispNames.POP -> compileExpansion(LispMacroExpander.expandPop(cons, ctx::assignableByCall), ctx, tail);
+			case LispNames.REMF ->
+				compileExpansion(LispMacroExpander.expandRemf(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.LET_STAR -> compileExpansion(LispMacroExpander.expandLetStar(cons), ctx, tail);
 			case LispNames.DOLIST -> compileExpansion(LispMacroExpander.expandDolist(cons), ctx, tail);
 			case LispNames.DO -> compileExpansion(LispMacroExpander.expandDo(cons), ctx, tail);
@@ -2611,8 +2616,10 @@ final class WasmExprCompiler {
 			case LispNames.THROW -> WasmNlxCompiler.compileTagThrow(cons, ctx);
 			case LispNames.RETURN_FROM -> WasmReturnFromCompiler.compile(cons, ctx);
 			case LispNames.RETURN -> WasmReturnCompiler.compile(cons, ctx);
-			case LispNames.INCF -> compileExpansion(LispMacroExpander.expandIncf(cons), ctx, tail);
-			case LispNames.DECF -> compileExpansion(LispMacroExpander.expandDecf(cons), ctx, tail);
+			case LispNames.INCF ->
+				compileExpansion(LispMacroExpander.expandIncf(cons, ctx::assignableByCall), ctx, tail);
+			case LispNames.DECF ->
+				compileExpansion(LispMacroExpander.expandDecf(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.FORMAT -> {
 				WasmExprCompiler.compileExpr(LispMacroExpander.expandFormat(cons), ctx);
 				// A literal-nil destination is a string PRODUCER: its capture
@@ -3220,7 +3227,8 @@ final class WasmExprCompiler {
 			case LispNames.NOTEVERY -> compileExpansion(LispMacroExpander.expandNotevery(cons), ctx, tail);
 			case LispNames.PROG2 -> compileExpansion(LispMacroExpander.expandProg2(cons), ctx, tail);
 			case LispNames.PSETQ -> compileExpansion(LispMacroExpander.expandPsetq(cons), ctx, tail);
-			case LispNames.PSETF -> compileExpansion(LispMacroExpander.expandPsetf(cons), ctx, tail);
+			case LispNames.PSETF ->
+				compileExpansion(LispMacroExpander.expandPsetf(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.TYPECASE ->
 				compileExpansion(LispMacroExpander.expandTypecase(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.ETYPECASE ->
@@ -3266,8 +3274,10 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandMultipleValueSetq(cons), ctx, tail);
 			case LispNames.MULTIPLE_VALUE_PROG1 ->
 				compileExpansion(LispMacroExpander.expandMultipleValueProg1(cons), ctx, tail);
-			case LispNames.ROTATEF -> compileExpansion(LispMacroExpander.expandRotatef(cons), ctx, tail);
-			case LispNames.SHIFTF -> compileExpansion(LispMacroExpander.expandShiftf(cons), ctx, tail);
+			case LispNames.ROTATEF ->
+				compileExpansion(LispMacroExpander.expandRotatef(cons, ctx::assignableByCall), ctx, tail);
+			case LispNames.SHIFTF ->
+				compileExpansion(LispMacroExpander.expandShiftf(cons, ctx::assignableByCall), ctx, tail);
 			case LispNames.LOAD_TIME_VALUE -> compileExpansion(LispMacroExpander.expandLoadTimeValue(cons), ctx, tail);
 			case LispNames.BYTE -> compileExpansion(LispMacroExpander.expandByte(cons), ctx, tail);
 			case LispNames.BYTE_SIZE -> compileExpansion(LispMacroExpander.expandByteSize(cons), ctx, tail);

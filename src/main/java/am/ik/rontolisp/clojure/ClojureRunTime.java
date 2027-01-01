@@ -10,6 +10,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispString;
@@ -113,8 +116,93 @@ public final class ClojureRunTime {
 	 * names while the program lowers
 	 */
 	public List<ClojureTopLevel> lower(String verb, List<LispVal> args, String namespace, Host host) {
-		return ClojureHostClasses.lowering(this.javaClasses,
-				() -> this.lowering.lowerAtRunTime(verb, args, namespace, host));
+		// one lowering at a time: any thread of the program may hand it a verb
+		synchronized (this.lowering) {
+			return ClojureHostClasses.lowering(this.javaClasses,
+					() -> this.lowering.lowerAtRunTime(verb, args, namespace, host));
+		}
+	}
+
+	/**
+	 * {@link #lower}, with the entries ahead of the call's own -- the runtimes it is the
+	 * first to need, the definitions it is the first to reach -- evaluated before another
+	 * thread's call lowers: that one counts on them, so its forms may not run before
+	 * them.
+	 * @param verb the verb
+	 * @param args the arguments
+	 * @param namespace the name of the namespace {@code *ns*} holds
+	 * @param host the running program's half of decoding the arguments
+	 * @param ahead evaluates an entry ahead of the call's own
+	 * @return the call's own entry and what runs after it
+	 */
+	public List<ClojureTopLevel> lower(String verb, List<LispVal> args, String namespace, Host host,
+			Consumer<ClojureTopLevel> ahead) {
+		Supplier<List<ClojureTopLevel>> call = () -> {
+			synchronized (this.lowering) {
+				List<ClojureTopLevel> lowered = lower(verb, args, namespace, host);
+				int own = 0;
+				while (own < lowered.size() && !lowered.get(own).echoes()) {
+					ahead.accept(lowered.get(own++));
+				}
+				return lowered.subList(own, lowered.size());
+			}
+		};
+		if (Thread.holdsLock(this.lowering)) {
+			// an entry ahead of another call's
+			return call.get();
+		}
+		boolean waits;
+		synchronized (this.lowering) {
+			waits = this.lowering.late != null && this.lowering.late.waits();
+		}
+		return waits ? onLoweringStack(call) : call.get();
+	}
+
+	/**
+	 * The stack a program lowers on ({@code .kb/interpreter-stack.md}).
+	 */
+	private static final long LOWERING_STACK_BYTES = 16L << 20;
+
+	/**
+	 * Runs a call on a stack of the size a program lowers on, the caller waiting: a
+	 * library function's body that waited for its first mention
+	 * ({@link ClojureLateBodies}) may meet it on any thread of the program's, whose stack
+	 * the walks of a large body outgrow. An interrupt of the caller is the caller's once
+	 * the call ends.
+	 */
+	private static <T> T onLoweringStack(Supplier<T> lowering) {
+		AtomicReference<T> lowered = new AtomicReference<>();
+		AtomicReference<Throwable> thrown = new AtomicReference<>();
+		Thread worker = new Thread(null, () -> {
+			try {
+				lowered.set(lowering.get());
+			}
+			catch (Throwable ex) {
+				thrown.set(ex);
+			}
+		}, "clojure-lowering", LOWERING_STACK_BYTES);
+		worker.start();
+		boolean interrupted = false;
+		while (true) {
+			try {
+				worker.join();
+				break;
+			}
+			catch (InterruptedException ex) {
+				interrupted = true;
+			}
+		}
+		if (interrupted) {
+			Thread.currentThread().interrupt();
+		}
+		switch (thrown.get()) {
+			case null -> {
+				return lowered.get();
+			}
+			case Error error -> throw error;
+			case RuntimeException runtime -> throw runtime;
+			default -> throw new IllegalStateException(thrown.get());
+		}
 	}
 
 	/**

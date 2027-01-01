@@ -453,7 +453,7 @@ public class Thread implements Runnable {
         boolean interrupted = sleep0(millis * 1000000L + nanos);
         current.parked = 0;
         if (interrupted) {
-            throw new InterruptedException("sleep interrupted");
+            throw new InterruptedException(current.virtual ? null : "sleep interrupted");
         }
     }
 

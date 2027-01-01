@@ -5,6 +5,7 @@ import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
+import am.ik.rontolisp.LambdaLists;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
@@ -220,6 +221,12 @@ public final class RuntimeFunctionNames {
 					else if (LispNames.COMPILE.equals(named.name())) {
 						markCompile(found);
 					}
+				}
+				else if (cons.cdr() instanceof LispCons arg
+						&& LambdaLists.setfFunctionPlaceName(arg.car()) instanceof LispSymbol place
+						&& LispNames.FDEFINITION.equals(place.name())) {
+					// #'(setf fdefinition): the write as one.
+					found[0] = true;
 				}
 				return;
 			}

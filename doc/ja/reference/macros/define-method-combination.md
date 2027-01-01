@@ -2,11 +2,11 @@
 
 `(define-method-combination name [:operator op] [:identity-with-one-argument b] [:documentation d])`
 
-`(define-method-combination name lambda-list (group...) [(:arguments parameter...)] [(:generic-function var)] declaration... [documentation] form...)`
+`(define-method-combination name lambda-list (group...) [(:arguments . lambda-list)] [(:generic-function var)] declaration... [documentation] form...)`
 
 メソッドコンビネーションを定義します。[`defgeneric`](../special-forms/defgeneric.md) は `(:method-combination name argument...)` でこれを選びます。そのもとでは [`defmethod`](../special-forms/defmethod.md) のラムダリストより前にあるアトムはすべてメソッドの修飾子です。コンビネーションは総称関数より先に定義してください。
 
-長形式の form は実効メソッドの form を計算します。`lambda-list` は `:method-combination` の評価されない引数に、各グループの変数はそのグループの適用可能なメソッド(特定的なものが先)に束縛されて実行されます。グループは `(variable selector... [:order form] [:required form] [:description string])` です。メソッドは最初にマッチしたグループに入ります。セレクタは、マッチさせる修飾子のリスト(`*` は要素としても末尾としても何にでもマッチします)、`*`、または修飾子を受け取る述語の名前です。`:order` は `:most-specific-first` か `:most-specific-last` に評価され、`:required` が真でグループにメソッドがないと、その総称関数を呼び出したところでシグナルします。返す form の中で `(call-method m (next...))` はメソッド `m` を次メソッド付きで呼び出します。次メソッドの要素は `(make-method form)` でもかまいません。`(:arguments parameter...)` は各変数を総称関数の該当する引数に評価される form に、`&rest` の変数を残りのリストのものに束縛します。
+長形式の form は実効メソッドの form を計算します。`lambda-list` は `:method-combination` の評価されない引数に、各グループの変数はそのグループの適用可能なメソッド(特定的なものが先)に束縛されて実行されます。グループは `(variable selector... [:order form] [:required form] [:description string])` です。メソッドは最初にマッチしたグループに入ります。セレクタは、マッチさせる修飾子のリスト(`*` は要素としても末尾としても何にでもマッチします)、`*`、または修飾子を受け取る述語の名前です。`:order` は `:most-specific-first` か `:most-specific-last` に評価され、`:required` が真でグループにメソッドがないと、その総称関数を呼び出したところでシグナルします。それ以外の `:order` と、単独の `*` ではないグループに同じスペシャライザのメソッドが 2 つある場合も同じです。返す form の中で `(call-method m (next...))` はメソッド `m` を次メソッド付きで呼び出します。次メソッドの要素は `(make-method form)` でもかまいません。`(:arguments . lambda-list)` は各変数を総称関数の引数に評価される form に束縛します。必須、`&optional`、`&key` のパラメータは総称関数の同じ区分のものに順に対応し、引数がなければ既定値になります。`&rest` の変数は残りのリストを指します。
 
 ```lisp
 (define-method-combination collecting (&optional (order :most-specific-first))
@@ -33,4 +33,4 @@
 (list (weight 5) (weight 1.5)) ; => (11 1)
 ```
 
-form は総称関数のディスパッチャを生成するときに、区別する引数の形ごとに実行されます。コンパイルバックエンドではプログラムのコンパイル中なので、呼び出す関数はその時点で定義されている必要があります。トップレベルより下の定義もそこではプログラム全体に対して有効で、その form からは、周りの `let` が定数に束縛した変数が見えます。そこでのメソッドオブジェクトが答えるのは `method-qualifiers` だけです。[`add-method`](../functions/add-method.md) で実行時に追加したメソッドはこの総称関数には加わりません。同じグループに同じスペシャライザのメソッドが 2 つあっても受け付けます(SBCL は総称関数を呼び出したところでシグナルします)。
+form は総称関数のディスパッチャを生成するときに、区別する引数の形ごとに実行されます。コンパイルバックエンドではプログラムのコンパイル中なので、呼び出す関数はその時点で定義されている必要があります。トップレベルより下の定義もそこではプログラム全体に対して有効で、その form からは、周りの `let` が定数に束縛した変数が見えます。そこでのメソッドオブジェクトが答えるのは `method-qualifiers` だけです。実行時に [`add-method`](../functions/add-method.md) や `remove-method` を行うと、追加または削除したメソッドが適用可能な呼び出しはエラーをシグナルします。

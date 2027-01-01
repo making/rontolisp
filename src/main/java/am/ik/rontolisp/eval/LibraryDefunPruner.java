@@ -27,6 +27,7 @@ import am.ik.rontolisp.compiler.BuiltinFunctionWrappers;
 import am.ik.rontolisp.compiler.ClackEnv;
 import am.ik.rontolisp.compiler.EvalReferences;
 import am.ik.rontolisp.compiler.FunctionDesignators;
+import am.ik.rontolisp.compiler.NameTemplates;
 import am.ik.rontolisp.compiler.RuntimeNameProducers;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.macro.EvalMacroRows;
@@ -652,13 +653,16 @@ public final class LibraryDefunPruner {
 		if (spelled.spellsMember(LispNames.EVAL, LispNames.COMPILE, LispNames.COERCE)) {
 			added |= reach.addAll(EvalMacroRows.ENTRIES);
 		}
-		// one walk gathers the names every entry's fact asks of the live forms
-		for (String synthesized : SYNTHESIZED_ENTRIES) {
-			// The surface check first: definedName answers only for an entry the
-			// prelude defines.
-			if (!rooted.contains(synthesized) && LispPreludeLibrary.referencedBySurfaceForm(synthesized, spelled)) {
-				rooted.add(synthesized);
-				added |= reach.add(LispPreludeLibrary.definedName(synthesized));
+		// one walk gathers the names every entry's fact asks of the live forms; a
+		// (setf name) function is reached by that list, not by its own name
+		for (List<String> entries : List.of(SYNTHESIZED_ENTRIES, LispPreludeLibrary.SETF_FUNCTIONS)) {
+			for (String synthesized : entries) {
+				// The surface check first: definedName answers only for an entry the
+				// prelude defines.
+				if (!rooted.contains(synthesized) && LispPreludeLibrary.referencedBySurfaceForm(synthesized, spelled)) {
+					rooted.add(synthesized);
+					added |= reach.add(LispPreludeLibrary.definedName(synthesized));
+				}
 			}
 		}
 		return added;

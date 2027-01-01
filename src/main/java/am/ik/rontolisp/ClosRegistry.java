@@ -74,20 +74,11 @@ public final class ClosRegistry {
 		// built and read by prelude Lisp on every backend.
 		this.layoutsByTag.put(LispLayout.READTABLE_TAG, LispLayout.READTABLE);
 		this.layoutsByTag.put(LispLayout.RANDOM_STATE_TAG, LispLayout.RANDOM_STATE);
-		// reader-error inherits from BOTH parse-error and stream-error (CLHS 9.1.2):
-		// parse-error provides the slot layout, stream-error joins the ancestor set
-		// (the define-condition multiple-parents rule).
-		registerExtraAncestors(READER_ERROR_CLASS_NAME, List.of("STREAM-ERROR"));
-		// simple-type-error is both a simple-condition and a type-error (CLHS):
-		// type-error
-		// provides the layout (it carries the format pair), simple-condition joins the
-		// ancestor set.
-		registerExtraAncestors("SIMPLE-TYPE-ERROR", List.of("SIMPLE-CONDITION"));
-		// simple-error and simple-warning too (CLHS): each carries the format pair
-		// itself.
-		registerExtraAncestors(SIMPLE_ERROR_CLASS_NAME, List.of("SIMPLE-CONDITION"));
-		registerExtraAncestors("SIMPLE-WARNING", List.of("SIMPLE-CONDITION"));
 		for (ConditionSeed seed : CONDITION_SEEDS) {
+			String second = SECOND_SUPERCLASSES.get(seed.name());
+			if (second != null) {
+				registerExtraAncestors(seed.name(), List.of(second));
+			}
 			seedClass(seed.name(), seed.parent(), seed.slots().toArray(new String[0]));
 		}
 		// The read family signals this class when it runs out of input, so its report is
@@ -525,6 +516,15 @@ public final class ClosRegistry {
 			seed("UNBOUND-SLOT", "CELL-ERROR", "INSTANCE"),
 			// object = what a print-object method or a program refuses to print readably.
 			seed("PRINT-NOT-READABLE", "ERROR", "OBJECT"));
+
+	/**
+	 * The other superclass of a condition that has two (CLHS). The parent provides the
+	 * slots, the format pair among them, this one joins the ancestors and the precedence
+	 * list: {@code simple-condition} ahead of the parent, {@code stream-error} behind it.
+	 */
+	private static final Map<String, String> SECOND_SUPERCLASSES = Map.of(READER_ERROR_CLASS_NAME, "STREAM-ERROR",
+			"SIMPLE-TYPE-ERROR", "SIMPLE-CONDITION", SIMPLE_ERROR_CLASS_NAME, "SIMPLE-CONDITION", "SIMPLE-WARNING",
+			"SIMPLE-CONDITION");
 
 	/**
 	 * The names of the built-in condition classes the constructor seeds, in seeding
@@ -1747,6 +1747,10 @@ public final class ClosRegistry {
 		cpl.add(name);
 		if (parentInfo != null) {
 			cpl.addAll(parentInfo.cpl());
+		}
+		String second = SECOND_SUPERCLASSES.get(name);
+		if (second != null) {
+			cpl.add("SIMPLE-CONDITION".equals(second) ? 1 : 2, second);
 		}
 		registerClass(new ClassInfo(name, parent == null ? List.of() : List.of(parent), List.copyOf(cpl),
 				List.copyOf(directSlots), List.copyOf(slots), java.util.Set.copyOf(ancestors)));
@@ -4541,6 +4545,18 @@ public final class ClosRegistry {
 	 */
 	public static boolean namesUnregisteredType(String standardName) {
 		return UNREGISTERED_TYPE_NAMES.contains(standardName);
+	}
+
+	/**
+	 * Whether a symbol names a type the standard defines (CLHS Figure 4-2). A program may
+	 * not define it: the consequences are undefined (CLHS 11.1.2.1.2).
+	 * @param name the symbol
+	 * @return whether it is {@code cl}'s symbol of such a type
+	 */
+	public static boolean namesStandardType(LispSymbol name) {
+		String member = name.standardTypeName();
+		return PackageRegistry.isClSymbol(member)
+				&& (UNREGISTERED_TYPE_NAMES.contains(member) || CONDITION_CLASS_NAMES.contains(member));
 	}
 
 	/**

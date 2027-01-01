@@ -298,6 +298,15 @@ form may be evaluated several times, so callers bind a temp.
   registry) designates its proper name's class. Any standard metaclass's instance is recognized by
   its layout tag, since that registry is not the expansion's. ci-spec `typecase`.
 
+- **A list that is no specifier signals as an unknown name does** (`isMalformedTypeSpecifier`, the one
+  judge, ahead of every arm): a dotted one, one of arguments its head does not take, and any
+  `(function ...)`, which CLHS `typep` refuses by name (`(values ...)` heads no type here). A bound or a size
+  that is a symbol compiled as a variable before. Computed, a function type signals in a program that holds
+  one (`typep-functions`, an arm of `%typep-compound-runtime` no other program carries); of the others a
+  compiled program reads what it can, where the interpreter signals: telling them apart costs every program
+  with a computed `typep`, and CLHS leaves them undefined. **The parts of an `or` and an `and` decide in
+  order**, so `(and string no-such-type)` is nil of a number where SBCL signals, and the element type of
+  `(vector no-such-type)` upgrades to `t`. ci-spec `runtime-type-dispatch-and-symbol-designators`.
 - **EMPTY types** (constant-nil, agreeing with runtime `typep`, all in `PackageRegistry.CL_TYPES`):
   `generic-function`/`standard-generic-function` (a defgeneric dispatcher is a plain function value
   with no marker), `structure-class` (a defstruct class metaobject IS a standard-class) -- routing
@@ -315,12 +324,10 @@ form may be evaluated several times, so callers bind a temp.
   resolution gotcha").
 - **A collapse claims two names denote the SAME SET, so it answers `T` in both directions; an edge
   answers it one way.** `bfloat16` is an EDGE below `SINGLE-FLOAT` (`SUBTYPEP_PARENTS`), never an
-  alias, because its set is EMPTY (the width lives in array storage, `.kb/bfloat16.md`). As an alias
-  `(subtypep 'single-float 'bfloat16)` answered `T` against `(typep 1.0 'bfloat16)`'s `NIL`, and a
-  COMPUTED pair answered `NIL`, because `subtypepUniverse` derives edge names from the table and
-  lists alias names BY HAND. **An edge is in the runtime universe by construction; an alias is only
-  as present as that list.** Pins: `LispFloatArrayTest`, `JvmBFloat16ArrayTest`, ci-spec
-  `bfloat16-type-lattice`.
+  synonym (`TYPE_SYNONYMS`), because its set is EMPTY (the width lives in array storage,
+  `.kb/bfloat16.md`): as one `(subtypep 'single-float 'bfloat16)` answered `T` against
+  `(typep 1.0 'bfloat16)`'s `NIL`. `atom` is above every name but those of a cons, by rule and with no edge.
+  Pins: `LispFloatArrayTest`, `JvmBFloat16ArrayTest`, ci-spec `bfloat16-type-lattice`.
 
 ## single-float is the floats a binary32 holds
 **Every float is one binary64. `float`/`double-float`/`long-float` are that type; `single-float`/
@@ -372,7 +379,7 @@ for fill-pointer/adjustable/displaced, ...), except `STRING` for `"abc"` (SBCL:
   element type, so `type-of` answers `(SIMPLE-ARRAY CHARACTER dims)` everywhere.
 
 ## The COMPOUND half of the runtime typep dispatch
-**A computed specifier takes exactly the set a literal one does: on the compile paths the compound
+**A computed specifier takes the set a literal one does: on the compile paths the compound
 families are interpreted out of the specifier VALUE by one Lisp source** --
 `LispMacroExpander.RUNTIME_COMPOUND_TYPEP_SOURCE`, the `%typep-compound-runtime` defun -- separate from
 `%typep-runtime` because of the JVM's 16-bit branch offsets. The interpreter quotes the value and the
@@ -422,7 +429,7 @@ with a required parameter is no type. ci-spec `typep-resolves-user-deftype`.
 
 ## A `deftype` below the top level
 **The compile paths resolve a type when they compile, wherever its `deftype` stands**; the form answers
-`nil` where it stood.
+its name where it stood, as every definer does (nil under `--no-gc`, where no value is a name).
 
 - A literal one (an empty lambda list and a quoted specifier,
   `NestedClassDefinitions.literalTypeExpansion`, which `expandDeftype` reads too) is HOISTED ahead of
@@ -451,92 +458,79 @@ backends, literal or computed** (trivial-types' `(proper-list integer)`).
   interpreter only. Pins: `LispEvaluatorTest#evalRuntimeTypepResolvesADeftypeAlias`, ci-spec
   `typep-parameterized-deftype-compound`.
 
-## The COMPOUND half of `subtypep`
-**A compound specifier works on either side of `subtypep`, quoted or computed, and answers the same
-on all four backends.** Written twice -- `LispMacroExpander.subtypep` over the AST (the
-interpreter's builtin AND the literal fold) and `RUNTIME_COMPOUND_SUBTYPEP_SOURCE` over a runtime
-specifier VALUE. Twins, not one source: the static side must stay Java because the emitted ancestor
-table is GENERATED from it. **Change them together.**
+## What `subtypep` answers
+**One decision of three values (`macro/Subtyping`: no, unknown, yes, CL's two values spelled `nil t`,
+`nil nil`, `t t`), the same on all four backends, literal or computed.** Written twice --
+`LispMacroExpander.subtyping` over the AST (the interpreter's builtin AND the literal fold) and
+`RUNTIME_SUBTYPEP_SOURCE` (`%subtypep-decide`) over a run-time specifier VALUE. Twins, not one source:
+the static side stays Java because the emitted table of names is GENERATED from it. **Change them
+together**: `LispMacroExpanderTest#theRuntimeSubtypepAnswersEveryPairAsTheFoldDoes` evaluates the emitted
+twin over every pair of names and of a list of compounds. Pins: ci-spec
+`subtypep-of-literal-and-computed-specifiers` (every row SBCL's) and
+`subtypep-of-unknown-and-undecided-types`, `SubtypepFixture` in the three backend suites.
 
-- **A compound headed by a `deftype` is its expansion, on either side, ahead of every rule below**: its
-  bare head may be no type. At run time `%subtypep-deftypes%` holds the recorded compounds beside the
-  names, and its look-ups compare with `equal` in a program that has some, alone. **What is being
-  expanded is kept per side** (`deftypeOnPath`): one side's expansion may name what the other expanded,
-  `(subtypep 'five 'six)` over `(deftype five () 'six)`, which is no circle. Circular ones are in no
-  table: nil at run time where the fold may prove `t`. Pin: ci-spec `typep-parameterized-deftype-compound`.
-- The `(or ...)` SUB is split FIRST, being exact (else `(or float rational)` against `(or rational
-  float)` was nil). A numeric name the branches of an `(or ...)` super cover is a subtype
-  (`NUMBER_PARTITIONS`, CLHS 12.1.1; serapeum's `dispatch-case` exhaustiveness). Pin: ci-spec
-  `computed-compound-subtypep-specifier`.
-- **Any other head as the SUB reduces to that head and re-tests**; the same reduction on the SUPER
-  would be unsound, so `(subtypep 'integer '(integer 0 10))` stays nil (SBCL agrees).
-  `(not ...)`/`(member ...)`/`(eql ...)`/`(satisfies ...)` stay unknown
-  (`OPAQUE_COMPOUND_TYPE_HEADS`).
-- **Integer INTERVALS decide by containment** (`macro/IntegerTypeRange`), exact; runtime twin
-  `RUNTIME_SUBTYPEP_INTERVAL_SOURCE`, injected only when the program spells an interval type. Two
-  plain NAMES stay the lattice's on purpose: `bit <= unsigned-byte <= signed-byte = integer` is true
-  and missing there, but adding the edges regenerates the ancestor table of every
-  computed-`subtypep` program. Pins `LispEvaluatorTest#subtypepDecidesIntegerIntervals` + the JVM /
-  WASM `compileSubtypepIntegerIntervals` twins.
-- **A deftype name against a deftype name** tries the super's expansion alone first
-  (`namedSubtypep`): a branch of it may name the sub (serapeum's `key-designator` holds
-  `function-name`), which expanding both loses.
-- **Array specifiers decide by their parts** (`macro/ArrayTypeShape`: upgraded element type,
-  dimensions, simplicity), exact. **Deviation**: a string IS `(array character (*))` here, one
-  character type, where SBCL has base strings besides. Runtime twin `RUNTIME_SUBTYPEP_ARRAY_SOURCE`.
-  Pin: ci-spec `subtypep-reads-array-specifiers`.
-- **A CIRCULAR `deftype` is an unknown type name, never an endless expansion.** `subtypep` threads
-  the deftype names being expanded on the current path, so postmodern's `(deftype tsvector ()
-  'tsvector)` answers nil against everything but itself. SBCL hangs on the same query. Load-bearing
-  because `subtypepAncestorTableForms` asks about EVERY registered deftype name: one circular name
-  overflowed the stack of every compile with a computed `subtypep`. `typep` over such a name still
-  recurses (undefined in CL). Pins `LispEvaluatorTest#evalSubtypepOverCircularDeftypes`, ci-spec
-  `runtime-subtypep-beside-circular-deftypes`.
+- **Over-claiming is a wrong answer, under-claiming is conforming.** The ANSI suite's `check-equivalence`
+  fails a false "no": `(and (cons symbol *) (cons * symbol))` really is `(cons symbol symbol)`. So a "no"
+  is given only where both sides are read exactly: names, ranges of reals, arrays, enumerations, the parts
+  of `cons` and `complex`, and a sub whose head is not below the super's. `(not ...)`/`(satisfies ...)`, an
+  enumeration against another kind, and an `(or ...)` super or `(and ...)` sub of which no part holds
+  alone are "unknown". Of the `types-and-classes` chapter (627), 607 pass on the interpreter, 595 on the JVM
+  and 594 on wasm since 2027-01-01 (493-497 before).
+- **A deftype is its expansion, on either side, ahead of every rule** (`expandedType`), a compound headed
+  by one too: its bare head may be no type. **One whose expansion never ends is an unknown type NAME**
+  (`expandsForever`), on both sides: postmodern's `(deftype tsvector () 'tsvector)`; SBCL hangs there.
+  The run-time table holds no row of such a one. `typep` over it still recurses (undefined in CL).
+- **An unknown name is "unknown" against everything but itself, `t` and nil**, as in SBCL.
+- **A range of reals is the kinds it holds and two bounds** (`macro/RealTypeRange`, `%subtypep-interval`).
+  The bounds are exact values, `-0.0` is 0, and only the integer kinds close an open one. An empty range is
+  below everything. `bignum` is a kind of its own, and a range beyond 2^30 is "unknown" under it:
+  `most-positive-fixnum` is 2^30-1 on wasm, the type `fixnum` 63 bits everywhere.
+- **Array specifiers decide by their parts** (`macro/ArrayTypeShape`: upgraded element type, dimensions,
+  simplicity). **Deviations**: a string IS `(array character (*))` here, one character type, where SBCL has
+  base strings besides, and `make-array` upgrades `short-float` and `long-float` to `t`.
+- A numeric name the branches of an `(or ...)` super cover is a subtype (`NUMBER_PARTITIONS`, CLHS 12.1.1;
+  serapeum's `dispatch-case` exhaustiveness).
 - **A bare lattice name is that type, and a package's own type of the member another**
   (`SubtypepName.canonical`): `coalton:bit` is no `cl:bit` ([clos.md](clos.md), "Name resolution
   gotcha"). ci-spec `subtypep-fixnum-is-a-63-bit-interval`,
   `a-type-named-as-a-standard-one-in-a-package-that-shadows-it`.
-- **fixnum is SBCL's (signed-byte 63)** on all four: `IntegerTypeRange`, `%subtypep-interval`, and
-  `most-positive-fixnum` `2^62-1` on the interpreter and the JVM (`ClConstants`; wasm keeps its i31
-  bound). **The width is ours to change, not typo's to absorb:** `typep` of `fixnum` is `integerp`,
-  so the type is a convention, not a representation, and libraries were written against a tagged
+- **fixnum is SBCL's (signed-byte 63)** on all four: `RealTypeRange`, `IntegerTypeRange`,
+  `%subtypep-interval`, and `most-positive-fixnum` `2^62-1` on the interpreter and the JVM (`ClConstants`;
+  wasm keeps its i31 bound). **The width is ours to change, not typo's to absorb:** `typep` of `fixnum` is
+  `integerp`, so the type is a convention, not a representation, and libraries were written against a tagged
   fixnum narrower than a word. typo's primitive list puts `(unsigned-byte 63)` after `fixnum` and
   asserts no later entry is a subtype of an earlier one, so it needs 33..63 bits (coalton at least
   32). `sxhash` masks by the constant. Pin: ci-spec `subtypep-fixnum-is-a-63-bit-interval`.
-- **The stream subtypes are edges to `STREAM`**; they join the runtime universe only for the names
-  `runtimeStreamTypeNames` keeps (`.kb/gray-streams.md`).
-- **Trap:** a lattice LEAF with no `SUBTYPEP_PARENTS` entry (`hash-table`, `function`, ...) has no
-  ancestor-table row, so `subtypepUniverse` adds every `RUNTIME_TYPEP_BUILTINS` name except `T`;
-  without it a runtime `(subtypep 'hash-table 'hash-table)` answered nil compiled.
-- **The ancestor table resolves each name ONCE.** `subtypepAncestorTableForms` asks about every
-  PAIR of the universe (U^2); re-resolving both names per pair made mito's table (U = 1,218) ~40 s
-  per `JvmLispCompiler` retry attempt -- 90% of a 253 s compile. Per-name lookups (`SubtypepName`,
-  kept on first use) and `ClosRegistry`'s member-name indexes (dropped by each registration) took
-  it to 0.3-0.45 s. Pins `LispMacroExpanderTest#theRuntimeSubtypepTableAnswersEveryPairAsSubtypepDoes`
-  and `ClosRegistryTest` (the kept lookups follow registration).
-
-## `subtypep` answers CL's VALID-P as its second value
-**Invariant: a nil primary claims a DECISION only between two plain type NAMES. Every compound rule
-above is sound but NOT complete, so a nil over a compound is `nil nil`.** `subtypepValid` is the one
-decision (`LispMacroExpander`), `RUNTIME_SUBTYPEP_VALID_SOURCE` its runtime twin; a `t` primary is
-always a decision. Exception: a nil between two integer INTERVALS is a decision (containment is
-exact; coalton's `definitely-subtype?` signals on a nil valid-p). A deftype standing for a compound
-is not a plain name.
-
-- The value crosses the call boundary through the ordinary multiple-value tier
+- The second value crosses the call boundary through the ordinary multiple-value tier
   (`%subtypep-valid`, the shape of `find-symbol`'s `%find-symbol-status`, [[multiple-values]]). A
   LITERAL specifier is passed through the lowering rather than bound to a temp, or the fold would
   not see it.
-- **This rule was MEASURED, not reasoned.** Claiming a decision for everything outside the opaque
-  heads was **+486 tests and -82** on the ANSI suite (`check-equivalence` FAILS a false claim --
-  `(and (cons symbol *) (cons * symbol))` really is `(cons symbol symbol)`); name-vs-name gave
-  **+443 and 0 regressions**. Under-claiming is conforming; over-claiming is a wrong answer.
-- Deviation: an unknown type NAME answers `nil t` (the name universe is closed here) where CL may
-  answer `nil nil`.
-- Pins: `LispEvaluatorTest.subtypepAnswersCommonLispValidP`,
-  `JvmLispCompilerTest.compileSubtypepValidP`,
-  `WasmLispCompilerIntegrationTest.compileSubtypepValidP`; the component backend was verified by
-  hand ([[running-backends]]).
+
+### What a program with a computed `subtypep` carries
+Two tables of quoted data and the parts of `RUNTIME_SUBTYPEP_SOURCE` its specifiers can need; a program
+without one carries nothing.
+
+- **`%subtypep-names%` is the order of the names as rows of CHILDREN**, the transitive reduction of what
+  the fold answers about the pairs; `%subtypep-deftypes%` what stands for another type, a synonym or a
+  deftype. Against the ancestor sets it replaced (2027-01-01, `--optimize=size`): a program of two computed
+  calls -842 B raw, -261 gzip, one over intervals -2523/-1019, `examples/db/bbs-api.lisp` -7089/-2563,
+  `postmodern-crud` -7841/-3296, `postmodern-dao` -8356/-2726.
+- **The parts are reader features** (`runtimeSubtypepDefuns`, `compoundTypeParts`): intervals, arrays, `cons`
+  and `complex` parts, compound deftypes, metaobjects, run-time classes, the second value. A specifier the
+  program builds counts where `list`, `list*`, `cons` or a backquote names its head; one built otherwise is
+  decided by its head alone, which tells less and nothing false (the test's lesser twin).
+- **Trap:** without a compound deftype, nothing the twin reads out of a CONS may reach `%subtypep-decide`
+  ahead of a `consp` test, or `WasmRefTypeFolder` no longer sees that no compound specifier exists and keeps
+  `%subtypep-compound`.
+- **Trap:** a lattice LEAF with no `SUBTYPEP_PARENTS` entry (`hash-table`, `function`, ...) has no
+  edge, so `subtypepUniverse` adds every `RUNTIME_TYPEP_BUILTINS` name except `T`;
+  without it a runtime `(subtypep 'hash-table 'hash-table)` answered nil compiled.
+- The stream subtypes are edges to `STREAM`; they join the universe only for the names
+  `runtimeStreamTypeNames` keeps (`.kb/gray-streams.md`).
+- **The table resolves each name ONCE** (`SubtypepName`): it asks about every PAIR of the universe, and
+  re-resolving both names per pair made mito's table (1,218 names) ~40 s per `JvmLispCompiler` retry
+  attempt, 90% of a 253 s compile; 0.3-0.45 s with the lookups kept. `ClosRegistryTest` pins that they
+  follow registration.
 
 ## The `simple-` names are lattice EDGES, not aliases
 **`simple-vector`, `simple-array` and `simple-string` name strictly smaller types than
@@ -608,9 +602,9 @@ All four against SBCL 2.2.9 (ci-spec `eval-when-at-no-top-level-asks-for-execute
   `uiop:with-upgradability`, `with-deprecation`, a `handler-bind` binding nothing (as SBCL; its
   `with-compilation-unit`, `handler-case`, `prog1`, `when`, `cond`, `let`, `flet`, `block`, `the`
   do not, measured). `uiop:nest` does not here.
-- **Compile paths:** no program leaves `UserMacroExpander` with a top-level `eval-when` or
+- **Compile paths:** no program leaves `UserMacroExpander` with a top-level `eval-when` or any
   `symbol-macrolet`: `--dump-ir` relies on it. The playground and a direct compiler call never
-  enter the pass, so the backends flatten with `flattenCompiledTopLevel`.
+  enter the pass, so the backends run `withoutSymbolMacrolets` and `flattenTopLevel` themselves.
 - **Interpreter:** top-level entries end in `evalAtTopLevel`, which marks the form (per thread, by
   identity); only the macro call, `macrolet` and `symbol-macrolet` ask the mark, so `evalCons`'s
   hot `progn` asks nothing.

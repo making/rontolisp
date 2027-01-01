@@ -2,7 +2,7 @@
 
 `(fboundp function-name)`
 
-`function-name` が呼び出せる・展開できるものを指すとき `t` を返します: 関数(組み込みまたは `defun`)、マクロ(組み込みまたは `defmacro`)、特殊形式、`cadr` のような `car`/`cdr` 合成です。マクロと特殊オペレータにも真を返す Common Lisp の `fboundp` と一致します。`(setf name)` リストも、クォートされたものも実行時に組み立てたものも関数名で、`(setf name)` 関数が定義されていれば `t` です。
+`function-name` が呼び出せる・展開できるものを指すとき `t` を返します: 関数(組み込みまたは `defun`)、マクロ(組み込みまたは `defmacro`)、特殊形式、`cadr` のような `car`/`cdr` 合成です。マクロと特殊オペレータにも真を返す Common Lisp の `fboundp` と一致します。`(setf name)` リストも、クォートされたものも実行時に組み立てたものも関数名で、プログラムが定義した `(setf name)` 関数か[標準のアクセサ](../macros/setf.md)の `(setf name)` 関数があれば `t` です。
 
 関数名でない値は、演算子名を付けた `type-error` を通知します(`FBOUNDP: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))`)。期待型はそのリストです。wasm-GC バックエンドでは捕捉フォームを含むプログラムの場合に限り、含まなければ引数を検査しません。
 

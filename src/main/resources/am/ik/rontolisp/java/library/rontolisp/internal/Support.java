@@ -857,6 +857,10 @@ public final class Support {
         return endIndex - beginIndex;
     }
 
+    public static <R> R transform(String s, java.util.function.Function<? super String, ? extends R> f) {
+        return f.apply(s);
+    }
+
     // How many characters of white space a line starts with.
     private static int leading(String line) {
         int at = 0;

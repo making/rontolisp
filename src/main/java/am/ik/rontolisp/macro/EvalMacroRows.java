@@ -66,6 +66,21 @@ public final class EvalMacroRows {
 	 */
 	private static final String EXPANDED_PREFIX = "%EVAL-EXPANDED-";
 
+	/**
+	 * The row of {@code %obj-new} in a program calling
+	 * {@code make-load-form-saving-slots}, whose answer is one.
+	 */
+	private static final String SAVED_ROW = "%EVAL-SAVED-" + LispNames.OBJ_NEW;
+
+	/** The same beside the {@link #ROW_PREFIX} one. */
+	private static final String SAVED_OR_MADE_ROW = "%EVAL-SAVED-OR-MADE-" + LispNames.OBJ_NEW;
+
+	/**
+	 * What {@code make-load-form-saving-slots} calls in such a program with the object it
+	 * was handed.
+	 */
+	public static final String EVAL_SAVED_LAYOUT = "%EVAL-SAVED-LAYOUT";
+
 	private static final String PLACE_PREFIX = "%EVAL-PLACE-";
 
 	private static final String COUNTED = "%EVAL-COUNTED";
@@ -270,11 +285,12 @@ public final class EvalMacroRows {
 	 * @param localSetf whether a form can bind a local {@code (setf name)} function
 	 * @param indexedStringInput whether an evaluated form can be an indexed
 	 * {@code with-input-from-string}, whose row asks the stream's {@code file-position}
+	 * @param savesObjects whether the program calls {@code make-load-form-saving-slots}
 	 */
 	public record Needs(boolean specialLet, boolean specialLambda, boolean malformed, boolean dotted,
 			boolean ordersStores, boolean declaredPlaces, boolean writesMacros, boolean restarts,
 			Set<String> storedPlaces, boolean storesAnywhere, boolean definesSetf, boolean namesFunctions,
-			boolean localSetf, boolean indexedStringInput) {
+			boolean localSetf, boolean indexedStringInput, boolean savesObjects) {
 
 		private boolean storesIn(String operator) {
 			return this.storesAnywhere || this.storedPlaces.contains(operator);
@@ -548,6 +564,10 @@ public final class EvalMacroRows {
 		if (operators.contains(LispNames.IGNORED_VALUES)) {
 			queue.add(EXPANDED_PREFIX + LispNames.MULTIPLE_VALUE_CALL);
 		}
+		String savedRow = operators.contains(LispNames.OBJ_NEW) ? SAVED_OR_MADE_ROW : SAVED_ROW;
+		if (needs.savesObjects()) {
+			queue.addAll(List.of(savedRow, EVAL_SAVED_LAYOUT));
+		}
 		if (needs.specialLet() || needs.specialLambda() || operators.contains(LispNames.DEFVAR)
 				|| operators.contains(LispNames.DEFPARAMETER) || operators.contains(LispNames.DECLAIM)) {
 			queue.add(LispNames.EVAL_SPECIAL_LET);
@@ -690,6 +710,9 @@ public final class EvalMacroRows {
 						.filter(selected::contains)
 						.findFirst()
 						.orElse(ROW_PREFIX + operator));
+		}
+		if (needs.savesObjects()) {
+			rows.put(LispNames.OBJ_NEW, savedRow);
 		}
 		LispVal macroDispatch = null;
 		if (!userRows.isEmpty()) {

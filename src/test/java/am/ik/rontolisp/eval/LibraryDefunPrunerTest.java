@@ -1061,6 +1061,9 @@ class LibraryDefunPrunerTest {
 		assertThat(surviving.apply("(demo:quiet)")).noneMatch(
 				form -> form.matches("(?s)\\(DEF\\S+ \\(?(SETF )?(RONTOLISP:+(%GRAY|STREAM|FUNDAMENTAL|[%*]UNREAD)"
 						+ "|%PP-|UIOP|%?ASDF|DOUBLED).*"));
+		// A form read at run time reaches the (setf name) function of a standard accessor
+		// where the program names it, not by the names the read makes reachable.
+		assertThat(surviving.apply("(print (eval (read)))")).noneMatch(form -> form.startsWith("(DEFUN |%setf-C"));
 		// What an expander calls stays where an evaluator can expand the macro.
 		assertThat(surviving.apply("(mapc #'eval '((demo::twice 2)))"))
 			.anyMatch(form -> form.startsWith("(DEFUN DOUBLED "));

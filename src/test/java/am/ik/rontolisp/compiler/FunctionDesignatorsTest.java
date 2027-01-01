@@ -1,6 +1,7 @@
 package am.ik.rontolisp.compiler;
 
 import java.util.List;
+import java.util.Set;
 
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.reader.LispReader;
@@ -92,11 +93,16 @@ class FunctionDesignatorsTest {
 		assertThat(referenced("(export '(make-hash-table format))", "(funcall *f* 1 2)",
 				"(defpackage :p (:export quote make-array read-line))"))
 			.isEmpty();
+		// The (setf name) function of an accessor is a library's too: owed to each one
+		// quoted data names where the program builds such a name.
+		assertThat(referenced("(defun f (x) (fdefinition (list 'setf x)))", "(print (list (f 'car) (f 'nth)))"))
+			.containsExactly("'((SETF NTH) (SETF CAR))");
+		assertThat(referenced("(defun f (x) (fdefinition x))", "(print (list (f 'car) (car '(nth))))")).isEmpty();
 	}
 
 	private static List<String> referenced(String... forms) {
 		List<LispVal> read = LispReader.readAllFromString(String.join(" ", forms));
-		List<LispVal> program = FunctionDesignators.referenceForSplices(read);
+		List<LispVal> program = FunctionDesignators.referenceForSplices(read, Set.of("CAR", "CDR", "NTH"));
 		return program.subList(read.size(), program.size()).stream().map(LispVal::print).toList();
 	}
 

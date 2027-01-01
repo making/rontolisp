@@ -16,7 +16,7 @@ the [Language Reference](../reference/special-forms.md).
 | CLOS | partial (static subset + a definition-time MOP subset) |
 | `defstruct` `:include` | single inheritance only; slot-overrides `(:include parent (slot default) ...)` work |
 | `declare` / `declaim` / `proclaim` / `the` | never change a result; on WASM an array `type` declaration directs the element-accessor emission (smaller, faster modules) and a function head's `(optimize (speed 0))` on the wasm-GC backends declines the two speed-for-size trades, everywhere else parsed no-ops |
-| `typep` / `subtypep` / `coerce` | literal (quoted) type specifiers only; `coerce` targets `'list` / `'vector` / `'string` (or a float type) |
+| `typep` / `subtypep` / `coerce` | a computed `(name args...)` of a parameterized `deftype` resolves in a compiled program only where the program spells that specifier |
 | `concatenate` | builds the `'list` / `'vector` / `'string` sequence families |
 | `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow` (runtime) | `make-package`, `rename-package`, `delete-package`, `packagep`, `package-nicknames`, `find-all-symbols`, `do-all-symbols` and `apropos`/`apropos-list` are available (two tiers below); `shadow` / `shadowing-import` / `unintern` change a package's member table, which on the compiled backends only the packages the program creates have (a literal top-level call takes effect as the program compiles) |
 | `eval-when` | no phase distinction at top level, where any situation runs the body; elsewhere only `:execute` does, as in CL |

@@ -613,6 +613,12 @@ interface JavaEmitter {
 		boolean formats(Formatted kind);
 
 		/**
+		 * Whether a format the run time walks can be given a {@code Calendar} the program
+		 * makes: of a type that tells so, or by the program's own source.
+		 */
+		boolean formatsCalendars();
+
+		/**
 		 * Whether a value of a type can be a text or a box, of whatever class: one of
 		 * {@code Object}, {@code Number}, {@code Comparable}, of a type variable.
 		 */

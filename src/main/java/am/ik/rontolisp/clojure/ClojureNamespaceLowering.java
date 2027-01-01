@@ -260,6 +260,15 @@ final class ClojureNamespaceLowering {
 		return calls;
 	}
 
+	/**
+	 * The aliases, refers, imports or core names of a namespace are about to change.
+	 */
+	private static void aboutToChange(ClojureLowering ctx, String ns) {
+		if (ctx.late != null) {
+			ctx.late.changing(ns);
+		}
+	}
+
 	private static List<LispVal> nsClauses(ClojureLowering ctx, List<LispVal> items) {
 		List<LispVal> calls = new ArrayList<>();
 		for (int i = 2; i < items.size(); i++) {
@@ -500,6 +509,9 @@ final class ClojureNamespaceLowering {
 				default -> throw new LispReadException("require option " + opt.name() + " is not supported yet");
 			}
 		}
+		if (alias != null || asAlias != null || refer) {
+			aboutToChange(ctx, ctx.currentNs);
+		}
 		if (asAlias != null && alias == null && !refer) {
 			// an alias for the namespace's name alone: nothing is loaded or created
 			ctx.ns().aliases.put(asAlias, ns);
@@ -546,6 +558,10 @@ final class ClojureNamespaceLowering {
 			String owner = !ctx.loadingNamespaces.isEmpty() ? ctx.loadingNamespaces.peek() : ctx.currentNs;
 			if (!owner.equals(ns)) {
 				ctx.namespaceDeps.computeIfAbsent(owner, k -> new LinkedHashSet<>()).add(ns);
+			}
+			if (ctx.late != null) {
+				// the oracle loaded it before the program
+				loadMapped(ctx, ns);
 			}
 			loadNamespace(ctx, ns);
 			if ((alias != null || refer) && !ctx.createdNamespaces.contains(ns)) {
@@ -743,17 +759,19 @@ final class ClojureNamespaceLowering {
 	/**
 	 * Loads a shipped namespace the oracle loads before the program
 	 * ({@link ClojureBuiltinNamespaces#isStartup}) where a qualified name first reaches
-	 * it: its definitions ahead of the top-level datum at hand, its init (if any) run
-	 * there behind its loaded flag.
+	 * it: its definitions ahead ({@link ClojureLowering#loadAhead}), its init (if any)
+	 * run there behind its loaded flag.
 	 * @param ctx the hub
 	 * @param ns the namespace
 	 */
 	static void preload(ClojureLowering ctx, String ns) {
-		loadNamespace(ctx, ns);
-		LispVal init = ctx.requireCall(ns, ClojureLowering.LoadMode.GUARDED);
-		if (init != null) {
-			ctx.hoisted.add(init);
-		}
+		ctx.loadAhead(ns, () -> {
+			loadNamespace(ctx, ns);
+			LispVal init = ctx.requireCall(ns, ClojureLowering.LoadMode.GUARDED);
+			if (init != null) {
+				ctx.hoisted.add(init);
+			}
+		});
 	}
 
 	/**
@@ -1032,7 +1050,7 @@ final class ClojureNamespaceLowering {
 	}
 
 	/** What a site of the var carries beyond its name, appended to STATE. */
-	private static void varState(ClojureLowering ctx, String key, StringBuilder state) {
+	static void varState(ClojureLowering ctx, String key, StringBuilder state) {
 		ClojureVarLowering.VarMeta meta = ctx.varMetas.get(key);
 		state.append(':')
 			.append(ctx.globals.get(key))
@@ -1275,6 +1293,7 @@ final class ClojureNamespaceLowering {
 			return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-ALIAS-HERE"), ctx.lower(items.get(1)),
 					ctx.lower(items.get(2)));
 		}
+		aboutToChange(ctx, ctx.currentNs);
 		ctx.ns().aliases.put(alias, ns);
 		return ClojureLowering.NIL_CONST;
 	}
@@ -1295,6 +1314,7 @@ final class ClojureNamespaceLowering {
 			return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-NS-UNMAP-HERE"), ctx.lower(items.get(1)),
 					ctx.lower(items.get(2)));
 		}
+		aboutToChange(ctx, ns);
 		ClojureNsState state = ctx.namespaces.get(ns);
 		if (state != null) {
 			state.interns.remove(name);
@@ -1325,6 +1345,7 @@ final class ClojureNamespaceLowering {
 			return ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-NS-UNALIAS-HERE"), ctx.lower(items.get(1)),
 					ctx.lower(items.get(2)));
 		}
+		aboutToChange(ctx, ns);
 		ClojureNsState state = ctx.namespaces.get(ns);
 		if (state != null) {
 			state.aliases.remove(alias);
@@ -1372,6 +1393,7 @@ final class ClojureNamespaceLowering {
 	 * lists.
 	 */
 	static void importSpecs(ClojureLowering ctx, List<LispVal> specs) {
+		aboutToChange(ctx, ctx.currentNs);
 		for (LispVal spec : specs) {
 			LispVal unwrapped = unwrapQuote(spec);
 			if (unwrapped instanceof LispSymbol single) {
@@ -1407,6 +1429,7 @@ final class ClojureNamespaceLowering {
 	 * {@code :exclude}.
 	 */
 	static void referClojure(ClojureLowering ctx, List<LispVal> opts) {
+		aboutToChange(ctx, ctx.currentNs);
 		Map<String, String> rename = Map.of();
 		for (int i = 0; i < opts.size(); i += 2) {
 			if (i + 1 >= opts.size() || !(opts.get(i) instanceof LispSymbol opt)) {

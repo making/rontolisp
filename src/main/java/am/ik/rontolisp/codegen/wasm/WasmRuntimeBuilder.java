@@ -2,6 +2,7 @@ package am.ik.rontolisp.codegen.wasm;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -2752,6 +2753,13 @@ final class WasmRuntimeBuilder {
 		// has no such ids -- it checks the LIST LENGTH inside each case instead.
 		SortedMap<Integer, Integer> missShapes = report == null || spread ? new TreeMap<>()
 				: missShapes(arity, defuns, lambdaDecls, dispatchable, numbers);
+		if (report != null && report.missIndex >= 0 && !missShapes.isEmpty()) {
+			// The callables it cannot serve are no keys of its own then: any but the ones
+			// it serves is the miss function's.
+			return new DispatchFunctions(handingDispatchBody(arity, targets, report.missIndex, usesEval,
+					probesNamespace, sharedConsReaders, notFunction, identityHash, unsuppliedGlobal, funcallable),
+					List.of());
+		}
 		DispatchFunctions whole = dispatchOver(arity, dispatchArgs, targets, missShapes, null, usesEval,
 				probesNamespace, spread, pageFuncBase, report, arityChkIndex, sharedConsReaders, notFunction,
 				identityHash, unsuppliedGlobal, funcallable, tabled, null);
@@ -2775,6 +2783,92 @@ final class WasmRuntimeBuilder {
 		boolean wholeFits = maxPages < 0 || whole.pages().size() <= maxPages;
 		boolean throughFits = maxPages < 0 || through.pages().size() <= maxPages;
 		return throughFits && (!wholeFits || bytes(through) < bytes(whole)) ? through : whole;
+	}
+
+	/**
+	 * A per-arity dispatcher of a module that tells the shape of a callee no dispatcher
+	 * serves in one function ({@link #buildArityMissBody}): the callees it is given, and
+	 * any other function handed there with this dispatcher's count.
+	 */
+	private static byte[] handingDispatchBody(int arity, List<DispatchTarget> targets, int missIndex, boolean usesEval,
+			boolean probesNamespace, boolean sharedConsReaders, @Nullable NotFunctionReport notFunction,
+			boolean identityHash, int unsuppliedGlobal, @Nullable WasmFuncallableInstances funcallable) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		emitDispatchPrologue(w, arity, arity, false, usesEval, probesNamespace, false, notFunction, identityHash,
+				funcallable, 0);
+		if (!targets.isEmpty()) {
+			emitDispatchCases(w, targets, new TreeMap<>(), arity, arity, false, 0, null, -1, sharedConsReaders,
+					identityHash, unsuppliedGlobal, null, () -> emitMiss(w, arity, missIndex));
+		}
+		else {
+			emitMiss(w, arity, missIndex);
+		}
+		emitDispatchEpilogue(w, arity, notFunction);
+		w.write(Instruction.END); // end function
+		return body.toByteArray();
+	}
+
+	private static void emitMiss(WasmWriter w, int arity, int missIndex) {
+		w.write(Instruction.GET_LOCAL);
+		w.writeUnsignedLeb128(0);
+		w.write(Instruction.I32_CONST);
+		w.writeSignedLeb128(arity);
+		w.write(Instruction.CALL);
+		w.writeUnsignedLeb128(missIndex);
+		w.write(Instruction.UNREACHABLE);
+	}
+
+	/**
+	 * Builds {@code _arity_miss (fn, got) -> i32}: the wrong-count report of every
+	 * per-arity dispatcher that hands its misses on ({@link ArityReport#missedIn}), which
+	 * tells the callee's shape by its number. Never returns.
+	 * @param defuns the module's defuns
+	 * @param lambdaDecls the module's lambdas
+	 * @param dispatchable the funcIds a function value can have
+	 * @param numbers the number each has as a value
+	 * @param report the report
+	 * @return the function body
+	 */
+	static byte[] buildArityMissBody(List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, Set<Integer> dispatchable, WasmValueNumbers numbers,
+			ArityReport report) {
+		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
+		WasmWriter w = new WasmWriter(body);
+		// Locals after (fn, got): the number, the slots and the message.
+		emitPageLocals(w, true);
+		emitClosureFuncId(w, 2);
+		emitDispatchCases(w, List.of(), missShapes(ANY_COUNT, defuns, lambdaDecls, dispatchable, numbers), ANY_COUNT, 1,
+				false, 0, report, -1, false, false, -1, null, () -> w.write(Instruction.UNREACHABLE));
+		w.write(Instruction.UNREACHABLE);
+		w.write(Instruction.END); // end function
+		return body.toByteArray();
+	}
+
+	/**
+	 * The count of a dispatcher no callable takes: {@code _arity_miss}'s, which reads the
+	 * count it reports off its second parameter.
+	 */
+	private static final int ANY_COUNT = -1;
+
+	/**
+	 * How many report arms the per-arity dispatchers of these counts hold over the
+	 * callables, each a shape one of them cannot serve, past the ones of
+	 * {@code _arity_miss}, which holds each shape once.
+	 * @param arities the counts
+	 * @return the arms
+	 */
+	static int repeatedMissShapes(Collection<Integer> arities, List<WasmLispCompiler.DefunDecl> defuns,
+			List<WasmLispCompiler.LambdaInfo> lambdaDecls, Set<Integer> dispatchable) {
+		int held = 0;
+		for (int arity : arities) {
+			held += new HashSet<>(
+					missShapes(arity, defuns, lambdaDecls, dispatchable, WasmValueNumbers.FUNC_IDS).values())
+				.size();
+		}
+		return held - new HashSet<>(
+				missShapes(ANY_COUNT, defuns, lambdaDecls, dispatchable, WasmValueNumbers.FUNC_IDS).values())
+			.size();
 	}
 
 	/**
@@ -3260,12 +3354,21 @@ final class WasmRuntimeBuilder {
 	 * Built only in EH mode behind a handler landing pad -- outside that nothing could
 	 * catch the throw and the instance representation may not exist, so the arm stays the
 	 * {@code unreachable} it was, byte for byte.
+	 *
+	 * <p>
+	 * A program that signals its raw failures itself
+	 * ({@code LispMacroExpander.signalsRawFailures}) asks no condition of it for its
+	 * class: the throw carries the text alone ({@code layoutAddress} -1), a raw failure
+	 * as any other, and such a program names no callee.
 	 */
 	static final class ArityReport {
 
 		private final WasmLispCompiler.StringTable stringTable;
 
-		/** The baked layout record of {@code %class-PROGRAM-ERROR}. */
+		/**
+		 * The baked layout record of {@code %class-PROGRAM-ERROR}, or -1 where the report
+		 * is its text alone.
+		 */
 		private final int layoutAddress;
 
 		/** The module's instance struct type. */
@@ -3318,6 +3421,13 @@ final class WasmRuntimeBuilder {
 		 * itself.
 		 */
 		private int sharedIndex = -1;
+
+		/**
+		 * The index of the function a per-arity dispatcher hands a callee it cannot serve
+		 * ({@link #buildArityMissBody}), or -1 where each tells the callees' shapes
+		 * itself.
+		 */
+		private int missIndex = -1;
 
 		/** Whether nothing reads the text ({@code Ctx.unreadReports}). */
 		private final boolean unread;
@@ -3398,6 +3508,18 @@ final class WasmRuntimeBuilder {
 		 */
 		int sharedIndex() {
 			return this.sharedIndex;
+		}
+
+		/**
+		 * This report where the per-arity dispatchers hand a callee they cannot serve to
+		 * one function that tells its shape.
+		 * @param index the function's module index, or -1 where each tells the shape
+		 * @return the report
+		 */
+		ArityReport missedIn(int index) {
+			ArityReport report = naming(this.namedFuncIds, this.declaredFuncIds, this.unbackedOperators);
+			report.missIndex = index;
+			return report;
 		}
 
 		/**
@@ -3494,6 +3616,9 @@ final class WasmRuntimeBuilder {
 		/** The functions the program signals its raw failures by, or null. */
 		private final @Nullable RawFailures rawFailures;
 
+		/** Whether a symbol may name a function: {@code _lookup} has a name to find. */
+		private boolean named = true;
+
 		private WasmLispCompiler.StringTable.@Nullable StringEntry notFunctionPrefix;
 
 		private WasmLispCompiler.StringTable.@Nullable StringEntry undefinedPrefix;
@@ -3548,6 +3673,24 @@ final class WasmRuntimeBuilder {
 			this.identityHash = identityHash;
 			this.unread = unread;
 			this.rawFailures = rawFailures;
+		}
+
+		/**
+		 * These reports where {@code _lookup} finds no name, so that a symbol a
+		 * dispatcher is handed is no function whatever it is.
+		 * @return the reports
+		 */
+		NotFunctionReport unnamed() {
+			NotFunctionReport report = new NotFunctionReport(this.stringTable, this.typeError, this.undefinedFunction,
+					this.undefinedNameSlot, this.identityHash, this.unread, this.rawFailures);
+			report.sharedAt(this.sharedIndex);
+			report.named = false;
+			return report;
+		}
+
+		/** Whether a symbol and any other value that is no function report alike. */
+		private boolean alike() {
+			return this.rawFailures != null;
 		}
 
 		/** Whether the value in local 0 is handed to the program's own failure. */
@@ -3981,9 +4124,10 @@ final class WasmRuntimeBuilder {
 	 * count is the LENGTH of an argument list), build the {@code program-error} instance
 	 * the way {@code %obj-new} does, and throw the {@code (instance . message)} payload
 	 * on {@code $lisp-cond} -- the channel {@code %error-cond} uses, so a
-	 * {@code program-error} clause matches and the entry landing pad reports it.
-	 * {@code named}: the shape may carry a funcId, and the message is
-	 * {@code _arity_message}'s; otherwise the assembly is the one a module that named
+	 * {@code program-error} clause matches and the entry landing pad reports it. A report
+	 * that is its text alone throws {@code (nil . message)}, which a handler takes for a
+	 * {@code simple-error}. {@code named}: the shape may carry a funcId, and the message
+	 * is {@code _arity_message}'s; otherwise the assembly is the one a module that named
 	 * nothing emitted. Where one function makes the report for all of them
 	 * ({@link #buildArityErrBody}), a call of it.
 	 */
@@ -4020,6 +4164,16 @@ final class WasmRuntimeBuilder {
 		}
 		w.write(Instruction.SET_LOCAL);
 		w.writeUnsignedLeb128(msgLocal);
+		if (report.layoutAddress < 0) {
+			w.write(Instruction.REF_NULL);
+			w.writeHeapType(Type.EQ);
+			w.write(Instruction.GET_LOCAL);
+			w.writeUnsignedLeb128(msgLocal);
+			WasmEmitHelper.emitNewCons(w, report.identityHash);
+			w.write(Instruction.THROW);
+			w.writeUnsignedLeb128(WasmLispCompiler.TAG_LISP_COND);
+			return;
+		}
 		emitConditionThrow(w, new ConditionInstance(report.layoutAddress, report.instanceTypeIndex, report.slotCapacity,
 				report.formatControlSlot, report.identityHash), slotsLocal, msgLocal);
 	}
@@ -4824,64 +4978,102 @@ final class WasmRuntimeBuilder {
 			// checks and the one branch the symbol-first order cost it. What is not one
 			// branches OUT to the arms emitDispatchEpilogue closes the function with --
 			// $undefined for a symbol, NIL included, no function answers, $notFunction
-			// for anything else -- so no cold code sits between the prologue and the
-			// dispatch. A resolved symbol joins the closure path as the closure it was
-			// replaced with.
+			// for anything else, one block where the two report alike -- so no cold code
+			// sits between the prologue and the dispatch. A resolved symbol joins the
+			// closure path as the closure it was replaced with.
+			boolean alike = notFunction.alike();
+			boolean resolves = notFunction.named || probesNamespace;
 			w.write(Instruction.BLOCK, 0x40); // $notFunction
-			w.write(Instruction.BLOCK, 0x40); // $undefined
-			w.write(Instruction.BLOCK, 0x40); // $closure
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(0); // $closure
-			if (funcallable != null) {
-				// A funcallable instance joins the closure path as its function.
-				funcallable.emitUnwrap(w, 0, argListLocal, 0);
-			}
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
-			w.writeHeapType(WasmLispCompiler.TYPE_STRING);
-			w.write(Instruction.I32_EQZ);
-			w.write(Instruction.IF, 0x40);
-			w.write(Instruction.GET_LOCAL);
-			w.writeUnsignedLeb128(0);
-			w.write(Instruction.REF_IS_NULL);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(2); // $undefined: NIL is a symbol
-			w.write(Instruction.BR);
-			w.writeUnsignedLeb128(3); // $notFunction
-			w.write(Instruction.END);
-			if (probesNamespace) {
-				// A binding decides on its own: a closure joins the closure path, the
-				// tombstone fmakunbound leaves reports the symbol in local 0 although the
-				// registry may still answer it, and anything else is no function.
-				w.write(Instruction.BLOCK, 0x40); // $registry
-				emitNamespaceBinding(w, argListLocal, 0);
-				emitNamespaceFunction(w, argListLocal);
+			if (alike && !resolves && funcallable == null) {
+				w.write(Instruction.GET_LOCAL);
+				w.writeUnsignedLeb128(0);
+				w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+				w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+				w.write(Instruction.I32_EQZ);
 				w.write(Instruction.BR_IF);
-				w.writeUnsignedLeb128(2); // $undefined
+				w.writeUnsignedLeb128(0); // $notFunction
+				emitClosureFuncId(w, funcIdLocal);
+			}
+			else {
+				if (!alike) {
+					w.write(Instruction.BLOCK, 0x40); // $undefined
+				}
+				int undefined = 1;
+				int noFunction = alike ? 1 : 2;
+				w.write(Instruction.BLOCK, 0x40); // $closure
 				w.write(Instruction.GET_LOCAL);
 				w.writeUnsignedLeb128(0);
 				w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
 				w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
 				w.write(Instruction.BR_IF);
-				w.writeUnsignedLeb128(1); // $closure
+				w.writeUnsignedLeb128(0); // $closure
 				if (funcallable != null) {
-					funcallable.emitUnwrap(w, 0, argListLocal, 1);
+					// A funcallable instance joins the closure path as its function.
+					funcallable.emitUnwrap(w, 0, argListLocal, 0);
 				}
-				w.write(Instruction.BR);
-				w.writeUnsignedLeb128(3); // $notFunction
-				w.write(Instruction.END); // $registry
+				if (!resolves) {
+					if (!alike) {
+						w.write(Instruction.GET_LOCAL);
+						w.writeUnsignedLeb128(0);
+						w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+						w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+						w.write(Instruction.BR_IF);
+						w.writeUnsignedLeb128(undefined);
+						w.write(Instruction.GET_LOCAL);
+						w.writeUnsignedLeb128(0);
+						w.write(Instruction.REF_IS_NULL);
+						w.write(Instruction.BR_IF);
+						w.writeUnsignedLeb128(undefined); // NIL is a symbol
+					}
+					w.write(Instruction.BR);
+					w.writeUnsignedLeb128(noFunction);
+				}
+				else {
+					w.write(Instruction.GET_LOCAL);
+					w.writeUnsignedLeb128(0);
+					w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+					w.writeHeapType(WasmLispCompiler.TYPE_STRING);
+					w.write(Instruction.I32_EQZ);
+					w.write(Instruction.IF, 0x40);
+					w.write(Instruction.GET_LOCAL);
+					w.writeUnsignedLeb128(0);
+					w.write(Instruction.REF_IS_NULL);
+					w.write(Instruction.BR_IF);
+					w.writeUnsignedLeb128(1 + undefined); // NIL is a symbol
+					w.write(Instruction.BR);
+					w.writeUnsignedLeb128(1 + noFunction);
+					w.write(Instruction.END);
+					if (probesNamespace) {
+						// A binding decides on its own: a closure joins the closure path,
+						// the tombstone fmakunbound leaves reports the symbol in local 0
+						// although the registry may still answer it, and anything else is
+						// no function.
+						w.write(Instruction.BLOCK, 0x40); // $registry
+						emitNamespaceBinding(w, argListLocal, 0);
+						emitNamespaceFunction(w, argListLocal);
+						w.write(Instruction.BR_IF);
+						w.writeUnsignedLeb128(1 + undefined);
+						w.write(Instruction.GET_LOCAL);
+						w.writeUnsignedLeb128(0);
+						w.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+						w.writeHeapType(WasmLispCompiler.TYPE_CLOSURE);
+						w.write(Instruction.BR_IF);
+						w.writeUnsignedLeb128(1); // $closure
+						if (funcallable != null) {
+							funcallable.emitUnwrap(w, 0, argListLocal, 1);
+						}
+						w.write(Instruction.BR);
+						w.writeUnsignedLeb128(1 + noFunction);
+						w.write(Instruction.END); // $registry
+					}
+					emitSymbolLookup(w, funcIdLocal);
+					w.write(Instruction.BR_IF);
+					w.writeUnsignedLeb128(undefined);
+					emitSymbolClosure(w, funcIdLocal, identityHash);
+				}
+				w.write(Instruction.END); // $closure
+				emitClosureFuncId(w, funcIdLocal);
 			}
-			emitSymbolLookup(w, funcIdLocal);
-			w.write(Instruction.BR_IF);
-			w.writeUnsignedLeb128(1); // $undefined
-			emitSymbolClosure(w, funcIdLocal, identityHash);
-			w.write(Instruction.END); // $closure
-			emitClosureFuncId(w, funcIdLocal);
 		}
 
 		// Interpreted closure (funcId == -1, created by the eval runtime's lambda):
@@ -5018,6 +5210,11 @@ final class WasmRuntimeBuilder {
 		int funcIdLocal = dispatchArgs + 1;
 		int argListLocal = dispatchArgs + 2;
 		w.write(Instruction.RETURN);
+		if (notFunction.alike()) {
+			w.write(Instruction.END); // $notFunction
+			notFunction.emitNotFunctionThrow(w, argListLocal);
+			return;
+		}
 		w.write(Instruction.END); // $undefined
 		if (notFunction.sharedIndex() >= 0) {
 			notFunction.emitSharedCall(w, 0);
@@ -5190,6 +5387,16 @@ final class WasmRuntimeBuilder {
 			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
 			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
 			int unsuppliedGlobal, @Nullable SpreadShapes central) {
+		emitDispatchCases(w, targets, missShapes, arity, dispatchArgs, spread, funcIdBias, report, arityChkIndex,
+				sharedConsReaders, identityHash, unsuppliedGlobal, central, () -> w.write(Instruction.UNREACHABLE));
+	}
+
+	// As above, `other` emitting what a function that is no case comes to, which ends in
+	// no value.
+	private static void emitDispatchCases(WasmWriter w, List<DispatchTarget> targets,
+			SortedMap<Integer, Integer> missShapes, int arity, int dispatchArgs, boolean spread, int funcIdBias,
+			@Nullable ArityReport report, int arityChkIndex, boolean sharedConsReaders, boolean identityHash,
+			int unsuppliedGlobal, @Nullable SpreadShapes central, Runnable other) {
 		int funcIdLocal = dispatchArgs + 1;
 		int argListLocal = dispatchArgs + 2;
 		if (targets.isEmpty() && missShapes.isEmpty()) {
@@ -5438,12 +5645,17 @@ final class WasmRuntimeBuilder {
 
 		// End default block
 		w.write(Instruction.END); // $default
-		w.write(Instruction.UNREACHABLE);
+		other.run();
 
 		if (assembled) {
 			w.write(Instruction.END); // $arityerr
 			emitArityThrow(w, Objects.requireNonNull(report), funcIdLocal, namedArms, argListLocal, dispatchArgs + 3,
 					() -> {
+						if (arity == ANY_COUNT) {
+							w.write(Instruction.GET_LOCAL);
+							w.writeUnsignedLeb128(1);
+							return;
+						}
 						w.write(Instruction.I32_CONST);
 						w.writeSignedLeb128(arity);
 					});

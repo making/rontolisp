@@ -13,7 +13,12 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
 - Trap: the template must have NO nested classes/records and NO rontolisp imports. The bridge
   forces `usesEval`, a generated interface class only the apply tier (`JvmJavaSites.needsApply`);
   `usesJava` threads `JvmRuntimeBuilder.JavaPrint` into the print builders.
-- Native image: template `.class` in `resource-config.json` — COMPILE works, INTERPRET does not.
+- Native image: template `.class` in `resource-config.json` — COMPILE works, INTERPRET as far as the
+  image's reflection metadata reaches, which nothing promises (2027-01-01, the binary, the `lisp`
+  blocks of the guide that a JVM runs): 31 of 47 print the same (`Math.max`, `java.time`, `HashMap`),
+  15 fail -- `No such class`, `No matching method`, `java:subclass` refused, and every proxy ends the
+  program with GraalVM's `MissingReflectionRegistrationError` -- and one answers another value, a
+  receiver declared `java.util.Collection`, not in the image, being taken as of its run-time class.
   A Clojure host form lowers there against class files, not the image's partial reflection
   (`.kb/clojure-frontend.md`, "Host classes"); the examples suite skips the interpreter leg of a
   `javaInterop: true` example under the binary (`.kb/running-backends.md`). A `-o prog.jar` whose
@@ -587,7 +592,7 @@ Java objects standing for Lisp values, ONE implementation for both backends: the
   interface, with exactly the extra interfaces -- as strict as the interpreter's identity check.
 - Interpreter (`eval/ClassProxyMaker`): defined at run time (`java.lang.classfile`, one child loader
   per class, the dispatch interface `eval/ClassProxyHandler` typed with JDK types only).
-  Interpreted native image stays refused.
+  An interpreted native image refuses it (`UnsupportedFeatureError`).
 - JVM: one `$Subclass<N>` per shape, overrides calling `_jsub$K(Object fn, Object self, Object[]
   args)`. A form left to run time is refused by name (the bridge's `javaSubclass` throws;
   `--java-static` at codegen) -- the interpreter resolves it when it runs, so computed names (and a

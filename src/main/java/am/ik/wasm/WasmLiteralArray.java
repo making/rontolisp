@@ -74,6 +74,12 @@ public final class WasmLiteralArray {
 	/** The bytes of a literal the start function looks for the end of are fewer. */
 	private static final int SCANNED = 1024;
 
+	/** The bytes of a function that calls the reader and has one more instruction. */
+	private static final int SHARING = 10;
+
+	/** No instruction's number. */
+	private static final long NONE = -1;
+
 	/** The memory's bytes a literal is made of. */
 	private record Text(int offset, int length) implements Comparable<Text> {
 
@@ -111,6 +117,9 @@ public final class WasmLiteralArray {
 	/** The element the number 0 names. */
 	private int base;
 
+	/** The places that call the array's reader. */
+	private int calls;
+
 	private WasmLiteralArray(WasmStartLiterals found) {
 		this.found = found;
 		this.types = WasmCodeModel.parseTypeSection(found.section(SEC_TYPE).payload());
@@ -127,7 +136,8 @@ public final class WasmLiteralArray {
 	 * @param found the literals its start function builds
 	 * @param least the bytes the module has to be under
 	 * @return the module, or null where it would be no smaller once the globals nothing
-	 * names any more are gone and {@link #settle} has made the ones that pay
+	 * names any more are gone, the indices ordered by use, the runs behind the reads
+	 * shared, and {@link #settle} has made the globals that pay
 	 */
 	static byte @Nullable [] rewrite(WasmStartLiterals found, int least) {
 		return new WasmLiteralArray(found).rewrite(least);
@@ -200,10 +210,10 @@ public final class WasmLiteralArray {
 		}
 		rewritten.add(reader(array, this.base, arrayType));
 
-		// What the order of the indices drops and settle saves.
+		// What the passes behind save: the order of the indices, the outliner, settle.
 		byte[] module = assembled(rewritten, readType, arrayType, table, segment);
 		List<GlobalEntry> declarations = WasmSections.scanGlobalEntries(this.found.section(SEC_GLOBAL).payload());
-		int saved = 0;
+		int saved = shortened(read, this.calls) + shared(scanned);
 		for (Literal literal : this.literals.values()) {
 			@Nullable Integer number = this.numbers.get(new Text(literal));
 			if (number != null && !held.get(literal.global())) {
@@ -213,6 +223,48 @@ public final class WasmLiteralArray {
 			}
 		}
 		return module.length - saved < least ? module : null;
+	}
+
+	/**
+	 * The bytes {@link WasmIndexOrder} saves the calls of a function the literals are
+	 * read through: no other is named at more places.
+	 * @param function the last function, as the pass adds it
+	 * @param calls the places that call it
+	 */
+	static int shortened(int function, int calls) {
+		return calls * (WasmSections.sizeU(function) - 1);
+	}
+
+	/**
+	 * The bytes {@link WasmOutliner} saves where the same instruction stands behind the
+	 * reads of several places: one function calls the reader and has that instruction.
+	 * @param scanned the sites of each body
+	 */
+	private int shared(Object[] scanned) {
+		Map<Long, Integer> places = new HashMap<>();
+		for (int d = 0; d < scanned.length; d++) {
+			for (Site site : sitesOf(scanned[d])) {
+				if (this.numbers.containsKey(site.text())) {
+					places.merge(instruction(this.found.entries().get(d), site.end()), 1, Integer::sum);
+				}
+			}
+		}
+		places.remove(NONE);
+		return places.values().stream().mapToInt(n -> Math.max(0, 2 * n - SHARING)).sum();
+	}
+
+	/** One of the instructions a shared run has behind a read, or {@link #NONE}. */
+	private static long instruction(byte[] entry, int at) {
+		int op = entry[at] & 0xff;
+		int[] p = { at + 1 };
+		return switch (op) {
+			case Instruction.CALL, Instruction.GET_GLOBAL -> (long) op << 32 | WasmSections.readU(entry, p);
+			case Instruction.REF_NULL, Instruction.I32_CONST ->
+				(long) op << 32 | WasmSections.readS(entry, p) & 0xffffffffL;
+			case Instruction.GC_PREFIX -> WasmSections.readU(entry, p) == Instruction.STRUCT_NEW
+					? (long) op << 32 | WasmSections.readU(entry, p) : NONE;
+			default -> NONE;
+		};
 	}
 
 	/**
@@ -469,6 +521,7 @@ public final class WasmLiteralArray {
 		if (number != null) {
 			i32(body, number);
 			indexed(body, Instruction.CALL, read);
+			this.calls++;
 			return;
 		}
 		i32(body, text.offset());

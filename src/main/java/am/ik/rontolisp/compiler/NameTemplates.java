@@ -1,4 +1,4 @@
-package am.ik.rontolisp.eval;
+package am.ik.rontolisp.compiler;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,8 +24,9 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * The names a program puts together out of literal pieces and computed ones and resolves
  * when it runs: what the string-assembling argument of an {@code intern} or a
  * {@code find-symbol} can spell. {@code (intern (concatenate 'string "MAKE-" x) pkg)}
- * spells some {@code MAKE-...}, so {@link LibraryDefunPruner} keeps each definition of
- * such a name.
+ * spells some {@code MAKE-...}, so the library pruner keeps each definition of such a
+ * name, and the {@code symbol-value} of it is that of some variable of such a name
+ * ({@link ProgramShapes}).
  *
  * <p>
  * A piece that is a variable is read through its {@code let} where nothing gives it
@@ -37,7 +38,7 @@ import am.ik.rontolisp.macro.SymbolCensus;
  * {@code ...-REPORTER}. A function such a string is handed to is taken not to write into
  * it.
  */
-final class NameTemplates {
+public final class NameTemplates {
 
 	/** The element of a text any characters may stand at. */
 	private static final String HOLE = "";
@@ -65,7 +66,7 @@ final class NameTemplates {
 	 * @param forms the top-level forms
 	 * @return the templates of the names they assemble
 	 */
-	static NameTemplates of(List<LispVal> forms) {
+	public static NameTemplates of(List<LispVal> forms) {
 		NameTemplates templates = new NameTemplates(forms);
 		for (LispVal form : SymbolCensus.of(forms).formsHolding(0, LispNames.INTERN, LispNames.FIND_SYMBOL)) {
 			templates.read(form, Map.of());
@@ -73,8 +74,12 @@ final class NameTemplates {
 		return templates;
 	}
 
-	/** Whether the call resolves a string it is handed into a symbol at run time. */
-	static boolean isNameForgingCall(LispCons cons) {
+	/**
+	 * Whether the call resolves a string it is handed into a symbol at run time.
+	 * @param cons the call
+	 * @return whether it is an {@code intern} or a {@code find-symbol}
+	 */
+	public static boolean isNameForgingCall(LispCons cons) {
 		if (!(cons.car() instanceof LispSymbol op) || !cons.isProperList()) {
 			return false;
 		}
@@ -87,10 +92,10 @@ final class NameTemplates {
 	 * holes.
 	 * @param call a call {@link #isNameForgingCall} answers for
 	 * @return the pattern of the names, null when the argument assembles no string or
-	 * carries no literal piece at all -- a fully computed name is
-	 * {@link LibraryDefunPruner}'s documented carve-out
+	 * carries no literal piece at all -- a fully computed name is the library pruner's
+	 * documented carve-out
 	 */
-	@Nullable Pattern of(LispCons call) {
+	public @Nullable Pattern of(LispCons call) {
 		// A call in quoted data was not read: its variables are no one's.
 		Pattern read = this.templates.get(call);
 		return read != null ? read : template(call, Map.of());

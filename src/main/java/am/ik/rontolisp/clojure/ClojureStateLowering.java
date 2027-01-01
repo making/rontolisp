@@ -1915,9 +1915,17 @@ final class ClojureStateLowering {
 		}
 		// one function for the program: a state machine reads the frame at every step,
 		// and the capture names every dynamic var (inline, three sites took a
-		// core.async go block's function past the JVM's method size). The program's
-		// is defined when the pass ends (frameCapture), over the vars declared below
-		// the call too; the macro-time image holds the one over the vars so far
+		// core.async go block's function past the JVM's method size)
+		return frameCall(ctx);
+	}
+
+	/**
+	 * A call of the program's one function answering the bindings in effect
+	 * ({@link #frameCapture}). The program's is defined when the pass ends, over the vars
+	 * declared below the call too; the macro-time image holds the one over the vars so
+	 * far.
+	 */
+	private static LispVal frameCall(ClojureLowering ctx) {
 		if (ctx.macroEvaluator != null && ctx.frameCaptures != ctx.dynamicVars.size()) {
 			ctx.macroEvaluator.define(frameCaptureOf(ctx));
 		}
@@ -2230,9 +2238,14 @@ final class ClojureStateLowering {
 
 	/**
 	 * {@link #captureForm} where the capture stands: it names the dynamic vars declared
-	 * so far, the first one's count kept ({@link ClojureLowering#capturedDynamics}).
+	 * so far, the first one's count kept ({@link ClojureLowering#capturedDynamics}). In a
+	 * program the interpreter runs open the one function stands in for it, so a dynamic
+	 * var declared below lowers no program again.
 	 */
 	private static LispVal captureHere(ClojureLowering ctx) {
+		if (ctx.late != null && !ctx.incremental && ctx.localVarScopes.isEmpty()) {
+			return frameCall(ctx);
+		}
 		if (ctx.capturedDynamics < 0) {
 			ctx.capturedDynamics = ctx.dynamicVars.size();
 		}

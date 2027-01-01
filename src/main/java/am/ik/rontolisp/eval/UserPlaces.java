@@ -14,7 +14,6 @@ import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispNil;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
-import am.ik.rontolisp.macro.AssignedVariables;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.StoredPlaces;
 import org.jspecify.annotations.Nullable;
@@ -432,20 +431,25 @@ final class UserPlaces {
 		written.add(head);
 		for (int i = 1; i < parts.size(); i++) {
 			LispVal argument = parts.get(i);
-			written.add(i == 1 && STRING_PLACES.contains(head.name()) && argument instanceof LispSymbol variable
-					&& !AssignedVariables.assigns(parts, variable.name(), true) ? argument : subforms.read(argument));
+			// A store into a string literal goes to a copy the variable is given: the
+			// temporary holds that one, whatever the variable is assigned behind it.
+			written.add(i == 1 && LispMacroExpander.isStringPlace(head.name())
+					&& variable(argument) instanceof LispSymbol variable
+							? subforms.bound(LispMacroExpander.ownString(variable)) : subforms.read(argument));
 		}
 		LispSymbol store = this.evaluator.freshSetfTemp("new");
 		LispVal place = list(written);
 		return subforms.expansion(store, call(LispNames.SETF, place, store), place);
 	}
 
-	/**
-	 * The places a store into a string literal writes the changed copy back through, into
-	 * the variable their first argument is.
-	 */
-	private static final Set<String> STRING_PLACES = Set.of(LispNames.AREF, LispNames.CHAR, LispNames.SCHAR,
-			LispNames.ELT, LispNames.ROW_MAJOR_AREF);
+	/** The variable a form names, by a symbol macro too, or null for any other form. */
+	private @Nullable LispSymbol variable(LispVal form) {
+		if (!(form instanceof LispSymbol symbol) || isConstant(symbol)) {
+			return null;
+		}
+		LispVal expansion = symbolMacro(symbol);
+		return expansion == null ? symbol : expanding(symbol, () -> variable(expansion));
+	}
 
 	/**
 	 * The place a local function hides an expander of: a function call place, stored by
@@ -473,7 +477,7 @@ final class UserPlaces {
 		return this.expandingSymbols.contains(variable.name()) ? null : this.scope.symbolMacro(variable.name());
 	}
 
-	private <T> T expanding(LispSymbol symbolMacro, java.util.function.Supplier<T> read) {
+	private <T extends @Nullable Object> T expanding(LispSymbol symbolMacro, java.util.function.Supplier<T> read) {
 		this.expandingSymbols.add(symbolMacro.name());
 		try {
 			return read.get();
@@ -523,9 +527,10 @@ final class UserPlaces {
 
 		/** What reads a subform: itself when it is a constant, else a temporary. */
 		LispVal read(LispVal subform) {
-			if (isConstant(subform)) {
-				return subform;
-			}
+			return isConstant(subform) ? subform : bound(subform);
+		}
+
+		LispSymbol bound(LispVal subform) {
 			LispSymbol temp = UserPlaces.this.evaluator.freshSetfTemp("arg");
 			this.temps.add(temp);
 			this.values.add(subform);
