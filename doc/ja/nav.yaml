@@ -101,6 +101,8 @@ sections:
                 title: uiop/filesystem
               - file: reference/uiop/image.md
                 title: uiop/image
+              - file: reference/uiop/run-program.md
+                title: uiop/run-program と uiop/launch-program
           - file: reference/functions/ql-and-ql-dist.md
             title: ql / ql-dist パッケージの関数
           - file: reference/functions/usocket.md

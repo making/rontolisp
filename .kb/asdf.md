@@ -532,8 +532,8 @@ TARGET backend's `Features`.
     any other occurrence, since the idiom is usually a VALUE (`.kb/symbol-runtime-api.md`,
     `.kb/uiop.md`). lack's `src/util.lisp` spells it with a SINGLE colon.
   - `print-condition-backtrace` is homed in `uiop/image` and IMPORTED into `uiop`: one symbol.
-  - `uiop:run-program`: JVM family only; signals on both WASM backends (`.kb/uiop.md`,
-    "uiop/launch-program and uiop/run-program").
+  - `uiop:run-program`, `uiop:launch-program`: JVM family only; signal on both WASM backends
+    (`.kb/uiop.md`, "uiop/launch-program and uiop/run-program").
   - **`with-temporary-file` is a MACRO** (built-in expansion in `LispEvaluator.evalCons` and both
     expression compilers). A LITERALLY true `:keep` drops the delete (smart-buffer on WASM);
     `%temp-file-name`/`uiop:delete-file-if-exists` must be selected by
