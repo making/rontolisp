@@ -616,6 +616,13 @@ public final class LispLexer {
 				add(tokens, new Token.PathnameOpen(), tokenStart);
 				this.pos += 2;
 			}
+			else if (c == '#' && this.pos + 1 < this.input.length()
+					&& (this.input.charAt(this.pos + 1) == 'P' || this.input.charAt(this.pos + 1) == 'p')) {
+				// #P#.(...): the object behind the P is the namestring, whatever
+				// spells it.
+				add(tokens, new Token.BuiltFrom(-1), tokenStart);
+				this.pos += 2;
+			}
 			else if (c == '#' && this.pos + 1 < this.input.length() && this.input.charAt(this.pos + 1) == '<') {
 				// #< starts printed-unreadable syntax (#<FUNCTION ...>); it is never
 				// readable (CLHS 2.4.8), so refuse it instead of misreading it as a
@@ -677,9 +684,8 @@ public final class LispLexer {
 			else if (c == '#' && this.pos + 1 < this.input.length() && isDigit(this.input.charAt(this.pos + 1))) {
 				// #nA( opens a rank-n array literal (e.g., #2A((1 2) (3 4))), and #0A
 				// opens the rank-0 one, whose single datum follows WITHOUT parens
-				// (#0A5, #0ANIL, #0A(1 2) -- an array holding the list). Anything else
-				// after #<digits> falls through to symbol reading, preserving the
-				// previous tokenization.
+				// (#0A5, #0ANIL, #0A(1 2) -- an array holding the list). Any other object
+				// behind #nA is the contents whole (#1A"ab", #2ANIL, #1A#.(...)).
 				int probe = this.pos + 1;
 				while (probe < this.input.length() && isDigit(this.input.charAt(probe))) {
 					probe++;
@@ -688,13 +694,12 @@ public final class LispLexer {
 				if (probe < this.input.length()
 						&& (this.input.charAt(probe) == 'A' || this.input.charAt(probe) == 'a')) {
 					arrayRank = sharpArgument(probe);
-					// A rank-0 literal is #0A<datum> -- no parens to consume, the reader
-					// takes the next object whole. Every other rank opens with '('.
-					if (arrayRank > 0 && !(probe + 1 < this.input.length() && this.input.charAt(probe + 1) == '(')) {
-						arrayRank = -1;
-					}
 				}
-				if (arrayRank >= 0) {
+				if (arrayRank > 0 && !(probe + 1 < this.input.length() && this.input.charAt(probe + 1) == '(')) {
+					add(tokens, new Token.BuiltFrom(arrayRank), tokenStart);
+					this.pos = probe + 1;
+				}
+				else if (arrayRank >= 0) {
 					add(tokens, new Token.ArrayOpen(arrayRank), tokenStart);
 					this.pos = arrayRank == 0 ? probe + 1 : probe + 2;
 				}
@@ -1721,7 +1726,8 @@ public final class LispLexer {
 		return token instanceof Token.Quote || token instanceof Token.FunctionQuote || token instanceof Token.Backquote
 				|| token instanceof Token.Unquote || token instanceof Token.UnquoteSplicing
 				|| token instanceof Token.LabelDef || token instanceof Token.Dot || token instanceof Token.SharpL
-				|| token instanceof Token.PathnameOpen || token instanceof Token.ArrayOpen array && array.rank() == 0;
+				|| token instanceof Token.PathnameOpen || token instanceof Token.BuiltFrom
+				|| token instanceof Token.ArrayOpen array && array.rank() == 0;
 	}
 
 	// Whether every literal still open at the end of the tokens is a plain list. A #0A
@@ -1735,7 +1741,7 @@ public final class LispLexer {
 			if (token instanceof Token.RightParen) {
 				depth++;
 			}
-			else if (token instanceof Token.ArrayOpen array && array.rank() == 0) {
+			else if (token instanceof Token.BuiltFrom || token instanceof Token.ArrayOpen array && array.rank() == 0) {
 				int datum = i + 1;
 				while (datum < tokens.size() && isPrefixToken(tokens.get(datum).token())) {
 					datum++;
@@ -2178,9 +2184,8 @@ public final class LispLexer {
 					skipDatum();
 					return true;
 				}
-				// #0A<datum>: a rank-0 array is the one datum behind the A, parens or not
-				if ((sub == 'A' || sub == 'a') && afterArg > this.pos + 1
-						&& this.input.substring(this.pos + 1, afterArg).chars().allMatch(d -> d == '0')) {
+				// #nA reads the datum behind it, parens or not
+				if ((sub == 'A' || sub == 'a') && afterArg > this.pos + 1) {
 					this.pos = afterArg + 1;
 					skipDatum();
 					return true;

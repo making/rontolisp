@@ -80,7 +80,7 @@ final class WasmReadRuntimeBuilder {
 			Msg msgStructInit, Msg msgDivZero, Msg msgPathname, Msg msgBits, Msg msgDots, Msg msgComma,
 			Msg msgBackquote, Msg msgUninternedMarker, ReadBaseVar readBase, int readHome, ReExportTable reExports,
 			boolean clUserPristine, boolean ownSpelling, boolean featureGuards, boolean readEval, boolean templates,
-			boolean readtables, boolean complexReads, Msg msgComplex, Msg msgSharp, Msg msgInvalidChar,
+			boolean builds, boolean readtables, boolean complexReads, Msg msgComplex, Msg msgSharp, Msg msgInvalidChar,
 			boolean barredSlots) {
 	}
 
@@ -137,6 +137,8 @@ final class WasmReadRuntimeBuilder {
 	 * the evaluator {@code %rd-evaluate} too
 	 * @param templates whether a backquote is: the program may read a template
 	 * ({@code LispNames.RD_TEMPLATE})
+	 * @param builds whether a {@code #nA} and a {@code #P} are: the program may read one
+	 * in front of any object ({@code LispNames.RD_BUILD})
 	 * @param readtables whether the program reads with a readtable it can change: it
 	 * defines the reader {@code %rtr-read}
 	 * @param complexReads whether {@code #C(re im)} reads as a complex: the program is
@@ -147,8 +149,8 @@ final class WasmReadRuntimeBuilder {
 			int functionOffset, boolean ehMode, boolean simd, int instanceTypeIndex, IdentitySlots identityHash,
 			ClosRegistry registry, Map<String, Integer> layoutAddresses, WasmInstanceLayouts.Format layoutFormat,
 			ReadBaseVar readBase, int readHome, List<BakedSymbolAccess.ReExport> reExports, boolean clUserPristine,
-			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean templates, boolean readtables,
-			boolean complexReads) {
+			boolean ownSpelling, boolean featureGuards, boolean readEval, boolean templates, boolean builds,
+			boolean readtables, boolean complexReads) {
 		// character-name table: {nameOff, nameLen, code} triples
 		int[][] nameRefs = new int[CHAR_NAMES.length][3];
 		for (int i = 0; i < CHAR_NAMES.length; i++) {
@@ -263,7 +265,7 @@ final class WasmReadRuntimeBuilder {
 				msg(st, "Invalid bit-vector literal"), msg(st, "Dot context error"),
 				msg(st, "Comma not inside a backquote"), msg(st, ReadFailure.BACKQUOTE_MESSAGE),
 				msg(st, "Package marker in uninterned symbol"), readBase, readHome, reExportTable(st, reExports),
-				clUserPristine, ownSpelling, featureGuards, readEval, templates, readtables, complexReads,
+				clUserPristine, ownSpelling, featureGuards, readEval, templates, builds, readtables, complexReads,
 				msg(st, complexReads ? ReadFailure.COMPLEX_PARTS_MESSAGE : ReadFailure.COMPLEX_RUNTIME_MESSAGE),
 				msg(st, "Invalid # syntax"), msg(st, "Invalid constituent character"), registry.hasBarredSlot());
 	}
@@ -2115,28 +2117,35 @@ final class WasmReadRuntimeBuilder {
 		// takes the ordinary string path.
 		emitIsLetter(w, C2, 'p');
 		ifVoid(w);
-		advanceCursor(w);
-		advanceCursor(w);
-		emitSkipBlanksTo(w, '"');
-		ifVoid(w);
-		if (ctx.pathnameLayoutAddr() >= 0) {
-			call(w, WasmLispCompiler.FUNC_READ_EXPR);
-			setLocal(w, CAR);
-			i32(w, ctx.pathnameLayoutAddr());
-			getLocal(w, CAR);
-			i32(w, 1);
-			w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
-			w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
-			WasmEmitHelper.emitNewInstance(w, ctx.instanceTypeIndex(), ctx.identityHash());
+		if (ctx.builds()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
 			w.write(Instruction.RETURN);
 		}
 		else {
-			// With the instance gate off no pathname value can exist; signal rather
-			// than answer a mistyped value.
-			emitErr(w, ctx, ctx.msgPathname());
+			advanceCursor(w);
+			advanceCursor(w);
+			emitSkipBlanksTo(w, '"');
+			ifVoid(w);
+			if (ctx.pathnameLayoutAddr() >= 0) {
+				call(w, WasmLispCompiler.FUNC_READ_EXPR);
+				setLocal(w, CAR);
+				i32(w, ctx.pathnameLayoutAddr());
+				getLocal(w, CAR);
+				i32(w, 1);
+				w.write(Instruction.GC_PREFIX, Instruction.ARRAY_NEW);
+				w.writeUnsignedLeb128(WasmLispCompiler.TYPE_HASH_BUCKETS);
+				WasmEmitHelper.emitNewInstance(w, ctx.instanceTypeIndex(), ctx.identityHash());
+				w.write(Instruction.RETURN);
+			}
+			else {
+				// With the instance gate off no pathname value can exist; signal rather
+				// than answer a mistyped value.
+				emitErr(w, ctx, ctx.msgPathname());
+			}
+			end(w);
+			emitErr(w, ctx, ctx.msgSharp());
 		}
-		end(w);
-		emitErr(w, ctx, ctx.msgSharp());
 		end(w);
 
 		// "#*" -> bit vector (a general vector of 0/1, like the frontend); _rd_bits
@@ -2277,30 +2286,37 @@ final class WasmReadRuntimeBuilder {
 		call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
 		w.write(Instruction.RETURN);
 		end(w);
-		getLocal(w, PROBE);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		loadMem32(w, END_ADDR);
-		w.write(Instruction.I32_LT_S);
-		ifVoid(w);
-		getLocal(w, PROBE);
-		i32(w, 1);
-		w.write(Instruction.I32_ADD);
-		w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
-		i32(w, '(');
-		w.write(Instruction.I32_EQ);
-		ifVoid(w);
-		// cursor = probe + 2 (past "A(")
-		storeMem32(w, CURSOR, () -> {
+		if (ctx.builds()) {
+			emitRecordError(w, ReadFailure.FEATURE_GUARD);
+			emitNull(w);
+			w.write(Instruction.RETURN);
+		}
+		else {
 			getLocal(w, PROBE);
-			i32(w, 2);
+			i32(w, 1);
 			w.write(Instruction.I32_ADD);
-		});
-		getLocal(w, RANK);
-		call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
-		w.write(Instruction.RETURN);
-		end(w);
-		end(w);
+			loadMem32(w, END_ADDR);
+			w.write(Instruction.I32_LT_S);
+			ifVoid(w);
+			getLocal(w, PROBE);
+			i32(w, 1);
+			w.write(Instruction.I32_ADD);
+			w.write(Instruction.I32_LOAD8_U, 0x00, 0x00);
+			i32(w, '(');
+			w.write(Instruction.I32_EQ);
+			ifVoid(w);
+			// cursor = probe + 2 (past "A(")
+			storeMem32(w, CURSOR, () -> {
+				getLocal(w, PROBE);
+				i32(w, 2);
+				w.write(Instruction.I32_ADD);
+			});
+			getLocal(w, RANK);
+			call(w, WasmLispCompiler.FUNC_RD_ARRAYN);
+			w.write(Instruction.RETURN);
+			end(w);
+			end(w);
+		}
 		end(w);
 		// 'R' / 'r' -> a rational in radix n (CLHS 2.4.8.10)
 		emitIsLetter(w, C2, 'r');
