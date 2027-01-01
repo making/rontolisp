@@ -2,7 +2,7 @@
 
 `(fboundp function-name)`
 
-Returns `t` when `function-name` names something callable or expandable: a function (built-in or `defun`), a macro (built-in or `defmacro`), a special form, or a `car`/`cdr` composition like `cadr`. This matches Common Lisp, where `fboundp` is true of macros and special operators too. A `(setf name)` list is a function name too, quoted or built at run time: `t` when a `(setf name)` function is defined.
+Returns `t` when `function-name` names something callable or expandable: a function (built-in or `defun`), a macro (built-in or `defmacro`), a special form, or a `car`/`cdr` composition like `cadr`. This matches Common Lisp, where `fboundp` is true of macros and special operators too. A `(setf name)` list is a function name too, quoted or built at run time: `t` when a `(setf name)` function is defined, by the program or for a [standard accessor](../macros/setf.md).
 
 A value that is no function name signals a `type-error` naming the operator (`FBOUNDP: The value 5 is not of type (OR SYMBOL (CONS (EQL SETF) (CONS SYMBOL NULL)))`), its expected type that list. On the wasm-GC backends that needs a program with a catching form; without one the argument is not checked.
 

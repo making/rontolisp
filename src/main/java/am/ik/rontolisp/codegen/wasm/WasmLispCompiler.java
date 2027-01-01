@@ -3895,6 +3895,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// the rest of compilation sees canonical names.
 		PackageResolver packageResolver = new PackageResolver();
 		program = packageResolver.resolveProgram(program);
+		// A store through a symbol macro is one of the variable it stands for: every pass
+		// from here on that asks what a form assigns reads it so.
+		program = LispMacroExpander.withoutSymbolMacrolets(program);
 		// A program whose symbols print by the current package alone has the answers as
 		// functions the raw prin1 asks (compiler/PackagePrinter).
 		program = PackagePrinter.inject(program, packageResolver, false);
@@ -3924,7 +3927,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Splice top-level (progn ...)/(eval-when ...) so Pass 1 collects the defuns
 		// nested in them (the CLI already flattens via UserMacroExpander; this keeps
 		// direct compiler invocations equivalent).
-		program = LispMacroExpander.flattenCompiledTopLevel(program);
+		program = LispMacroExpander.flattenTopLevel(program);
 		// rontolisp:wasm-import :async t declares that the host function may SUSPEND
 		// (WebAssembly.Suspending / JSPI). The wrapper only wraps the result in a
 		// settled future -- the suspension itself is the host's business -- so the

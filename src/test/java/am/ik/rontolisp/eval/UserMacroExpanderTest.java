@@ -286,6 +286,11 @@ class UserMacroExpanderTest {
 				(defmacro twice (x) `(* 2 ,x))
 				(defun f (n) (twice n))
 				""")).isEqualTo("(DEFUN F (N) (* 2 N))");
+		// A symbol macro has no other name for a variable to leave behind, in a program
+		// of no macro too: what reads the program next goes by the name a form assigns.
+		assertThat(expand(
+				"(defun f (n) (symbol-macrolet ((m n)) (symbol-macrolet ((k m)) (setq k 1))) '(symbol-macrolet))"))
+			.isEqualTo("(DEFUN F (N) (PROGN (PROGN (SETQ N 1))) '(SYMBOL-MACROLET))");
 	}
 
 	@Test
@@ -525,6 +530,16 @@ class UserMacroExpanderTest {
 		}
 		assertThat(expand("(let ((n 3)) (dolist (m (list n)) (deftype upto () (list 'integer 0 n))))"))
 			.endsWith("(DEFTYPE UPTO NIL '(INTEGER 0 3))");
+		// So does a store of the variable, whatever form makes it; a quoted one is none.
+		String assigned = "(defmacro store (place) `(setq ,place 4)) (let ((m 1) (n 3)) (defmacro nested (x) (list '* n x)) %s)"
+				+ " (nested 5)";
+		for (String store : List.of("(setq n 4)", "(incf n)", "(rotatef m n)", "(multiple-value-setq (m n) (f))",
+				"(symbol-macrolet ((s n)) (setq s 4))", "(symbol-macrolet ((s n)) (push m s))", "(list (store n))",
+				"(macrolet ((local () '(setq n 4))) (local))")) {
+			assertThatThrownBy(() -> expand(assigned.formatted(store)), "%s", store)
+				.hasMessageContaining("N is unbound");
+		}
+		assertThat(expand(assigned.formatted("(list '(incf n) '(store n) (store m))"))).endsWith("(* 3 5)");
 		// So is one that holds an object no literal spells, bare and over arguments.
 		for (String around : List.of("%s", "(let () %s)")) {
 			assertThat(expand(around.formatted("(deftype has (&optional (n 3)) (list 'member n #'car))")

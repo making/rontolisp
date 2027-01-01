@@ -17,6 +17,7 @@ import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispTrees;
 import am.ik.rontolisp.LispTrue;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.SpecialDeclarations;
 import org.jspecify.annotations.Nullable;
 
@@ -191,6 +192,8 @@ public final class MacroCallShapes {
 		DEFINED_FUNCTION(null),
 		/** The same, the lambda list without defaults and ahead of options. */
 		DEFINED_GENERIC(null),
+		/** The first argument is the name of a function a method can be of. */
+		DEFINED_METHOD(null),
 		/**
 		 * The first argument is the symbol of a method combination, ahead of its form.
 		 */
@@ -275,8 +278,8 @@ public final class MacroCallShapes {
 				case NAME -> isSymbol(first);
 				case VARIABLE -> isVariable(first);
 				case SLOTS, ACCESSORS, CORRECTED_PLACES, CONTROL, DEFINED_VARIABLE, DEFINED_FUNCTION, DEFINED_GENERIC,
-						DEFINED_METHOD_COMBINATION, DEFINED_MACRO, DEFINED_COMPILER_MACRO, DEFINED_STORE,
-						DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
+						DEFINED_METHOD, DEFINED_METHOD_COMBINATION, DEFINED_MACRO, DEFINED_COMPILER_MACRO,
+						DEFINED_STORE, DEFINED_STRUCT, LAMBDA_LIST, PATTERN ->
 					true;
 			};
 			if (!fits) {
@@ -290,8 +293,12 @@ public final class MacroCallShapes {
 				case DEFINED_VARIABLE -> isVariable(first) ? null : misnamed(first);
 				case DEFINED_FUNCTION ->
 					functionName(first) instanceof LispSymbol ? lambdaList(second, false) : misnamed(first);
-				case DEFINED_GENERIC ->
-					functionName(first) instanceof LispSymbol ? generic(form, rest) : misnamed(first);
+				case DEFINED_GENERIC -> {
+					Problem problem = functionName(first) instanceof LispSymbol ? operator(form, first)
+							: misnamed(first);
+					yield problem == null ? generic(form, rest) : problem;
+				}
+				case DEFINED_METHOD -> operator(form, first);
 				case DEFINED_METHOD_COMBINATION -> combination(form);
 				case DEFINED_MACRO -> first instanceof LispSymbol ? lambdaList(second, true) : misnamed(first);
 				case DEFINED_COMPILER_MACRO ->
@@ -321,6 +328,18 @@ public final class MacroCallShapes {
 
 		private static Problem misnamed(LispVal name) {
 			return Problem.simple("Malformed name: " + name.print());
+		}
+
+		/**
+		 * What is wrong with a generic function, or a method of one, of the name of a
+		 * standard macro or special operator (CLHS {@code defgeneric}): the operator
+		 * takes every call of the name.
+		 */
+		private static @Nullable Problem operator(LispCons form, LispVal name) {
+			return name instanceof LispSymbol symbol && PackageRegistry.isStandardOperatorName(symbol.name()) ? Problem
+				.program(
+						((LispSymbol) form.car()).name() + ": " + name.print() + " names a macro or a special operator")
+					: null;
 		}
 
 		/** What is wrong with the slots, or accessors, of variables. */
@@ -710,6 +729,7 @@ public final class MacroCallShapes {
 		pieces(pieces, Pieces.DEFINED_VARIABLE, LispNames.DEFCONSTANT, LispNames.DEFPARAMETER, LispNames.DEFVAR);
 		pieces(pieces, Pieces.DEFINED_FUNCTION, LispNames.DEFUN);
 		pieces(pieces, Pieces.DEFINED_GENERIC, LispNames.DEFGENERIC);
+		pieces(pieces, Pieces.DEFINED_METHOD, LispNames.DEFMETHOD);
 		pieces(pieces, Pieces.DEFINED_METHOD_COMBINATION, LispNames.DEFINE_METHOD_COMBINATION);
 		pieces(pieces, Pieces.DEFINED_MACRO, LispNames.DEFINE_MODIFY_MACRO, LispNames.DEFINE_SETF_EXPANDER,
 				LispNames.DEFMACRO, LispNames.DEFTYPE);

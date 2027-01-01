@@ -3364,11 +3364,11 @@
 
 (defun %eval-store-class-name (class value) (setf (class-name class) value))
 
-;; No documentation is kept.
 (defun %eval-place-documentation (args value)
-  `(progn
-     ,@args
-     ',value))
+  `(%eval-store-documentation ,@args ',value))
+
+(defun %eval-store-documentation (object type value)
+  (setf (documentation object type) value))
 
 (defun %eval-place-ldb (args value) (%eval-store-byte 'dpb args value))
 

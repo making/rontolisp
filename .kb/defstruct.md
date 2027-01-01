@@ -267,8 +267,8 @@ Pinned by `SetfFunctionNameFixture.UNKNOWN_PLACE`
 otherwise, the arguments ahead of the value as above. Refused at expansion: a designator that is not
 `#'symbol` (SBCL refuses too), a `cl` name with no writer (`#'length`; CLHS names only `aref`, `bit`,
 `sbit` for standard functions, SBCL also takes the ones it has a `(setf name)` function for, such as
-`#'car`), and every `apply` place on `--no-gc`. `aref`/`svref` have no `(setf name)` function and go
-through the row-major place (`setfApplyArrayPlace`), whose lazily injected
+`#'car`; ours are selected ahead of this expansion), and every `apply` place on `--no-gc`. `aref`/`svref`
+go through the row-major place (`setfApplyArrayPlace`), whose lazily injected
 `#'array-row-major-index` the wrapper gate is told about by `appliesArrayAccessor`. The writer's
 on-demand sources see the applied name: `referencedStructWriterDefuns` (the `(apply #'acc ...)` itself,
 position-blind, because `incf`/`push`/`the` reach the place too), and the interpreter's

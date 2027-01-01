@@ -22,16 +22,26 @@ evaluated left to right on the interpreter, the JVM and both WASM backends.**
 
 ## Sibling: read-modify-write macros evaluate a place's subforms ONCE
 
-**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf` and a `define-modify-macro` macro evaluate
-each subform of their place exactly once**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
+**`incf`/`decf`, `push`/`pushnew`/`pop`, `remf`, `rotatef`/`shiftf`, `psetf` and a `define-modify-macro` macro evaluate
+each subform of their place exactly once, in its turn**, on every backend, via `LispMacroExpander.PlaceTemps` (each CALL
 argument of the place bound to a temp in a `let*` in front of the expansion; temp names from
-`freshObjVar`, `.kb/clos.md`).
+`freshTemps`, which skips every name the form holds: these expansions nest).
 
-- A symbol, literal, `(quote ...)` or `#'...` subform stays written out.
+- A literal, `(quote ...)` or `#'...` subform stays written out.
+- **A VARIABLE is bound exactly where a form evaluated behind it, ahead of the expansion's last use of the place, may
+  assign it** (`mayAssign`, below): a later subform, a delta, a value, `remf`'s indicator, the function `pushnew` calls,
+  another place's accessor, the store into a place ahead of it (`(rotatef i (aref s i))`). Anywhere else it is written
+  out: the same module, and a place the backends read by its shape. Measured 2027-01-01 over 5,934 generated forms
+  (place x operator x what the subforms assign, by what spelling): none differs from SBCL 2.2.9 on any backend at
+  `off`, speed, size or closed; with variables bound for a delta or an indicator alone, 1,042 did.
+  - The variable of a string place goes through `ownString` under an operator that can store a character
+    ([string-write-runtime.md](string-write-runtime.md)).
+  - The analysis passes have no `Ctx` to ask and take every variable for one a call assigns: they bind a superset.
+  - Left (2027-01-01): `pop`, `pushnew` and `(setf (getf place k) v)` read a place of the program's own accessor twice,
+    SBCL once.
 - **`incf`/`decf` evaluate the delta and `remf` the indicator BEFORE the place is read** (`steppedValue`, `expandRemf`:
-  `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`), so where that form may store, a variable among the
-  subforms is bound too (`PlaceTemps(form, variables)`); where it cannot (`storesNothing`) the expansion is the one
-  temporary-free form it was. The compiled eval's rows alike (`%eval-step-place`, `%eval-row-remf`). Not taken:
+  `(incf x (setf x 1))` is 2, SBCL's `(setq x (+ delta x))`). The compiled eval's rows alike (`%eval-step-place`,
+  `%eval-row-remf`). Not taken:
   `pushnew` over `(get s 'k default)` stores nothing back when the default holds the item already.
 - **A `define-modify-macro` macro's call is `(%modify place 'function argument...)`** (`expandModify`), its arguments
   treated as `incf`'s delta. `UserMacroExpander` lowers it where the macro expands, the place's own macro call
@@ -91,8 +101,7 @@ the array and the subscript before a form after them runs** (CLHS 5.1.1.1; Java'
 variable in its own text (`AssignedVariables`), or runs code (`!storesNothing`) and the variable is one a
 call reaches -- the backends' `Ctx.assignableByCall` (a special, a global, a captured local); on the
 interpreter, which cannot tell, any. An immutable string's copy still goes to the variable while it
-holds what was read (`scharSetThrough`). `rotatef` / `shiftf`: `PlaceTemps` with its variables where a
-subform may store (`readsQuietly`).
+holds what was read (`scharSetThrough`, the interpreter's `evalScharSet`). `rotatef` / `shiftf`: `PlaceTemps`, above.
 
 - **Trap: a form bound ahead of a dispatch must come after what the dispatch names.** Binding the value
   alone (2026-12-02 to 2026-12-25) made `(let ((v (vector 0 1 2)) (i 0)) (setf (aref v i) (setq i 2)) v)`
@@ -104,8 +113,8 @@ subform may store (`readsQuietly`).
   two more bindings when they are ONE `let` with the value (1.3 s for 3,000,000 stores); as nested `let`s
   +60 %.
 
-Pinned by `GethashPlaceOrderFixture.EVALUATION_ORDER`'s last eight rows, java-spec
-`a-compound-assignment-evaluates-its-place-once` and `LispMacroExpanderTest`'s string-write case.
+Pinned by ci-spec `argument-evaluation-order-left-to-right`, `GethashPlaceOrderFixture.EVALUATION_ORDER`'s last eight
+rows, java-spec `a-compound-assignment-evaluates-its-place-once` and `LispMacroExpanderTest`'s string-write case.
 
 ## Sibling: a `gethash` place evaluates key, table, default, then the value
 

@@ -20,6 +20,8 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
   `#'call-next-method` and `#'next-method-p` as values.
 - Re-evaluating a `defgeneric` removes its inline `:method`s first (`GenericInfo.inlineMethodKeys`,
   CLHS defgeneric).
+- A method's body stands in a block of the generic's name, one of a `(setf place)` in a block of the
+  place's. ci-spec `clos-setf-methods-and-setf-generic`.
 
 ## Lambda-list congruence (CLHS 7.6.4)
 `ClosRegistry.LambdaListShape`; `incongruenceWith` answers SBCL's sentence or null.
@@ -33,6 +35,14 @@ and per compilation (`Jvm/WasmLispCompiler.Ctx`).
   program signals it at the same form.
 - A `defmethod` under a top-level `let` is expanded in place on the compile paths, so a handler
   sees the refusal everywhere -- what the pins use.
+- **`add-method` is judged at run time** (`%gf-check-congruent`, `generic-functions.lisp`), against the
+  lambda list of the last `defgeneric` (`%gf-static-lambda-list`, `%gf-declarations%`), never the one the
+  metaobject was made with: a `defgeneric` of a declared class adds its inline methods with `add-method`,
+  so a second one with another lambda list was refused (`defgeneric.30`). A generic without one has a
+  method's, whose keywords are not its own. Read under `#+rontolisp-adds-methods`
+  (`GenericFunctions.METHOD_ADDERS`: the program names `add-method` or `ensure-method`): 91,463 -> 92,256
+  raw, 52,668 -> 53,017 gzip under `--optimize=size`; without the gate every program of the protocol grew
+  by 860. ci-spec `generic-function-protocol` (`gfp-keyed`, `gfp-rekeyed`).
 - **Compile-path residual**: a second `defgeneric` changing the required count (legal once its old
   methods are gone) is a compile-time `UnsupportedOperationException` -- one dispatcher per generic.
 - Deviation: SBCL signals a plain `error` when the required count differs from a generic that HAS
@@ -455,6 +465,10 @@ byte-identical.
   is the dispatcher (`CallSiteRenamer`); the dispatcher prints and reports counts under the
   built-in's name (`arityOperator`, `printedName`). A write of the name reaches the dispatcher's
   cell (`.kb/symbol-runtime-api.md`, "A write through a computed name").
+- **The writers**: `setf` of a `documentation` or `class-name` place calls the program's method
+  ([symbol-runtime-api.md](symbol-runtime-api.md), "A `(setf name)` function name"); pinned by
+  `MethodedBuiltinFixture`. Left: a direct `(documentation x type)` does not ask a method on the reader
+  (`#'documentation` does), SBCL's does, 2027-01-01.
 - **A generic has one function object on the interpreter** (`LispEvaluator.functionValue`), so
   `(eq #'g #'g)` is T as on the compile paths and SBCL.
 
@@ -716,7 +730,10 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `slot-value`. What must not signal, or is asked only where the slot exists, asks `%slot-held-p`, the
   same test without the report: the entry of `with-slots`, `mop-protocol.lisp`. A program naming no
   `slot-boundp` is byte-identical. ci-spec `runtime-type-dispatch-residue`.
-- Residual: not verified together with the slot-access protocol (`%slot-protocol-*`).
+- **An instance of a `:metaclass` class asks it too**, and none of the four generics of the slot-access
+  protocol: `%slot-protocol-*` take the route of a name known at run time where the class has no slot
+  definition (`slot-value-using-class` got a nil one, and the method of `slot-missing` three calls with
+  wrong arguments). ci-spec `slot-access-protocol-methods`.
 - ci-spec: standalone `clos-slot-unbound-and-slot-missing-methods` (a method reroutes every slot read
   of the program, so it stays out of the shared corpus).
 
@@ -741,6 +758,11 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   is not each required parameter once. A combination that does not exist is refused at registration
   (`registerDefgeneric`), which a `define-method-combination` of the program has to precede. All are
   `program-error`s, SBCL's class but for a combination's (a plain error there).
+- **So is the name of a standard macro or special operator**, a `defmethod`'s too
+  (`PackageRegistry.isStandardOperatorName`): the operator takes every call, so nothing reached the
+  generic. The name of a function or a macro of the PROGRAM is not refused where SBCL signals
+  (`defgeneric.error.1`/`.2`): the definition replaces the function, as a second `defun` does, and a
+  built-in function's is an extension ("A user method on a BUILT-IN name").
 - **A subclass may re-declare an inherited slot** (CLHS 7.5.3): STORAGE stays the inherited slot
   (descendants keep the baked index); initform overrides, initargs and readers are the union
   (`shadowSlot`).
@@ -751,7 +773,12 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `acceptsInitarg` / `initargTailScan`.
 - **An initarg is any symbol** (CLHS 7.1.1; cl-vectors' `(rx :initarg rx)`): held as written,
   passed quoted (`initargForm`, `literalInitarg`; `.kb/lambda-lists.md`). Pinned by ci-spec
-  `defclass-default-initargs`.
+  `defclass-default-initargs`. `:initarg nil` declares none (`class-14.1`).
+- **The initargs a call WRITES are judged**: a name without a value and one that is no symbol are
+  `program-error`s where the `make-instance` or `change-class` runs (`BuiltinCallArity.INITARG_TAILS`),
+  on every backend; an odd list refused the whole build before. A computed list, one of
+  `reinitialize-instance` and its kind, and a call the compiled `eval` runs (`change-class.error.4`) are
+  not: the check would stand in every constructor. ci-spec `clos-computed-change-class`.
 - **`with-slots` resolves `defstruct` slots too** (`uniqueLayoutSlotIndex`, falling back to the tag
   dispatch).
 - **A slot variable is a symbol macro**: `substituteSymbolMacros`, the shadow-aware walk of
@@ -763,7 +790,12 @@ CL generics; the first method (or a mere call) synthesizes the SYSTEM default pr
   `LispMacroExpander.expandForWalker`), since a code walker expands the body after it:
   under cl-environments' walker generic-cl's `remove-from-lazy-seq` compiled a bare unbound `TAIL`
   otherwise. ci-spec `a-walker-expanding-with-slots-keeps-the-names-in-scope`.
-- **`with-slots`' entry-time fallback binding is BOUNDNESS-GUARDED** (`boundOrNil`). **Not
+- **`with-slots` binds a variable to an entry-time read only where the substituted body still
+  mentions it** (a macrolet template, any quoted data; `mentionsBesideReads`). A dead one is not free: a
+  two-slot body is 2,308 -> 2,171 bytes without them (gzip 1,380 -> 1,312), hello-ningle's Worker
+  461,681 -> 460,209 (236,769 -> 236,080), httpbin-ningle's component 660,111 -> 658,661. Under the
+  slot-access protocol it is also a call the program sees (ci-spec `slot-access-protocol-methods`).
+- **That fallback binding is BOUNDNESS-GUARDED** (`boundOrNil`). **Not
   cosmetic**: `with-slots` BINDS, never reads, so a body that only ASSIGNS an initform-less slot must
   not signal on entry (fast-io's `(with-slots (buffer) self (setf buffer ...))`). **`with-accessors`
   has no such binding**: an accessor has no boundness twin, and an unguarded read on entry refused a
@@ -1547,8 +1579,9 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
   the tildes of the test it quotes (`.kb/pure-builtin-fold.md`).
 - **lisp-binary**: loads on all four backends, the WASM pair with `--feature lisp-binary/no-cffi`
   (cffi needs `ffi:`, which no `.wasm` has).
-- **`(setf class-name)`** renames the METAOBJECT (AMOP) and leaves the class table alone. ci-spec
-  `classes-made-at-run-time`.
+- **`(setf class-name)`** renames the METAOBJECT (AMOP) and leaves the class table alone: a later
+  `defclass` of the old name redefines the class, where SBCL makes another (`class-0309.1`,
+  `class-0310.1`, `class-0311.1`). ci-spec `classes-made-at-run-time`.
 - **A slot-definition metaobject's name is the slot's SYMBOL** (`SlotSpec.name`), not `baseName`
   (`ClosRegistry.slotDefinitionInstance`, `LispMacroExpander.slotDataRow`): lisp-binary's
   `bind-class-slots` binds those names. Slot LOOKUP stays by base name. Pin: ci-spec
@@ -1556,6 +1589,17 @@ offending form (`JvmLispCompiler` chunk-loop wrapper).
 - eql specializers on strings. The `:type` slot option is RECORDED only (`SlotSpec.type`). Compiled
   runtime `eval` cannot define classes/methods or use `make-instance`/`slot-value`
   (doc/en/guides/eval-limitations.md). `--no-gc` rejects via its generic top-level error.
+- **What the ANSI `objects` chapter still finds is decided** (863 tests, 2027-01-01: the interpreter
+  passes 803, the JVM and wasm 773, no form lost). On every path: a generic's value is no
+  `generic-function` and `#'(setf class-name)` no function (18), `compile-file` (15), an initarg
+  nothing declares and a keyword no method takes are accepted (11), `ensure-generic-function` checks
+  no name, no odd or incongruent keyword list, and reorders no precedence of a generic with static
+  methods (6), the renamed classes above (3), `defgeneric.error.1`/`.2` and
+  `call-next-method.error.1`/`.2` (both above), `allocate-instance` of a structure's class,
+  `:initarg nil`, and `class-04.error.3`, which calls a function the suite does not define. On the
+  compile paths also a definition or a call `eval` is handed computed (29), and two literals: one is
+  compiled ahead of the form it stands in and does not see what that form defined before it
+  (`defgeneric.error.22`), one of an uninterned name is not compiled ahead (`defgeneric.34`).
 - `defclass`/`defgeneric`/`defmethod` are in `PackageRegistry.CL_SPECIAL_FORMS`;
   `make-instance`/`slot-value`/`with-slots`/`with-accessors`/`change-class` in `CL_MACROS` — pinned in
   ci-spec (`rontolisp-package-introspection`), the three backend tests and the doc pages; update all

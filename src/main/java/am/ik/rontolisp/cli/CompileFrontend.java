@@ -1365,7 +1365,9 @@ final class CompileFrontend {
 														noGc ? expanded
 																: EvalReferences.process(
 																		FunctionDesignators.referenceForSplices(
-																				expanded),
+																				expanded,
+																				LispPreludeLibrary
+																					.setfFunctionAccessors()),
 																		source.macros(),
 																		LispPreludeLibrary.standardFunctions()),
 														features)), features, input.standards()),

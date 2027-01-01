@@ -204,21 +204,43 @@ public final class FunctionDesignators {
 	 * quoted data names whose function value does what a call does only where a library
 	 * splice saw a reference: {@link #HELPED_BY_REFERENCE}, and the
 	 * {@link BuiltinFunctionWrappers#WIDENED_BY_REFERENCE} ones, which take more than one
-	 * argument there, where a call of a computed designator can pass that many. For
-	 * before the splices; {@link #normalizeBuiltinDesignators} references the others.
+	 * argument there, where a call of a computed designator can pass that many. Behind
+	 * them the {@code (setf name)} list of each standard accessor quoted data names, in a
+	 * quoted list, where the program hands an operator such a list built at run time
+	 * ({@link RuntimeFunctionNames#sites}): the library defines the function where it
+	 * sees that list. For before the splices; {@link #normalizeBuiltinDesignators}
+	 * references the others.
 	 * @param program the program after user-macro expansion, its packages unresolved
+	 * @param setfAccessors the standard accessors a library defines the
+	 * {@code (setf name)} function of
 	 * @return the program with those references, or {@code program} itself
 	 */
-	public static List<LispVal> referenceForSplices(List<LispVal> program) {
+	public static List<LispVal> referenceForSplices(List<LispVal> program, Set<String> setfAccessors) {
 		Set<String> named = quotedNames(program, name -> HELPED_BY_REFERENCE.contains(name)
-				|| BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name));
-		if (named.isEmpty() || !turnsDataIntoCalls(program)) {
-			return program;
+				|| BuiltinFunctionWrappers.WIDENED_BY_REFERENCE.contains(name) || setfAccessors.contains(name));
+		Set<String> places = new java.util.TreeSet<>(named);
+		places.retainAll(setfAccessors);
+		named.removeAll(places);
+		List<LispVal> out = program;
+		if (!named.isEmpty() && turnsDataIntoCalls(program)) {
+			if (program.stream().noneMatch(form -> callsComputedDesignator(form, true))) {
+				named.retainAll(HELPED_BY_REFERENCE);
+			}
+			out = withReferences(program, named);
 		}
-		if (program.stream().noneMatch(form -> callsComputedDesignator(form, true))) {
-			named.retainAll(HELPED_BY_REFERENCE);
+		if (!places.isEmpty() && RuntimeFunctionNames.sites(program).any()) {
+			LispVal names = LispNil.INSTANCE;
+			for (String place : places) {
+				names = new LispCons(list(LispNames.SETF, new LispSymbol(place)), names);
+			}
+			out = new ArrayList<>(out);
+			out.add(list(LispNames.QUOTE, names));
 		}
-		return withReferences(program, named);
+		return out;
+	}
+
+	private static LispCons list(String head, LispVal argument) {
+		return new LispCons(new LispSymbol(head), new LispCons(argument, LispNil.INSTANCE));
 	}
 
 	/**

@@ -601,9 +601,9 @@ All four against SBCL 2.2.9 (ci-spec `eval-when-at-no-top-level-asks-for-execute
   `uiop:with-upgradability`, `with-deprecation`, a `handler-bind` binding nothing (as SBCL; its
   `with-compilation-unit`, `handler-case`, `prog1`, `when`, `cond`, `let`, `flet`, `block`, `the`
   do not, measured). `uiop:nest` does not here.
-- **Compile paths:** no program leaves `UserMacroExpander` with a top-level `eval-when` or
+- **Compile paths:** no program leaves `UserMacroExpander` with a top-level `eval-when` or any
   `symbol-macrolet`: `--dump-ir` relies on it. The playground and a direct compiler call never
-  enter the pass, so the backends flatten with `flattenCompiledTopLevel`.
+  enter the pass, so the backends run `withoutSymbolMacrolets` and `flattenTopLevel` themselves.
 - **Interpreter:** top-level entries end in `evalAtTopLevel`, which marks the form (per thread, by
   identity); only the macro call, `macrolet` and `symbol-macrolet` ask the mark, so `evalCons`'s
   hot `progn` asks nothing.

@@ -30,6 +30,7 @@
   - パス名とファイルシステムの関数（`pathname`、`truename`、`probe-file`、`directory` など。`open` は常に存在します）。
   - `get-decoded-time`、`encode-universal-time`、`decode-universal-time`、ビット配列全体の演算（`bit-and` など）、`make-two-way-stream`、`make-echo-stream`、`make-concatenated-stream` とその構成要素を返す関数。
   - リードテーブルの関数、プリティプリンタ（`pprint` など）、パッケージを変更する関数（`make-package`、`shadow`、`unintern` など）、`compile-file`、CLOS プロトコルの関数（`add-method`、`initialize-instance` など）。
+  - 標準のアクセサの `(setf name)` 関数（`#'(setf car)`）。それぞれこのリストで名前を挙げます。
 - **マクロが届くのは評価されるフォームだけで、名前を通して届きます。コンパイルされたコードには届きません。** プログラムのコードにあるマクロ呼び出しはコンパイル時にすべて展開されるので、実行時に定義または置き換えたマクロがそれらを変えることはありません。実行時に組み立てた、または読み込んだフォームは、`eval`、[`compile`](../reference/functions/compile.md)、実行時の `load` がインタプリタと同じように展開します（`&whole`、分配ラムダリストや `&key`、展開関数からのプログラムの関数の呼び出し）。展開されるのは次のマクロです。
   - それより前に評価された `defmacro`、`define-modify-macro`、`(setf (macro-function ...))` が定義したマクロ。`fmakunbound` するか、その名前に関数を格納するまで有効です。
   - プログラムがトップレベルで、またはそれより下で定義するマクロ（後者はその定義が実行された後）。ただし、`(eval (list 'my-macro 1))` のようにプログラムがコードのどこかでそのマクロ名をクォートしているか、実行時にフォームを読み込む（`(eval (read))`）場合に限ります。後者ではプログラム自身のマクロがすべて持ち込まれます。

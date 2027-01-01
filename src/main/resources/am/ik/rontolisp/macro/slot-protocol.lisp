@@ -13,8 +13,10 @@
 ;; evaluates the forms when it first meets such a method. Canonical shape, like
 ;; mop-protocol.lisp. The system methods reach the storage through the runtime
 ;; slot-name dispatch (%slot-value-runtime, %slot-value-set-runtime), never
-;; through slot-value, whose expansion would route back here. The methods come
-;; first so the (setf slot-value-using-class) place is known to the defuns.
+;; through slot-value, whose expansion would route back here. So does an access
+;; of a slot the class does not have, which no method of the four sees: it asks
+;; slot-missing there. The methods come first so the (setf
+;; slot-value-using-class) place is known to the defuns.
 
 (defun %slot-protocol-name (slotd) (%slot-value-runtime slotd 'name))
 
@@ -68,23 +70,31 @@
     hit))
 
 (defun %slot-protocol-value (object name)
-  (let ((class (class-of object)))
-    (closer-mop:slot-value-using-class class object
-                                       (%slot-protocol-slotd class name))))
+  (let* ((class (class-of object)) (slotd (%slot-protocol-slotd class name)))
+    (if slotd
+        (closer-mop:slot-value-using-class class object slotd)
+        (%slot-value-runtime object name))))
 
 (defun %slot-protocol-set (object name value)
-  (let ((class (class-of object)))
-    (setf (closer-mop:slot-value-using-class class object
-                                             (%slot-protocol-slotd class name))
-          value)
+  (let* ((class (class-of object)) (slotd (%slot-protocol-slotd class name)))
+    (if slotd
+        (setf (closer-mop:slot-value-using-class class object slotd) value)
+        (%slot-value-set-runtime object name value))
     value))
 
 (defun %slot-protocol-boundp (object name)
-  (let ((class (class-of object)))
-    (if (closer-mop:slot-boundp-using-class class object
-                                            (%slot-protocol-slotd class name))
+  (let* ((class (class-of object)) (slotd (%slot-protocol-slotd class name)))
+    (if (if slotd
+            (closer-mop:slot-boundp-using-class class object slotd)
+            (%slot-boundp-runtime object name))
         t
         nil)))
+
+(defun %slot-protocol-held-p (object name)
+  ;; %slot-protocol-boundp for a reader the object may have no such slot for.
+  (if (%slot-protocol-slotd (class-of object) name)
+      (%slot-protocol-boundp object name)
+      nil))
 
 (defun %slot-protocol-initarg-tail (initargs keys)
   ;; The tail of INITARGS at its leftmost key KEYS holds, nil when none does.
@@ -126,7 +136,8 @@
         nil)))
 
 (defun %slot-protocol-makunbound (object name)
-  (let ((class (class-of object)))
-    (closer-mop:slot-makunbound-using-class class object
-                                            (%slot-protocol-slotd class name))
+  (let* ((class (class-of object)) (slotd (%slot-protocol-slotd class name)))
+    (if slotd
+        (closer-mop:slot-makunbound-using-class class object slotd)
+        (%slot-value-set-runtime object name (%obj-new '|%class-%UNBOUND%|)))
     object))

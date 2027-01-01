@@ -827,6 +827,15 @@ class LispMacroExpanderTest {
 		org.assertj.core.api.Assertions.assertThatThrownBy(() -> LispMacroExpander.expandScalarSetf(noFunctionValues))
 			.isInstanceOf(UnsupportedOperationException.class)
 			.hasMessage("setf does not support place: APPLY of FOO");
+		// A macro that reads and writes its place binds a call, and a variable a form
+		// behind it may assign: in its own text, or through a call that reaches it.
+		assertThat(expandedIncf("(incf (acc o) d)", false)).isEqualTo("(SETF (ACC O) (+ (ACC O) D))");
+		assertThat(expandedIncf("(incf (acc o (f)))", false))
+			.isEqualTo("(LET* ((|__place_arg1| (F))) (SETF (ACC O |__place_arg1|) (+ (ACC O |__place_arg1|) 1)))");
+		for (String assigning : List.of("(f)", "(setq o 1)")) {
+			assertThat(expandedIncf("(incf (acc o) " + assigning + ")", "(f)".equals(assigning)))
+				.startsWith("(LET* ((|__place_arg1| O)) (SETF (ACC |__place_arg1|) ");
+		}
 	}
 
 	@Test
@@ -838,6 +847,11 @@ class LispMacroExpanderTest {
 		assertThat(expandedSetf("(setf (gethash k h 0) (f))", none)).isEqualTo("(%PUTHASH K H (F))");
 		assertThat(expandedSetf("(setf (gethash k h d) (f))", none)).isEqualTo("(%PUTHASH K H (F))");
 		assertThat(expandedSetf("(setf (gethash k h (g)) (f))", none)).isEqualTo("(%PUTHASH K H (PROGN (G) (F)))");
+	}
+
+	private static String expandedIncf(String source, boolean reachable) {
+		LispCons form = (LispCons) LispReader.readAllFromString(source).get(0);
+		return LispMacroExpander.expandIncf(form, name -> reachable).print();
 	}
 
 	private static String expandedSetf(String source, Map<String, Integer> structAccessors) {

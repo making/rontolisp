@@ -3197,6 +3197,11 @@ public final class LispEvaluator {
 					Environment.requireCallShape(LispNames.SLOT_HELD_P_INTERNAL, args);
 					return slotBoundp(args, false);
 				}));
+		this.globalEnv.defineFunction(LispNames.SLOT_BOUNDP_RUNTIME,
+				new LispFunction(LispNames.SLOT_BOUNDP_RUNTIME, args -> {
+					Environment.requireCallShape(LispNames.SLOT_BOUNDP_RUNTIME, args);
+					return heldSlotBoundp(args, true);
+				}));
 		// The runtime-slot-name dispatch pair the compile paths generate as defuns:
 		// the shared setf/with-slots expansions emit calls to them for an AMBIGUOUS
 		// literal slot name too (they are outlined), and those expansions serve
@@ -3220,7 +3225,10 @@ public final class LispEvaluator {
 					if (slot != null) {
 						slot.write(args.get(2));
 					}
-					else if (slotMissing(args.get(0), args.get(1), LispNames.SETF, args.get(2)) == null) {
+					// slot-makunbound stores the unbound marker through here.
+					else if ((isUnboundMarker(args.get(2))
+							? slotMissing(args.get(0), args.get(1), LispNames.SLOT_MAKUNBOUND)
+							: slotMissing(args.get(0), args.get(1), LispNames.SETF, args.get(2))) == null) {
 						throw unknownSlot(args.get(0), args.get(1));
 					}
 					return args.get(2);
@@ -6795,8 +6803,14 @@ public final class LispEvaluator {
 	 */
 	private LispVal slotBoundp(List<LispVal> args, boolean signals) {
 		if (isSlotProtocolInstance(args.get(0))) {
-			return apply(resolveFunction(LispNames.SLOT_PROTOCOL_BOUNDP), args, this.globalEnv);
+			return apply(resolveFunction(signals ? LispNames.SLOT_PROTOCOL_BOUNDP : LispNames.SLOT_PROTOCOL_HELD_P),
+					args, this.globalEnv);
 		}
+		return heldSlotBoundp(args, signals);
+	}
+
+	/** {@link #slotBoundp} without the slot-access protocol's routing. */
+	private LispVal heldSlotBoundp(List<LispVal> args, boolean signals) {
 		SlotRef slot = instanceSlotRef(args.get(0), args.get(1));
 		if (slot != null) {
 			return isUnboundMarker(slot.read()) ? LispNil.INSTANCE : LispTrue.INSTANCE;
@@ -11434,6 +11448,8 @@ public final class LispEvaluator {
 	/** The compile paths' list for a function {@code %gf-static-methods} knows here. */
 	private static final String GF_GENERIC_NAMES = "%GF-GENERIC-NAMES";
 
+	private static final String GF_STATIC_LAMBDA_LIST = "%GF-STATIC-LAMBDA-LIST";
+
 	/** generic-functions.lisp's metaobject of a method a defmethod defined. */
 	private static final String GF_STATIC_METHOD = "%GF-STATIC-METHOD";
 
@@ -11812,7 +11828,7 @@ public final class LispEvaluator {
 			for (String name : GenericFunctions.ENTRY_NAMES) {
 				this.globalEnv.undefineFunction(name);
 			}
-			for (LispVal form : GenericFunctions.forms()) {
+			for (LispVal form : GenericFunctions.forms(true)) {
 				eval(form, this.globalEnv);
 			}
 			// The methods only a dispatcher knows; the compile paths generate this
@@ -11827,6 +11843,12 @@ public final class LispEvaluator {
 			}));
 			this.globalEnv.defineFunction(GF_GENERIC_NAMES,
 					new LispFunction(GF_GENERIC_NAMES, args -> LispNil.INSTANCE));
+			this.globalEnv.defineFunction(GF_STATIC_LAMBDA_LIST, new LispFunction(GF_STATIC_LAMBDA_LIST, args -> {
+				ClosRegistry.GenericInfo generic = args.get(0) instanceof LispSymbol key
+						? this.closRegistry.findGeneric(key.name()) : null;
+				return generic != null && generic.declaredLambdaList() instanceof LispCons lambdaList ? lambdaList
+						: LispNil.INSTANCE;
+			}));
 			eval(LispMacroExpander.classKeyRanksForm(), this.globalEnv);
 			this.globalEnv.defineFunction(GF_STATIC_METHOD,
 					new LispFunction(GF_STATIC_METHOD, args -> staticMethodObject(args)));
@@ -13095,9 +13117,11 @@ public final class LispEvaluator {
 				// it
 				return builtinMacroExpansion(cons,
 						form -> java.util.Objects.requireNonNull(LispMacroExpander.foldNativeExpansion(form)));
-			case LispNames.CHANGE_CLASS:
-				return LispMacroExpander.expandChangeClass(resolveChangeClassDesignator(cons, env), this.closRegistry,
-						false);
+			case LispNames.CHANGE_CLASS: {
+				LispVal wrongCount = wrongCountCall(cons, name, cons.properLength());
+				return wrongCount != null ? wrongCount : LispMacroExpander
+					.expandChangeClass(resolveChangeClassDesignator(cons, env), this.closRegistry, false);
+			}
 			case LispNames.ASYNC_QUALIFIED:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandAsync);
 			case LispNames.ASYNC_DEFUN_QUALIFIED:
@@ -13795,7 +13819,8 @@ public final class LispEvaluator {
 	private @Nullable LispVal wrongCountCall(LispCons cons, String name, int properLength) {
 		BuiltinCallArity.Shape shape = BuiltinCallArity.of(name);
 		if (properLength < 1
-				|| (shape != null ? shape.accepts(properLength - 1) : MacroCallShapes.problem(cons) == null)
+				|| (shape != null ? shape.accepts(properLength - 1) && !BuiltinCallArity.takesInitargs(name)
+						: MacroCallShapes.problem(cons) == null)
 				|| this.globalEnv.lookupFunctionOrNull(name) instanceof LispLambda) {
 			return null;
 		}
@@ -14835,6 +14860,7 @@ public final class LispEvaluator {
 	}
 
 	private LispVal evalDefmethod(LispCons cons, Environment env) {
+		refuseMisshapen(cons);
 		LispCons written = cons;
 		// A (defmethod (setf name) ...) rides the %setf- writer-generic convention, so
 		// it merges with any defclass :accessor writer methods on the same place.
@@ -15423,6 +15449,7 @@ public final class LispEvaluator {
 					LispNames.DEFINE_SYMBOL_MACRO + " cannot redefine the standard operator " + name.name());
 		}
 		this.globalSymbolMacros.put(name.name(), cons.toList().get(2));
+		this.macroTableEpoch++;
 		return name;
 	}
 
@@ -17318,7 +17345,8 @@ public final class LispEvaluator {
 
 	/**
 	 * The expansion of a {@code symbol-macrolet} the interpreter is about to run: its
-	 * user macros expanded with the names in scope, then the substitution every backend
+	 * user macros expanded with the names in scope and the global symbol macros in it
+	 * replaced, whose expansions may name them, then the substitution every backend
 	 * shares, once per call site like {@link #expandUserMacro}, whose memo drops with the
 	 * macro table the answer depends on.
 	 */
@@ -17326,11 +17354,29 @@ public final class LispEvaluator {
 			java.util.function.Function<LispCons, LispVal> substitution) {
 		return expandedPerSite(cons, () -> {
 			refuseMisshapen(cons);
-			LispVal walked = expandAllAtSite(cons, env);
+			LispVal walked = withoutGlobalSymbolMacros(expandAllAtSite(cons, env), env);
 			// A walk that substituted the names itself (an expansion that is a user setf
 			// place) answered the progn they became.
 			return walked instanceof LispCons form && form.car() == cons.car() ? substitution.apply(form) : walked;
 		});
+	}
+
+	/**
+	 * A walked form with the global symbol macros replaced that no binding of {@code env}
+	 * shadows, the user macros in their expansions expanded.
+	 */
+	private LispVal withoutGlobalSymbolMacros(LispVal walked, Environment env) {
+		if (this.globalSymbolMacros.isEmpty()
+				|| !SymbolCensus.apart(List.of(walked)).holdsAny(this.globalSymbolMacros::containsKey)) {
+			return walked;
+		}
+		java.util.Map<String, LispVal> visible = new java.util.HashMap<>();
+		this.globalSymbolMacros.forEach((name, expansion) -> {
+			if (env.lookupOrNull(name) == null) {
+				visible.put(name, expandAllAtSite(expansion, env));
+			}
+		});
+		return LispMacroExpander.substituteGlobalSymbolMacros(walked, visible);
 	}
 
 	/**
@@ -18878,6 +18924,14 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			// A (setf name) function that an entry defines beside its reader (bit, get).
+			if (name.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)
+					&& loadPreludeAccessor(name.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()))) {
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The uiop family (uiop-*.lisp plus the not-implemented-error stubs
 			// UiopLibrary synthesizes for every export nothing implements yet) loads the
 			// same way, one definition at a time.
@@ -19378,14 +19432,25 @@ public final class LispEvaluator {
 		if (!(place instanceof LispCons placeCons)) {
 			return;
 		}
-		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head
-				&& LispPreludeLibrary.isPreludeFunction(head.name())
-				&& this.globalEnv.lookupFunctionOrNull(head.name()) == null
-				&& this.loadedPreludeNames.add(head.name())) {
-			loadPreludeDefinition(head.name());
+		if (LispMacroExpander.setfPlaceFunction(placeCons) instanceof LispSymbol head) {
+			loadPreludeAccessor(head.name());
 		}
 		// (setf (getf (symbol-plist s) k) v) stores into (symbol-plist s) too.
 		LispMacroExpander.subplaces(placeCons).forEach(this::ensurePreludeSetfPlaceLoaded);
+	}
+
+	/**
+	 * Loads the prelude entry of an accessor, its writer with it.
+	 * @param name the accessor's name
+	 * @return whether it was loaded now: it is an entry, and nothing defined the name
+	 */
+	private boolean loadPreludeAccessor(String name) {
+		if (LispPreludeLibrary.isPreludeFunction(name) && this.globalEnv.lookupFunctionOrNull(name) == null
+				&& this.loadedPreludeNames.add(name)) {
+			loadPreludeDefinition(name);
+			return true;
+		}
+		return false;
 	}
 
 	/**
@@ -20049,8 +20114,9 @@ public final class LispEvaluator {
 	 * into the place, which is why that place must be a VARIABLE. This is the
 	 * interpreter's half of the same rule, so all four backends agree -- and it carries
 	 * the same limit, an alias taken before the write still sees the literal's content
-	 * ({@code .kb/string-write-runtime.md}). Every other string is still written in
-	 * place, which is what a {@code make-string} buffer needs.
+	 * ({@code .kb/string-write-runtime.md}). A variable the index or the character's form
+	 * assigned no longer holds the literal, and keeps what it was given. Every other
+	 * string is still written in place, which is what a {@code make-string} buffer needs.
 	 * @param cons the %schar-set call
 	 * @param env the lexical environment
 	 * @return the character written
@@ -20063,8 +20129,11 @@ public final class LispEvaluator {
 		LispVal target = eval(parts.get(1), env);
 		LispVal index = eval(parts.get(2), env);
 		LispVal character = eval(parts.get(3), env);
-		Consumer<LispString> rebind = parts.get(1) instanceof LispSymbol place
-				? rebuilt -> assignVariable(place.name(), rebuilt, env) : null;
+		Consumer<LispString> rebind = parts.get(1) instanceof LispSymbol place ? rebuilt -> {
+			if (eval(place, env) == target) {
+				assignVariable(place.name(), rebuilt, env);
+			}
+		} : null;
 		// The place head names the store a wrong-type string or subscript reports under.
 		return singleValue(Environment.scharSet(List.of(target, index, character), rebind,
 				LispMacroExpander.scharSetOperator(cons)));

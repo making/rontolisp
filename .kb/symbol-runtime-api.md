@@ -509,10 +509,27 @@ interpreter's bindings always were this).
 well as a symbol (`symbol-function` does not: SBCL signals a type-error). The writer is stored under
 `%setf-NAME` (`LispMacroExpander.setfFunctionName`).
 
-- **A standard accessor's `(setf F)` is not fbound**, on all four (`#'(setf car)` is
-  `undefined-function`, `(fboundp '(setf gethash))` NIL; SBCL answers T): the place lowers where
-  `setf` is. CLHS 5.1.2.9 leaves it implementation-dependent. **Re-evaluate when** a library takes one
-  as a value.
+- **A standard accessor's `(setf F)` is a prelude function** (`LispPreludeLibrary.SETF_FUNCTIONS`,
+  2027-01-01; those SBCL has, CLHS 5.1.2.9 leaves which to the implementation): `%setf-NAME`, a defun
+  under that name -- `(defun (setf car) ...)` would make the place call itself -- over the place, which
+  lowers where `setf` is, as before. `bit`, `sbit`, `get`, `symbol-plist`, `readtable-case` and
+  `logical-pathname-translations` have theirs in the reader's entry, which the interpreter loads for the
+  name too (`loadPreludeAccessor`).
+  - **Selected** by the list `(setf NAME)` anywhere in the program, quoted data included, so a program
+    naming none is the same bytes. Where the program builds such lists (`sites` below),
+    `FunctionDesignators.referenceForSplices` writes the list of every NAME its quoted data holds. **There,
+    not in the prelude's rule**: behind `EvalReferences` a program that reads what it evaluates quotes every
+    standard name, and `(print (eval (read)))` grew by 3,314 B (664,417 without). So a form read at run
+    time reaches those the program names alone.
+  - A method on one takes it as its default method (`methodedNames`, [clos.md](clos.md)). **`setf` of a
+    `documentation` or `class-name` place, whose writers CLHS has as generic functions, calls it once the program has
+    a method on it** (`LispMacroExpander.isGenericPlace`; a slot's `:accessor` is one), so those two default methods
+    spell the store rather than the place. The other standard writers are functions: their place never asks.
+  - `#'(setf fdefinition)` is a site of a computed name (`scanSites`), `#'(setf macro-function)` and
+    `#'(setf compiler-macro-function)` writes of one (`containsSetfOf`): without that the reader keeps
+    the form that knows no write.
+  - Lite, as the places: `(setf documentation)` stores nothing. Pin: ci-spec `setf-function-definitions`,
+    `LispPreludeLibraryTest#theRunTimeSetfFunctionNameHelpersAreSplicedOnlyWhereSuchANameCanReachAnOperator`.
 - **Interpreter**: any list at run time (`LispEvaluator.functionName`); `fmakunbound` answers the list.
 - **Compile paths, a QUOTED list**: rewritten onto `%setf-N` in `normalizeBuiltinDesignators`
   before every gate, so the setf-only forwarder serves it. A miss reports `(SETF N)`

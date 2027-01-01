@@ -232,9 +232,9 @@ in a non-tail position never reaches a consumer.** `LispMacroExpander.settleTail
   answer every value** where they can escape: the walk makes the expansion that publishes
   (`setfAnsweringValues`, `expandTimeAnsweringEveryValue`), anywhere else the extra values would be a
   list consed for nothing. The interpreter always makes it.
-- **A symbol macro is substituted in front of the walks** (`substituteSymbolMacrolets`,
-  `with-accessors` too): to them a name is a variable, one value, and the name may stand for
-  `(values 1 2)`. The interpreter wraps a consumer's producer that spells a global one in a
+- **A `with-accessors` is substituted in front of the walks** (`lowerMultipleValues`), as every
+  `symbol-macrolet` is already ([symbol-macrolet.md](symbol-macrolet.md)): to them a name is a
+  variable, one value, and the name may stand for `(values 1 2)`. The interpreter wraps a consumer's producer that spells a global one in a
   `symbol-macrolet` of nothing (`readingSymbolMacros`).
 - **A `uiop` macro expands in the backends, behind the walk over the program's lambdas**, so the tail
   walk settles the lambda over its body itself: `(multiple-value-list (uiop:with-safe-io-syntax ()
