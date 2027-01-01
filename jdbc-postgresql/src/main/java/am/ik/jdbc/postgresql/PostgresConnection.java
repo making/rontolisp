@@ -46,6 +46,8 @@ final class PostgresConnection extends UnsupportedConnection {
 	// number, an array by the name the program has for its elements' type too.
 	private final Map<Object, CatalogType> types = new HashMap<>();
 
+	private @Nullable Map<Integer, String> names;
+
 	PostgresConnection(Session session) {
 		this.session = session;
 		this.warnings = session.takeWarnings();
@@ -96,17 +98,14 @@ final class PostgresConnection extends UnsupportedConnection {
 
 		final int number;
 
-		final String name;
-
 		// The type of its elements, 0 for a type that is no array.
 		final int element;
 
 		// What is between two of its elements.
 		final char delimiter;
 
-		CatalogType(int number, String name, int element, char delimiter) {
+		CatalogType(int number, int element, char delimiter) {
 			this.number = number;
-			this.name = name;
 			this.element = element;
 			this.delimiter = delimiter;
 		}
@@ -120,12 +119,12 @@ final class PostgresConnection extends UnsupportedConnection {
 		synchronized (this.session) {
 			CatalogType known = this.types.get(key);
 			if (known == null) {
-				try (ResultSet rows = query("SELECT t.oid, t.typname, e.oid, e.typdelim FROM pg_catalog.pg_type t"
+				try (ResultSet rows = query("SELECT t.oid, e.oid, e.typdelim FROM pg_catalog.pg_type t"
 						+ " LEFT JOIN pg_catalog.pg_type e ON e.typarray = t.oid WHERE " + condition)) {
 					if (rows.next()) {
-						String delimiter = rows.getString(4);
-						known = new CatalogType((int) rows.getLong(1), String.valueOf(rows.getString(2)),
-								(int) rows.getLong(3), delimiter != null ? delimiter.charAt(0) : ',');
+						String delimiter = rows.getString(3);
+						known = new CatalogType((int) rows.getLong(1), (int) rows.getLong(2),
+								delimiter != null ? delimiter.charAt(0) : ',');
 						this.types.put(key, known);
 						this.types.put(known.number, known);
 					}
@@ -136,15 +135,31 @@ final class PostgresConnection extends UnsupportedConnection {
 	}
 
 	private CatalogType type(int type) throws SQLException {
-		String number = Integer.toUnsignedString(type);
-		CatalogType known = type(type, "t.oid = " + number);
-		return known != null ? known : new CatalogType(type, number, 0, ',');
+		CatalogType known = type(type, "t.oid = " + Integer.toUnsignedString(type));
+		return known != null ? known : new CatalogType(type, 0, ',');
 	}
 
-	/** The server's name of a type. */
+	/** The server's name of a type, asked of the catalog once as the rest is. */
 	String typeName(int type) throws SQLException {
 		String name = TypeId.name(type);
-		return name != null ? name : type(type).name;
+		if (name == null) {
+			synchronized (this.session) {
+				Map<Integer, String> names = this.names;
+				if (names == null) {
+					names = new HashMap<>();
+					this.names = names;
+				}
+				name = names.get(type);
+				if (name == null) {
+					String number = Integer.toUnsignedString(type);
+					name = value("SELECT " + TypeId.sqlName() + " FROM pg_catalog.pg_type t"
+							+ " JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace WHERE t.oid = " + number);
+					name = name != null ? name : number;
+					names.put(type, name);
+				}
+			}
+		}
+		return name;
 	}
 
 	/** The type of an array type's elements, 0 for a type that is no array. */

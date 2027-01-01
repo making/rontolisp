@@ -147,11 +147,12 @@ final class PostgresResultSetMetaData implements ResultSetMetaData {
 	static int precision(int type, int modifier) {
 		return switch (type) {
 			case TypeId.INT2 -> 5;
-			case TypeId.INT4 -> 10;
+			case TypeId.INT4, TypeId.OID -> 10;
 			case TypeId.INT8 -> 19;
 			case TypeId.FLOAT4 -> 6;
 			case TypeId.FLOAT8 -> 15;
-			case TypeId.BOOL -> 1;
+			case TypeId.BOOL, TypeId.CHAR -> 1;
+			case TypeId.NAME -> 63;
 			case TypeId.NUMERIC -> modifier < 0 ? 0 : ((modifier - 4) >> 16) & 0xffff;
 			case TypeId.BPCHAR, TypeId.VARCHAR -> modifier < 0 ? Integer.MAX_VALUE : modifier - 4;
 			case TypeId.DATE -> 10;
@@ -195,7 +196,11 @@ final class PostgresResultSetMetaData implements ResultSetMetaData {
 
 	@Override
 	public boolean isSigned(int column) throws SQLException {
-		return switch (column(column).type) {
+		return signed(column(column).type);
+	}
+
+	static boolean signed(int type) {
+		return switch (type) {
 			case TypeId.INT2, TypeId.INT4, TypeId.INT8, TypeId.FLOAT4, TypeId.FLOAT8, TypeId.NUMERIC -> true;
 			default -> false;
 		};
@@ -203,7 +208,11 @@ final class PostgresResultSetMetaData implements ResultSetMetaData {
 
 	@Override
 	public boolean isCaseSensitive(int column) throws SQLException {
-		return switch (column(column).type) {
+		return caseSensitive(column(column).type);
+	}
+
+	static boolean caseSensitive(int type) {
+		return switch (type) {
 			case TypeId.CHAR, TypeId.NAME, TypeId.TEXT, TypeId.BPCHAR, TypeId.VARCHAR, TypeId.JSON, TypeId.JSONB,
 					TypeId.XML ->
 				true;

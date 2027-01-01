@@ -61,19 +61,17 @@ nothing needs where the classes run.
   specification gives it (`SQLSyntaxErrorException`,
   `SQLIntegrityConstraintViolationException`, `SQLTimeoutException`, ...).
 - **Metadata**: `DatabaseMetaData` answers every fact (`supports*`, `getMax*`,
-  `getSQLKeywords`, ...) and the catalog's `getCatalogs`, `getSchemas`, `getTableTypes`,
-  `getTables`, `getColumns`, `getPrimaryKeys`, `getImportedKeys`, `getExportedKeys`,
-  `getCrossReference`, `getIndexInfo` and `getClientInfoProperties`; `ResultSetMetaData`
-  tells a column's table and schema, whether it is nullable and whether the server numbers
+  `getSQLKeywords`, ...) and every question of the catalog: the tables, their columns, keys,
+  indexes and privileges, the functions and procedures with their parameters, the types
+  (`getTypeInfo`) and the ones a program makes (`getUDTs`, `getAttributes`);
+  `ResultSetMetaData` tells a column's table and schema, whether it is nullable and whether the server numbers
   it (an identity or a serial column).
 - **`PostgresDataSource`**: a `javax.sql.DataSource` with the bean properties `url`,
   `user` and `password`, for a pool or a container that is given a class name.
 
 Not there yet: a client certificate (`sslcert`, `sslkey`), `sslfactory`,
 `sslhostnameverifier`, `CallableStatement`, COPY, LISTEN / NOTIFY, large
-objects, updatable result sets, the catalog's
-`getTypeInfo`, `getProcedures`, `getFunctions`, their columns, the privileges, the UDTs
-and the row identifiers, JDBC escapes. Each is refused where it is asked for
+objects, updatable result sets, JDBC escapes. Each is refused where it is asked for
 (`SQLFeatureNotSupportedException`) rather than ignored.
 
 A connection is used by one thread at a time; `Statement.cancel()` and `Connection.abort()`

@@ -135,11 +135,15 @@ Java library: `.kb/java-frontend-provenance.md`).
   JDBC's label: run as a prepared statement of the connection (so inside the program's
   transaction when one is open, as any statement), the patterns, the catalog and the names
   bound as text parameters, a pattern `LIKE`'s with a backslash for its escape. A catalog
-  is the session's database: another one answers no rows. `getColumns` is the one built in
-  the driver (`Rows`): the type, the size and the digits are `TypeId.jdbc` and
-  `PostgresResultSetMetaData.precision` / `scale` of the column's type and modifier, so a
-  column of a table and the same column of a result agree; a domain's column is
-  `DISTINCT` with its base type's constant as `SOURCE_DATA_TYPE`. The table types are
+  is the session's database: another one answers no rows. What a column's size and digits
+  are (`getColumns`, `getAttributes`, `getBestRowIdentifier`, `getTypeInfo`) is filled in by
+  the driver (`Rows`) from `PostgresResultSetMetaData.precision` / `scale`, so a column of a
+  table and the same column of a result agree. The constant and the name of a type are two
+  expressions of SQL over a row of `pg_type` (`dataType()`, made of `TypeId`'s table, and
+  `TypeId.sqlName()`), one round trip whatever types there are: a domain is `DISTINCT` and a
+  composite type `STRUCT`, as `getUDTs` has them, both named with their schema; any other
+  type is named with its schema where the search path does not find it, in a result set and
+  an array too (a bare `mood` there names nothing a statement can write). The table types are
   pgjdbc's names (`TABLE`, `VIEW`, `SYSTEM TABLE`, `TEMPORARY TABLE`, ..), so a program
   asking for them keeps working when it changes drivers. `ResultSetMetaData`'s table,
   schema, nullability and numbering are one query of `pg_attribute` the first time one is
@@ -226,14 +230,14 @@ program's; they agree but:
 (each method without an argument, and with the constants it takes) and the catalog's
 answers over one schema (a domain, serial and identity columns, a generated one, an array,
 a composite and a deferrable foreign key, a partial and an expression index, a view, a
-sequence). They agree but (l23, 2026-11-24, pgjdbc 42.7.14 against PostgreSQL 17):
+sequence, an enum and a composite type, functions, a procedure, grants). They agree but
+(pgjdbc 42.7.14 against PostgreSQL 17):
 
 | | here | pgjdbc | why |
 |---|---|---|---|
 | `allTablesAreSelectable`, `allProceduresAreCallable` | false | true | the catalog lists what the user may not reach |
 | the functions of `{fn ..}`, `supportsStoredProcedures`, `..UsingCallSyntax` | none, false | lists, true | no escape is read |
 | `getExtraNameCharacters`, `getProcedureTerm` | `$`, `procedure` | empty, `function` | "Identifiers and Key Words"; the server has procedures |
-| `supportsOpenCursorsAcross{Commit,Rollback}` | true | false | a result set holds its rows |
 | `own{Updates,Deletes,Inserts}AreVisible` | false | true | a result set updates nothing |
 | `getMaxColumnsInSelect`, `getMaxConnections`, `getMaxRowSize` | 1664, `max_connections`, 0 | 0, 8192, 1 GB | "PostgreSQL Limits" |
 | `getSchemas` | lists `pg_toast` | does not | |
@@ -243,6 +247,13 @@ sequence). They agree but (l23, 2026-11-24, pgjdbc 42.7.14 against PostgreSQL 17
 | `getColumns`' `DECIMAL_DIGITS` of a text, a boolean, .. | null | 0 | JDBC: null where not applicable |
 | `getPrimaryKeys`' order | by `COLUMN_NAME` | by `KEY_SEQ` | JDBC's order |
 | `getIndexInfo`'s columns | JDBC's 13 | and `REMARKS` | |
+| a function's columns | its parameters, the value or the rows it returns (from 1); none for `void`; `$1` for no name; by the pattern | also `returnValue` of `void` and beside an output parameter; rows at 0, or after the parameters; empty names; no pattern, and a procedure's among them | JDBC: "the return value, if any", "starting from 1" |
+| `getProcedures`' `PROCEDURE_TYPE` | no result | returns one | "User-Defined Procedures" |
+| a column's privileges | its own and, of its table's, the four a column can have | either its own or its table's, `DELETE` and `TRIGGER` among them | `information_schema.column_privileges` |
+| `MAINTAIN` (PostgreSQL 17) | by its name | `UNKNOWN` | |
+| `getTypeInfo` | no pseudo-type; `DISTINCT` and `STRUCT` in a row each; every size | the pseudo-types, each domain and composite type; 0 but for the types a declaration sizes | JDBC |
+| `getVersionColumns` of no table | no row | `ctid` | |
+| `getSuperTypes`, `getSuperTables`, `getAttributes`, `getPseudoColumns` | answered | refused | |
 | `ResultSetMetaData.getSchemaName` | the schema | empty | |
 | `getColumnTypeName` of an identity `bigint` | `int8` | `bigserial` | |
 
@@ -257,10 +268,8 @@ A client certificate, `sslfactory`, GSS and SSPI logins, more than one host,
 `CallableStatement`, COPY (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused
 after its rows are dropped; a prepared one goes as a simple query, since the server passes
 over the Sync an extended query sent before its CopyFail and the driver waited for ever),
-LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer, the
-catalog's `getTypeInfo`, `getProcedures`, `getFunctions` and their columns, the privileges,
-`getBestRowIdentifier`, `getVersionColumns`, the UDTs, super types and tables, attributes and
-pseudo columns, JDBC escapes: `.todo/l23`.
+LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, binary transfer, JDBC
+escapes: `.todo/l23`.
 
 ## Compiled by rontolisp (measured 2026-11-22, Xeon E5-2697A v4, wasmtime 49, PostgreSQL 17)
 

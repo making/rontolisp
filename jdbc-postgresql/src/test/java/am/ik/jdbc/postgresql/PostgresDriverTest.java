@@ -1120,7 +1120,7 @@ class PostgresDriverTest {
 		// The facts and the catalog's answers beside pgjdbc's, over the same tables: the
 		// same but where a line of differences says what each answers.
 		try (Connection admin = connect("postgres", "postgres"); Statement statement = admin.createStatement()) {
-			statement.execute("create schema meta authorization scramuser");
+			statement.execute("create schema meta authorization scramuser; create role clerk");
 		}
 		try (Connection owner = connect(); Statement statement = owner.createStatement()) {
 			statement.execute(
@@ -1141,6 +1141,18 @@ class PostgresDriverTest {
 								foreign key (author) references meta.authors deferrable initially deferred);
 							create view meta.cheap as select title, price from meta.books where price < 10;
 							create sequence meta.counter;
+							create type meta.mood as enum ('sad', 'ok');
+							create type meta.pair as (a int, b meta.mood);
+							comment on type meta.pair is 'two';
+							create table meta.reprints (printed date) inherits (meta.authors);
+							grant select on meta.books to public;
+							grant update (price) on meta.books to clerk with grant option;
+							create function meta.twice(n int default 1) returns int language sql as 'select n * 2';
+							comment on function meta.twice(int) is 'twice as much';
+							create function meta.both(meta.mood, out n int, out m meta.pair) language sql as 'select 1, null::meta.pair';
+							create function meta.pairs(n int) returns setof meta.pair language sql as 'select n, null::meta.mood';
+							create function meta.nothing() returns void language sql as '';
+							create procedure meta.fill(n meta.positive, inout done text[]) language sql as 'select done';
 							""");
 		}
 		List<String> differences = new ArrayList<>();
@@ -1215,8 +1227,86 @@ class PostgresDriverTest {
 					metadata -> metadata.getIndexInfo(null, "meta", "authors", true, true), mine, theirs);
 			compareRows(differences, "getClientInfoProperties", metadata -> metadata.getClientInfoProperties(), mine,
 					theirs);
+			compareRows(differences, "getProcedures", metadata -> metadata.getProcedures(null, "meta", null), mine,
+					theirs);
+			compareRows(differences, "getProcedureColumns",
+					metadata -> metadata.getProcedureColumns(null, "meta", "fill", "%"), mine, theirs);
+			compareRows(differences, "getFunctions", metadata -> metadata.getFunctions(null, "meta", "%"), mine,
+					theirs);
+			for (String function : new String[] { "twice", "both", "pairs", "nothing" }) {
+				compareRows(differences, "getFunctionColumns " + function,
+						metadata -> metadata.getFunctionColumns(null, "meta", function, null), mine, theirs);
+			}
+			compareRows(differences, "getBestRowIdentifier", metadata -> metadata.getBestRowIdentifier(null, "meta",
+					"shelves", DatabaseMetaData.bestRowSession, false), mine, theirs);
+			compareRows(differences, "getVersionColumns", metadata -> metadata.getVersionColumns(null, "meta", "books"),
+					mine, theirs);
+			compareRows(differences, "getUDTs", metadata -> metadata.getUDTs(null, "meta", null, null), mine, theirs);
+			compareRows(differences, "getUDTs by name",
+					metadata -> metadata.getUDTs(null, "public", "meta.p%", new int[] { Types.DISTINCT }), mine,
+					theirs);
+			// pgjdbc knows no MAINTAIN, gives a column the privileges of its table alone
+			// or
+			// its own alone, those a column cannot have among them, and refuses the four
+			// after the privileges.
+			assertThat(lines(mine.getTablePrivileges(null, "meta", "books"))).containsExactly(
+					"TABLE_CAT TABLE_SCHEM TABLE_NAME GRANTOR GRANTEE PRIVILEGE IS_GRANTABLE",
+					"postgres meta books scramuser scramuser DELETE YES",
+					"postgres meta books scramuser scramuser INSERT YES",
+					"postgres meta books scramuser scramuser MAINTAIN YES",
+					"postgres meta books scramuser scramuser REFERENCES YES",
+					"postgres meta books scramuser PUBLIC SELECT NO",
+					"postgres meta books scramuser scramuser SELECT YES",
+					"postgres meta books scramuser scramuser TRIGGER YES",
+					"postgres meta books scramuser scramuser TRUNCATE YES",
+					"postgres meta books scramuser scramuser UPDATE YES");
+			assertThat(lines(mine.getColumnPrivileges(null, "meta", "books", "pr%"))).containsExactly(
+					"TABLE_CAT TABLE_SCHEM TABLE_NAME COLUMN_NAME GRANTOR GRANTEE PRIVILEGE IS_GRANTABLE",
+					"postgres meta books price scramuser scramuser INSERT YES",
+					"postgres meta books price scramuser scramuser REFERENCES YES",
+					"postgres meta books price scramuser PUBLIC SELECT NO",
+					"postgres meta books price scramuser scramuser SELECT YES",
+					"postgres meta books price scramuser clerk UPDATE YES",
+					"postgres meta books price scramuser scramuser UPDATE YES");
+			assertThat(lines(mine.getSuperTypes(null, null, null)))
+				.containsExactly("TYPE_CAT TYPE_SCHEM TYPE_NAME SUPERTYPE_CAT SUPERTYPE_SCHEM SUPERTYPE_NAME");
+			assertThat(lines(mine.getSuperTables(null, "meta", null)))
+				.containsExactly("TABLE_CAT TABLE_SCHEM TABLE_NAME SUPERTABLE_NAME", "postgres meta reprints authors");
+			assertThat(lines(mine.getAttributes(null, "meta", "pair", null))).containsExactly(
+					"TYPE_CAT TYPE_SCHEM TYPE_NAME ATTR_NAME DATA_TYPE ATTR_TYPE_NAME ATTR_SIZE DECIMAL_DIGITS"
+							+ " NUM_PREC_RADIX NULLABLE REMARKS ATTR_DEF SQL_DATA_TYPE SQL_DATETIME_SUB CHAR_OCTET_LENGTH"
+							+ " ORDINAL_POSITION IS_NULLABLE SCOPE_CATALOG SCOPE_SCHEMA SCOPE_TABLE SOURCE_DATA_TYPE",
+					"postgres meta pair a 4 int4 10 0 10 1 null null null null null 1 YES null null null null",
+					"postgres meta pair b 1111 \"meta\".\"mood\" 2147483647 null 10 1 null null null null null 2 YES null"
+							+ " null null null");
+			assertThat(lines(mine.getPseudoColumns(null, "meta", "books", "%min"))).containsExactly(
+					"TABLE_CAT TABLE_SCHEM TABLE_NAME COLUMN_NAME DATA_TYPE COLUMN_SIZE DECIMAL_DIGITS NUM_PREC_RADIX"
+							+ " COLUMN_USAGE REMARKS CHAR_OCTET_LENGTH IS_NULLABLE",
+					"postgres meta books cmin 1111 null null 10 NO_USAGE_RESTRICTIONS null null NO",
+					"postgres meta books xmin 1111 null null 10 NO_USAGE_RESTRICTIONS null null NO");
+			// pgjdbc lists the pseudo-types and each domain and composite type too, and
+			// no
+			// precision but of a type a declaration gives one.
+			List<String> types = lines(mine.getTypeInfo());
+			assertThat(types.get(0))
+				.isEqualTo("TYPE_NAME DATA_TYPE PRECISION LITERAL_PREFIX LITERAL_SUFFIX CREATE_PARAMS"
+						+ " NULLABLE CASE_SENSITIVE SEARCHABLE UNSIGNED_ATTRIBUTE FIXED_PREC_SCALE AUTO_INCREMENT"
+						+ " LOCAL_TYPE_NAME MINIMUM_SCALE MAXIMUM_SCALE SQL_DATA_TYPE SQL_DATETIME_SUB NUM_PREC_RADIX");
+			assertThat(types).containsSubsequence("int8 -5 19 null null null 1 f 3 f f f null 0 0 null null 10",
+					"bigserial -5 19 null null null 1 f 3 f f t null 0 0 null null 10",
+					"oid -5 10 null null null 1 f 3 t f f null 0 0 null null 10",
+					"bpchar 1 10485760 ' ' null 1 t 3 t f f null 0 0 null null 10",
+					"numeric 2 1000 null null null 1 f 3 f f f null 0 1000 null null 10",
+					"varchar 12 10485760 ' ' null 1 t 3 t f f null 0 0 null null 10",
+					"timestamptz 93 32 ' ' null 1 f 3 t f f null 0 6 null null 10",
+					"\"meta\".\"mood\" 1111 null ' ' null 1 f 3 t f f null 0 0 null null 10",
+					"money 1111 null ' ' null 1 f 3 t t f null 0 0 null null 10",
+					"DISTINCT 2001 null ' ' null 1 f 3 t f f null 0 0 null null 10",
+					"STRUCT 2002 null ' ' null 1 f 3 t f f null 0 0 null null 10",
+					"_int4 2003 null ' ' null 1 f 3 t f f null 0 0 null null 10");
 			// What a result's columns are of.
-			String sql = "select b.*, a.name, 1 as one from meta.books b join meta.authors a on a.id = b.author";
+			String sql = "select b.*, a.name, 1 as one, null::meta.mood as mood"
+					+ " from meta.books b join meta.authors a on a.id = b.author";
 			try (Statement a = here.createStatement();
 					Statement b = there.createStatement();
 					ResultSet ours = a.executeQuery(sql);
@@ -1266,10 +1356,7 @@ class PostgresDriverTest {
 				"supportsStoredProcedures: false / true", "supportsStoredFunctionsUsingCallSyntax: false / true",
 				// A name not quoted may hold a dollar sign; the server has procedures.
 				"getExtraNameCharacters: $ / ", "getProcedureTerm: procedure / function",
-				// A result set holds its rows, so it stays open across a commit; it
-				// updates
-				// none, and holds no ref cursor or large object.
-				"supportsOpenCursorsAcrossCommit: true / false", "supportsOpenCursorsAcrossRollback: true / false",
+				// A result set updates no row, and holds no ref cursor or large object.
 				"ownUpdatesAreVisible(1003): false / true", "ownUpdatesAreVisible(1004): false / true",
 				"ownDeletesAreVisible(1003): false / true", "ownDeletesAreVisible(1004): false / true",
 				"ownInsertsAreVisible(1003): false / true", "ownInsertsAreVisible(1004): false / true",
@@ -1305,6 +1392,15 @@ class PostgresDriverTest {
 				"getIndexInfo unique REMARKS: (none) / null",
 				"getClientInfoProperties DESCRIPTION: The name the server shows for the session / The name of the"
 						+ " application currently utilizing the connection.",
+				// A procedure returns no value, and neither does a void function. An enum
+				// is
+				// OTHER, as in a result; a parameter without a name is called by its
+				// number;
+				// the columns of a table a function returns are counted from 1.
+				"getProcedures PROCEDURE_TYPE: 1 / 2", "getFunctionColumns both COLUMN_NAME: $1 / ",
+				"getFunctionColumns both DATA_TYPE: 1111 / 12", "getFunctionColumns pairs DATA_TYPE: 1111 / 12",
+				"getFunctionColumns pairs ORDINAL_POSITION: 1 / 0, 2 / 0", "getFunctionColumns nothing rows: 0 / 1",
+				"getVersionColumns BUFFER_LENGTH: 6 / null",
 				// A result's column of a table tells its schema; its type is int8, not
 				// serial.
 				"id schema: meta / ", "id type name: int8 / bigserial", "author schema: meta / ",
@@ -1358,6 +1454,11 @@ class PostgresDriverTest {
 				differences.add(what + " " + theirs.get(0).get(column) + ": " + String.join(", ", pairs));
 			}
 		}
+	}
+
+	// The labels and the rows of an answer, a line each.
+	private static List<String> lines(ResultSet answer) throws SQLException {
+		return rows(answer).stream().map(row -> String.join(" ", row)).toList();
 	}
 
 	private static List<List<String>> rows(ResultSet rows) throws SQLException {

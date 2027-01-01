@@ -3,6 +3,7 @@ package am.ik.jdbc.postgresql;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.RowIdLifetime;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Objects;
@@ -700,16 +701,17 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 		return true;
 	}
 
-	// A result set holds its rows, so it stays open across a commit and a rollback.
+	// A result set holds its rows over a commit and a rollback, but one read in pieces
+	// (setFetchSize) only the piece it has.
 
 	@Override
 	public boolean supportsOpenCursorsAcrossCommit() throws SQLException {
-		return true;
+		return false;
 	}
 
 	@Override
 	public boolean supportsOpenCursorsAcrossRollback() throws SQLException {
-		return true;
+		return false;
 	}
 
 	@Override
@@ -895,6 +897,24 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 	}
 
 	@Override
+	public RowIdLifetime getRowIdLifetime() throws SQLException {
+		return RowIdLifetime.ROWID_UNSUPPORTED;
+	}
+
+	@Override
+	public boolean isWrapperFor(Class<?> iface) throws SQLException {
+		return iface.isInstance(this);
+	}
+
+	@Override
+	public <T> T unwrap(Class<T> iface) throws SQLException {
+		if (iface.isInstance(this)) {
+			return iface.cast(this);
+		}
+		throw Failures.unsupported("An unwrap to " + iface.getName());
+	}
+
+	@Override
 	public ResultSet getClientInfoProperties() throws SQLException {
 		return local(new Rows(new String[] { "NAME", "MAX_LEN", "DEFAULT_VALUE", "DESCRIPTION" },
 				new int[] { TypeId.TEXT, TypeId.INT4, TypeId.TEXT, TypeId.TEXT })
@@ -908,6 +928,9 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 	// The parameters of a query of the catalog, named once: the catalog asked for and
 	// the patterns or names of a schema and of a table.
 	private static final String GIVEN = "WITH p AS (SELECT ?::text AS cat, ?::text AS schem, ?::text AS tab) ";
+
+	// And the pattern of a column's name.
+	private static final String COLUMN = ", q AS (SELECT ?::text AS col)";
 
 	// The object's catalog is the one asked for.
 	private static final String CATALOG = "(p.cat IS NULL OR p.cat = pg_catalog.current_database())";
@@ -990,14 +1013,54 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 		return query(sql.append(" ORDER BY 4, 1, 2, 3").toString(), parameters);
 	}
 
+	// The constant of Types a row t of pg_type is in the catalog: a domain and a
+	// composite type are JDBC's user-defined ones, any other what a result set tells.
+	private static String dataType() {
+		StringBuilder constants = new StringBuilder("(ARRAY[");
+		int[] arrays = TypeId.arrays();
+		for (int i = 1; i < arrays.length; i += 2) {
+			constants.append(i > 1 ? "," : "").append(TypeId.jdbc(arrays[i]));
+		}
+		return "CASE WHEN t.typtype = 'd' THEN " + Types.DISTINCT + " WHEN t.typtype = 'c' THEN " + Types.STRUCT
+				+ " WHEN (SELECT e.typarray FROM pg_catalog.pg_type e WHERE e.oid = t.typelem) = t.oid THEN "
+				+ Types.ARRAY + " ELSE coalesce(" + constants.append("])[").append(closeness()) + "], " + Types.OTHER
+				+ ") END";
+	}
+
+	// The place of a row t of pg_type among the types the driver tells apart, NULL for
+	// another.
+	private static String closeness() {
+		StringBuilder types = new StringBuilder("pg_catalog.array_position(ARRAY[");
+		int[] arrays = TypeId.arrays();
+		for (int i = 1; i < arrays.length; i += 2) {
+			types.append(i > 1 ? "," : "").append(arrays[i]);
+		}
+		return types.append("]::oid[], t.oid)").toString();
+	}
+
+	// The digits after the point, null for a type that has none.
+	private static @Nullable Integer digits(int type, int modifier) {
+		return switch (TypeId.jdbc(type)) {
+			case Types.SMALLINT, Types.INTEGER, Types.BIGINT, Types.NUMERIC, Types.REAL, Types.DOUBLE, Types.TIME,
+					Types.TIMESTAMP ->
+				PostgresResultSetMetaData.scale(type, modifier);
+			default -> null;
+		};
+	}
+
 	/**
 	 * The columns of the tables, views and foreign tables. A domain's column is a
-	 * {@link Types#DISTINCT} whose source is the domain's type; the type, the size and
-	 * the digits are what a result set of the column tells
-	 * ({@link PostgresResultSetMetaData}).
+	 * {@link Types#DISTINCT} whose source is the domain's type; the size and the digits
+	 * are what a result set of the column tells ({@link PostgresResultSetMetaData}).
 	 */
 	@Override
 	public ResultSet getColumns(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String tableNamePattern, @Nullable String columnNamePattern) throws SQLException {
+		return columns("'r', 'p', 'v', 'm', 'f'", catalog, schemaPattern, tableNamePattern, columnNamePattern);
+	}
+
+	// The columns of the relations of some kinds.
+	private ResultSet columns(String kinds, @Nullable String catalog, @Nullable String schemaPattern,
 			@Nullable String tableNamePattern, @Nullable String columnNamePattern) throws SQLException {
 		Rows columns = new Rows(
 				new String[] { "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME",
@@ -1011,45 +1074,38 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 						TypeId.INT2, TypeId.TEXT, TypeId.TEXT });
 		// The rank counts every column of the table; the pattern of the column's name is
 		// applied after it.
-		String sql = GIVEN + ", q AS (SELECT ?::text AS col) SELECT r.* FROM (SELECT pg_catalog.current_database(),"
-				+ " n.nspname, c.relname, a.attname, a.atttypid, a.atttypmod, t.typname, t.typtype = 'd', t.typbasetype,"
-				+ " t.typtypmod, tn.nspname, a.attnotnull OR (t.typtype = 'd' AND t.typnotnull),"
+		String sql = GIVEN + COLUMN + " SELECT r.* FROM (SELECT pg_catalog.current_database(), n.nspname, c.relname,"
+				+ " a.attname, " + dataType() + ", " + TypeId.sqlName() + ", t.typtype = 'd',"
+				+ " CASE t.typtype WHEN 'd' THEN t.typbasetype ELSE t.oid END,"
+				+ " CASE t.typtype WHEN 'd' THEN t.typtypmod ELSE a.atttypmod END,"
+				+ " a.attnotnull OR (t.typtype = 'd' AND t.typnotnull),"
 				+ " pg_catalog.col_description(c.oid, a.attnum), pg_catalog.pg_get_expr(d.adbin, d.adrelid),"
 				+ " row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum), a.attidentity <> '', a.attgenerated <> ''"
 				+ " FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid"
 				+ " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
 				+ " JOIN pg_catalog.pg_type t ON t.oid = a.atttypid JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace"
 				+ " LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum, p"
-				+ " WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND " + CATALOG
+				+ " WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN (" + kinds + ") AND " + CATALOG
 				+ " AND (p.schem IS NULL OR n.nspname LIKE p.schem) AND (p.tab IS NULL OR c.relname LIKE p.tab)) r, q"
-				+ " WHERE q.col IS NULL OR r.attname LIKE q.col ORDER BY 2, 3, 15";
+				+ " WHERE q.col IS NULL OR r.attname LIKE q.col ORDER BY 2, 3, 13";
 		try (ResultSet rows = query(sql, catalog, schemaPattern, tableNamePattern, columnNamePattern)) {
 			while (rows.next()) {
-				boolean domain = rows.getBoolean(8);
-				int type = domain ? (int) rows.getLong(9) : (int) rows.getLong(5);
-				int modifier = domain ? rows.getInt(10) : rows.getInt(6);
-				int jdbc = this.connection.jdbc(type);
-				String typeName = Objects.requireNonNull(rows.getString(7));
+				boolean domain = rows.getBoolean(7);
+				int type = (int) rows.getLong(8);
+				int modifier = rows.getInt(9);
+				int jdbc = TypeId.jdbc(type);
 				Integer size = PostgresResultSetMetaData.precision(type, modifier);
-				Integer digits = switch (jdbc) {
-					case Types.SMALLINT, Types.INTEGER, Types.BIGINT, Types.NUMERIC, Types.REAL, Types.DOUBLE,
-							Types.TIME, Types.TIMESTAMP ->
-						PostgresResultSetMetaData.scale(type, modifier);
-					default -> null;
-				};
 				boolean characters = jdbc == Types.CHAR || jdbc == Types.VARCHAR || jdbc == Types.BINARY;
-				boolean notNull = rows.getBoolean(12);
-				String definition = rows.getString(14);
-				boolean identity = rows.getBoolean(16);
-				boolean generated = rows.getBoolean(17);
+				boolean notNull = rows.getBoolean(10);
+				String definition = rows.getString(12);
+				boolean identity = rows.getBoolean(14);
+				boolean generated = rows.getBoolean(15);
 				boolean numbered = identity || (definition != null && definition.startsWith("nextval("));
-				columns.add(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
-						domain ? Types.DISTINCT : jdbc,
-						domain ? Sql.identifier(Objects.requireNonNull(rows.getString(11))) + "."
-								+ Sql.identifier(typeName) : typeName,
-						size, null, digits, 10, notNull ? columnNoNulls : columnNullable, rows.getString(13),
-						definition, null, null, characters ? size : null, rows.getInt(15), notNull ? "NO" : "YES", null,
-						null, null, domain ? jdbc : null, numbered ? "YES" : "NO", generated ? "YES" : "NO");
+				columns.add(rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4), rows.getInt(5),
+						rows.getString(6), size, null, digits(type, modifier), 10,
+						notNull ? columnNoNulls : columnNullable, rows.getString(11), definition, null, null,
+						characters ? size : null, rows.getInt(13), notNull ? "NO" : "YES", null, null, null,
+						domain ? this.connection.jdbc(type) : null, numbered ? "YES" : "NO", generated ? "YES" : "NO");
 			}
 		}
 		return local(columns);
@@ -1152,6 +1208,325 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 				+ " AND (p.schem IS NULL OR n.nspname = p.schem) AND (p.tab IS NULL OR c.relname = p.tab)"
 				+ " AND (i.indisunique OR NOT u.uniq) ORDER BY 4, 7, 6, 8", catalog, schema, table,
 				Boolean.toString(unique));
+	}
+
+	/** The columns of a table's primary key. */
+	@Override
+	public ResultSet getBestRowIdentifier(@Nullable String catalog, @Nullable String schema, String table, int scope,
+			boolean nullable) throws SQLException {
+		Rows columns = new Rows(
+				new String[] { "SCOPE", "COLUMN_NAME", "DATA_TYPE", "TYPE_NAME", "COLUMN_SIZE", "BUFFER_LENGTH",
+						"DECIMAL_DIGITS", "PSEUDO_COLUMN" },
+				new int[] { TypeId.INT2, TypeId.TEXT, TypeId.INT4, TypeId.TEXT, TypeId.INT4, TypeId.INT4, TypeId.INT2,
+						TypeId.INT2 });
+		try (ResultSet rows = query(GIVEN + "SELECT a.attname, " + dataType() + ", " + TypeId.sqlName()
+				+ ", CASE t.typtype WHEN 'd' THEN t.typbasetype ELSE t.oid END,"
+				+ " CASE t.typtype WHEN 'd' THEN t.typtypmod ELSE a.atttypmod END FROM pg_catalog.pg_constraint o"
+				+ " JOIN pg_catalog.pg_class c ON c.oid = o.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+				+ " JOIN pg_catalog.pg_attribute a ON a.attrelid = o.conrelid AND a.attnum = ANY (o.conkey)"
+				+ " JOIN pg_catalog.pg_type t ON t.oid = a.atttypid"
+				+ " JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace, p WHERE o.contype = 'p' AND " + CATALOG
+				+ " AND (p.schem IS NULL OR n.nspname = p.schem) AND c.relname = p.tab ORDER BY n.nspname, a.attnum",
+				catalog, schema, table)) {
+			while (rows.next()) {
+				int type = (int) rows.getLong(4);
+				int modifier = rows.getInt(5);
+				columns.add(scope, rows.getString(1), rows.getInt(2), rows.getString(3),
+						PostgresResultSetMetaData.precision(type, modifier), null, digits(type, modifier),
+						bestRowNotPseudo);
+			}
+		}
+		return local(columns);
+	}
+
+	// The columns every table has without declaring them (PostgreSQL documentation,
+	// "System Columns").
+	private static final String SYSTEM_COLUMNS = " FROM pg_catalog.pg_attribute a"
+			+ " JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+			+ " JOIN pg_catalog.pg_type t ON t.oid = a.atttypid JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace, p, q"
+			+ " WHERE a.attnum < 0 AND c.relkind IN ('r', 'p', 'm', 'f') AND " + CATALOG;
+
+	/** The place of a row's version: an update writes another version elsewhere. */
+	@Override
+	public ResultSet getVersionColumns(@Nullable String catalog, @Nullable String schema, String table)
+			throws SQLException {
+		return query(GIVEN + COLUMN + " SELECT NULL::int2 AS \"SCOPE\", a.attname AS \"COLUMN_NAME\", " + dataType()
+				+ " AS \"DATA_TYPE\", " + TypeId.sqlName() + " AS \"TYPE_NAME\", NULL::int4 AS \"COLUMN_SIZE\","
+				+ " a.attlen::int4 AS \"BUFFER_LENGTH\", NULL::int2 AS \"DECIMAL_DIGITS\", " + versionColumnPseudo
+				+ "::int2 AS \"PSEUDO_COLUMN\"" + SYSTEM_COLUMNS + " AND (p.schem IS NULL OR n.nspname = p.schem)"
+				+ " AND c.relname = p.tab AND a.attname = q.col", catalog, schema, table, "ctid");
+	}
+
+	@Override
+	public ResultSet getPseudoColumns(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String tableNamePattern, @Nullable String columnNamePattern) throws SQLException {
+		return query(GIVEN + COLUMN + " SELECT pg_catalog.current_database() AS \"TABLE_CAT\","
+				+ " n.nspname AS \"TABLE_SCHEM\", c.relname AS \"TABLE_NAME\", a.attname AS \"COLUMN_NAME\", "
+				+ dataType() + " AS \"DATA_TYPE\", NULL::int4 AS \"COLUMN_SIZE\", NULL::int4 AS \"DECIMAL_DIGITS\","
+				+ " 10 AS \"NUM_PREC_RADIX\", 'NO_USAGE_RESTRICTIONS' AS \"COLUMN_USAGE\", NULL::text AS \"REMARKS\","
+				+ " NULL::int4 AS \"CHAR_OCTET_LENGTH\", 'NO' AS \"IS_NULLABLE\"" + SYSTEM_COLUMNS
+				+ " AND (p.schem IS NULL OR n.nspname LIKE p.schem) AND (p.tab IS NULL OR c.relname LIKE p.tab)"
+				+ " AND (q.col IS NULL OR a.attname LIKE q.col) ORDER BY 2, 3, 4", catalog, schemaPattern,
+				tableNamePattern, columnNamePattern);
+	}
+
+	// The privileges (PostgreSQL documentation, "Privileges"): an owner always may grant,
+	// and 0 is everyone.
+	private static final String PRIVILEGE = " pg_catalog.pg_get_userbyid(x.grantor) AS \"GRANTOR\","
+			+ " CASE x.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(x.grantee)::text END AS \"GRANTEE\","
+			+ " x.privilege_type AS \"PRIVILEGE\","
+			+ " CASE WHEN x.is_grantable OR x.grantee = c.relowner THEN 'YES' ELSE 'NO' END AS \"IS_GRANTABLE\"";
+
+	// What was granted on a table, or what its owner has where nothing was.
+	private static final String GRANTED = "pg_catalog.aclexplode(coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner)))";
+
+	@Override
+	public ResultSet getTablePrivileges(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String tableNamePattern) throws SQLException {
+		return query(GIVEN + "SELECT pg_catalog.current_database() AS \"TABLE_CAT\", n.nspname AS \"TABLE_SCHEM\","
+				+ " c.relname AS \"TABLE_NAME\"," + PRIVILEGE
+				+ " FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+				+ " CROSS JOIN LATERAL " + GRANTED + " x, p WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND " + CATALOG
+				+ " AND (p.schem IS NULL OR n.nspname LIKE p.schem) AND (p.tab IS NULL OR c.relname LIKE p.tab)"
+				+ " ORDER BY 2, 3, 6, 5", catalog, schemaPattern, tableNamePattern);
+	}
+
+	/**
+	 * What was granted on the columns, and of what was granted on the table the
+	 * privileges a column can have.
+	 */
+	@Override
+	public ResultSet getColumnPrivileges(@Nullable String catalog, @Nullable String schema, String table,
+			@Nullable String columnNamePattern) throws SQLException {
+		return query(GIVEN + COLUMN + " SELECT pg_catalog.current_database() AS \"TABLE_CAT\","
+				+ " n.nspname AS \"TABLE_SCHEM\", c.relname AS \"TABLE_NAME\", a.attname AS \"COLUMN_NAME\","
+				+ PRIVILEGE + " FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+				+ " JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid CROSS JOIN LATERAL (SELECT * FROM " + GRANTED
+				+ " UNION SELECT * FROM pg_catalog.aclexplode(a.attacl)) x, p, q WHERE a.attnum > 0 AND NOT a.attisdropped"
+				+ " AND c.relkind IN ('r', 'p', 'v', 'm', 'f')"
+				+ " AND x.privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') AND " + CATALOG
+				+ " AND (p.schem IS NULL OR n.nspname = p.schem) AND c.relname = p.tab"
+				+ " AND (q.col IS NULL OR a.attname LIKE q.col) ORDER BY 2, 4, 7, 6", catalog, schema, table,
+				columnNamePattern);
+	}
+
+	/**
+	 * The tables each table inherits from, a partition from the table it is a part of.
+	 */
+	@Override
+	public ResultSet getSuperTables(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String tableNamePattern) throws SQLException {
+		return query(GIVEN + "SELECT pg_catalog.current_database() AS \"TABLE_CAT\", n.nspname AS \"TABLE_SCHEM\","
+				+ " c.relname AS \"TABLE_NAME\", s.relname AS \"SUPERTABLE_NAME\" FROM pg_catalog.pg_inherits i"
+				+ " JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid JOIN pg_catalog.pg_class s ON s.oid = i.inhparent"
+				+ " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace, p WHERE c.relkind IN ('r', 'p', 'f') AND "
+				+ CATALOG
+				+ " AND (p.schem IS NULL OR n.nspname LIKE p.schem) AND (p.tab IS NULL OR c.relname LIKE p.tab)"
+				+ " ORDER BY 2, 3, i.inhseqno", catalog, schemaPattern, tableNamePattern);
+	}
+
+	// Functions and procedures. What calls one by its parameters is its oid: the name
+	// that is its own in the schema ends with it.
+
+	private static final String SPECIFIC_NAME = "f.proname || '_' || f.oid";
+
+	// The functions of a kind (pg_proc.prokind), those of the given names.
+	private static String functions(String kind) {
+		return " FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid = f.pronamespace"
+				+ " JOIN pg_catalog.pg_type r ON r.oid = f.prorettype, p WHERE f.prokind = '" + kind + "' AND "
+				+ CATALOG + " AND (p.schem IS NULL OR n.nspname LIKE p.schem)"
+				+ " AND (p.tab IS NULL OR f.proname LIKE p.tab)";
+	}
+
+	/** The procedures, none of which returns a value: it has output parameters. */
+	@Override
+	public ResultSet getProcedures(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String procedureNamePattern) throws SQLException {
+		return query(
+				GIVEN + "SELECT pg_catalog.current_database() AS \"PROCEDURE_CAT\", n.nspname AS \"PROCEDURE_SCHEM\","
+						+ " f.proname AS \"PROCEDURE_NAME\", NULL, NULL, NULL,"
+						+ " pg_catalog.obj_description(f.oid, 'pg_proc') AS \"REMARKS\", " + procedureNoResult
+						+ "::int2 AS \"PROCEDURE_TYPE\", " + SPECIFIC_NAME + " AS \"SPECIFIC_NAME\"" + functions("p")
+						+ " ORDER BY 2, 3, 9",
+				catalog, schemaPattern, procedureNamePattern);
+	}
+
+	/** The functions, but the aggregates and the window functions. */
+	@Override
+	public ResultSet getFunctions(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String functionNamePattern) throws SQLException {
+		return query(GIVEN
+				+ "SELECT pg_catalog.current_database() AS \"FUNCTION_CAT\", n.nspname AS \"FUNCTION_SCHEM\","
+				+ " f.proname AS \"FUNCTION_NAME\", pg_catalog.obj_description(f.oid, 'pg_proc') AS \"REMARKS\","
+				+ " (CASE WHEN f.proretset THEN " + functionReturnsTable + " ELSE " + functionNoTable
+				+ " END)::int2 AS \"FUNCTION_TYPE\", " + SPECIFIC_NAME + " AS \"SPECIFIC_NAME\"" + functions("f")
+				+ " ORDER BY 2, 3, 6", catalog, schemaPattern, functionNamePattern);
+	}
+
+	@Override
+	public ResultSet getProcedureColumns(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String procedureNamePattern, @Nullable String columnNamePattern) throws SQLException {
+		return query(parameters("PROCEDURE", "p", procedureColumnInOut, procedureColumnOut, procedureColumnReturn,
+				procedureColumnResult,
+				"NULL::text AS \"COLUMN_DEF\", NULL::int4 AS \"SQL_DATA_TYPE\", NULL::int4 AS \"SQL_DATETIME_SUB\", "),
+				catalog, schemaPattern, procedureNamePattern, columnNamePattern);
+	}
+
+	@Override
+	public ResultSet getFunctionColumns(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String functionNamePattern, @Nullable String columnNamePattern) throws SQLException {
+		return query(parameters("FUNCTION", "f", functionColumnInOut, functionColumnOut, functionReturn,
+				functionColumnResult, ""), catalog, schemaPattern, functionNamePattern, columnNamePattern);
+	}
+
+	// The query of what the functions of a kind take and answer, each part in its order:
+	// the value returned, which one with output parameters or a table of its own columns
+	// does not have beside them (pg_proc.proargmodes), the parameters, and the columns of
+	// the rows returned.
+	private static String parameters(String label, String kind, int inOut, int out, int returned, int column,
+			String more) {
+		return GIVEN + COLUMN + ", f AS (SELECT f.*, n.nspname, " + SPECIFIC_NAME + " AS specific,"
+				+ " r.typrelid AS row, coalesce(f.proargmodes && '{o,b,t}', false) AS told" + functions(kind)
+				+ ") SELECT pg_catalog.current_database() AS \"" + label + "_CAT\", f.nspname AS \"" + label
+				+ "_SCHEM\", f.proname AS \"" + label
+				+ "_NAME\", a.name AS \"COLUMN_NAME\", a.kind::int2 AS \"COLUMN_TYPE\", " + dataType()
+				+ " AS \"DATA_TYPE\", " + TypeId.sqlName() + " AS \"TYPE_NAME\", NULL::int4 AS \"PRECISION\","
+				+ " NULL::int4 AS \"LENGTH\", NULL::int2 AS \"SCALE\", NULL::int2 AS \"RADIX\", "
+				+ procedureNullableUnknown + "::int2 AS \"NULLABLE\", NULL::text AS \"REMARKS\", " + more
+				+ "NULL::int4 AS \"CHAR_OCTET_LENGTH\", a.place::int4 AS \"ORDINAL_POSITION\", '' AS \"IS_NULLABLE\","
+				+ " f.specific AS \"SPECIFIC_NAME\" FROM f CROSS JOIN LATERAL (SELECT 0 AS part, 0 AS place,"
+				+ " 'returnValue' AS name, f.prorettype AS type, " + returned + " AS kind"
+				+ " WHERE NOT f.told AND NOT (f.proretset AND f.row <> 0) AND f.prorettype <> 'pg_catalog.void'::regtype"
+				+ " UNION ALL SELECT CASE x.mode WHEN 't' THEN 2 ELSE 1 END,"
+				+ " row_number() OVER (PARTITION BY x.mode IS NOT DISTINCT FROM 't' ORDER BY x.i),"
+				+ " coalesce(nullif(x.name, ''), '$' || x.i), x.type, CASE x.mode WHEN 'b' THEN " + inOut
+				+ " WHEN 'o' THEN " + out + " WHEN 't' THEN " + column + " ELSE " + procedureColumnIn
+				+ " END FROM unnest(coalesce(f.proallargtypes, f.proargtypes::oid[]), f.proargmodes, f.proargnames)"
+				+ " WITH ORDINALITY AS x(type, mode, name, i) UNION ALL SELECT 2, row_number() OVER (ORDER BY a.attnum),"
+				+ " a.attname, a.atttypid, " + column
+				+ " FROM pg_catalog.pg_attribute a WHERE NOT f.told AND f.proretset"
+				+ " AND a.attrelid = f.row AND a.attnum > 0 AND NOT a.attisdropped) a"
+				+ " JOIN pg_catalog.pg_type t ON t.oid = a.type JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace, q"
+				+ " WHERE q.col IS NULL OR a.name LIKE q.col ORDER BY f.nspname, f.proname, f.specific, a.part, a.place";
+	}
+
+	// Types.
+
+	/**
+	 * The types a value can be of, those of a constant of {@link Types} by how close they
+	 * are to it, and the ones a program makes (domains and composite types,
+	 * {@link #getUDTs}) in a row for each of the two.
+	 */
+	@Override
+	public ResultSet getTypeInfo() throws SQLException {
+		Rows types = new Rows(
+				new String[] { "TYPE_NAME", "DATA_TYPE", "PRECISION", "LITERAL_PREFIX", "LITERAL_SUFFIX",
+						"CREATE_PARAMS", "NULLABLE", "CASE_SENSITIVE", "SEARCHABLE", "UNSIGNED_ATTRIBUTE",
+						"FIXED_PREC_SCALE", "AUTO_INCREMENT", "LOCAL_TYPE_NAME", "MINIMUM_SCALE", "MAXIMUM_SCALE",
+						"SQL_DATA_TYPE", "SQL_DATETIME_SUB", "NUM_PREC_RADIX" },
+				new int[] { TypeId.TEXT, TypeId.INT4, TypeId.INT4, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.INT2,
+						TypeId.BOOL, TypeId.INT2, TypeId.BOOL, TypeId.BOOL, TypeId.BOOL, TypeId.TEXT, TypeId.INT2,
+						TypeId.INT2, TypeId.INT4, TypeId.INT4, TypeId.INT4 });
+		// The serial of an integer ("Serial Types") is next to it.
+		String sql = "WITH t AS (SELECT t.oid, " + TypeId.sqlName() + " AS name, " + dataType() + " AS constant, "
+				+ closeness()
+				+ " AS near FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace"
+				+ " LEFT JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE t.typtype IN ('b', 'e', 'r', 'm')"
+				+ " AND (e.oid IS NULL OR e.typtype IN ('b', 'e', 'r', 'm'))) SELECT t.*, false FROM t UNION ALL SELECT oid,"
+				+ " CASE oid WHEN 20 THEN 'bigserial' WHEN 21 THEN 'smallserial' ELSE 'serial' END, constant, near, true"
+				+ " FROM t WHERE oid IN (20, 21, 23) UNION ALL VALUES (0, 'DISTINCT', " + Types.DISTINCT
+				+ ", 0, false), (0, 'STRUCT', " + Types.STRUCT + ", 0, false) ORDER BY 3, 4, 5, 2";
+		try (ResultSet rows = query(sql)) {
+			while (rows.next()) {
+				int type = (int) rows.getLong(1);
+				String name = rows.getString(2);
+				boolean signed = PostgresResultSetMetaData.signed(type);
+				// "Numeric Types", "Character Types": what a declaration may ask for.
+				Integer size = switch (type) {
+					case TypeId.NUMERIC -> 1000;
+					case TypeId.BPCHAR, TypeId.VARCHAR -> 10485760;
+					default -> TypeId.jdbc(type) == Types.OTHER ? null : PostgresResultSetMetaData.precision(type, -1);
+				};
+				String quote = signed || type == TypeId.OID ? null : "'";
+				types.add(name, rows.getInt(3), size, quote, quote, null, typeNullable,
+						PostgresResultSetMetaData.caseSensitive(type), typeSearchable, !signed, "money".equals(name),
+						rows.getBoolean(5), null, 0,
+						type == TypeId.NUMERIC ? 1000 : PostgresResultSetMetaData.scale(type, -1), null, null, 10);
+			}
+		}
+		return local(types);
+	}
+
+	/**
+	 * The domains ({@link Types#DISTINCT}) and the composite types
+	 * ({@link Types#STRUCT}), a table's row among these.
+	 */
+	@Override
+	public ResultSet getUDTs(@Nullable String catalog, @Nullable String schemaPattern, @Nullable String typeNamePattern,
+			int @Nullable [] types) throws SQLException {
+		if (typeNamePattern != null && typeNamePattern.indexOf('.') >= 0) {
+			int dot = typeNamePattern.lastIndexOf('.');
+			catalog = null;
+			schemaPattern = typeNamePattern.substring(typeNamePattern.lastIndexOf('.', dot - 1) + 1, dot);
+			typeNamePattern = typeNamePattern.substring(dot + 1);
+		}
+		StringBuilder sql = new StringBuilder(GIVEN)
+			.append("SELECT * FROM (SELECT pg_catalog.current_database() AS \"TYPE_CAT\", n.nspname AS \"TYPE_SCHEM\",")
+			.append(" u.typname AS \"TYPE_NAME\", NULL::text AS \"CLASS_NAME\", CASE u.typtype WHEN 'd' THEN ")
+			.append(Types.DISTINCT)
+			.append(" ELSE ")
+			.append(Types.STRUCT)
+			.append(" END AS \"DATA_TYPE\", pg_catalog.obj_description(u.oid, 'pg_type') AS \"REMARKS\", (SELECT ")
+			.append(dataType())
+			.append(" FROM pg_catalog.pg_type t WHERE t.oid = u.typbasetype)::int2 AS \"BASE_TYPE\"")
+			.append(" FROM pg_catalog.pg_type u JOIN pg_catalog.pg_namespace n ON n.oid = u.typnamespace, p")
+			.append(" WHERE u.typtype IN ('c', 'd') AND ")
+			.append(CATALOG)
+			.append(" AND (p.schem IS NULL OR n.nspname LIKE p.schem) AND (p.tab IS NULL OR u.typname LIKE p.tab)) u");
+		if (types != null) {
+			sql.append(" WHERE \"DATA_TYPE\" IN (NULL");
+			for (int type : types) {
+				sql.append(", ").append(type);
+			}
+			sql.append(')');
+		}
+		return query(sql.append(" ORDER BY 5, 1, 2, 3").toString(), catalog, schemaPattern, typeNamePattern);
+	}
+
+	/** The columns of the composite types of {@link #getUDTs}. */
+	@Override
+	public ResultSet getAttributes(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String typeNamePattern, @Nullable String attributeNamePattern) throws SQLException {
+		Rows attributes = new Rows(
+				new String[] { "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "ATTR_NAME", "DATA_TYPE", "ATTR_TYPE_NAME",
+						"ATTR_SIZE", "DECIMAL_DIGITS", "NUM_PREC_RADIX", "NULLABLE", "REMARKS", "ATTR_DEF",
+						"SQL_DATA_TYPE", "SQL_DATETIME_SUB", "CHAR_OCTET_LENGTH", "ORDINAL_POSITION", "IS_NULLABLE",
+						"SCOPE_CATALOG", "SCOPE_SCHEMA", "SCOPE_TABLE", "SOURCE_DATA_TYPE" },
+				new int[] { TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.INT4, TypeId.TEXT, TypeId.INT4,
+						TypeId.INT4, TypeId.INT4, TypeId.INT4, TypeId.TEXT, TypeId.TEXT, TypeId.INT4, TypeId.INT4,
+						TypeId.INT4, TypeId.INT4, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.INT2 });
+		try (ResultSet columns = columns("'c', 'r', 'p', 'v', 'm', 'f'", catalog, schemaPattern, typeNamePattern,
+				attributeNamePattern)) {
+			while (columns.next()) {
+				@Nullable Object[] row = new Object[21];
+				for (int i = 0; i < row.length; i++) {
+					// Those of getColumns but BUFFER_LENGTH, which is its eighth.
+					row[i] = columns.getString(i < 7 ? i + 1 : i + 2);
+				}
+				attributes.add(row);
+			}
+		}
+		return local(attributes);
+	}
+
+	/** No type is a type's super type. */
+	@Override
+	public ResultSet getSuperTypes(@Nullable String catalog, @Nullable String schemaPattern,
+			@Nullable String typeNamePattern) throws SQLException {
+		return local(new Rows(
+				new String[] { "TYPE_CAT", "TYPE_SCHEM", "TYPE_NAME", "SUPERTYPE_CAT", "SUPERTYPE_SCHEM",
+						"SUPERTYPE_NAME" },
+				new int[] { TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT, TypeId.TEXT }));
 	}
 
 	// A query of the catalog, each parameter text; its result set walks both ways and

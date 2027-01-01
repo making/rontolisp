@@ -90,11 +90,14 @@ final class TypeId {
 		};
 	}
 
-	// The array types of the types above, each before the type of its elements.
-	private static int[] arrays() {
-		return new int[] { 1000, BOOL, 1001, BYTEA, 1002, CHAR, 1003, NAME, 1005, INT2, 1007, INT4, 1009, TEXT, 1014,
-				BPCHAR, 1015, VARCHAR, 1016, INT8, 1021, FLOAT4, 1022, FLOAT8, 1028, OID, 1115, TIMESTAMP, 1182, DATE,
-				1183, TIME, 1185, TIMESTAMPTZ, 1231, NUMERIC, 1270, TIMETZ, 2951, UUID, 199, JSON, 3807, JSONB, 143,
+	/**
+	 * The array types of the types above, each before the type of its elements; of the
+	 * types with one constant of {@link Types}, the closest to it first.
+	 */
+	static int[] arrays() {
+		return new int[] { 1000, BOOL, 1001, BYTEA, 1014, BPCHAR, 1002, CHAR, 1015, VARCHAR, 1009, TEXT, 1003, NAME,
+				1005, INT2, 1007, INT4, 1016, INT8, 1028, OID, 1021, FLOAT4, 1022, FLOAT8, 1231, NUMERIC, 1182, DATE,
+				1183, TIME, 1270, TIMETZ, 1115, TIMESTAMP, 1185, TIMESTAMPTZ, 2951, UUID, 199, JSON, 3807, JSONB, 143,
 				XML };
 	}
 
@@ -215,6 +218,18 @@ final class TypeId {
 			case JSONB -> "jsonb";
 			default -> null;
 		};
+	}
+
+	/**
+	 * SQL's expression of the name of a row {@code t} of {@code pg_type} whose schema is
+	 * a row {@code tn} of {@code pg_namespace}: with its schema for a user-defined type
+	 * of JDBC (a domain, a composite type), as JDBC has it, and for one the session's
+	 * search path does not find.
+	 */
+	static String sqlName() {
+		return "CASE WHEN t.typtype IN ('c', 'd') OR NOT pg_catalog.pg_type_is_visible(t.oid)"
+				+ " THEN '\"' || replace(tn.nspname, '\"', '\"\"') || '\".\"' || replace(t.typname, '\"', '\"\"') || '\"'"
+				+ " ELSE t.typname END";
 	}
 
 	/** The name of the class {@code getObject} answers for a type. */

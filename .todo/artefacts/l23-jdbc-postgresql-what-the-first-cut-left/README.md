@@ -15,6 +15,9 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
   rollback and a failure, with `setMaxRows`, several commands, `RETURNING`; `pgjdbc.txt` is
   pgjdbc's output. `Copy`: whether the session goes on after a COPY through a prepared
   statement.
+- `catalog/`: `Catalog` (the same arguments, over the schema of `setup.sql`): the catalog's
+  questions past the tables', each column's label and type and each row; `pgjdbc.txt` is
+  pgjdbc's output.
 
 | what | from |
 |---|---|
@@ -25,4 +28,7 @@ postgres:17-alpine`). pgjdbc is run, its source not read.
 | `Short[]` of an `int2[]`, `Types.ARRAY` and `java.sql.Array` of a column, which Java arrays `setObject` takes, a count of elements past the end | `arrays/pgjdbc.txt` (the last refused there, answered here as the Javadoc says) |
 | a portal with a name, an Execute with a row limit, PortalSuspended, Close, a portal's life | PostgreSQL 17 documentation, "Message Flow" ("Extended Query"), "Message Formats" |
 | when rows come in pieces | the page "Issuing a Query and Processing the Result" of pgjdbc's documentation; `cursor/pgjdbc.txt` |
-| a Sync passed over during copy-in | the same, "Message Flow" ("COPY Operations"); `Copy` |
+| the catalog's labels, orders and constants | `java.sql.DatabaseMetaData`'s Javadoc |
+| what a row of `pg_type`, `pg_proc`, `pg_attribute`, `pg_inherits` says, `aclexplode`, `acldefault`, the owner's grant option, a procedure returning no value, `void`, the serial types, the largest declared lengths | PostgreSQL 17 documentation, "System Catalogs", "System Information Functions", "Privileges", "User-Defined Procedures", "Pseudo-Types", "Data Types" |
+| `returnValue`, `NAME_OID` as a specific name, `UNKNOWN`, a name with its schema for `getUDTs`, where a type's name takes its schema | `catalog/pgjdbc.txt` |
+| a Sync passed over during copy-in | PostgreSQL 17 documentation, "Message Flow" ("COPY Operations"); `cursor/Copy` |
