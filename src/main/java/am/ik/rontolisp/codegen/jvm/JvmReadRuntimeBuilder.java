@@ -3696,15 +3696,17 @@ final class JvmReadRuntimeBuilder {
 		a.aload(1);
 		a.ifnull(badLength);
 		a.aload(1);
+		a.astore(4);
 		a.labelBinding(walk); // to the last cell
+		a.aload(4);
 		a.checkcast(this.objectArrayClass);
 		a.astore(3);
 		a.aload(3);
 		a.loadConstant(1);
 		a.aaload();
-		a.dup();
+		a.astore(4);
+		a.aload(4);
 		a.ifnonnull(walk);
-		a.pop();
 		a.labelBinding(fill);
 		a.loadConstant(2);
 		a.anewarray(this.objectClass);

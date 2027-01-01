@@ -673,9 +673,9 @@ class WasmTreeShakerTest {
 		// program quotes brings that function alone.
 		String macroCharacter = "(defun bang (s c) (declare (ignore s c)) 1) (set-macro-character #\\! FN) "
 				+ "(print (read-from-string \"!\"))";
-		int function = compile(macroCharacter.replace("FN", "#'bang"), false, OptimizeLevel.DEFAULT).length;
-		int name = compile(macroCharacter.replace("FN", "'bang"), false, OptimizeLevel.DEFAULT).length;
-		int anyName = compile(macroCharacter.replace("FN", "(car " + datum + ")"), false, OptimizeLevel.DEFAULT).length;
+		int function = compileSpliced(macroCharacter.replace("FN", "#'bang")).length;
+		int name = compileSpliced(macroCharacter.replace("FN", "'bang")).length;
+		int anyName = compileSpliced(macroCharacter.replace("FN", "(car " + datum + ")")).length;
 		assertThat(name).isLessThan(function * 11 / 10).isLessThan(anyName / 2);
 	}
 
