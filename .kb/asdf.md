@@ -752,11 +752,12 @@ compile paths); the `#+(or sbcl allegro)` `finalize-inheritance :after` arm sets
 database backends unmeasured. The `[...]` syntax reads in a source file on all four (`ReadTimeImage`), not
 in a compiled run-time `read-from-string` ([readtables.md](readtables.md), "Not honored").
 
-**`eval/HunchentootForms`** (cache only). Every accepted connection goes through `set-timeouts`, whose
-`#-(or ...)` arm signals: the arm is `(setf (usocket:socket-option usocket :receive-timeout) ...)`, and a
-write has no deadline here. `--feature` is no way past it: under each of the ten names its guard lists
-(sbcl, clisp, clasp, allegro, openmcl, ...) hunchentoot or a dependency reads a package or a system of
-that implementation and does not load.
+**`eval/HunchentootForms`** (cache only; hunchentoot, and toot, whose file is the same). Every accepted
+connection goes through `set-timeouts`, whose `#-(or ...)` arm signals: the arm is
+`(setf (usocket:socket-option usocket :receive-timeout) ...)`, and a write has no deadline here.
+`--feature` is no way past it: under each of the ten names its guard lists (sbcl, clisp, clasp, allegro,
+openmcl, ...) hunchentoot or a dependency reads a package or a system of that implementation and does not
+load.
 
 **`eval/DeployForms`** (pinned by `AsdfProgramOpE2eTest`): "deploy: build-time hooks" above.
 
@@ -800,10 +801,11 @@ Quicklisp cache is verified MANUALLY on all four (a ci-spec case cannot carry a 
     xpath's wasm was not run (its compile takes 7 minutes of CPU).
   - Interpreter: cl-markup, djula, fiveam ([eval-runtime.md](eval-runtime.md), "Not carried"),
     generic-cl (not compiled; loads in 135 s).
-  - Loaded on all four and no more: buildnode, toot.
-  - hunchentoot 1.3.1, unmodified (`eval/HunchentootForms`): easy handlers on all but Preview 1, one thread
-    per connection on the interpreter and JVM; a component (`-S tls=y`: cl+ssl) and `--native` have one
-    thread, so `start` serves and a handler stops it. easy-routes on the interpreter and JVM.
+  - Loaded on all four and no more: buildnode.
+  - hunchentoot 1.3.1 and toot, unmodified (`eval/HunchentootForms`): handlers on all but Preview 1, one
+    thread per connection on the interpreter and JVM; a component (`-S tls=y`: cl+ssl) and `--native` have
+    one thread, so `start` serves and a handler stops it. easy-routes on the interpreter and JVM. clack's
+    handlers over the two stop at `asdf::getenv` (todo r70).
 - **cl-unification** (cache, all four, as SBCL 2.2.9). Needed a component type spelled as the class
   symbol. Pin: `AsdfMetaobjectsE2eTest`'s `meta-demo-tree` (`(tree-asd "sub")`).
 - **40ants-doc** (cache, interpreter, as SBCL). Compile paths stop in serapeum.
