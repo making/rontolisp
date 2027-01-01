@@ -42243,6 +42243,15 @@ cases:
       (print (eval (list 'eq (list 'code-char 65) #\A)))
       (print (eval (list 'length (vector 1 2))))
       (print (eval '(let ((v #(1 2))) (length v))))
+      ;; The array itself, alone or in a form, where a literal of the program's text
+      ;; makes one at each evaluation.
+      (defmacro ev-same (x) `(eq ,x ',x))
+      (print (mapcar (lambda (v)
+                       (list (eq v (eval v)) (eq v (eval (list 'progn v)))
+                             (eq v (funcall (eval (list 'lambda () v)))) (eval (list 'ev-same v))))
+                     (list (vector 1 (vector 2)) (make-array '(2 2)) (make-array 3 :element-type 'bit)
+                           (make-array 2 :element-type '(unsigned-byte 8))
+                           (make-array 2 :element-type 'double-float))))
     expected: |
       #(1 2)
       #()
@@ -42260,6 +42269,7 @@ cases:
       T
       2
       2
+      ((T T T T) (T T T T) (T T T T) (T T T T) (T T T T))
   - name: eval-cond
     source: |
       (print (eval '(cond ((= 1 2) 10) ((= 1 1) 20) (t 30))))

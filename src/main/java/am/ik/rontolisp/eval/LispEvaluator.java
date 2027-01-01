@@ -596,6 +596,13 @@ public final class LispEvaluator {
 	private final FormMemo<BuiltinExpansion> builtinMacroExpansions = new FormMemo<>();
 
 	/**
+	 * The arrays in the forms {@code eval} and {@code compile} were handed. They are
+	 * objects of the running program, which evaluate to themselves, where an array in
+	 * source just read is a constructor ({@link LiteralArrays}).
+	 */
+	private final Map<LispVal, Boolean> heldArrays = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+
+	/**
 	 * Memo of the {@code setf} arm's expansions, keyed by the form's cons identity, each
 	 * held while the {@link #placeEpoch} it was made under is current
 	 * ({@link #setfExpansion}).
@@ -10363,7 +10370,21 @@ public final class LispEvaluator {
 			// the condition CL names, never the end of the program.
 			throw packageError(ex);
 		}
+		noteHeldArrays(resolved);
 		return evalResolved(prepare.apply(resolved), false);
+	}
+
+	// Records each array a form holds outside a quote, which hands its datum out anyway.
+	private void noteHeldArrays(LispVal form) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons
+				&& !(cons.car() instanceof LispSymbol head && LispNames.QUOTE.equals(head.name()))) {
+			noteHeldArrays(cons.car());
+			rest = cons.cdr();
+		}
+		if (rest instanceof LispArray || rest instanceof LispFloatArray || rest instanceof LispIntVector) {
+			this.heldArrays.put(rest, Boolean.TRUE);
+		}
 	}
 
 	/**
@@ -10612,10 +10633,10 @@ public final class LispEvaluator {
 			case LispSymbol sym -> singleValue(evalSymbolRef(sym, env));
 			// An array literal is a CONSTRUCTOR, not a constant: each evaluation answers
 			// a fresh, independently mutable array, which is what both compile backends
-			// already emit at the site (LiteralArrays).
-			case LispArray a -> singleValue(LiteralArrays.materialize(a));
-			case LispFloatArray fa -> singleValue(LiteralArrays.materialize(fa));
-			case am.ik.rontolisp.LispIntVector iv -> singleValue(LiteralArrays.materialize(iv));
+			// already emit at the site (LiteralArrays). An array in a form eval was
+			// handed is no literal.
+			case LispArray _, LispFloatArray _, LispIntVector _ ->
+				singleValue(this.heldArrays.containsKey(expr) ? expr : LiteralArrays.materialize(expr));
 			// A #S(...) literal the top-level fold did not reach (one produced by a
 			// runtime read, say) is folded here, so evaluating it always yields the
 			// instance rather than a carrier leaking into user data.
