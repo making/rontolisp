@@ -586,7 +586,7 @@ final class ClojureVarLowering {
 			LispSymbol value = ctx.freshTemp();
 			pairs.add(ClojureLowerUtil.list(value, ctx.lower(bindings.get(i + 1))));
 			if (key != null) {
-				LispSymbol cell = ClojureLowering.varSym(key);
+				LispSymbol cell = ctx.cellSym(key);
 				cells.putIfAbsent(cell, key);
 				sets.add(ctx.repointsRoots() ? ClojureRoots.guardedStore(ctx, key, value)
 						: ClojureStateLowering.guardedVarStore(ctx, cell, value, key));
@@ -850,23 +850,9 @@ final class ClojureVarLowering {
 				&& !ctx.globalDirectFuns.contains(key);
 	}
 
-	/**
-	 * The one-argument function storing a var's value cell: a closure where the site
-	 * stands, or, where a local of a {@code user} var's name shadows the cell, a
-	 * top-level writer the local cannot shadow.
-	 */
+	/** The one-argument function storing a var's value cell. */
 	static LispVal rootSetterOf(ClojureLowering ctx, String key) {
-		LispSymbol cell = ClojureLowering.varSym(key);
-		if (key.startsWith("user/") && ctx.isLocal(key.substring("user/".length()))) {
-			LispSymbol writer = new LispSymbol(cell.name() + "%set-root");
-			if (ctx.varRootWriters.add(key)) {
-				LispSymbol value = ctx.freshTemp();
-				ctx.hoisted
-					.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), writer, ClojureLowerUtil.list(value),
-							ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), cell, value)));
-			}
-			return ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), writer);
-		}
+		LispSymbol cell = ctx.cellSym(key);
 		LispSymbol value = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(value),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), cell, value));
@@ -1026,10 +1012,8 @@ final class ClojureVarLowering {
 
 	/**
 	 * What a program var's root reads as, where the site stands: a function's current
-	 * definition, a value cell (through a top-level reader where a local of a
-	 * {@code user} var's name shadows the cell), a session's declared name through both,
-	 * a macro's its expander over {@code (&form &env & args)}, the oracle's macro
-	 * function.
+	 * definition, a value cell, a session's declared name through both, a macro's its
+	 * expander over {@code (&form &env & args)}, the oracle's macro function.
 	 * @param ctx the hub
 	 * @param key the var key, one of {@link ClojureLowering#globals}
 	 * @return the lowered root
@@ -1047,22 +1031,12 @@ final class ClojureVarLowering {
 		}
 		if (kind == ClojureLowering.Kind.FUNCTION) {
 			return ClojureRoots.rootOf(ctx,
-					ctx.defnCounts.getOrDefault(key, 0) > 1 ? ctx.currentDefnSym(key) : ClojureLowering.varSym(key));
-		}
-		if (key.startsWith("user/") && ctx.isLocal(key.substring("user/".length()))) {
-			// a user var's symbol is also the local's: read the root through a
-			// top-level reader the local cannot shadow
-			LispSymbol reader = new LispSymbol(ClojureLowering.varSym(key).name() + "%root");
-			if (ctx.varRootReaders.add(key)) {
-				ctx.hoisted.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defun"), reader, ClojureLowerUtil.list(),
-						ClojureLowering.varSym(key)));
-			}
-			return ClojureLowerUtil.list(reader);
+					ctx.defnCounts.getOrDefault(key, 0) > 1 ? ctx.currentDefnSym(key) : ctx.cellSym(key));
 		}
 		if (kind == ClojureLowering.Kind.DECLARED && ctx.open) {
 			return rootInEither(ctx, key);
 		}
-		return ClojureLowering.varSym(key);
+		return ctx.cellSym(key);
 	}
 
 	/**
@@ -1088,8 +1062,7 @@ final class ClojureVarLowering {
 			ctx.declaredAbove.add(key);
 			ctx.unboundCapable.add(key);
 			forms.addAll(record(ctx, key, form, nameDatum, null, null, declared, false, false));
-			if (ClojureLowerUtil.nameIsDynamic(nameDatum)
-					&& (ctx.dynamicVars.add(key) || ctx.repointsRoots() && ctx.seededDynamicVars.remove(key))) {
+			if (ClojureLowerUtil.nameIsDynamic(nameDatum) && ctx.proclaimsDynamic(key)) {
 				ctx.hoisted.add(ClojureLowering.declaimSpecial(ClojureLowering.varSym(key),
 						ClojureLowering.boundDepthSym(key)));
 				ctx.hoisted.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("defparameter"),
@@ -1163,7 +1136,7 @@ final class ClojureVarLowering {
 		if (ctx.repointsRoots()) {
 			return ClojureRoots.current(ctx, key);
 		}
-		LispSymbol var = ClojureLowering.varSym(key);
+		LispSymbol var = ctx.cellSym(key);
 		LispVal quoted = ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), var);
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("fboundp"), quoted),
