@@ -99,12 +99,12 @@ final class WasmStreamWriteBuilder {
 	 * @param sched the scheduler
 	 * @param asyncFuncBase the async runtime's first function
 	 * @param futureType the {@code TYPE_FUTURE} index
-	 * @param identityHash whether conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param charvecPossible whether a payload can be a character vector
 	 */
 	record Wiring(int type, int listGlobal, boolean several, int write, int cancel,
 			WasmComponentImportCompiler.WaitOrdinals waits, WasmFutureRuntimeBuilder.Sched sched, int asyncFuncBase,
-			int futureType, boolean identityHash, boolean charvecPossible) {
+			int futureType, IdentitySlots identityHash, boolean charvecPossible) {
 	}
 
 	private final Wiring x;

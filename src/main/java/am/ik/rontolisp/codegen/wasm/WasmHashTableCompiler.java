@@ -59,6 +59,7 @@ final class WasmHashTableCompiler {
 			WasmExprCompiler.compileExpr(computedTest, ctx);
 			return;
 		}
+		ctx.hashTableMade[0] = true;
 		emitNewHeader(ctx, tagged(ctx) ? LispMacroExpander.hashTableTestCode(cons) : LispHashTable.TEST_EQUAL);
 		WasmEmitHelper.emitNewCell(ctx);
 	}
@@ -71,7 +72,7 @@ final class WasmHashTableCompiler {
 	 * @return whether counts are tagged
 	 */
 	static boolean tagged(WasmLispCompiler.Ctx ctx) {
-		return ctx.usesEqualpHashTables || ctx.usesIdentityHashTables;
+		return ctx.usesEqualpHashTables || ctx.identitySlots.tables();
 	}
 
 	/**
@@ -89,7 +90,7 @@ final class WasmHashTableCompiler {
 		List<LispVal> args = cons.toList();
 		int headerSlot = headerSlot(args.get(1), ctx);
 		int tagSlot = emitTestTag(ctx, headerSlot);
-		if (!ctx.usesIdentityHashTables) {
+		if (!ctx.identitySlots.tables()) {
 			getTag(ctx, tagSlot);
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(LispHashTable.TEST_EQUALP);

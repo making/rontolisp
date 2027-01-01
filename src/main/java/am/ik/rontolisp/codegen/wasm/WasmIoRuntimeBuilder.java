@@ -1095,7 +1095,7 @@ final class WasmIoRuntimeBuilder {
 	 * (until 2026-11-21 it was consed ahead of them, which reversed the listing).
 	 * @return the function body bytes
 	 */
-	static byte[] buildListDirectoryBody(boolean identityHash) {
+	static byte[] buildListDirectoryBody(IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// param: PATH=0 (ref) ; i32 locals 1..9, i64 local 10, ref local 11 (the first
@@ -2684,10 +2684,10 @@ final class WasmIoRuntimeBuilder {
 	 * before the pop.
 	 * @param pathFilestatGetFunc the placeholder index of the injected
 	 * {@code path_filestat_get} import
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body bytes
 	 */
-	static byte[] buildFileStatBody(int pathFilestatGetFunc, boolean identityHash) {
+	static byte[] buildFileStatBody(int pathFilestatGetFunc, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		// params: PATH=0, FOLLOW=1 (ref) ; i32 locals: OFF=2, PLEN=3, BUF=4, TYPE=5 ; i64

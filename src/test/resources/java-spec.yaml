@@ -53834,10 +53834,17 @@ standalone:
       110890
   # Hash codes by the run time, in a program that holds %hash or calls the hash code of
   # an array, a lambda, a StringBuilder or an Object: an array and a lambda by identity,
-  # a box or a text by its value, Objects.hash as Arrays.hashCode of the arguments.
+  # a box or a text by its value, Objects.hash as Arrays.hashCode of the arguments. An
+  # object keeps its number whatever it holds since; the numbers, and the order a HashMap
+  # has such keys in, are one sequence wherever the program is compiled to, in the order
+  # the objects are asked for theirs, which a JDK has one of its own for.
   - name: the-hash-code-of-an-array-a-lambda-and-an-object
     file: ArrayHashes.java
+    closed: true
     source: |
+      import java.util.Arrays;
+      import java.util.HashMap;
+      import java.util.Map;
       import java.util.Objects;
 
       public class ArrayHashes {
@@ -53875,6 +53882,27 @@ standalone:
                       + (sb.hashCode() == Objects.hashCode(sb)) + " " + (objectCode(sb) == sb.hashCode()) + " "
                       + (Objects.hashCode("abc") == "abc".hashCode()) + " " + Objects.hashCode(null) + " "
                       + Objects.hashCode((Object) null));
+              ArrayHashes plain = new ArrayHashes();
+              Object[] asked = {a, names, fn, sb, plain, b, new double[2], new Object()};
+              int[] first = new int[asked.length];
+              for (int i = 0; i < asked.length; i++) {
+                  first[i] = asked[i].hashCode();
+              }
+              a[0] = 9;
+              names[0] = "z";
+              sb.append("more");
+              boolean kept = true;
+              Map<Object, Integer> placed = new HashMap<>();
+              for (int i = asked.length - 1; i >= 0; i--) {
+                  kept &= asked[i].hashCode() == first[i];
+                  placed.put(asked[i], i);
+              }
+              System.out.println(kept + " " + placed.get(plain) + " " + placed.get(fn) + " " + placed.get(b) + " "
+                      + placed.get(new ArrayHashes()) + " "
+                      + plain.toString().equals("ArrayHashes@" + Integer.toHexString(plain.hashCode())));
+              boolean own = first[0] == 12345;
+              System.out.println("numbers: " + (own ? Arrays.toString(first) : "a sequence of its own"));
+              System.out.println("order: " + (own ? placed.values() : "by that sequence"));
           }
       }
     stdout: |
@@ -53882,6 +53910,12 @@ standalone:
       npe
       0 true
       true true true true true true true 0 0
+      true 4 2 5 null true
+      numbers: a sequence of its own
+      order: by that sequence
+    image:
+      numbers: "[12345, 1406932606, 654583775, 1449466924, 229283573, 1109335178, 1051550459, 1293799192]"
+      order: "[1, 7, 5, 6, 3, 0, 2, 4]"
   # A format whose control is known where it is called is the text of each of its pieces,
   # in a program that holds no walk of a control: a %t is read from the fields the type of
   # its argument tells, a stream or a writer held in a variable is handed the text, a

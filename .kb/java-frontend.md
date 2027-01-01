@@ -133,10 +133,10 @@ scalar values ("A reactor on `--no-gc`" below). A section's heading names the it
   an array" below, measured there).
 - **`Object`'s methods** through a type none of whose classes declares one are the program-wide
   `%string` / `%equals` / `%hash` (the declaring classes deepest first, then `%java-to-string` /
-  `-equals` / `-hash-code`; a structure's identity is a number an `eq` table keeps from the first
-  ask), a text only where the type does not tell its classes or the program holds `%string` anyway
-  ("The text of an object whose type tells its classes"). `super.toString()` / `.equals(o)` /
-  `.hashCode()` with no class above declaring it is the run-time function on `this`,
+  `-equals` / `-hash-code`; a structure's identity is a number kept from the first ask, "An object's
+  identity number on wasm"), a text only where the type does not tell its classes or the program holds
+  `%string` anyway ("The text of an object whose type tells its classes"). `super.toString()` /
+  `.equals(o)` / `.hashCode()` with no class above declaring it is the run-time function on `this`,
   `super.getClass()` (`Name.super.getClass()` too) `getClass()` of the object
   (`askedForItsClass`), a class read like any other. **A
   class compared with a class, or asked its name, is its name**: compared (`==`, `!=`, `.equals`:
@@ -7637,11 +7637,8 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   `booking`, `hello-servlet`, `hello-mvcfn`, by the `toString()` of their collections), a double's digits alone 48 to
   146. Of a small program it is a third, nearly all of it `%java-identity-string`: `println(List.of("a", ..))` is
   20,822 / 10,453, 20,800 with no double's digits and 13,341 / 7,118 with no identity text.
-  - Most of that text is the `eq` table of `%java-identity-number`. With the number read from the slot an object
-    carries on wasm ([hash-tables.md](hash-tables.md), "The identity-hash slot") that program is 16,074 / 8,377, `shop`,
-    which holds no other table, 49,014 / 26,475 -> 44,923 / 24,921, the other four 10 to 35 B less: not done, the
-    numbers would differ between the backends, and a start-up image freezes the table (`%identity-hash` is barred from
-    a start-up: hello-mvcfn-spring without its image is 1,138,246 B, 410,823 with it).
+  - Most of that text was the `eq` table of its number, which is in the object where no other form hashes by identity
+    ("An object's identity number on wasm").
   - The product of the numbers under `%mask-signed-field` is 434 B less there, 2 to 9 less in four of the listed
     programs and 9 more in `shop`: not taken.
 - **Null** (JLS 5.1.11, 15.18.1): a null object, and a `toString()` that answers null, is `"null"` in a
@@ -7704,12 +7701,62 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
   hash code printed: `hashCode()` through an interface of two records 10,796 / 5,512 -> 3,114 /
   1,931; `Objects.hashCode(p)` 10,681 / 5,451 -> 2,955 / 1,847; `Objects.hash(x, s)` 11,056 / 5,637
   -> 2,937 / 1,690; a record holding records 3,158 / 1,923 and a record's own 2,929 / 1,823
-  unchanged. `%java-hash-code` is 7.5 KB and `%java-identity-hash`'s table almost as much: an enum's
-  identity hash 9,263 / 4,773 -> 9,176 / 4,699 and an array's 8,141 / 4,186 are not small, and a
+  unchanged. `%java-hash-code` is 7.5 KB: a
   program hashing an array, a lambda, a `StringBuilder` or an `Object` keeps the run time's hash of
   every value (`%java-hash-code`, or `%hash`, whose last arm is it; a map holds `%hash` for its
   keys). The numbers are the public specifications' (the boxes', `Objects.hashCode`'s,
-  `Arrays.hashCode`'s `31 * h + e`); identity hashes are compared with themselves, never printed.
+  `Arrays.hashCode`'s `31 * h + e`), an identity hash's the sequence below.
+
+## An object's identity number on wasm (2027-01-02)
+
+**Invariant: `System.identityHashCode`, `Object.hashCode()` and `Object.toString()` read one sequence on
+every backend**, `n * 1103515245 + 12345` modulo 2^31 from 0, in the order the objects are first asked:
+it is printed, and it places the keys of a `HashMap`. Its period is 2^31, so no number is given twice and
+none is the 0 of a slot not assigned.
+
+- `java.lisp` keeps the numbers in an `eq` table, which was the one table of most programs and brought
+  them the run time of tables. **A wasm-GC module where nothing else hashes by identity has each number in
+  its object**, in the identity-hash slot ([hash-tables.md](hash-tables.md)): `macro/JavaIdentitySlots`
+  gives `%java-identity-number` a body over `%identity-slot`, a call of `_ihash`, whose body there is the
+  sequence (`WasmIdentityHashRuntimeBuilder.buildNumbers`). What has no slot -- an `int[]` and every packed
+  array, and a cons, which gets none there (`IdentitySlots.OBJECTS`: 2 B an allocation site, and no Java
+  object a program asks is one) -- has its number beside it in a list.
+- **The table stays** where
+  - another form makes an `eq`/`eql` table or asks `%identity-hash`: the slot is that table's, drawn by its
+    lookups too from a sequence of its own;
+  - `%java-identity-hash-code` is there (`System.identityHashCode`, an `IdentityHashMap`): a string and a
+    box have no slot, and one of many is not found by walking a list;
+  - a start-up image holds a number given (`%java-identities` not nil, the count not 0): the image makes the
+    table again and with it the numbers, where the slot would be a write for each object numbered.
+- It is asked of the program the slot's gate is decided on (`WasmLispCompiler.compileProgram`), so no pass
+  adds a table behind it, and a start-up run where the program is compiled, which comes before, has the table
+  its fold knows ([startup-image.md](startup-image.md), `identityNumbers`).
+
+Raw / gzip -9, before and after:
+
+| Program | before | after |
+|---|---|---|
+| `println(new Plain())`, at `size` | 10,709 / 5,580 | 5,255 / 3,054 |
+| an enum constant's `hashCode()` | 10,366 / 5,226 | 4,103 / 2,386 |
+| an `int[]`'s `hashCode()` | 8,987 / 4,585 | 3,955 / 2,288 |
+| `println(List.of("a", "b", "c"))` | 20,450 / 10,258 | 15,131 / 7,973 |
+| a `HashMap` keyed by an object with no `hashCode()` | 20,626 / 10,442 | 15,678 / 8,385 |
+| `System.identityHashCode(o)` | 9,341 / 4,768 | the same |
+| `shop` at `size` | 48,781 / 26,317 | 44,043 / 24,608 |
+| `shop`, default | 78,691 / 32,205 | 73,883 / 30,232 |
+| `shop --component` | 51,989 / 28,081 | 47,167 / 26,059 |
+| `notebook` | 66,687 / 35,466 | 61,861 / 33,369 |
+| `examples/java/http/Client.java`, `--component` | 153,732 / 71,785 | 152,842 / 71,564 |
+| `examples/java/http/Server.java`, `--component` | 109,628 / 51,880 | 108,644 / 51,511 |
+
+The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a module that makes no table
+(`Ctx.hashTableMade`). The other programs of `size-report` and the examples hold another `eq` table and keep
+their bytes: a Worker's envelope, the monitors (`%java-monitors`), the classes of arrays (`%java-array-classes`).
+Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
+at `size` 1.16 -> 0.83.
+
+Pins: java-spec `the-hash-code-of-an-array-a-lambda-and-an-object` (the numbers and a `HashMap`'s order on every leg),
+`WasmLispCompilerTest#aJavaObjectsNumberAndAStringsHashHoldNoRunTimeOfTables`, `WasmStructShapeTest`.
 
 ## A joiner, a tokenizer, a bit set, a scanner and a char buffer (2026-11-21, k72)
 
@@ -13602,16 +13649,18 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   `%java-string-hash` is `%string-hash`. A string is immutable and the same objects are asked
   again: a closed `spring-boot-webmvc` component's first request asks 150,000+ times of 4,473
   distinct strings, CPU 1,610 ms with the plain read, 1,130 with a memo.
-  - **wasm: the memo is `_hash`'s** (`STRING_HASH_FIELD`). A site is a call of `_hash`, and a
-    module with one builds `_hash` to fold a string to `String.hashCode()`'s number
+  - **wasm: the memo is `_hash`'s** (`STRING_HASH_FIELD`). A site is a call of `_hash`, and
+    a module with one builds `_hash` to fold a string to `String.hashCode()`'s number
     (`WasmStringRuntimeBuilder.emitStringHash`), ahead of its counters at every level; where
-    nothing else calls it, that fold is the function. What number an `equal` table places a
-    string by shows nowhere. A module with no site is what it was (hello-clack, httpbin's
-    Worker, hello-java: the same bytes). `--no-gc`, whose strings keep nothing, reads the
-    characters each time (`LispMacroExpander.expandStringHash`), and so does a module with no
-    table at `--optimize=size`, 25 B for the memo's speed: a table of the program's own, two
-    million look-ups of 64 keys of 8 / 32 / 128 characters, 446 / 546 / 1,119 ms, with the memo
-    347 / 289 / 294, with the eq table there was 509 / 579 / 933.
+    the module makes no table (`Ctx.hashTableMade`, whatever it asks of one: the run time
+    reads `%java-array-classes`, which few programs make), that fold is the function. What
+    number an `equal` table places a string by shows nowhere. A module with no site is what
+    it was (hello-clack, httpbin's Worker, hello-java: the same bytes). `--no-gc`, whose
+    strings keep nothing, reads the characters each time
+    (`LispMacroExpander.expandStringHash`), and so does a module with no table at
+    `--optimize=size`, 25 B for the memo's speed: a table of the program's own, two million
+    look-ups of 64 keys of 8 / 32 / 128 characters, 446 / 546 / 1,119 ms, with the memo 347
+    / 289 / 294, with the eq table there was 509 / 579 / 933.
   - **JVM** (`_strHash`): the content's hash worked out of the framed string's own
     `hashCode()`, which the object keeps, by the sum its specification gives; the
     interpreter's is `LispString.hashCode()`. Two million lookups of 64 keys of 8 / 24 / 100

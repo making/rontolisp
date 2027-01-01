@@ -106,9 +106,9 @@ final class WasmHostStrings {
 	 * @param at an i32 local
 	 * @param nul an i32 local
 	 * @param acc the local holding the list, nil at the start
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 */
-	static void emitList(WasmWriter w, int ptrs, int end, int at, int nul, int acc, boolean identityHash) {
+	static void emitList(WasmWriter w, int ptrs, int end, int at, int nul, int acc, IdentitySlots identityHash) {
 		w.write(Instruction.LOOP, 0x40);
 		getLocal(w, end);
 		getLocal(w, ptrs);
