@@ -112,7 +112,7 @@ final class WasmEvalRuntimeBuilder {
 
 	/** The rows that say a form can bind a name some arm then looks for. */
 	static final List<String> BINDING_ROWS = List.of(LispNames.EVAL_ROW_FLET, LispNames.EVAL_ROW_LABELS,
-			LispNames.EVAL_ROW_MACROLET, LispNames.EVAL_ROW_SYMBOL_MACROLET, LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO);
+			LispNames.EVAL_ROW_MACROLET, LispNames.EVAL_ROW_SYMBOL_MACROLET, LispNames.EVAL_DEFINE_SYMBOL_MACRO);
 
 	/**
 	 * What {@code _eval} and {@code _store} reach beyond their own arms.
@@ -162,7 +162,7 @@ final class WasmEvalRuntimeBuilder {
 
 		/** Whether {@code define-symbol-macro} can define a name. */
 		boolean globalSymbolMacros() {
-			return carries(LispNames.EVAL_ROW_DEFINE_SYMBOL_MACRO);
+			return carries(LispNames.EVAL_DEFINE_SYMBOL_MACRO);
 		}
 
 		/** Calls a carried definition with the values of {@code args}. */

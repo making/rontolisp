@@ -1,7 +1,9 @@
 package am.ik.rontolisp.macro;
 
+import java.util.List;
 import java.util.Set;
 
+import am.ik.rontolisp.LispNames;
 import am.ik.rontolisp.LispVal;
 import org.jspecify.annotations.Nullable;
 
@@ -79,5 +81,36 @@ public interface UserMacroRows {
 	 * @return the form as it is to be emitted
 	 */
 	LispVal trailing(LispVal form);
+
+	/**
+	 * The definitions of places the program held at its top level, global symbol macros
+	 * and setf expanders, each at the number its mark in the program has
+	 * ({@link LispNames#PLACE_DEFINITION}).
+	 * @return the definitions
+	 */
+	default List<Place> places() {
+		return List.of();
+	}
+
+	/**
+	 * What hands a definition of a place to the compiled {@code eval}, as the program is
+	 * to hold it where the definition stood.
+	 * @param number the number of the definition
+	 * @return the top-level forms, the call of {@link LispNames#EVAL_DEFINE_SYMBOL_MACRO}
+	 * or {@link LispNames#EVAL_DEFINE_SETF_EXPANDER} last, or none when the expander
+	 * cannot be made into a function
+	 */
+	default List<LispVal> place(int number) {
+		return List.of();
+	}
+
+	/**
+	 * A definition of a place.
+	 *
+	 * @param name the symbol macro or the accessor, as the compile path spells it
+	 * @param ofSystem whether a spliced system holds it
+	 */
+	record Place(String name, boolean ofSystem) {
+	}
 
 }

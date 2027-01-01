@@ -301,10 +301,36 @@ public final class LispNames {
 	public static final String EVAL_GLOBAL_SYMBOL_MACROS = "%EVAL-SYMBOL-MACROS%";
 
 	/**
-	 * The table row of {@code define-symbol-macro}: its presence makes a name no variable
-	 * answers look in that alist.
+	 * {@code (%place-definition n)}: what the macro-expansion pass leaves of a global
+	 * symbol macro's or a setf expander's top-level definition, the {@code n}th of
+	 * {@code UserMacroRows.places}, until {@code EvalReferences.placed} has put what
+	 * hands it to the compiled {@code eval} there, or nothing.
 	 */
-	public static final String EVAL_ROW_DEFINE_SYMBOL_MACRO = "%EVAL-ROW-DEFINE-SYMBOL-MACRO";
+	public static final String PLACE_DEFINITION = "%PLACE-DEFINITION";
+
+	/**
+	 * What defines a global symbol macro for the forms evaluated after it,
+	 * {@code (name expansion)}: an eval'd {@code define-symbol-macro} and the program's
+	 * own, where such a form can name it. Its presence makes a name no variable answers
+	 * look in that alist.
+	 */
+	public static final String EVAL_DEFINE_SYMBOL_MACRO = "%EVAL-DEFINE-SYMBOL-MACRO";
+
+	/**
+	 * What defines the setf expander of an accessor for the forms evaluated after it,
+	 * {@code (name function)}: an eval'd {@code defsetf} or {@code define-setf-expander}
+	 * and the program's own, where such a form can name the accessor.
+	 */
+	public static final String EVAL_DEFINE_SETF_EXPANDER = "%EVAL-DEFINE-SETF-EXPANDER";
+
+	/** The function of a short {@code defsetf}, {@code (accessor update)}. */
+	public static final String EVAL_SHORT_EXPANDER = "%EVAL-SHORT-EXPANDER";
+
+	/**
+	 * The function of a long {@code defsetf}, {@code (accessor stores body)}: its body is
+	 * a function of the temporaries and the store variables.
+	 */
+	public static final String EVAL_LONG_EXPANDER = "%EVAL-LONG-EXPANDER";
 
 	/**
 	 * What an eval'd assignment of a place no table row holds evaluates:
