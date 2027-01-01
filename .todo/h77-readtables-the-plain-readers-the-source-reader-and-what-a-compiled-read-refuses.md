@@ -1,55 +1,62 @@
-# h77. Readtables: the plain readers, the source reader, what a compiled read refuses
+# h77. Readtables: what a compiled read refuses, the JVM's size, the interpreter's speed
 
 Difficulty: Medium
 
-Done 2026-12-04 (`.kb/readtables.md`, "The run-time reader"): a run-time read under a
-readtable that is not plain is one prelude definition on all four backends; the emitted
-readers refuse a backquote where a datum starts; a failed feature guard skips a reader
-macro's datum in source; rutils runs on all four.
+Done (`.kb/readtables.md`, `.kb/read-load-streams.md`, `.kb/defmacro-backquote.md`): one run-time
+reader in the prelude on all four backends (2026-12-04); `#n(`, `#nA` and `#P` in front of any
+object, the two SBCL differences of the plain readers, the wasm size of a program that changes a
+readtable, backquote templates and a computed `load` at run time, escapes, `#` syntax and invalid
+constituents under other characters in source, suppressed and recursive reads of a reader macro
+function, the REPL (2027-01-02). ANSI `reader`, 2027-01-02: 667 of 674 on the interpreter, 588 on the
+JVM and wasm (639 and 558 before it). Of the interpreter's seven, three are item 9's, three are
+decided and one is the printer's (`with-standard-io-syntax.23`, a pprint dispatch on symbols).
 
-Done 2026-12-08 (`.kb/read-load-streams.md`): an undefined `#` sub-character, `#` before
-whitespace or `)`, and Backspace/Rubout outside an escape are `reader-error`s in the three plain
-readers and the prelude's; `#C`/`#P` read their object behind whitespace; the four printers
-escape a name holding `#`, Backspace or Rubout. ANSI `reader`: interpreter 574 -> 581, JVM and
-wasm 504 -> 511 (wasm against the committed report). What is left:
+What is left:
 
-1. **`#n(`, a vector of a stated length** (CLHS 2.4.8.3; ANSI `syntax.sharp-left-paren.9`,
-   `#10(a)` under `*read-base*` 2 is ten `A`s): refused by all three plain readers since
-   2026-12-08, a misread before. `LispLexer` (a length on `Token.VectorOpen` or a token of its
-   own), JVM `_readArrayN`, wasm `FUNC_RD_ARRAYN`; fewer elements repeat the last, more signal.
-   `#P#.(...)` (`syntax.sharp-p.5`) is refused too: only the interpreter evaluates `#.`.
-2. **What a compiled program's run-time read refuses** under a readtable that is not plain:
-   a `#S`, `#C`, `#nA`, `#.` or backquote template holding a character the readtable
-   changes (or a letter the case converts another way) -- the interpreter reads these with
-   its own reader. A label defined outside such a datum and referenced inside it. A
-   backquote template under ANY readtable (the emitted readers expand none; the prelude's
-   reader could, the expansion written in Lisp to match `LispReader`'s). A computed `load`
-   (`_load` reads by the emitted reader).
-3. **A program that changes a readtable and reads carries every built-in of two and three
-   arguments callable by name** (wasm 40 KB -> 418 KB for the smallest one, numbers in
-   `.kb/readtables.md`): the reader's `funcall` of a macro function is a `funcall` of a
-   run-time value in a program that reads. A call form whose callee is a function object or a
-   name the program spells -- never a name out of `read` -- would leave the ladders as a
-   program without `read` has them. Both backends' funcall-dispatch gates.
-4. **The source reader** (the interpreter's, and the compile paths' image): escape syntax
-   under another character is a constituent; a whitespace character made a constituent is
-   no `reader-error`; `#` syntax under another character is refused
-   (`set-syntax-from-char #\$ #\#`); a read a reader macro function makes while a failed
-   guard skips its datum is not suppressed (an unknown package inside signals); a
-   recursive read inside a reader macro function takes the whitespace behind its datum;
-   inside a skipped list the walk is raw; the REPL and playground read a whole buffer. Its run-time
-   twin has none of these, so `LispReader.Forms` could hand a datum under such a readtable
-   to the prelude's reader, or `LispLexer` learn the entries.
-5. The compile paths' image is a second macro-time pass over the program (24.1 s vs 23.3 s
-   for the ci-spec corpus, 2026-10-31, not re-measured): worth removing only if a
-   readtable-heavy library makes it show.
-6. On the interpreter the prelude's reader is interpreted: 1 ms for a 50-character list
-   against 0.1 ms through the source reader, which only a `read-from-string` of a text the
-   readtable changes nothing of still takes. A `read` off a string stream could take it
-   too once the source reader's recursive read leaves the whitespace behind its datum
-   (item 4), and a read with a reader macro in it once that reader answers the stop index
-   SBCL does (`"[1 2]z"` was 3, not 5, before the prelude took the read).
-7. Under the standard readtable, against SBCL 2.2.9 (2027-01-02): the emitted readers take `` ` `` and
-   `,` inside a token (``(read-from-string "a`b")`` is ``|A`B|`` and 3, not `A` and 1; the interpreter
-   is right), and the interpreter's second value of `read-from-string` counts the datum behind a radix
-   number that `(` or `"` ends (`"#x10(1)"` 7, not 4; the emitted readers are right).
+1. **An evaluated `intern` or `find-symbol` with one argument ignores `*package*`** on the compile paths
+   (a silent wrong answer): `(eval '(let ((*package* (find-package "TY"))) (intern "Q1")))` interns in
+   CL-USER, and `find-symbol` does not find what `read-from-string`, which asks `*package*`, interned
+   there. 74 ANSI rows on each path, `set-syntax-from-char-trait-x-*`, and perhaps the other five the
+   interpreter passes and they do not (`read-symbol.21`, `syntax.escaped.1`, `.2`, `.4`, `.5`).
+   `CurrentPackageIntern` spells the default out in the user program only; the function value an
+   evaluated form calls is injected behind it and keeps the bare call
+   (`BuiltinFunctionWrappers.findSymbolWrapper`). `#'intern` in code is right.
+2. **A compiled `#.` reaches only what the program names elsewhere** (a silent wrong answer).
+   `EvalReferences.Scan` counts no `#.` as evaluating, so where the text is not a literal argument of
+   `read-from-string` and the program names no `eval`, the operators behind the `#.` get no reference:
+   with `(defun try (s) (read-from-string s))`, `"#.(make-array 2 :initial-contents '(a b))"` is
+   `#(NIL NIL)` and a `push` in a `#.` is an undefined function (ci-spec
+   `runtime-read-labels-and-read-time-evaluation` fails for it when it is run alone). Hold the string
+   literals that spell a `#.` as text the program reads (`Scan.held`) and set `evaluates`, not
+   `reads`: a program that reads and evaluates is given every operator (`(eval (read))` is 651,465 B
+   of wasm, `(read-from-string "#.(string \"q\")")` 259,394).
+3. **Under a readtable that is not plain a compiled program refuses** a `#S`, `#C`, `#nA` or `#.`
+   holding a character the readtable changes, or a letter the case converts another way
+   (`%rtr-sharp-datum` hands the text to the emitted reader; the interpreter reads it with its own),
+   and a label defined outside such a datum and referenced inside it. `%rtr-inner` can read the parts;
+   what builds the object then costs the gated program its size. Start with `#.`, where a program that
+   has `%rd-evaluate` only needs the object; `%rd-build` is there for `#nA` in a program that spells
+   one.
+4. **`#+#.(f)` in a run-time read of a compiled program** is an error, "unknown operator in feature
+   expression: (%RD-EVAL ...)": `%rd-featurep` gets the mark. `"#+#.(cl:car '((:and))) 1"` is 1 on the
+   interpreter and SBCL.
+5. **The JVM keeps every built-in of two and three arguments callable by name** in a program that
+   changes a readtable and reads (460,050 B for the smallest one): wasm drops them by the flow
+   analysis of `.kb/readtables.md` ("Cost"), the JVM's ladders have none.
+6. **Source**: SWANK and the playground's compile buttons read a whole text by the standard syntax
+   (`CommonLispSwank.readUntilError`, `SourceLanguage.readStrict`); `#.` under another character in a
+   text that spells no `#.` is refused, and a circle written with `#` under another character
+   overflows (both are decided by scanning the text: `usesReadEvalMarkers`, `LABEL_DEFINITION`); `#`
+   less a standard sub-character still reads it.
+7. **On the interpreter the prelude's reader is interpreted**: 1 ms for a 50-character list against
+   0.1 ms through the source reader, which only a `read-from-string` of a text the readtable changes
+   nothing of takes. The source reader now leaves the whitespace behind a recursive read's datum and
+   reads every entry, so `readsThroughThePrelude` could hand it a string stream's `read`; re-check the
+   2026-12-04 list there first (the stop index after a reader macro: `"[1 2]z"` was 3, not 5).
+8. The compile paths' image is a second macro-time pass over the program (24.1 s vs 23.3 s for the
+   ci-spec corpus, 2026-10-31, not re-measured): worth removing only if a readtable-heavy library makes
+   it show.
+9. Found beside it, 2027-01-02: `(intern ":")` and `(find-symbol ":")` answer `:||`, not the symbol
+   `\:` reads (ANSI `read-symbol.11` to `.13`), on all four; `(load ".")` answers T on `--component`
+   (the other three signal a `file-error`); an array of dimensions `(1 0)` prints as `#2A()`, which
+   reads as `(0 0)` (SBCL prints `#2A(())`), on all four.
