@@ -56779,7 +56779,8 @@ public final class LispMacroExpander {
 					// A place that names a local function: the expansion's setf reaches
 					// it.
 					AssignedVariables.places(head.name(), parts).stream().anyMatch(this::isLocalPlace)
-							&& expandBuiltinMacro(form) instanceof LispVal expansion ? walk(expansion) : null;
+							&& placeMacroExpansion(form, head.name()) instanceof LispVal expansion ? walk(expansion)
+									: null;
 				case LispNames.PLACE_INTERNAL -> storedPlace(form, parts);
 				// The body may store into a local place by the name it has here, so the
 				// names are replaced first.
@@ -56808,6 +56809,14 @@ public final class LispMacroExpander {
 							? inheriting(form, definition.mapCode(this::walk)) : form;
 				default -> parts.size() > 1 && uiopModification(form) instanceof LispCons modification
 						&& isLocalPlace(parts.get(1)) ? walk(expandModify(modification)) : null;
+			};
+		}
+
+		private static @Nullable LispVal placeMacroExpansion(LispCons form, String operator) {
+			return switch (operator) {
+				case LispNames.PSETF -> expandPsetf(form);
+				case LispNames.SHIFTF -> expandShiftf(form);
+				default -> expandBuiltinMacro(form);
 			};
 		}
 

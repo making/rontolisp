@@ -17884,7 +17884,7 @@ cases:
                       ((setf ci-cell) (v x) (declare (ignore x)) (setf (car ci-store) v)))
                  (incf (ci-cell 0) 10)
                  (push 7 (ci-cell 0))
-                 (ci-cell 0))))
+                 (list (shiftf (ci-cell 0) 8) (psetf (ci-cell 0) (list 9 (ci-cell 0))) (ci-cell 0)))))
       (print (labels (((setf ci-cell) (v x) (if (> x 0) (setf (ci-cell (- x 1)) (+ v 1)) v))) (setf (ci-cell 3) 1)))
       (print (flet (((setf ci-cell) (v) (return-from ci-cell (list :early v)) :late)) (setf (ci-cell) 1)))
       (print (flet (((setf ci-cell) (v) (list :outer v)))
@@ -18002,7 +18002,7 @@ cases:
       ((2 1) (4 3))
       (:ARG :VAL 1 2 :CALL)
       (1 2)
-      (7 . 11)
+      ((7 . 11) NIL (9 8))
       4
       (:EARLY 1)
       (:OUTER (:INNER 1))
