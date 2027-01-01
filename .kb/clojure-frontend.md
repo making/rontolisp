@@ -3251,6 +3251,9 @@ function replacement.
 - Kept on the dispatcher: `test` (the `:test` metadata value) and a `defn` parameter used as a
   function anywhere; `update` keeps the structural keys `get` needs. A program passing only
   real functions sheds the dispatcher.
+- A collection literal as a function is a lambda reading it, its constant elements inside; an
+  element a form computes or a var holds is bound outside, evaluated once where the literal
+  stands (`ClojureSeqLowering.collectionValue`).
 - A named `fn` reads its own name as the function in value position too (the `labels` cell),
   so a macro's gensym-named self-passing fn (core.unify's) recurses; any other bare `#:...`
   symbol lowers to itself. Pin: clojure-spec `a-gensym-fn-name-reads-its-function-as-a-value`.
