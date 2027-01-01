@@ -18196,24 +18196,64 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * Normalizes {@code (random limit state)} -- CL's optional random-state argument --
-	 * onto the 1-argument {@code random} the backends implement: a random-state carries
-	 * no generator here (.kb/random.md), so the state is evaluated for effect after the
-	 * limit (left to right, like any argument list) and dropped; the backend's own
-	 * entropy draws. uuid's {@code (random #xffffffffffff *uuid-random-state*)} is the
-	 * driving consumer.
-	 * @param cons the 2-argument random expression
+	 * Expands a {@code random} that draws from a random-state -- the one it is given, or
+	 * {@code *random-state*} -- onto {@code %random-in}. In a program without it (one
+	 * that can make no state, where {@code #'random} still takes two arguments) the state
+	 * is evaluated behind the limit and the backend's own generator draws.
+	 * @param cons the random expression
+	 * @param states whether the program has {@code %random-in}
 	 * @return the expanded expression
 	 */
-	public static LispVal expandRandomWithState(LispCons cons) {
+	public static LispVal expandRandomWithState(LispCons cons, boolean states) {
 		List<LispVal> parts = cons.toList();
-		if (parts.size() != 3) {
+		if (parts.size() != 3 && !(states && parts.size() == 2)) {
 			return programErrorForm(cons, LispNames.RANDOM + " expects 1 or 2 arguments, got " + (parts.size() - 1));
+		}
+		if (states) {
+			return mvCall(LispNames.RANDOM_IN_INTERNAL, parts.get(1),
+					parts.size() == 3 ? parts.get(2) : new LispSymbol(LispNames.RANDOM_STATE_VAR));
 		}
 		String prefix = "__rnd" + MV_COUNTER.getAndIncrement();
 		LispSymbol limit = new LispSymbol(prefix + "_l");
 		return makeLet(limit.name(), parts.get(1), makeProgn(List.of(parts.get(2), mvCall(LispNames.RANDOM, limit))));
 	}
+
+	/**
+	 * Expands {@code (%random-from limit seed)} for the interpreter and the JVM, whose
+	 * own generator takes no seed: L'Ecuyer's combination of two multiplicative
+	 * congruential generators (Communications of the ACM 31(6), 1988), whose products
+	 * stay below 2^63. The seed holds the first one's state in its low 32 bits and the
+	 * second one's above them; any integer is brought into their ranges. Steps are
+	 * combined until their range is 2^32 times the limit, two for a float, whose 53 bits
+	 * they hold.
+	 * @param cons the call
+	 * @return the expansion
+	 */
+	public static LispVal expandRandomFrom(LispCons cons) {
+		return new LispCons(RANDOM_FROM_SOURCE, cons.cdr());
+	}
+
+	private static final LispVal RANDOM_FROM_SOURCE = LispReader.readAllFromString("""
+			(lambda (%rf-limit %rf-seed)
+			  (if (if (floatp %rf-limit) (> %rf-limit 0.0) (if (integerp %rf-limit) (> %rf-limit 0) nil))
+			      nil
+			      (%random %rf-limit))
+			  (let* ((%rf-seed (or %rf-seed (%random 4611686018427387904)))
+			         (%rf-a (+ 1 (mod (- (logand %rf-seed 4294967295) 1) 2147483562)))
+			         (%rf-b (+ 1 (mod (- (ash %rf-seed -32) 1) 2147483398)))
+			         (%rf-reach (if (floatp %rf-limit) 2305843009213693952 (* %rf-limit 4294967296)))
+			         (%rf-range 1)
+			         (%rf-draw 0))
+			    (do () ((>= %rf-range %rf-reach))
+			      (setq %rf-a (mod (* 40014 %rf-a) 2147483563))
+			      (setq %rf-b (mod (* 40692 %rf-b) 2147483399))
+			      (setq %rf-draw (+ (* %rf-draw 2147483562) (mod (- %rf-a %rf-b) 2147483562)))
+			      (setq %rf-range (* %rf-range 2147483562)))
+			    (cons (if (floatp %rf-limit)
+			              (* %rf-limit (/ (ash %rf-draw -9) 9007199254740992.0))
+			              (mod %rf-draw %rf-limit))
+			          (+ %rf-a (ash %rf-b 32)))))
+			""", Features.INTERPRETER).get(0);
 
 	/**
 	 * Expands a lite always-constant operator ({@code file-position},
@@ -67045,11 +67085,13 @@ public final class LispMacroExpander {
 		// its own #+ conditionals were resolved against.
 		boolean usesFeatures = mentioned.contains(LispNames.FEATURES_VAR);
 		// *gensym-counter* and *random-state*: bound on the interpreter so a reference is
-		// not unbound (Environment.createGlobal). The interpreter never reads them --
-		// gensym counts on a private counter and random draws from the in-program
-		// generator (.kb/random.md) -- so their values are the initial ones. The compile
-		// paths seed the same initial values with defvar: a reference answers what the
-		// interpreter answers, and a setq works on both.
+		// not unbound (Environment.createGlobal). The interpreter never reads the first
+		// --
+		// gensym counts on a private counter -- so its value is the initial one; random
+		// draws from the second (.kb/random.md). The compile paths seed the same initial
+		// values with defvar: a reference answers what the interpreter answers, and a
+		// setq
+		// works on both.
 		boolean usesGensymCounter = mentioned.contains(LispNames.GENSYM_COUNTER_VAR);
 		boolean usesMacroexpandHook = mentioned.contains(LispNames.MACROEXPAND_HOOK_VAR);
 		boolean usesRandomState = mentioned.contains(LispNames.RANDOM_STATE_VAR);
@@ -67143,7 +67185,7 @@ public final class LispMacroExpander {
 		}
 		if (usesRandomState) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR), new LispSymbol(LispNames.RANDOM_STATE_VAR),
-					objNew(LispLayout.RANDOM_STATE_TAG, List.of()))));
+					objNew(LispLayout.RANDOM_STATE_TAG, List.of(LispNil.INSTANCE)))));
 		}
 		if (usesJavaWarnVar) {
 			out.add(listToCons(List.of(new LispSymbol(LispNames.DEFVAR),

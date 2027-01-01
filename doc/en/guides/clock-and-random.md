@@ -121,12 +121,12 @@ real one** — and a value the *host* hands in is not an invention, which is wha
 the two hooks below are for.
 
 Randomness lands on the answering side by itself. The module carries its own
-generator, which is inside `random`'s contract — a random-state here carries no
-generator, so no state is observable and "the sequence repeats" is a property
-of the contract rather than a claim about the host. The consequence is worth
-stating plainly: **unseeded, every instance of one module produces the same
-sequence.** Because that generator is not entropy, `rontolisp:random-bytes`
-signals rather than draw from it.
+generator, and starting it from a fixed state is inside `random`'s contract, so
+"the sequence repeats" is a property of the contract rather than a claim about the
+host. The consequence is worth stating plainly: **unseeded, every instance of one
+module produces the same sequence**, and `(make-random-state t)` takes its seed from
+it. Because that generator is not entropy, `rontolisp:random-bytes` signals rather
+than draw from it.
 
 The clock lands on the refusing side by itself: a reading of 0 is not "no time",
 it is 1970, and nothing the module could invent would *be* the time. So until a

@@ -1404,6 +1404,9 @@ public final class LispEvaluator {
 		// entry of the dynamic store: every form that binds a special binds it, through
 		// pushBinding.
 		this.specialVars.add(LispNames.PACKAGE_VAR);
+		// *random-state* joins them: a program binds it to a copy around the draws it
+		// repeats, as the compile paths' injected defvar lets it.
+		this.specialVars.add(LispNames.RANDOM_STATE_VAR);
 		// *modules* joins them: a program binds it around a provide ((let ((*modules*
 		// *modules*)) (provide ...))), and provide and require read the binding.
 		this.specialVars.add(LispNames.MODULES_VAR);
@@ -2467,6 +2470,7 @@ public final class LispEvaluator {
 		this.globalEnv.setInterruptResumed(this::resumeAfterInterrupt);
 		this.closRegistry.ensureInteractiveInterruptSeeded();
 		this.closRegistry.ensureClosedStreamErrorSeeded();
+		defineRandom();
 		this.globalEnv.defineFunction(LispNames.EVAL, new LispFunction(LispNames.EVAL, args -> {
 			if (args.size() != 1) {
 				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
@@ -13356,6 +13360,8 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandWithSimpleRestart, false);
 			case LispNames.TIME:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandTimeAnsweringEveryValue);
+			case LispNames.RANDOM_FROM_INTERNAL:
+				return builtinMacroExpansion(cons, LispMacroExpander::expandRandomFrom);
 			case LispNames.TRACE:
 				return builtinMacroExpansion(cons, call -> LispMacroExpander.expandTrace(call, this::isUserMacro));
 			case LispNames.UNTRACE:
@@ -14611,6 +14617,29 @@ public final class LispEvaluator {
 				sourced, readPackageOf(env)));
 		recordDefinition(funcName, source, parts);
 		return singleValue(nameForm);
+	}
+
+	/**
+	 * {@code random}, which draws from the random-state it is given or else from
+	 * {@code *random-state*}: {@link LispNames#RANDOM_IN_INTERNAL} -- but the
+	 * environment's own generator while {@code *random-state*} has no seed, which only a
+	 * copy and a draw that names it give it.
+	 */
+	private void defineRandom() {
+		java.util.function.Function<List<LispVal>, LispVal> draw = ((LispFunction) Objects
+			.requireNonNull(this.globalEnv.lookupFunctionOrNull(LispNames.RANDOM_NATIVE_INTERNAL))).body();
+		this.globalEnv.defineFunction(LispNames.RANDOM, new LispFunction(LispNames.RANDOM, args -> {
+			if (args.size() != 1 && args.size() != 2) {
+				throw LispEvalException.ofClass(ClosRegistry.PROGRAM_ERROR_CLASS_NAME,
+						LispNames.RANDOM + " expects 1 or 2 arguments, got " + args.size());
+			}
+			LispVal state = args.size() == 2 ? args.get(1) : currentSpecialValue(LispNames.RANDOM_STATE_VAR);
+			if (args.size() == 1 && (state == null || state instanceof LispInstance instance
+					&& instance.layout() == LispLayout.RANDOM_STATE && instance.slot(0) instanceof LispNil)) {
+				return draw.apply(args);
+			}
+			return apply(resolveFunction(LispNames.RANDOM_IN_INTERNAL), List.of(args.get(0), state), this.globalEnv);
+		}));
 	}
 
 	/**
