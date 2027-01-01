@@ -24,6 +24,7 @@ import am.ik.rontolisp.PackageRegistry;
 import am.ik.rontolisp.PackageResolver;
 import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
+import am.ik.rontolisp.UnmergedPath;
 import am.ik.rontolisp.compiler.SplicedComponentGroups;
 import am.ik.rontolisp.compiler.WitImportDirective;
 import am.ik.rontolisp.eval.AsdfRegistryMarks;
@@ -1454,7 +1455,7 @@ public final class LoadInliner {
 	 * one that changes what this pass does.
 	 */
 	@Nullable private static LoadForm loadForm(LispVal form, PathFolder folder) {
-		if (!(form instanceof LispCons cons)) {
+		if (!(UnmergedPath.operation(form) instanceof LispCons cons)) {
 			return null;
 		}
 		List<LispVal> items = cons.toList();

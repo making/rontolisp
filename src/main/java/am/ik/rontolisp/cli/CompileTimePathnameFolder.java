@@ -25,9 +25,11 @@ import am.ik.rontolisp.ReaderSymbols;
 import am.ik.rontolisp.SourceProvenance;
 import am.ik.rontolisp.UiopExports;
 import am.ik.rontolisp.compiler.OpenModes;
+import am.ik.rontolisp.compiler.PathnameDefaults;
 import am.ik.rontolisp.eval.AsdfSystems;
 import am.ik.rontolisp.eval.PathnameOps;
 import am.ik.rontolisp.macro.CallSiteWalk;
+import am.ik.rontolisp.macro.SymbolCensus;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 
@@ -112,7 +114,7 @@ final class CompileTimePathnameFolder {
 			collectWrittenPaths(form, writtenPaths);
 			collectMutableNames(form, mutableNames);
 		}
-		Folds folds = new Folds(systems, parameters, writtenPaths, mutableNames);
+		Folds folds = new Folds(program, systems, parameters, writtenPaths, mutableNames);
 		List<LispVal> out = new ArrayList<>(program.size());
 		for (LispVal form : program) {
 			out.add(folds.topLevel(form));
@@ -304,8 +306,9 @@ final class CompileTimePathnameFolder {
 	 * rebuild silently erases the source position of every form that flows through it.
 	 * Almost every program reaches this folder with nothing to fold.
 	 */
-	private record Folds(Map<String, AsdfSystems.LispSystem> systems, Map<String, LispVal> parameters,
-			java.util.Set<String> writtenPaths, java.util.Set<String> mutableNames) implements CallSiteWalk.Rewriter {
+	private record Folds(List<LispVal> program, Map<String, AsdfSystems.LispSystem> systems,
+			Map<String, LispVal> parameters, java.util.Set<String> writtenPaths,
+			java.util.Set<String> mutableNames) implements CallSiteWalk.Rewriter {
 
 		/**
 		 * Folds a form where a {@code defparameter} records its value: the members of a
@@ -399,10 +402,11 @@ final class CompileTimePathnameFolder {
 		 * into {@code (with-input-from-string (VAR CONTENT) BODY...)} when PATH folds to
 		 * a literal string that names a file existing on disk, the option set is
 		 * bundleable and the body does not ask the stream for its file
-		 * ({@link #asksForTheFile}). On any other shape, the with-open-file is passed
-		 * through with PATH folded in place and the body recursively folded, so a
-		 * downstream backend that DOES have filesystem access (the JVM) still sees a
-		 * literal namestring.
+		 * ({@link #asksForTheFile}), a relative string only where the program leaves
+		 * {@code *default-pathname-defaults*}, which the path is merged with as it runs,
+		 * alone. On any other shape, the with-open-file is passed through with PATH
+		 * folded in place and the body recursively folded, so a downstream backend that
+		 * DOES have filesystem access (the JVM) still sees a literal namestring.
 		 */
 		private @Nullable LispVal withOpenFile(LispCons form, boolean atTop) {
 			List<LispVal> parts = form.toList();
@@ -424,7 +428,8 @@ final class CompileTimePathnameFolder {
 			String namestring = path == null ? null : PathnameOps.designatorNamestring(path);
 			List<LispVal> body = parts.subList(2, parts.size());
 			if (namestring != null && bundleable && !this.writtenPaths.contains(namestring)
-					&& body.stream().noneMatch(part -> asksForTheFile(part, var.name()))) {
+					&& body.stream().noneMatch(part -> asksForTheFile(part, var.name()))
+					&& (namestring.startsWith("/") || !rebindsPathnameDefaults())) {
 				String contents = tryReadFile(namestring);
 				if (contents != null) {
 					return buildWithInputFromString(var, contents, body);
@@ -432,6 +437,11 @@ final class CompileTimePathnameFolder {
 			}
 			parts.set(1, rebuilt(spec, LispCons.rebuiltList(spec, specParts)));
 			return rebuilt(form, LispCons.rebuiltList(form, parts));
+		}
+
+		private boolean rebindsPathnameDefaults() {
+			return this.mutableNames.contains(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR) || PathnameDefaults
+				.rebinds(SymbolCensus.of(this.program).formsHolding(0, PathnameDefaults.names()), false);
 		}
 
 	}
