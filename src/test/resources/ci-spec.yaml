@@ -21268,11 +21268,23 @@ cases:
       ;; define-modify-macro: read-modify-write of a place
       (define-modify-macro maxf (lo) max)
       (print (let ((v 3)) (maxf v 5) (maxf v 1) v))
-      ;; loop being the hash-keys ... using (hash-value ...) over a single-entry table
+      ;; loop being the hash-keys ... using (hash-value ...), in maphash's order, which is
+      ;; the entries' as in SBCL
       (let ((h (make-hash-table :test #'equal)))
         (setf (gethash "k" h) 42)
         (print (loop for key being the hash-keys of h using (hash-value val)
                      collect (cons key val))))
+      (let ((h (make-hash-table :test #'equal)))
+        (dolist (k '("b" "a" "z" "c")) (setf (gethash k h) (char-code (char k 0))))
+        (print (list (loop for k being the hash-keys of h collect k)
+                     (loop for v being the hash-values of h collect v)
+                     (let ((seen nil))
+                       (maphash (lambda (k v) (push k seen) v) h)
+                       (reverse seen))
+                     (with-hash-table-iterator (next h)
+                       (loop (multiple-value-bind (more k v) (next)
+                               (when (and more (string= k "b")) (return v)))))
+                     (eval `(loop for k being the hash-keys of ,h collect k)))))
     expected: |
       ((1 2 3) 6)
       (T T NIL)
@@ -21281,6 +21293,7 @@ cases:
       (:FOO T)
       5
       (("k" . 42))
+      (("b" "a" "z" "c") (98 97 122 99) ("b" "a" "z" "c") 98 ("b" "a" "z" "c"))
   # IEEE-754 float edge semantics: unary minus over float-literal
   # forms, the -0.0 literal and its comparisons, NaN as "unordered" on both the
   # literal and the variable (runtime-helper) comparison paths, and the printing

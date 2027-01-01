@@ -1276,7 +1276,7 @@
                 (setq %eval-entries
                       (cons (cons %eval-key %eval-value) %eval-entries)))
               ,table)
-     %eval-entries))
+     (nreverse %eval-entries)))
 
 ;; A walk over a snapshot.
 (defun %eval-loop-walk-cursor (state piece universe)

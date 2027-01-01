@@ -3116,9 +3116,10 @@ public final class LispMacroExpander {
 		/**
 		 * Builds
 		 * {@code (let ((acc nil)) (maphash (lambda (k v) (setq acc (cons (cons k v)
-		 * acc))) HASH) acc)} -- a self-contained expression snapshotting a hash table's
-		 * entries into a {@code (key . value)} alist. Reusing {@code maphash} keeps the
-		 * hash iteration backend-neutral (no new primitive).
+		 * acc))) HASH) (nreverse acc))} -- a self-contained expression snapshotting a
+		 * hash table's entries into a {@code (key . value)} alist, in {@code maphash}'s
+		 * order. Reusing {@code maphash} keeps the hash iteration backend-neutral (no new
+		 * primitive).
 		 */
 		private LispVal hashPairsForm(LispVal hashForm) {
 			LispSymbol acc = gensym("hacc");
@@ -3128,7 +3129,7 @@ public final class LispMacroExpander {
 					setq(acc, call(LispNames.CONS, call(LispNames.CONS, k, v), acc))));
 			LispVal maphash = listToCons(List.of(new LispSymbol(LispNames.MAPHASH), lambda, hashForm));
 			LispVal bindings = listToCons(List.of(listToCons(List.of(acc, LispNil.INSTANCE))));
-			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, maphash, acc));
+			return listToCons(List.of(new LispSymbol(LispNames.LET), bindings, maphash, call(LispNames.NREVERSE, acc)));
 		}
 
 		private LispVal stepCdr(LispSymbol cursor, @Nullable LispVal byFn) {
@@ -50760,14 +50761,15 @@ public final class LispMacroExpander {
 		LispSymbol value = new LispSymbol(prefix + stem + "_v");
 		LispSymbol entry = new LispSymbol(prefix + stem + "_e");
 		// (let ((acc nil)) (maphash (lambda (k v) (setq acc (cons (cons k v) acc)))
-		// TABLE) acc)
+		// TABLE) (nreverse acc))
 		LispVal collect = listToCons(List.of(new LispSymbol(LispNames.LAMBDA), listToCons(List.of(key, value)),
 				listToCons(
 						List.of(new LispSymbol(LispNames.SETQ), acc, listToCons(List.of(new LispSymbol(LispNames.CONS),
 								listToCons(List.of(new LispSymbol(LispNames.CONS), key, value)), acc))))));
 		LispVal snapshot = listToCons(
 				List.of(new LispSymbol(LispNames.LET), listToCons(List.of(listToCons(List.of(acc, LispNil.INSTANCE)))),
-						listToCons(List.of(new LispSymbol(LispNames.MAPHASH), collect, table)), acc));
+						listToCons(List.of(new LispSymbol(LispNames.MAPHASH), collect, table)),
+						listToCons(List.of(new LispSymbol(LispNames.NREVERSE), acc))));
 		// (let ((e (car rest))) (setq rest (cdr rest)) (values t (car e) (cdr e)))
 		LispVal step = listToCons(List.of(new LispSymbol(LispNames.LET),
 				listToCons(
