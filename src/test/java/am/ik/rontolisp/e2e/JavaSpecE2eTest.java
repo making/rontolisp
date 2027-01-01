@@ -1338,7 +1338,11 @@ class JavaSpecE2eTest {
 			assertThat(ended.exit()).as("%s", where).isEqualTo(s.status() == null ? 0 : s.status());
 			return;
 		}
-		// the report first; the JDK's stack trace follows
+		// the report first; the JDK's stack trace follows, and the message of its
+		// ClassCastException names its own classes of the lambdas
+		if (leg.equals("JDK")) {
+			stderr = stderr.replaceFirst("(java\\.lang\\.ClassCastException): class .*", "$1");
+		}
 		assertThat(splitLines(stderr)).as("%s", where).first().isEqualTo(UNCAUGHT + s.error());
 		assertThat(ended.exit()).as("%s: expected the status 1", where).isEqualTo(1);
 		if (s.at() != null && (leg.equals("INTERPRETER") || leg.equals("JVM"))) {

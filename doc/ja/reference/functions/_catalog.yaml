@@ -1149,6 +1149,7 @@ categories:
       - { slug: usocket-socket-connect, name: "usocket:socket-connect" }
       - { slug: usocket-socket-listen, name: "usocket:socket-listen" }
       - { slug: usocket-socket-accept, name: "usocket:socket-accept" }
+      - { slug: usocket-socket-server, name: "usocket:socket-server usocket:default-tcp-handler usocket:echo-tcp-handler" }
       - { slug: usocket-socket-stream, name: "usocket:socket-stream usocket:socket-close" }
       - { slug: usocket-accessors, name: "usocket:get-local-port usocket:get-local-address usocket:get-local-name usocket:get-peer-address usocket:get-peer-port usocket:get-peer-name" }
       - { slug: usocket-host-names, name: "usocket:host-to-hostname usocket:get-host-by-name" }

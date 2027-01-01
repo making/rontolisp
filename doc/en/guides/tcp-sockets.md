@@ -796,20 +796,21 @@ Limitations of the shim (deliberate -- rontolisp's socket model is lite):
   on the WASM component. A socket at end of file is not reported ready
   (`listen` answers `nil` there). Stream sockets only (a listener in the list
   signals), and wait-list objects do not exist.
-- **`socket-server` does not exist** (write your own accept loop).
+- **`socket-server` serves TCP**
+  ([reference](../reference/functions/usocket-socket-server.md)), in threads of its
+  own on the interpreter and the JVM. A WASM component and a native executable run one
+  thread: a server serves in the calling one there, and `:in-new-thread` and
+  `:multi-threading` signal an error.
 - **`get-host-by-name` resolves** through the target's resolver, except an
   address in numbers and `localhost`, which the shim reads itself (so a
   component needs no lookup permission for them, and Preview 1 answers them
   too). A name of no address signals `usocket:ns-host-not-found-error`; upstream's
   other `ns-` errors are not defined
   ([reference](../reference/functions/usocket-host-names.md)).
-- **The `with-*` macros close the socket on every exit** on the interpreter
-  and the JVM (they expand over
-  [`unwind-protect`](../reference/special-forms/unwind-protect.md)); this
-  includes the WASM component backend (every tcp component already compiles
-  in exception-handling mode). The compatibility keyword arguments
-  (`:element-type`, `:timeout`, `:nodelay`, `:reuse-address`, ...) are
-  accepted and ignored.
+- **The `with-*` macros close the socket on every exit** (they expand over
+  [`unwind-protect`](../reference/special-forms/unwind-protect.md)). The
+  compatibility keyword arguments (`:element-type`, `:timeout`, `:nodelay`,
+  `:reuse-address`, ...) are accepted and ignored.
 - **Backends**: interpreter, JVM and native executables are full; a `.wasm`
   is component-only like the tcp built-ins, and the address/peer accessors
   return real addresses and ports there (a failure returns `nil` instead of

@@ -11761,13 +11761,15 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
   `ArrayIndexOutOfBoundsException: Index i out of bounds for length n`, one of datum NIL and
   some type `NullPointerException`, any other a `ClassCastException` with no message (the value
   came through an unchecked cast, or from Lisp; a call of what is no function names neither
-  datum nor type, a Boolean's is an `undefined-function` of `T` or `:FALSE`); the run time's text
-  is its class, any other
+  datum nor type, a Boolean's is an `undefined-function` of `T` or `:FALSE`, one of a function that
+  takes another count a `program-error` by its text, `%java-count-report-p`: a built-in's, which
+  names it, is Lisp's own); the run time's text is its class, any other
   `RuntimeException` of its text (`JavaLoweringTest` checks `JavaLowering.RAISED` against
   `java.lisp`). **The same host failures are read a second way, off the report TEXT**
   (`%java-host-report`), where no condition is held: `Division by zero`, `OP: The value NIL is
-  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`, `Not a function: X`, each
-  read with `%java-text-at` alone (a `string=` there is 899 B of `Fib`'s class, a search 152)
+  not of type T`, `OP: The value I is not of type (INTEGER 0 (N))`, `Not a function: X`,
+  `Function expects N ..`, each read with `%java-text-at` alone (a `string=` there is 899 B of `Fib`'s
+  class, a search 152)
   ([error-handling.md](error-handling.md), "An uncaught condition reports ONE line"); java-spec
   `common-lisp-and-java-call-each-other` prints both readings on four backends, and
   `the-unchecked-warnings-are-printed-before-the-program-runs` calls what is no function in a
@@ -12007,7 +12009,10 @@ from what the pass recorded (`Effects`), and the next pass is lowered with it:
 
     What an unchecked cast let through answers as on the interpreter but where wasm casts it:
     an unboxing as `int` and a call of an interface's method trap (`cast failure`), before and
-    after. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
+    after. A lambda of another count is a `ClassCastException` on the four backends, where it is
+    called; a JDK 25 throws where the value is read as the interface, in front of the arguments and
+    of the variable's store (40 kinds of place, k17's `raw/CountPlaces.java`), the message naming a
+    class it makes at run time. **A condition type `java.lisp` names is one the module can hold**: `%java-host-text`'s
     `undefined-function` arm in the variant of Java alone was 243 B of hello-mvcfn-spring's
     Worker, so it is not in it.
   - **Nor a class of a wrong count's report, nor a name to call a function by** (2027-01-01;

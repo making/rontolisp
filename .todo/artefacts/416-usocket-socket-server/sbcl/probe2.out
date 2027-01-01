@@ -1,0 +1,55 @@
+--- a: single-threaded, error reaches the caller
+(USOCKET:SOCKET-SERVER "127.0.0.1" 0 #'H '(7))
+  => SIGNAL SIMPLE-ERROR [SIMPLE-ERROR SIMPLE-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: handler failed
+(REVERSE *ANSWERS*)
+  => (("<one>" :EOF "<two>" :EOF USOCKET:CONNECTION-REFUSED-ERROR))
+(REVERSE *SEEN*)
+  => ((("one" (7) "main thread") ("close" (7) "main thread")
+       ("two" (7) "main thread") ("boom" (7) "main thread")))
+(USOCKET:GET-LOCAL-PORT USOCKET::*SERVER*)
+  => SIGNAL SB-BSD-SOCKETS:BAD-FILE-DESCRIPTOR-ERROR [SB-BSD-SOCKETS:BAD-FILE-DESCRIPTOR-ERROR SB-BSD-SOCKETS:SOCKET-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Socket error in "getsockname": EBADF (Bad file descriptor)
+--- b: in-new-thread, error
+(ASK *PORT* "x")
+  => ("<x>" NIL)
+(ASK *PORT* "boom")
+  =>   [unhandled in "USOCKET Server": handler failed]
+(:EOF T)
+(BT2:THREAD-ALIVE-P *TH*)
+  => (NIL)
+(ASK *PORT* "y")
+  => SIGNAL USOCKET:CONNECTION-REFUSED-ERROR [USOCKET:CONNECTION-REFUSED-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:CONNECTION-REFUSED-ERROR was signalled.
+(BT2:JOIN-THREAD *TH*)
+  => SIGNAL BT2:ABNORMAL-EXIT [BT2:ABNORMAL-EXIT BT2:BORDEAUX-THREADS-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Thread exited with condition: handler failed
+--- c: multi-threading, error
+(ASK *PORT* "x")
+  => ("<x>" NIL)
+(ASK *PORT* "boom")
+  =>   [unhandled in "USOCKET Client": handler failed]
+(:EOF T)
+(ASK *PORT* "y")
+  => ("<y>" NIL)
+R
+  => (("slow done" "slow done" "slow done" "slow done"))
+(< (/ (- (GET-INTERNAL-REAL-TIME) T0) INTERNAL-TIME-UNITS-PER-SECOND) 2.5)
+  => (T)
+(REVERSE *SEEN*)
+  => ((("x" (1 2) "USOCKET Client") ("boom" (1 2) "USOCKET Client")
+       ("y" (1 2) "USOCKET Client") ("slow" (1 2) "USOCKET Client")
+       ("slow" (1 2) "USOCKET Client") ("slow" (1 2) "USOCKET Client")
+       ("slow" (1 2) "USOCKET Client")))
+(BT2:THREAD-ALIVE-P *TH*)
+  => (T)
+--- d: socket-close while accepting
+(USOCKET:SOCKET-CLOSE *SO*)
+  => (T)
+(BT2:THREAD-ALIVE-P *TH*)
+  => (T)
+(ASK *PORT* "after-close")
+  =>   [unhandled in "USOCKET Server": ("<after-close>" NIL)
+]
+(BT2:THREAD-ALIVE-P *TH*)
+  => (NIL)
+(ASK *PORT* "after-close-2")
+  => SIGNAL USOCKET:CONNECTION-REFUSED-ERROR [USOCKET:CONNECTION-REFUSED-ERROR USOCKET:SOCKET-ERROR USOCKET:SOCKET-CONDITION ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Condition USOCKET:CONNECTION-REFUSED-ERROR was signalled.
+(BT2:JOIN-THREAD *TH*)
+  => SIGNAL BT2:ABNORMAL-EXIT [BT2:ABNORMAL-EXIT BT2:BORDEAUX-THREADS-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Thread exited with condition: Condition USOCKET:BAD-FILE-DESCRIPTOR-ERROR was signalled.

@@ -1,0 +1,53 @@
+--- e1: half a line then FIN
+(REVERSE *SEEN*)
+  => ((("ha" :EOF)))
+(BT2:THREAD-ALIVE-P *TH*)
+  => (T)
+--- e2: connect and FIN
+(REVERSE *SEEN*)
+  => (((:EOF :EOF)))
+(BT2:THREAD-ALIVE-P *TH*)
+  => (T)
+--- e3: RST while the handler reads
+  [unhandled in "USOCKET Server": SB-INT:SIMPLE-STREAM-ERROR couldn't read from #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38689, peer: 127.0.0.1:39658" {1003A4CED3}>: Connection reset by peer]
+(REVERSE *SEEN*)
+  => (NIL)
+(BT2:THREAD-ALIVE-P *TH*)
+  => (NIL)
+(BT2:JOIN-THREAD *TH*)
+  => SIGNAL BT2:ABNORMAL-EXIT [BT2:ABNORMAL-EXIT BT2:BORDEAUX-THREADS-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Thread exited with condition: couldn't read from #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38689, peer: 127.0.0.1:39658" {1003A4CED3}>:
+                                                                                                                                                                             Connection reset by peer
+(HANDLER-CASE (USOCKET:GET-LOCAL-PORT *SO*) (ERROR (C) (TYPE-OF C)))
+  => (SB-BSD-SOCKETS:BAD-FILE-DESCRIPTOR-ERROR)
+--- e4: RST before the accept (queue)
+  [unhandled in "USOCKET Server": SB-BSD-SOCKETS:NOT-CONNECTED-ERROR Socket error in "getpeername": ENOTCONN (Transport endpoint is not connected)]
+(REVERSE *SEEN*)
+  => (((#(127 0 0 1) :EOF)))
+(BT2:THREAD-ALIVE-P *TH*)
+  => (NIL)
+--- e5: peer gone while the handler writes
+  [unhandled in "USOCKET Server": SB-INT:SIMPLE-STREAM-ERROR Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38133, peer: 127.0.0.1:46316" {1004708873}>: Connection reset by peer]
+  [unhandled in "USOCKET Server": SB-INT:BROKEN-PIPE Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38133, peer: 127.0.0.1:46316" {1004708873}>: Broken pipe]
+  [unhandled in "USOCKET Server": SB-INT:BROKEN-PIPE Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38133, peer: 127.0.0.1:46316" {1004708873}>: Broken pipe]
+(BT2:THREAD-ALIVE-P *TH*)
+  => (NIL)
+(BT2:JOIN-THREAD *TH*)
+  => SIGNAL BT2:ABNORMAL-EXIT [BT2:ABNORMAL-EXIT BT2:BORDEAUX-THREADS-ERROR ERROR SERIOUS-CONDITION CONDITION SB-PCL::SLOT-OBJECT T] report: Thread exited with condition: Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38133, peer: 127.0.0.1:46316" {1004D5AF83}>:
+                                                                                                                                                                             Broken pipe
+--- e6: the same with :multi-threading
+  [unhandled in "USOCKET Client": SB-INT:SIMPLE-STREAM-ERROR Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38035, peer: 127.0.0.1:43510" {10014A0873}>: Connection reset by peer]
+  [unhandled in "USOCKET Client": SB-INT:BROKEN-PIPE Couldn't write to #<SB-SYS:FD-STREAM for "socket 127.0.0.1:38035, peer: 127.0.0.1:43510" {10014A0873}>: Broken pipe]
+(BT2:THREAD-ALIVE-P *TH*)
+  => (T)
+--- f: throw out of the handler, single-threaded
+(CATCH 'DONE
+  (USOCKET:SOCKET-SERVER "127.0.0.1" 0
+                         (LAMBDA (ST)
+                           (READ-LINE ST)
+                           (THROW 'DONE (VALUES :THROWN 2)))))
+  => (:THROWN 2)
+(BT2:JOIN-THREAD *CL*)
+  => ((:EOF))
+(HANDLER-CASE (USOCKET:GET-LOCAL-PORT USOCKET::*SERVER*)
+              (ERROR (C) (TYPE-OF C)))
+  => (SB-BSD-SOCKETS:BAD-FILE-DESCRIPTOR-ERROR)

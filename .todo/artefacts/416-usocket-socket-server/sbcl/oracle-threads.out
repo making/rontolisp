@@ -1,0 +1,38 @@
+This is SBCL 2.2.9.debian, an implementation of ANSI Common Lisp.
+More information about SBCL is available at <http://www.sbcl.org/>.
+
+SBCL is free software, provided as is, with absolutely no warranty.
+It is mostly in the public domain; some portions are provided under
+BSD-style licenses.  See the CREDITS and COPYING files in the
+distribution for more information.
+
+  [unhandled in "USOCKET Server": the handler failed]
+("USOCKET Server" T NIL) 
+  [unhandled in "USOCKET Client": the handler failed]
+("one (127 0 0 1) USOCKET Server" "two (127 0 0 1) USOCKET Server" :EOF :FAILED) 
+("many" :EOF "go (127 0 0 1) USOCKET Client" "wait (127 0 0 1) USOCKET Client") 
+:STOPPED 
+
+; file: sbcl/../fx/threads.lisp
+; in:
+;      WITH-SERVER (THREAD PORT 'USOCKET:DEFAULT-TCP-HANDLER NIL :IN-NEW-THREAD T)
+;     (WITH-SERVER (THREAD PORT 'USOCKET:DEFAULT-TCP-HANDLER NIL :IN-NEW-THREAD T)
+;       (PRINT (ASK PORT NIL)))
+; ==>
+;   #'(LAMBDA (&OPTIONAL (THREAD) (LISTENER) &REST #:G151)
+;       (DECLARE (IGNORE #:G151))
+;       (UNWIND-PROTECT
+;           (LET ((PORT #))
+;             (PRINT (ASK PORT NIL)))
+;         (USOCKET:SOCKET-CLOSE LISTENER)))
+; 
+; caught STYLE-WARNING:
+;   The variable THREAD is defined but never used.
+; 
+; compilation unit finished
+;   caught 1 STYLE-WARNING condition
+(:EOF :STOPPED) 
+"Hello world!" 
+  [unhandled in "USOCKET Server": Condition USOCKET:BAD-FILE-DESCRIPTOR-ERROR was signalled.]
+"echo" 
+:STOPPED 

@@ -808,15 +808,17 @@ public final class PackageRegistry {
 
 	/**
 	 * The functions exported by the {@code usocket} package (a usocket-compatible shim
-	 * over the {@code rontolisp:tcp-*} built-ins), implemented in {@code usocket.lisp}
-	 * (see {@code UsocketLibrary}). Plain strings, like {@code linalg}: no evaluator or
+	 * over the {@code rontolisp:tcp-*} built-ins), implemented in {@code usocket.lisp},
+	 * {@code usocket-names.lisp} and {@code usocket-server.lisp} (see
+	 * {@code UsocketLibrary}). Plain strings, like {@code linalg}: no evaluator or
 	 * compiler dispatches on them (only the {@code with-*} macros below are dispatched
 	 * on, by their qualified names).
 	 */
 	private static final Set<String> USOCKET_FUNCTIONS = Set.of(LispNames.USOCKET_SOCKET_CONNECT, "SOCKET-LISTEN",
 			"SOCKET-ACCEPT", "SOCKET-CLOSE", "SOCKET-STREAM", "SOCKET-OPTION", "WAIT-FOR-INPUT", "GET-LOCAL-PORT",
 			"GET-LOCAL-ADDRESS", "GET-LOCAL-NAME", "GET-PEER-PORT", "GET-PEER-ADDRESS", "GET-PEER-NAME",
-			LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME, LispNames.USOCKET_HOST_OR_IP);
+			LispNames.USOCKET_HOST_TO_HOSTNAME, LispNames.USOCKET_GET_HOST_BY_NAME, LispNames.USOCKET_HOST_OR_IP,
+			LispNames.USOCKET_SOCKET_SERVER, LispNames.USOCKET_DEFAULT_TCP_HANDLER, LispNames.USOCKET_ECHO_TCP_HANDLER);
 
 	/**
 	 * The macros exported by the {@code usocket} package: built-in
@@ -829,13 +831,13 @@ public final class PackageRegistry {
 
 	/**
 	 * The variables exported by the {@code usocket} package ({@code usocket.lisp}
-	 * defparameters), plus the usocket condition-type names. rontolisp has no condition
-	 * system, so the condition names resolve as plain data symbols only (e.g.
-	 * {@code 'usocket:socket-error}) -- {@code handler-case} over them is not supported.
+	 * defparameters, {@code usocket-server.lisp} defvars), plus the usocket
+	 * condition-type names.
 	 */
 	private static final Set<String> USOCKET_VARIABLES = Set.of("*WILDCARD-HOST*", "*AUTO-PORT*", "SOCKET-CONDITION",
 			"SOCKET-ERROR", "CONNECTION-REFUSED-ERROR", "CONNECTION-ABORTED-ERROR", "CONNECTION-RESET-ERROR",
-			"TIMEOUT-ERROR", "ADDRESS-IN-USE-ERROR", "NS-CONDITION", "NS-ERROR", "NS-HOST-NOT-FOUND-ERROR");
+			"TIMEOUT-ERROR", "ADDRESS-IN-USE-ERROR", "NS-CONDITION", "NS-ERROR", "NS-HOST-NOT-FOUND-ERROR",
+			LispNames.USOCKET_REMOTE_HOST, LispNames.USOCKET_REMOTE_PORT);
 
 	private static final Set<String> USOCKET_EXTERNALS = union(USOCKET_FUNCTIONS, USOCKET_MACROS, USOCKET_VARIABLES);
 
