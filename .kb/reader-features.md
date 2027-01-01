@@ -236,8 +236,9 @@ fixpoint.
   form -- the literal pushes of every form spliced so far (`FeaturePushes.announced`, followed in the
   program's order, so a push AFTER a nested `load` does not reach that file) plus what the read-time
   image ran (`ReadTimeImage.featuresPushed`, counted from the image's creation, no longer from the
-  file's open). **What does not take it**: a `.asd` read and the plan ([[asdf]], "The `.asd` read's
-  feature set"), the sources rontolisp ships (built-in systems' forms, leaf shims, the Lisp-source
+  file's open). What a `.asd` pushes is one of these, ahead of every source of its load ([[asdf]], "What
+  a `.asd` leaves the sources"). **What does not take it**: a `.asd` read and the plan ([[asdf]], "The
+  `.asd` read's feature set"), the sources rontolisp ships (built-in systems' forms, leaf shims, the Lisp-source
   libraries -- the `--feature` boundary), a `:rontolisp-features` declaration (stays per system: a
   declaration, not a push), and a REMOVAL from the list (additive, as every widening). One consequence:
   a built-in system's run-time push is a push like any other -- trivial-features' names reach every file
@@ -247,7 +248,8 @@ fixpoint.
   2026-11-07 (`(setf compiler-macro-function)`, [compiler-macros.md](compiler-macros.md)) generic-cl
   loads on the interpreter and cl-environments compiles and runs on the JVM; generic-cl runs on all
   four since ([packages.md](packages.md), "The compile image's packages"). Pinned by `LoadContextE2eTest` (a component's push read by the next component
-  and by a later top-level load, a computed push read by the file loaded after it; four backends),
+  and by a later top-level load, a computed push read by the file loaded after it, the pushes of `.asd`
+  files; four backends),
   `LoadInlinerTest.aDefsystemDependsOnEntryIsSplicedAheadOfTheDependenciesAndAnnouncesItsFeatures`,
   `RontoLispCliTest.replEvaluatesExpression`.
 

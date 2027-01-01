@@ -189,8 +189,9 @@ library still has to stay inside the supported subset below.
   built-in ones and searches for a `.asd`, as a load does), a `defparameter`, a feature
   computed and pushed, an `asdf:load-system` of another system — which then
   loads ahead of every system the file defines after the call. On a compile
-  path the file runs at compile time in an interpreter of its own, so what
-  reaches the program is the systems the file describes. An error the file
+  path the file runs at compile time in an interpreter of its own, and what
+  reaches the program is the systems the file describes and, for their sources,
+  the features it pushes and the packages it makes (below). An error the file
   signals — an implementation guard such as `#-(or sbcl ...) (error ...)` —
   fails the load with its own message. Four forms are taken by their shape
   instead of being run:
@@ -223,19 +224,26 @@ library still has to stay inside the supported subset below.
   features, see
   [Data Types](../reference/data-types.md#comments-feature-conditionals-and-features)),
   and each form is read after the ones above it ran, so a feature the file
-  pushes decides every `#+`/`#-` below the push. A pushed feature is the
-  file's declaration: it holds for every system the file defines after the
-  push — their `:if-feature` / `(:feature ...)` clauses and the reading of
-  their component files, as if each said `:rontolisp-features (:my-feature)` —
-  and it does not stay in `*features*` (real ASDF's does), so it reaches no
-  other system, and what a `.asd` reads never depends on which systems happened
-  to load first. It does not reach a dependency, which declares its own. A push
-  in a component file is an ordinary push: it stays in `*features*`, and every
-  file read after it sees it (see
+  pushes decides every `#+`/`#-` below the push, and the `:if-feature` /
+  `(:feature ...)` clauses of the systems it defines there. It also stays in
+  `*features*` for the sources. As in real ASDF, a load reads every `.asd` it
+  needs before the first source, so each source of the load, a dependency's
+  included, is read with what all of them pushed, and the features are there at
+  macro expansion and at run time. Only another `.asd` does not see them (real
+  ASDF's does), so what a `.asd` reads never depends on which systems happened
+  to load first. A push in a component file is an ordinary push: it stays in
+  `*features*`, and every file read after it sees it (see
   [Data Types](../reference/data-types.md#comments-feature-conditionals-and-features)).
   A system the file
   loads with `asdf:load-system` is loaded as from outside the file: in the
   package current when the file began loading, keeping the features it pushes.
+- A package the `.asd` makes is there for the sources, with what the file's
+  top-level forms define in it, so a source may `:use` or import from
+  `my-app-system`, or read `my-app-system:*option*`. A compiled program has the
+  packages its sources name, in a `defpackage` option, a qualified symbol or a
+  string; `find-package` of a name it computes does not find any other. A
+  variable starts there with the value the file left in it at compile time, or
+  is computed again where that value has no literal form (a hash table).
 - A `#.` read-time-eval form in a `defsystem` is resolved where its value is
   **used**: in a clause that decides what gets loaded it is evaluated in the
   image the file runs in (the `(:file #.*string-file*)` idiom reads a
@@ -250,7 +258,8 @@ library still has to stay inside the supported subset below.
   is read back by
   [`asdf:component-version`](../reference/functions/asdf-component-version.md)),
   `:depends-on`, `:defsystem-depends-on` (systems real ASDF loads while the
-  `.asd` is **read**: located the same way, loaded before `:depends-on`, never
+  `.asd` is **read**: located the same way, loaded before the sources of every
+  `:depends-on` of the load, never
   a sideway dependency of the system, and a built-in shim named there announces
   its features to this system — `("trivial-features")` puts `:unix` and
   `:little-endian` in force for its clauses and component files),

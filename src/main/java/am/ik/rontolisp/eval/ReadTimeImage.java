@@ -197,6 +197,15 @@ public final class ReadTimeImage {
 		return result;
 	}
 
+	/**
+	 * Whether a value has a literal form a compiled program can carry.
+	 * @param value the value
+	 * @return whether it has
+	 */
+	static boolean isCompilable(LispVal value) {
+		return firstUncompilable(value) == null;
+	}
+
 	private static @Nullable LispVal firstUncompilable(LispVal datum) {
 		Set<LispVal> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 		Deque<LispVal> pending = new ArrayDeque<>();

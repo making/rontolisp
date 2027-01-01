@@ -7,6 +7,8 @@
 
 ;; Read with the feature lc-demo's one.lisp pushed, loaded before this file.
 (defparameter *plain-saw-one* #+lc-demo-one :one-seen #-lc-demo-one :one-unseen)
+;; And with those the .asd files pushed.
+(defparameter *plain-saw-asd* (list #+lc-demo-above :above #+lc-demo-below :below #+lc-demo-dep :dep))
 
 ;; A push the program computes decides the read of the file loaded after it.
 (pushnew (intern "LC-DEMO-PLAIN" :keyword) *features*)
