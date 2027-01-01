@@ -1166,6 +1166,7 @@ categories:
       - { slug: simple-condition-format-arguments, name: "simple-condition-format-arguments" }
       - { slug: find-restart, name: "find-restart" }
       - { slug: invoke-restart, name: "invoke-restart" }
+      - { slug: invoke-restart-interactively, name: "invoke-restart-interactively" }
       - { slug: compute-restarts, name: "compute-restarts" }
       - { slug: restart-name, name: "restart-name" }
       - { slug: muffle-warning, name: "muffle-warning" }

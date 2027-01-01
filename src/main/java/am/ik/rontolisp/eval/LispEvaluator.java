@@ -13161,7 +13161,8 @@ public final class LispEvaluator {
 			case LispNames.CCASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				return userPlace != null ? userPlace : restartMacroExpansion(cons, LispMacroExpander::expandCcase);
+				return userPlace != null ? userPlace : restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandCcase(form, restarts, function -> true));
 			}
 			case LispNames.RESTART_BIND:
 				ensureRestartRuntimeLoaded();
@@ -13245,7 +13246,10 @@ public final class LispEvaluator {
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDefineModifyMacro);
 			case LispNames.RESTART_CASE:
 				ensureRestartRuntimeLoaded();
-				return builtinMacroExpansion(cons, LispMacroExpander::expandRestartCase, false);
+				return restartCaseExpansion(cons, env);
+			case LispNames.WITH_CONDITION_RESTARTS:
+				ensureRestartRuntimeLoaded();
+				return builtinMacroExpansion(cons, LispMacroExpander::expandWithConditionRestarts, false);
 			case LispNames.MAKE_CONDITION:
 				ensureConditionReportRuntimeLoaded();
 				return LispMacroExpander.expandMakeConditionWithRuntimeType(cons, this.closRegistry);
@@ -13335,14 +13339,15 @@ public final class LispEvaluator {
 			case LispNames.CTYPECASE: {
 				refuseMisshapen(cons);
 				LispVal userPlace = userPlaceExpansion(cons, env);
-				return userPlace != null ? userPlace : restartMacroExpansion(cons,
-						(form, restarts) -> LispMacroExpander.expandCtypecase(form, this.closRegistry, restarts));
+				return userPlace != null ? userPlace : restartMacroExpansion(cons, (form, restarts) -> LispMacroExpander
+					.expandCtypecase(form, this.closRegistry, restarts, function -> true));
 			}
 			case LispNames.CHECK_TYPE:
-				return restartMacroExpansion(cons,
-						(form, restarts) -> LispMacroExpander.expandCheckType(form, this.closRegistry, true, restarts));
+				return restartMacroExpansion(cons, (form, restarts) -> LispMacroExpander.expandCheckType(form,
+						this.closRegistry, true, restarts, function -> true));
 			case LispNames.ASSERT:
-				return restartMacroExpansion(cons, LispMacroExpander::expandAssert);
+				return restartMacroExpansion(cons,
+						(form, restarts) -> LispMacroExpander.expandAssert(form, restarts, restarts));
 			case LispNames.DECLARE:
 				return builtinMacroExpansion(cons, LispMacroExpander::expandDeclare);
 			case LispNames.DEFPACKAGE:
@@ -14109,6 +14114,27 @@ public final class LispEvaluator {
 		LispVal expansion = withLogicalPathnames(() -> expander.apply(cons, restarts));
 		this.builtinMacroExpansions.put(cons, new BuiltinExpansion(expansion, false, false, restarts));
 		return expansion;
+	}
+
+	/**
+	 * The expansion of a {@code restart-case}, whose form is looked at with its macro
+	 * calls expanded: one that is a signal then has the restarts associated with its
+	 * condition.
+	 */
+	private LispVal restartCaseExpansion(LispCons cons, Environment env) {
+		if (cons.cdr() instanceof LispCons rest && rest.car() instanceof LispCons form) {
+			LispVal expanded = form;
+			while (expanded instanceof LispCons call && call.car() instanceof LispSymbol macro
+					&& this.userMacros.containsKey(macro.name())) {
+				expanded = expandUserMacro(call, env);
+			}
+			if (expanded != form && LispMacroExpander.isSignal(expanded)) {
+				return LispMacroExpander.expandRestartCase(
+						LispCons.rebuilt(cons, cons.car(), LispCons.rebuilt(rest, expanded, rest.cdr())), true);
+			}
+		}
+		return builtinMacroExpansion(cons, restartCase -> LispMacroExpander.expandRestartCase(restartCase, true),
+				false);
 	}
 
 	/**
@@ -19015,6 +19041,13 @@ public final class LispEvaluator {
 					return loaded;
 				}
 			}
+			if (LispMacroExpander.failureDefun(name) instanceof LispVal failure && this.loadedPreludeNames.add(name)) {
+				eval(failure, this.globalEnv);
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
 			// The condition-report renderer is GENERATED like the slot helpers: a
 			// resolution
 			// that reaches it before any condition form ran loads the same defuns the
@@ -19297,7 +19330,7 @@ public final class LispEvaluator {
 				return;
 			}
 			this.restartRuntimeLoaded = true;
-			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms()) {
+			for (LispVal form : LispMacroExpander.restartRuntimeGlobalForms(true)) {
 				eval(form, this.globalEnv);
 			}
 			java.util.Set<String> userDefinedNames = new java.util.HashSet<>();
@@ -19306,7 +19339,7 @@ public final class LispEvaluator {
 					userDefinedNames.add(name);
 				}
 			}
-			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames)) {
+			for (LispVal form : LispMacroExpander.restartRuntimeDefunForms(userDefinedNames, true, true)) {
 				eval(form, this.globalEnv);
 			}
 		}
@@ -20110,7 +20143,8 @@ public final class LispEvaluator {
 			if (this.dynamicBindings.isBound(name)) {
 				this.dynamicBindings.setCurrent(name, value);
 			}
-			else if (LispNames.HANDLER_CLUSTERS_VAR.equals(name) || LispNames.RESTART_CLUSTERS_VAR.equals(name)) {
+			else if (LispNames.HANDLER_CLUSTERS_VAR.equals(name) || LispNames.RESTART_CLUSTERS_VAR.equals(name)
+					|| LispNames.SIGNALLED_RESTARTS_VAR.equals(name)) {
 				// Never the global: every thread running the program's code, whatever
 				// started it, has stacks of its own, starting from the global's nil.
 				// Through one global a thread leaving its handler-bind restores what it

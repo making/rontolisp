@@ -190,12 +190,14 @@ public final class SpecialDeclarationScoping {
 				case LispNames.DO_STAR -> walkDo(cons, true, scope);
 				case LispNames.HANDLER_CASE -> walkHandlerCase(cons, scope);
 				case LispNames.HANDLER_BIND -> walkHandlerBind(cons, scope);
+				case LispNames.RESTART_CASE -> walkRestartCase(cons, scope);
 				case LispNames.CASE, LispNames.ECASE, LispNames.CCASE, LispNames.TYPECASE, LispNames.ETYPECASE,
 						LispNames.CTYPECASE ->
 					walkClauses(cons, scope);
 				case LispNames.BLOCK, LispNames.FN_BLOCK_INTERNAL, LispNames.RETURN_FROM, LispNames.THE ->
 					walkFrom(cons, 2, scope);
 				case LispNames.CHECK_TYPE -> walkPositions(cons, 1, 2, scope);
+				case LispNames.ASSERT -> walkAssert(cons, scope);
 				case LispNames.TAGBODY -> walkTagbody(cons, 1, scope);
 				case LispNames.DECLARE -> walkDeclaration(cons, scope);
 				case LispNames.MULTIPLE_VALUE_SETQ -> walkMultipleValueSetq(cons, scope);
@@ -810,6 +812,51 @@ public final class SpecialDeclarationScoping {
 				List<LispVal> out = new ArrayList<>(clauseParts.subList(0, 2));
 				out.addAll(walkBody(body, freeScope(declared, inner[0])));
 				parts.set(i, LispCons.rebuiltList(clause, out));
+			}
+			return LispCons.rebuiltList(cons, parts);
+		}
+
+		/**
+		 * {@code (restart-case form (name lambda-list option... body...)...)}: the
+		 * function of an option is a name, or a form outside the clause's bindings. Which
+		 * condition the restarts are associated with is the compiler's to read from the
+		 * form.
+		 */
+		private LispVal walkRestartCase(LispCons cons, Scope scope) {
+			List<LispVal> parts = cons.toList();
+			if (parts.size() < 2) {
+				return cons;
+			}
+			parts.set(1, walk(parts.get(1), scope));
+			for (int i = 2; i < parts.size(); i++) {
+				if (!(parts.get(i) instanceof LispCons clause) || !clause.isProperList()
+						|| clause.toList().size() < 2) {
+					continue;
+				}
+				List<LispVal> clauseParts = clause.toList();
+				int start = LispMacroExpander.restartClauseBody(clauseParts);
+				List<LispVal> body = clauseParts.subList(start, clauseParts.size());
+				Set<String> declared = SpecialDeclarations.leading(body, false);
+				Scope[] inner = { scope };
+				List<LispVal> out = new ArrayList<>();
+				out.add(clauseParts.get(0));
+				out.add(walkLambdaList(clauseParts.get(1), declared, inner, false));
+				for (LispVal option : clauseParts.subList(2, start)) {
+					out.add(option instanceof LispCons ? walk(option, scope) : option);
+				}
+				out.addAll(walkBody(body, freeScope(declared, inner[0])));
+				parts.set(i, LispCons.rebuiltList(clause, out));
+			}
+			return LispCons.rebuiltList(cons, parts);
+		}
+
+		/**
+		 * {@code (assert test (place...) datum...)}, whose restarts are the compiler's.
+		 */
+		private LispVal walkAssert(LispCons cons, Scope scope) {
+			List<LispVal> parts = cons.toList();
+			for (int i = 1; i < parts.size(); i++) {
+				parts.set(i, i == 2 ? walkList(parts.get(i), scope) : walk(parts.get(i), scope));
 			}
 			return LispCons.rebuiltList(cons, parts);
 		}

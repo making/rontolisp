@@ -1248,7 +1248,9 @@ class LibraryDefunPrunerTest {
 				(defun used () (run (%make-thing 'fast)))
 				"""));
 		assertThat(memberNames(program)).contains("DO-FAST").doesNotContain("DO-SLOW");
-		assertThat(survivingPrintOf(program, "RUN")).doesNotContain("SLOW");
+		// The error still names the key.
+		assertThat(survivingPrintOf(program, "RUN"))
+			.contains("(ECASE (THING-MODE THING) (FAST (DO-FAST)) (SLOW (%UNSPELLED-QUOTE :UNSELECTED)))");
 	}
 
 	@Test

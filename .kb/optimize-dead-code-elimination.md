@@ -86,9 +86,10 @@ Pinned by `DeadTypeBranchPrunerTest`.
 
 - **Deletion is the ONLY rewrite**, so no evaluation-order reasoning is needed; an
   `(if (typep x 'pathname) ...)` is left alone.
-- A restart-mode `ctypecase` keeps every clause: its no-match `type-error`'s expected-type
-  names them ([error-handling.md](error-handling.md), "The correctable operators in restart
-  mode"); the compilers pass `usesRestartSystem(program)` to `prune`.
+- A dropped clause of an `etypecase` or a `ctypecase` leaves its type behind, for the `type-error` of a
+  value no clause takes ([error-handling.md](error-handling.md), "A value no clause takes"). A restart-mode
+  `ctypecase` keeps every clause, for a stored value may be of any type; the compilers pass
+  `usesRestartSystem(program)` to `prune`.
 - A parameter's shape is the JOIN over EVERY call site, one that passes no argument for it included
   (UNKNOWN: the default's value); a name with two definitions, or also a
   `defmacro`/`defmethod`/`defgeneric`, is left alone; the pass declines entirely under
