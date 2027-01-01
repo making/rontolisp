@@ -15,14 +15,17 @@
   ((why :initarg :why :initform "" :reader usocket::%usock-why))
   (:report
    (lambda (c s)
-     ;; write-string alone: a report is reached wherever its class is, and princ
-     ;; would carry the printer into every program naming the name service.
-     (write-string "get-host-by-name: no address for " s)
-     (write-string
-      (if (stringp (usocket:host-or-ip c)) (usocket:host-or-ip c) "NIL") s)
-     (when (> (length (usocket::%usock-why c)) 0)
-       (write-string ": " s)
-       (write-string (usocket::%usock-why c) s)))))
+     ;; strings alone: a report is reached wherever its class is, and princ would
+     ;; carry the printer into every program naming the name service.
+     (write-string (%string-concat (%string-concat
+                                    "get-host-by-name: no address for "
+                                    (if (stringp (usocket:host-or-ip c))
+                                        (usocket:host-or-ip c)
+                                        "NIL"))
+                                   (if (> (length (usocket::%usock-why c)) 0)
+                                       (%string-concat ": "
+                                                       (usocket::%usock-why c))
+                                       "")) s))))
 
 (defun usocket:get-host-by-name (name)
   ;; NAME's first address, those of four octets first: an address in numbers and

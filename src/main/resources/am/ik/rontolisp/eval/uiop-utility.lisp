@@ -30,16 +30,19 @@
                      :reader uiop/utility::%not-implemented-format-arguments))
   (:report
    (lambda (%nie-c %nie-s)
-     (write-string "Not (currently) implemented on rontolisp: " %nie-s)
-     (write-string
-      (%princ-piece (uiop/utility::%not-implemented-functionality %nie-c))
-      %nie-s)
-     (let ((%nie-fc (uiop/utility::%not-implemented-format-control %nie-c)))
-       (when %nie-fc
-         (write-string " " %nie-s)
-         (write-string (apply #'format nil %nie-fc
-                              (uiop/utility::%not-implemented-format-arguments
-                               %nie-c)) %nie-s))))))
+     (write-string (%string-concat
+                    (%string-concat "Not (currently) implemented on rontolisp: "
+                     (%princ-piece
+                      (uiop/utility::%not-implemented-functionality %nie-c)))
+                    (let ((%nie-fc
+                           (uiop/utility::%not-implemented-format-control
+                            %nie-c)))
+                      (if %nie-fc
+                          (%string-concat " "
+                           (apply #'format nil %nie-fc
+                            (uiop/utility::%not-implemented-format-arguments
+                             %nie-c)))
+                          ""))) %nie-s))))
 
 (defun uiop/utility:not-implemented-error (%nie-functionality &optional
                                            %nie-format-control &rest

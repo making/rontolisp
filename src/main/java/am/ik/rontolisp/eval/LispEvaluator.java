@@ -13309,8 +13309,8 @@ public final class LispEvaluator {
 						(form, restarts) -> LispMacroExpander.expandCtypecase(form, this.closRegistry, restarts));
 			}
 			case LispNames.CHECK_TYPE:
-				return restartMacroExpansion(cons,
-						(form, restarts) -> LispMacroExpander.expandCheckType(form, this.closRegistry, true, restarts));
+				return restartMacroExpansion(cons, (form, restarts) -> LispMacroExpander.expandCheckType(form,
+						this.closRegistry, true, restarts, true));
 			case LispNames.ASSERT:
 				return restartMacroExpansion(cons, LispMacroExpander::expandAssert);
 			case LispNames.DECLARE:
@@ -18980,6 +18980,16 @@ public final class LispEvaluator {
 			}
 			if (LispNames.STRUCT_MISS_INTERNAL.equals(name) && this.loadedPreludeNames.add(name)) {
 				eval(LispMacroExpander.structMissDefun(), this.globalEnv);
+				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
+				if (loaded != null) {
+					return loaded;
+				}
+			}
+			if ((LispNames.NO_KEY_MATCHES_INTERNAL.equals(name) || LispNames.NO_TYPE_MATCHES_INTERNAL.equals(name)
+					|| LispNames.CHECK_TYPE_FAILED_INTERNAL.equals(name)) && this.loadedPreludeNames.add(name)) {
+				eval(LispNames.CHECK_TYPE_FAILED_INTERNAL.equals(name) ? LispMacroExpander.checkTypeFailedDefun()
+						: LispMacroExpander.noClauseMatchesDefun(LispNames.NO_TYPE_MATCHES_INTERNAL.equals(name)),
+						this.globalEnv);
 				LispVal loaded = this.globalEnv.lookupFunctionOrNull(name);
 				if (loaded != null) {
 					return loaded;

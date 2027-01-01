@@ -286,7 +286,8 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
 - **A class whose built-in signal carries a text control reports with none too**
   (`ClosRegistry.controlFreeReport`): `(error 'undefined-function :name 'f)` prints what `(f)`
   prints; likewise `unbound-variable`, `type-error`, `division-by-zero` and subclasses. A control
-  the program gave wins. Only for a class a site names (`ConditionNarrowing.programTags`), so a
+  the program gave wins. Only for a class a site may construct with no control
+  (`ConditionNarrowing.uncontrolledTags`; a literal string or a `(%text-control v)` is one), so a
   program catching `(/ 1 0)` does not pay. `arithmetic-error`, `file-error`, `package-error`,
   `program-error`, `parse-error` keep `#<...>`. Wording is this implementation's. ci-spec
   `a-standard-condition-a-program-signals-reports-with-no-control`.
@@ -297,6 +298,11 @@ and both the printer and the signal message go through it.** `princ`/`~A` answer
   SLOT-LAYOUT parent chain, else CLHS's `simple-condition` report. Groups are keyed by report owner /
   slot-index pair, NOT one clause per class: cl-postgres registers 100+ condition classes
   ([jvm-method-size-limits.md](jvm-method-size-limits.md)).
+- **A report function that is one write is read as its text** (`formattedReport`, `writtenText`): one `format` of
+  a literal control or one `write-string`, in bindings of its own and with the operand checks of a compiled
+  program around it, is `(let ((c v)) TEXT)` in the renderer, with no string stream and no closure. Two writes
+  are not: each text would start at column 0. The library's reports are one `write-string` of a
+  `%string-concat` for it (a `format` in a program of Gray streams is dispatched, which the reader does not follow).
 - **A report of the run time's own may answer its text**: `(lambda (c) (%normalize-string text))`, one
   parameter, no stream to take it (`renderedReport`); `java.lisp`'s thrown object alone has one
   ([java-frontend.md](java-frontend.md), "Exceptions").
@@ -1015,6 +1021,36 @@ products -- that is why the gate is a separate surface scan.**
 - Lite deviations (on the doc pages): no condition-restart association, restart records print as plain lists,
   `:report`/`:interactive` rendered/run only by `rontolisp --swank`'s debugger ([swank.md](swank.md)).
 
+### A value no clause takes
+**Invariant: `ecase`, `etypecase`, `ccase` and `ctypecase` signal a `type-error` of the value and
+`(member key...)` / `(or type...)`, and `check-type` a `simple-type-error`, each through one function of the
+program**: `(%no-key-matches v 'keys)`, `(%no-type-matches v 'types)`, `(%check-type-failed v 'type "PLACE")`
+(`LispMacroExpander.noClauseMatchesDefun`, `checkTypeFailedDefun`). `expandTopLevelDefinitions` adds the ones the
+program has sites of, in front of the scans, so no scan has to know the sites; the interpreter defines one at its
+first call. The report keeps its words ("ECASE: no clause matches 5"; SBCL "5 fell through ECASE expression. ...").
+Against SBCL: a key written twice stands twice, and the type of an `etypecase` with no clause is `(or)`, not nil.
+
+- **Where nothing reads the condition there is no function**: with no landing pad a site is the bare `error` of its
+  message, under `SignalMessages.LAZY` an `(error 'type-error)` of no slot (`lowerNoClauseMatches`).
+- **A clause a pass drops stays as its keys**, `(KEYS (%unspelled-quote :unselected))`
+  (`LispMacroExpander.unselected`): the error names it and the expansion tests nothing for it. A new pass over these
+  forms leaves one too (`namesItsClauses`): `DeadTypeBranchPruner`, `ConstantCaseArmPruner` and stage B of
+  `LibraryDefunPruner` do.
+- **A site's list is built where it stands** on wasm (`ctx.signalling`): a quoted list is a module global otherwise,
+  18 B a site, of a value a failure alone reads. `%unspelled-quote` keeps its symbols out of what the program spells.
+- A `check-type` with a string operand keeps its own text at the site, and **up to two others stay inline**
+  (`LispMacroExpander.holdsSharedCheckTypes`): the function prints its value, and a program that prints no object
+  otherwise takes the printer along. One site (a Java program with `Long.bitCount`) 6,384 B inline, 6,811 shared; two
+  35,022 / 35,000; three 35,459 / 35,423; hello-ningle's 37 460,475 / 459,985.
+- ansi-test (suite `ca06bd9`, 2027-01-01) `data-and-control-flow`: interpreter 1392 -> 1405, JVM 1389 -> 1402, wasm
+  1384 -> 1397 (`ecase.2`-`.5`, `.9`, `.12`, `.15`-`.19`, `etypecase.2`, `.15`).
+- Sizes (2027-01-01, raw / gzip -9), before -> now: the 59 rows of the size report and the Workers 7,209,161 /
+  3,380,602 -> 7,193,947 / 3,373,590, none larger but for the packing of the data; hello-clack 137,702 / 77,622 ->
+  137,333 / 77,476, hello-ningle 460,271 / 236,052 -> 459,985 / 235,918, httpbin's Worker 68,901 / 35,299 -> 68,676 /
+  35,168, spring-di 851,248 / 503,239 -> 851,017 / 503,104, `zlib_java_size` 31,615 / 17,169 -> 29,897 / 16,252.
+- Pins: ci-spec `ecase-etypecase-exhaustive-dispatch`, `eval-expands-the-built-in-macros`, the `ecase` test of each
+  backend's suite, `DeadTypeBranchPrunerTest`, `LibraryDefunPrunerTest#aCaseArmNoStoredSlotValueCanReachIsFolded`.
+
 ### The correctable operators in restart mode
 `ccase`, `ctypecase`, `check-type` and `assert` take `restartMode` (the gate above); outside it
 their expansions are unchanged, byte for byte. In restart mode each establishes a `store-value`
@@ -1024,10 +1060,7 @@ restart and loops with `tagbody`/`go`: the clause stores the supplied value into
 `setf` cannot store (`quote`, `function`, a literal, a keyword, a `funcall`) keeps the lite expansion,
 as does an `assert` with no places.
 
-- `ccase`/`ctypecase`: the no-match error is a `type-error` whose `:datum` is the key and
-  `:expected-type` the `(member ...)` of all clause keys / `(or ...)` of the clause types, its
-  `:format-control` rendered text unchanged ("ECASE: no clause matches ~s"). The lite
-  error was a `simple-error` from a string datum. Matching clause bodies leave through a
+- `ccase`/`ctypecase`: matching clause bodies leave through a
   `(block ... (return-from ...))` so multiple values survive; `settleTail` in restart mode keeps
   the `ccase` form and settles its clause bodies (`settleCase`), and `settleMvTail` /
   `settleFunctionBody` / `injectMvSpillGlobal` carry `restartMode` -- otherwise the
@@ -1046,8 +1079,7 @@ as does an `assert` with no places.
   refused to compile.
 - In a form a compiled `eval` runs the same four take the rows `%eval-correctable-NAME`
   ([eval-runtime.md](eval-runtime.md), "Restarts"), gated on the whole program too. The
-  interpreter's gate opens at the first restart form it EVALUATES: a failing `ccase` that runs
-  before one is a `simple-error` there and a `type-error` in compiled output.
+  interpreter's gate opens at the first restart form it EVALUATES.
 - Tags built after the scans: `type-error` joins `conditionNarrowing` and wasm's
   `usedLayoutTags` only when `restartMode` and the program names `ccase`/`ctypecase` -- programs
   using neither stay byte-identical. The interpreter's `ccase`/`ctypecase`/`check-type`/`assert`

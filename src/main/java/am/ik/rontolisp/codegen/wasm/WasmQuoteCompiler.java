@@ -57,9 +57,15 @@ final class WasmQuoteCompiler {
 		switch (((LispCons) cons.cdr()).car()) {
 			case LispSymbol name -> WasmEmitHelper.compileUnspelledLiteral(name.name(), ctx);
 			case LispString text -> WasmEmitHelper.compileUnspelledLiteral(text.literal(), ctx);
-			default -> {
+			case LispVal datum -> {
 				ctx.unspelledQuote = true;
-				compile(cons, ctx);
+				if (ctx.signalling > 0) {
+					// Handed to the one signal: no second evaluation has to find it.
+					compileDatum(datum, ctx);
+				}
+				else {
+					compile(cons, ctx);
+				}
 				ctx.unspelledQuote = false;
 			}
 		}

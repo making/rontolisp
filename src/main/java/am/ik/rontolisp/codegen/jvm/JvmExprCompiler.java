@@ -2516,6 +2516,14 @@ final class JvmExprCompiler {
 				JvmExprCompiler.compileExpr(CompileWarnings.warnedForm(cons), ctx, className);
 			case LispNames.PARSE_ERROR_INTERNAL -> JvmExprCompiler.compileExpr(
 					LispMacroExpander.lowerParseError(cons, ctx.hasLandingPad && ctx.mayUseInstances), ctx, className);
+			case LispNames.NO_KEY_MATCHES_INTERNAL, LispNames.NO_TYPE_MATCHES_INTERNAL -> {
+				if (ctx.functions.containsKey(sym.name())) {
+					return false;
+				}
+				JvmExprCompiler.compileExpr(
+						LispMacroExpander.lowerNoClauseMatches(cons, ctx.hasLandingPad && ctx.mayUseInstances), ctx,
+						className);
+			}
 			case LispNames.ARITY_SURPLUS_MESSAGE_INTERNAL -> compileAritySurplusMessage(cons, ctx, className);
 			case LispNames.ARITY_MISSING_MESSAGE_INTERNAL -> compileArityMissingMessage(cons, ctx, className);
 			case LispNames.SUPPLIED_P_INTERNAL -> compileSuppliedP(cons, ctx, className);
@@ -2725,8 +2733,9 @@ final class JvmExprCompiler {
 				.compileExpr(LispMacroExpander.expandSubtypepValid(cons, ctx.closRegistry), ctx, className);
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandUpgradedComplexPartType(cons), ctx, className);
-			case LispNames.CHECK_TYPE -> JvmExprCompiler.compileExpr(
-					LispMacroExpander.expandCheckType(cons, ctx.closRegistry, true, ctx.restartMode), ctx, className);
+			case LispNames.CHECK_TYPE -> JvmExprCompiler
+				.compileExpr(LispMacroExpander.expandCheckType(cons, ctx.closRegistry, true, ctx.restartMode,
+						ctx.functions.containsKey(LispNames.CHECK_TYPE_FAILED_INTERNAL)), ctx, className);
 			case LispNames.ASSERT ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandAssert(cons, ctx.restartMode), ctx, className);
 			case LispNames.DECLARE ->

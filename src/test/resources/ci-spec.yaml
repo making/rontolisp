@@ -7751,11 +7751,26 @@ cases:
       (print (ecase 'b ((a) "A") ((b c) "BC")))
       (print (etypecase 42 (string "s") (integer "i")))
       (print (etypecase "x" (string "s") (integer "i")))
+      ;; A value no clause takes is a type-error of every key, or of every type, the ones no
+      ;; value of the program is among them.
+      (defstruct eed-unmade a)
+      (defmacro eed-refused (form)
+        `(handler-case ,form
+           (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))
+      (print (list (eed-refused (ecase 5)) (eed-refused (ecase 5 ((a b) 1) (c 2) (nil 3) ((nil) 4)))))
+      (print (eed-refused (etypecase 'x (string 1) ((or integer cons) 2) (eed-unmade 3) (nil 4))))
+      (print (let ((x 5))
+               (list (eed-refused (ccase x ((a b) 1) (c 2))) (eed-refused (ctypecase x (symbol 1) (eed-unmade 2))))))
+      (print (handler-case (etypecase 5) (type-error (c) (list (typep c 'simple-error) (type-error-datum c)))))
     expected: |
       "two"
       "BC"
       "i"
       "s"
+      ((5 (MEMBER)) (5 (MEMBER A B C NIL)))
+      (X (OR STRING (OR INTEGER CONS) EED-UNMADE NIL))
+      ((5 (MEMBER A B C)) (5 (OR SYMBOL EED-UNMADE)))
+      (NIL 5)
   - name: ctypecase-exhaustive-type-dispatch
     source: |
       (print (ctypecase 42 (string "s") (integer "i")))

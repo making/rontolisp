@@ -58,14 +58,18 @@
                 :reader uiop/lisp-build::%cc-description))
   (:report
    (lambda (%cc-c %cc-s)
-     (write-string (or (uiop/lisp-build::%cc-description %cc-c)
-                       (princ-to-string (type-of %cc-c))) %cc-s)
-     (let ((%cc-fmt (uiop/lisp-build::%cc-context-format %cc-c)))
-       (when %cc-fmt
-         (write-string " while " %cc-s)
-         (write-string (apply #'format nil %cc-fmt
-                              (uiop/lisp-build::%cc-context-arguments %cc-c))
-                       %cc-s))))))
+     (write-string (%string-concat (or (uiop/lisp-build::%cc-description %cc-c)
+                                       (princ-to-string (type-of %cc-c)))
+                                   (let ((%cc-fmt
+                                          (uiop/lisp-build::%cc-context-format
+                                           %cc-c)))
+                                     (if %cc-fmt
+                                         (%string-concat " while "
+                                                         (apply #'format nil
+                                                                %cc-fmt
+                                                                (uiop/lisp-build::%cc-context-arguments
+                                                                 %cc-c)))
+                                         ""))) %cc-s))))
 
 (define-condition uiop/lisp-build:compile-file-error
     (uiop/lisp-build:compile-condition error)

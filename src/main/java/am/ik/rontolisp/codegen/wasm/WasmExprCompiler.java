@@ -2507,6 +2507,27 @@ final class WasmExprCompiler {
 				WasmExprCompiler.compileExpr(CompileWarnings.warnedForm(cons), ctx);
 			case LispNames.PARSE_ERROR_INTERNAL -> WasmExprCompiler.compileExpr(
 					LispMacroExpander.lowerParseError(cons, ctx.hasLandingPad && ctx.instanceTypeIndex >= 0), ctx);
+			// Evaluated on the way to a handler or a report, as what a signal is handed
+			// is.
+			case LispNames.NO_KEY_MATCHES_INTERNAL, LispNames.NO_TYPE_MATCHES_INTERNAL,
+					LispNames.CHECK_TYPE_FAILED_INTERNAL -> {
+				ctx.signalling++;
+				try {
+					if (ctx.functions.containsKey(sym.name())) {
+						WasmFunctionCallCompiler.compileDefault(sym.name(),
+								LispNames.CHECK_TYPE_FAILED_INTERNAL.equals(sym.name()) ? cons
+										: LispMacroExpander.unspelledNoClauseMatches(cons),
+								ctx, tail);
+					}
+					else {
+						compileExpansion(LispMacroExpander.lowerNoClauseMatches(cons,
+								ctx.hasLandingPad && ctx.instanceTypeIndex >= 0), ctx, tail);
+					}
+				}
+				finally {
+					ctx.signalling--;
+				}
+			}
 			case LispNames.ARITY_SURPLUS_MESSAGE_INTERNAL ->
 				compileExpansion(
 						am.ik.rontolisp.LambdaLists.lowerAritySurplusMessage(cons,
@@ -3242,8 +3263,9 @@ final class WasmExprCompiler {
 				compileExpansion(LispMacroExpander.expandSubtypepValid(cons, ctx.closRegistry), ctx, tail);
 			case LispNames.UPGRADED_COMPLEX_PART_TYPE ->
 				compileExpansion(LispMacroExpander.expandUpgradedComplexPartType(cons), ctx, tail);
-			case LispNames.CHECK_TYPE -> compileExpansion(
-					LispMacroExpander.expandCheckType(cons, ctx.closRegistry, ctx.ehMode, ctx.restartMode), ctx, tail);
+			case LispNames.CHECK_TYPE ->
+				compileExpansion(LispMacroExpander.expandCheckType(cons, ctx.closRegistry, ctx.ehMode, ctx.restartMode,
+						ctx.functions.containsKey(LispNames.CHECK_TYPE_FAILED_INTERNAL)), ctx, tail);
 			case LispNames.ASSERT -> compileExpansion(LispMacroExpander.expandAssert(cons, ctx.restartMode), ctx, tail);
 			case LispNames.DECLARE -> compileExpansion(LispMacroExpander.expandDeclare(cons), ctx, tail);
 			case LispNames.DECLAIM -> compileExpansion(LispMacroExpander.expandDeclaim(cons), ctx, tail);

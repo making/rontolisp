@@ -134,10 +134,11 @@ class DeadTypeBranchPrunerTest {
 
 	@Test
 	void aRestartModeCtypecaseKeepsItsClauses() {
-		// The clause types are observable through the store-value error's expected-type,
-		// so restart-mode ctypecase clauses are never pruned.
+		// A store-value restart stores a value of any type, so restart-mode ctypecase
+		// clauses are never pruned. Outside it the error still names the types.
 		String source = "(defun dispatch (x) (ctypecase x (integer :i) (string :s)))\n(dispatch 'sym)\n";
-		assertThat(pruned(source)).contains("(CTYPECASE X)").doesNotContain("(INTEGER :I)");
+		assertThat(pruned(source))
+			.contains("(CTYPECASE X (INTEGER (%UNSPELLED-QUOTE :UNSELECTED)) (STRING (%UNSPELLED-QUOTE :UNSELECTED)))");
 		assertThat(pruned(source, true)).contains("(INTEGER :I)").contains("(STRING :S)");
 	}
 

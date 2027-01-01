@@ -9956,6 +9956,15 @@ class WasmLispCompilerIntegrationTest {
 				"(print (ecase 2 (1 \"one\") (2 \"two\") (3 \"three\"))) (print (ecase 'b ((a) \"A\") ((b c) \"BC\")))"))
 			.isEqualTo("\"two\"\n\"BC\"");
 		compileAndRunExpectTrap("(print (ecase 9 (1 \"one\") (2 \"two\")))");
+		// A value no clause takes is a type-error of every key, or of every type.
+		assertThat(compileAndRun("""
+				(print (mapcar (lambda (f) (handler-case (funcall f)
+				                             (type-error (c) (list (type-error-datum c) (type-error-expected-type c)
+				                                                   (princ-to-string c)))))
+				               (list (lambda () (ecase 5 ((a b) 1) (c 2) (nil 3) ((nil) 4)))
+				                     (lambda () (etypecase 5 (symbol 1) ((or string cons) 2))))))
+				""")).isEqualTo("((5 (MEMBER A B C NIL) \"ECASE: no clause matches 5\")"
+				+ " (5 (OR SYMBOL (OR STRING CONS)) \"ETYPECASE: no clause matches 5\"))");
 	}
 
 	@Test

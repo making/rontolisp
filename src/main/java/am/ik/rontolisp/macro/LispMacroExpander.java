@@ -1088,6 +1088,9 @@ public final class LispMacroExpander {
 			if (!(clauseVal instanceof LispCons clause)) {
 				throw new IllegalArgumentException("ecase clause must be a list, got: " + clauseVal.print());
 			}
+			if (isUnselected(clause)) {
+				continue;
+			}
 			List<LispVal> clauseParts = clause.toList();
 			LispVal keys = clauseParts.get(0);
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
@@ -1102,7 +1105,7 @@ public final class LispMacroExpander {
 			}
 			condParts.add(listToCons(condClause));
 		}
-		condParts.add(makeExhaustiveErrorClause(keyVar, "ECASE"));
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE, noClauseMatches(keyVar, clauses, false))));
 		return makeLet(ECASE_VAR, keyform, listToCons(condParts));
 	}
 
@@ -1187,59 +1190,177 @@ public final class LispMacroExpander {
 		LispSymbol retryTag = temps.get();
 		LispSymbol keyVar = temps.get();
 		LispSymbol newVar = temps.get();
-		LispSymbol reportVar = temps.get();
-		String label = typeClauses ? "ETYPECASE" : "ECASE";
 		List<LispVal> condParts = new java.util.ArrayList<>();
 		condParts.add(new LispSymbol(LispNames.COND));
-		List<LispVal> expected = new java.util.ArrayList<>();
-		expected.add(new LispSymbol(typeClauses ? LispNames.OR : LispNames.MEMBER));
 		for (LispVal clauseVal : clauses) {
 			if (!(clauseVal instanceof LispCons clause)) {
 				throw new IllegalArgumentException(
 						(typeClauses ? "ctypecase" : "ccase") + " clause must be a list, got: " + clauseVal.print());
 			}
+			if (isUnselected(clause)) {
+				continue;
+			}
 			List<LispVal> clauseParts = clause.toList();
 			LispVal head = clauseParts.get(0);
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
-			LispVal test;
-			if (typeClauses) {
-				test = typeTestIn(keyVar, head, closRegistry);
-				expected.add(head);
-			}
-			else {
-				test = makeCaseTest(keyVar, head);
-				if (head instanceof LispCons keyList && keyList.isProperList()) {
-					expected.addAll(keyList.toList());
-				}
-				else if (!(head instanceof LispNil)) {
-					expected.add(head);
-				}
-			}
+			LispVal test = typeClauses ? typeTestIn(keyVar, head, closRegistry) : makeCaseTest(keyVar, head);
 			LispVal result = listToCons(List.of(new LispSymbol(LispNames.RETURN_FROM), blockName, prognOrNil(body)));
 			condParts.add(listToCons(List.of(test, result)));
 		}
-		LispVal errorCall = listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf("TYPE-ERROR"),
-				new LispSymbol(":DATUM"), keyVar, new LispSymbol(":EXPECTED-TYPE"), quoteOf(listToCons(expected)),
-				new LispSymbol(":FORMAT-CONTROL"), textControlForm(reportVar)));
-		LispVal errorForm = makeLet(reportVar.name(),
-				formatMessagePieces(label + ": no clause matches ~s", List.of(keyVar)), errorCall);
 		LispVal restartClause = storeValueClause(newVar, keyform,
 				listToCons(List.of(new LispSymbol(LispNames.GO), retryTag)));
-		condParts.add(listToCons(List.of(LispTrue.INSTANCE,
-				listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE), errorForm, restartClause)))));
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE, listToCons(List.of(new LispSymbol(LispNames.RESTART_CASE),
+				noClauseMatches(keyVar, clauses, typeClauses), restartClause)))));
 		LispVal dispatch = makeLet(keyVar.name(), StoredPlaces.place(keyform), listToCons(condParts));
 		LispVal tagbody = listToCons(List.of(new LispSymbol(LispNames.TAGBODY), retryTag, dispatch));
 		return listToCons(List.of(new LispSymbol(LispNames.BLOCK), blockName, tagbody));
 	}
 
+	private static final String NO_CLAUSE_MATCHES = ": no clause matches ";
+
 	/**
-	 * Builds the {@code (t (error "..."))} fall-through clause shared by {@code ecase}
-	 * and {@code etypecase}: it reports the unmatched value bound to {@code var}.
+	 * What an {@code ecase} or {@code etypecase} does with a value no clause takes:
+	 * {@code (%no-key-matches var 'keys)} or {@code (%no-type-matches var 'types)}.
 	 */
-	private static LispVal makeExhaustiveErrorClause(LispSymbol var, String label) {
-		LispVal errorCall = listToCons(
-				List.of(new LispSymbol(LispNames.ERROR), new LispString(label + ": no clause matches ~s"), var));
-		return listToCons(List.of(LispTrue.INSTANCE, errorCall));
+	private static LispVal noClauseMatches(LispSymbol var, List<LispVal> clauses, boolean typeClauses) {
+		List<LispVal> heads = new java.util.ArrayList<>();
+		for (LispVal clause : clauses) {
+			LispVal head = ((LispCons) clause).car();
+			if (!typeClauses && head instanceof LispCons keys && keys.isProperList()) {
+				heads.addAll(keys.toList());
+			}
+			else if (typeClauses || !(head instanceof LispNil)) {
+				heads.add(head);
+			}
+		}
+		return listToCons(List.of(
+				new LispSymbol(typeClauses ? LispNames.NO_TYPE_MATCHES_INTERNAL : LispNames.NO_KEY_MATCHES_INTERNAL),
+				var, quotedValue(consList(heads))));
+	}
+
+	/**
+	 * A {@code (%no-key-matches value 'keys)} or {@code (%no-type-matches value 'types)}
+	 * as a compiled backend calls it: the quoted list spells nothing for the program. The
+	 * expansion keeps CL's quote, which a code walker knows.
+	 * @param cons the call
+	 * @return the call to compile
+	 */
+	public static LispCons unspelledNoClauseMatches(LispCons cons) {
+		List<LispVal> parts = cons.toList();
+		return parts.get(2) instanceof LispCons quote && quote.car() instanceof LispSymbol head
+				&& LispNames.QUOTE.equals(head.name()) && quote.cdr() instanceof LispCons datum
+						? listToCons(List.of(parts.get(0), parts.get(1), unspelledQuoted(datum.car()))) : cons;
+	}
+
+	/** The body of an {@link #unselected} clause. */
+	private static final LispVal UNSELECTED = unspelledQuoteOf(":UNSELECTED");
+
+	/**
+	 * What is left of a clause no value of the program selects, in a form that signals
+	 * what it does accept ({@link #namesItsClauses}): its keys or type, and no body.
+	 * @param clause the clause
+	 * @return the clause the expansion makes no test for
+	 */
+	public static LispCons unselected(LispCons clause) {
+		return new LispCons(clause.car(), new LispCons(UNSELECTED, LispNil.INSTANCE));
+	}
+
+	private static boolean isUnselected(LispCons clause) {
+		return clause.cdr() instanceof LispCons body && UNSELECTED.equals(body.car());
+	}
+
+	/**
+	 * Whether a {@code case} form's error for a value no clause takes holds the keys or
+	 * types of its clauses, so a pass takes none out without a trace
+	 * ({@link #unselected}).
+	 * @param operator the form's operator
+	 * @return whether it is {@code ecase}, {@code etypecase} or a correctable one
+	 */
+	public static boolean namesItsClauses(LispVal operator) {
+		return operator instanceof LispSymbol head && switch (head.unqualifiedName()) {
+			case LispNames.ECASE, LispNames.ETYPECASE, LispNames.CCASE, LispNames.CTYPECASE -> true;
+			default -> false;
+		};
+	}
+
+	/**
+	 * Lowers {@code (%no-key-matches value 'keys)} or {@code (%no-type-matches value
+	 * 'types)} for a compiled backend where the program has no
+	 * {@link #noClauseMatchesDefun} to call: the {@link #lowerProgramError} split, and
+	 * where nothing reads a condition ({@link SignalMessages#LAZY}) only its class.
+	 * @param cons the call
+	 * @param typed whether the signal may carry an instance
+	 * @return the signalling form
+	 */
+	public static LispVal lowerNoClauseMatches(LispCons cons, boolean typed) {
+		if (typed) {
+			return callOf(LispNames.ERROR, quoteOf(ClosRegistry.TYPE_ERROR_CLASS_NAME));
+		}
+		List<LispVal> parts = cons.toList();
+		String operator = LispNames.NO_TYPE_MATCHES_INTERNAL.equals(((LispSymbol) parts.get(0)).name())
+				? LispNames.ETYPECASE : LispNames.ECASE;
+		return listToCons(List.of(new LispSymbol(LispNames.ERROR), new LispString(operator + NO_CLAUSE_MATCHES + "~S"),
+				parts.get(1)));
+	}
+
+	/**
+	 * The function every {@code ecase} of a program signals through, or every
+	 * {@code etypecase}: {@link #typeFailureDefun} of a {@code type-error} whose type is
+	 * {@code (member key...)} or {@code (or type...)}.
+	 * @param typeClauses whether it is {@code etypecase}'s
+	 * @return the defun
+	 */
+	public static LispVal noClauseMatchesDefun(boolean typeClauses) {
+		return typeFailureDefun(typeClauses ? LispNames.NO_TYPE_MATCHES_INTERNAL : LispNames.NO_KEY_MATCHES_INTERNAL,
+				List.of(), ClosRegistry.TYPE_ERROR_CLASS_NAME,
+				mvCall(LispNames.CONS, quoteOf(typeClauses ? LispNames.OR : LispNames.MEMBER), FAILURE_TYPE),
+				mvCall(LispNames.STRING_CONCAT,
+						new LispString((typeClauses ? LispNames.ETYPECASE : LispNames.ECASE) + NO_CLAUSE_MATCHES),
+						callOf(LispNames.PRIN1_PIECE_INTERNAL, FAILURE_DATUM)));
+	}
+
+	/**
+	 * The function every {@code check-type} without a string operand signals through in a
+	 * program that has some of them ({@link #holdsSharedCheckTypes}),
+	 * {@link #typeFailureDefun} of a {@code simple-type-error}:
+	 * {@code (%check-type-failed value 'type "PLACE")}.
+	 * @return the defun
+	 */
+	public static LispVal checkTypeFailedDefun() {
+		LispSymbol place = new LispSymbol("__place");
+		LispVal text = new LispString("The value of ");
+		for (LispVal piece : List.of(place, new LispString(" is "),
+				callOf(LispNames.PRIN1_PIECE_INTERNAL, FAILURE_DATUM), new LispString(", which is not of type "),
+				callOf(LispNames.PRIN1_PIECE_INTERNAL, FAILURE_TYPE), new LispString("."))) {
+			text = mvCall(LispNames.STRING_CONCAT, text, piece);
+		}
+		return typeFailureDefun(LispNames.CHECK_TYPE_FAILED_INTERNAL, List.of(place), "SIMPLE-TYPE-ERROR", FAILURE_TYPE,
+				text);
+	}
+
+	private static final LispSymbol FAILURE_DATUM = new LispSymbol("__datum");
+
+	private static final LispSymbol FAILURE_TYPE = new LispSymbol("__type");
+
+	/**
+	 * A generated function signalling that a value is not of a type: <pre>
+	 * (defun NAME (__datum __type PARAMETER...)
+	 *   (let ((__report TEXT))
+	 *     (error 'CLASS :datum __datum :expected-type EXPECTED
+	 *            :format-control (%text-control __report))))
+	 * </pre> The report is rendered into a variable, as {@link #structTypeErrorDefun}'s
+	 * is.
+	 */
+	private static LispVal typeFailureDefun(String name, List<LispVal> parameters, String conditionClass,
+			LispVal expected, LispVal text) {
+		LispSymbol report = new LispSymbol("__report");
+		List<LispVal> lambdaList = new java.util.ArrayList<>(List.of(FAILURE_DATUM, FAILURE_TYPE));
+		lambdaList.addAll(parameters);
+		LispVal signal = listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf(conditionClass),
+				new LispSymbol(":DATUM"), FAILURE_DATUM, new LispSymbol(":EXPECTED-TYPE"), expected,
+				new LispSymbol(":FORMAT-CONTROL"), textControlForm(report)));
+		return listToCons(List.of(new LispSymbol(LispNames.DEFUN), new LispSymbol(name), listToCons(lambdaList),
+				makeLet(report.name(), callOf(LispNames.PRINT_WITHOUT_READABLY_INTERNAL, text), signal)));
 	}
 
 	private static boolean isCaseDefaultKey(LispVal keys) {
@@ -17538,7 +17659,12 @@ public final class LispMacroExpander {
 	 * class-designator cond).
 	 */
 	private static LispVal unspelledQuoteOf(String name) {
-		return listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), new LispSymbol(name)));
+		return unspelledQuoted(new LispSymbol(name));
+	}
+
+	/** {@link #quotedValue} through {@link LispNames#UNSPELLED_QUOTE}. */
+	private static LispVal unspelledQuoted(LispVal value) {
+		return listToCons(List.of(new LispSymbol(LispNames.UNSPELLED_QUOTE), value));
 	}
 
 	/**
@@ -38890,6 +39016,20 @@ public final class LispMacroExpander {
 			out.add(signalled ? rawFailureDefun(LispNames.STRUCT_TYPE_ERROR_INTERNAL, 4, 0)
 					: structTypeErrorDefun(signalMessages != SignalMessages.LAZY));
 		}
+		if (signalMessages != SignalMessages.LAZY) {
+			SymbolCensus sites = SymbolCensus.of(out);
+			if (restartMode || establishesLandingPad(out)) {
+				if (holdsCall(sites, LispNames.ECASE, LispNames.CCASE, LispNames.NO_KEY_MATCHES_INTERNAL)) {
+					out.add(noClauseMatchesDefun(false));
+				}
+				if (holdsCall(sites, LispNames.ETYPECASE, LispNames.CTYPECASE, LispNames.NO_TYPE_MATCHES_INTERNAL)) {
+					out.add(noClauseMatchesDefun(true));
+				}
+			}
+			if (holdsSharedCheckTypes(sites)) {
+				out.add(checkTypeFailedDefun());
+			}
+		}
 		// The shared no-applicable-method signal, once per program with a dispatcher that
 		// can reach it: without this defun every dispatcher (each synthesized slot
 		// reader/writer included) re-inlines the whole error tail. Its class is seeded
@@ -48650,15 +48790,15 @@ public final class LispMacroExpander {
 	 *
 	 * @param constructibleTags the {@code %class-} tags any reachable site can construct,
 	 * or null when unknowable (no narrowing)
-	 * @param programTags those of them a site in the program names: the others come from
-	 * a landing pad's synthesis, whose instance always carries a text control; null when
-	 * unknowable
+	 * @param uncontrolledTags those of them a site may construct with no
+	 * {@code :format-control}: an instance of another always carries one, a landing pad's
+	 * synthesis included; null when unknowable
 	 * @param declineRenderer whether every possible {@code format-control} is a
 	 * directive-free literal (or nil) with nil {@code format-arguments}, so
 	 * {@code %format-condition} needs no runtime renderer
 	 */
 	public record ConditionNarrowing(java.util.@Nullable Set<String> constructibleTags,
-			java.util.@Nullable Set<String> programTags, boolean declineRenderer) {
+			java.util.@Nullable Set<String> uncontrolledTags, boolean declineRenderer) {
 
 		/**
 		 * This narrowing, with what {@code %signal-text}'s guard synthesizes for a report
@@ -48672,7 +48812,7 @@ public final class LispMacroExpander {
 			}
 			java.util.Set<String> tags = new java.util.HashSet<>(this.constructibleTags);
 			tags.addAll(landedTags(signalled));
-			return new ConditionNarrowing(java.util.Set.copyOf(tags), this.programTags, this.declineRenderer);
+			return new ConditionNarrowing(java.util.Set.copyOf(tags), this.uncontrolledTags, this.declineRenderer);
 		}
 
 		/**
@@ -48756,7 +48896,7 @@ public final class LispMacroExpander {
 		if (scan.bail) {
 			return ConditionNarrowing.none();
 		}
-		java.util.Set<String> programTags = java.util.Set.copyOf(scan.tags);
+		java.util.Set<String> uncontrolledTags = java.util.Set.copyOf(scan.uncontrolledTags);
 		scan.tags.add("%class-SIMPLE-ERROR");
 		scan.tags.add(SIMPLE_CONDITION_TAG);
 		scan.tags.add("%class-SIMPLE-WARNING");
@@ -48819,7 +48959,7 @@ public final class LispMacroExpander {
 		if (restartMode && scan.correctableCaseSite) {
 			scan.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.TYPE_ERROR_CLASS_NAME);
 		}
-		return new ConditionNarrowing(java.util.Set.copyOf(scan.tags), programTags, !scan.rendererForced);
+		return new ConditionNarrowing(java.util.Set.copyOf(scan.tags), uncontrolledTags, !scan.rendererForced);
 	}
 
 	/**
@@ -48978,6 +49118,9 @@ public final class LispMacroExpander {
 		private final ClosRegistry closRegistry;
 
 		final java.util.Set<String> tags = new java.util.HashSet<>();
+
+		/** Those a site may construct with no {@code :format-control}. */
+		final java.util.Set<String> uncontrolledTags = new java.util.HashSet<>();
 
 		boolean bail;
 
@@ -49174,7 +49317,7 @@ public final class LispMacroExpander {
 					if (isFunctionPlace(parts.get(i)) && !isFunctionValueForm(parts.get(i + 1))) {
 						// The store checks its value (setfSymbolFunction), a lowering
 						// after this scan.
-						this.tags.add("%class-SIMPLE-TYPE-ERROR");
+						construct("%class-SIMPLE-TYPE-ERROR", false);
 					}
 				}
 				return false;
@@ -49214,7 +49357,7 @@ public final class LispMacroExpander {
 				}
 				ClosRegistry.ClassInfo info = this.closRegistry.findClass(className);
 				if (info != null && info.ancestors().contains("CONDITION")) {
-					this.tags.add(LispLayout.CLASS_TAG_PREFIX + info.name());
+					construct(LispLayout.CLASS_TAG_PREFIX + info.name(), suppliesControl(args.subList(1, args.size())));
 					checkInitargs(args.subList(1, args.size()));
 				}
 				args.subList(1, args.size()).forEach(this::read);
@@ -49227,9 +49370,11 @@ public final class LispMacroExpander {
 					return true;
 				}
 				if (tag.startsWith(LispLayout.CLASS_TAG_PREFIX)) {
-					this.tags.add(tag);
 					String className = tag.substring(LispLayout.CLASS_TAG_PREFIX.length());
 					ClosRegistry.ClassInfo info = this.closRegistry.findClass(className);
+					int control = info != null ? slotIndexOf(info, "FORMAT-CONTROL") : -1;
+					construct(tag,
+							control >= 0 && 2 + control < parts.size() && isSuppliedControl(parts.get(2 + control)));
 					if (info != null) {
 						int controlIndex = slotIndexOf(info, "FORMAT-CONTROL");
 						int argumentsIndex = slotIndexOf(info, "FORMAT-ARGUMENTS");
@@ -49284,11 +49429,13 @@ public final class LispMacroExpander {
 						this.closRegistry)) {
 					// Builds no instance of the class: the type-error, a lowering after
 					// this scan, carries no control and reports from its slots.
-					this.tags.add(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.TYPE_ERROR_CLASS_NAME);
+					construct(LispLayout.CLASS_TAG_PREFIX + ClosRegistry.TYPE_ERROR_CLASS_NAME, false);
 				}
 				else {
-					this.tags.add(LispLayout.CLASS_TAG_PREFIX + (info != null ? info.name() : className));
-					checkInitargs(args.subList(datumAt + 1, args.size()));
+					List<LispVal> initargs = args.subList(datumAt + 1, args.size());
+					construct(LispLayout.CLASS_TAG_PREFIX + (info != null ? info.name() : className),
+							suppliesControl(initargs));
+					checkInitargs(initargs);
 				}
 			}
 			else if (!(datum instanceof LispString)) {
@@ -49311,6 +49458,34 @@ public final class LispMacroExpander {
 					read(args.get(i));
 				}
 			}
+		}
+
+		private void construct(String tag, boolean controlled) {
+			this.tags.add(tag);
+			if (!controlled) {
+				this.uncontrolledTags.add(tag);
+			}
+		}
+
+		/**
+		 * Whether the leftmost {@code :format-control} among the initargs is never nil.
+		 */
+		private static boolean suppliesControl(List<LispVal> initargs) {
+			for (int i = 0; i + 1 < initargs.size(); i += 2) {
+				if (!(initargs.get(i) instanceof LispSymbol key) || !key.isKeyword()) {
+					return false;
+				}
+				if (":FORMAT-CONTROL".equals(key.name())) {
+					return isSuppliedControl(initargs.get(i + 1));
+				}
+			}
+			return false;
+		}
+
+		/** Whether a control is a literal string or a rendered text: never nil. */
+		private static boolean isSuppliedControl(LispVal control) {
+			return control instanceof LispString || control instanceof LispCons call
+					&& call.car() instanceof LispSymbol op && LispNames.TEXT_CONTROL_INTERNAL.equals(op.name());
 		}
 
 		/**
@@ -49385,7 +49560,7 @@ public final class LispMacroExpander {
 	 * meaning.
 	 */
 	private static List<ConditionReportGroup> conditionReportGroups(ClosRegistry closRegistry,
-			java.util.@Nullable Set<String> constructibleTags, java.util.@Nullable Set<String> programTags) {
+			java.util.@Nullable Set<String> constructibleTags, java.util.@Nullable Set<String> uncontrolledTags) {
 		java.util.Map<String, ConditionReportGroup> groups = new java.util.LinkedHashMap<>();
 		for (ClosRegistry.ClassInfo cls : closRegistry.classes().values()) {
 			if (!cls.ancestors().contains("CONDITION")) {
@@ -49423,7 +49598,7 @@ public final class LispMacroExpander {
 					continue;
 				}
 				key = "F:" + controlIndex + ":" + argumentsIndex;
-				if (programTags == null || programTags.contains(tag)) {
+				if (uncontrolledTags == null || uncontrolledTags.contains(tag)) {
 					for (String walk : cls.cpl()) {
 						controlFree = ClosRegistry.controlFreeReport(walk);
 						if (controlFree != null) {
@@ -49502,7 +49677,7 @@ public final class LispMacroExpander {
 		List<LispVal> clauses = new java.util.ArrayList<>();
 		clauses.add(new LispSymbol(LispNames.COND));
 		for (ConditionReportGroup group : conditionReportGroups(closRegistry, narrowing.constructibleTags(),
-				narrowing.programTags())) {
+				narrowing.uncontrolledTags())) {
 			LispVal rendered;
 			if (group.report() != null) {
 				rendered = renderedReport(group.report(), value);
@@ -49706,13 +49881,18 @@ public final class LispMacroExpander {
 	}
 
 	/**
-	 * The text a report form writes: a literal string, or a function called on a sink. A
-	 * report of the run time's own libraries may be
-	 * {@code (lambda (c) (%normalize-string text))}, the text with no stream to take it.
+	 * The text a report form writes: a literal string, what a function that is one write
+	 * says ({@link #formattedReport}), or a function called on a sink. A report of the
+	 * run time's own libraries may be {@code (lambda (c) (%normalize-string text))}, the
+	 * text with no stream to take it.
 	 */
 	private static LispVal renderedReport(LispVal report, LispVal condition) {
 		if (report instanceof LispString) {
 			return report;
+		}
+		LispVal formatted = formattedReport(report, condition);
+		if (formatted != null) {
+			return formatted;
 		}
 		if (isNamedForm(report, LispNames.LAMBDA) && ((LispCons) report).properLength() == 3) {
 			List<LispVal> lambda = ((LispCons) report).toList();
@@ -49725,6 +49905,111 @@ public final class LispMacroExpander {
 		LispSymbol stream = new LispSymbol("__crs");
 		return renderedToString(stream,
 				listToCons(List.of(new LispSymbol(LispNames.FUNCALL), report, condition, stream)));
+	}
+
+	/**
+	 * The text of a report function {@code (lambda (c s) FORM)} whose form is one write
+	 * ({@link #writtenText}), built without a stream: {@code (let ((c condition)) TEXT)}.
+	 * @return the form, or null for any other report
+	 */
+	private static @Nullable LispVal formattedReport(LispVal report, LispVal condition) {
+		if (!(report instanceof LispCons lambda) || !lambda.isProperList() || !(lambda.car() instanceof LispSymbol head)
+				|| !LispNames.LAMBDA.equals(head.name()) || !(lambda.cdr() instanceof LispCons rest)
+				|| !(rest.car() instanceof LispCons parameters) || !parameters.isProperList()) {
+			return null;
+		}
+		List<LispVal> names = parameters.toList();
+		if (names.size() != 2 || !(names.get(0) instanceof LispSymbol subject)
+				|| !(names.get(1) instanceof LispSymbol stream) || subject.name().startsWith("&")
+				|| stream.name().startsWith("&")) {
+			return null;
+		}
+		return writtenText(
+				new LispCons(new LispSymbol(LispNames.LET),
+						new LispCons(listToCons(List.of(listToCons(List.of(subject, condition)))), rest.cdr())),
+				stream);
+	}
+
+	/**
+	 * What a form writes to a stream it names nowhere else, as the form of the text: one
+	 * {@code format} of a literal control or one {@code write-string}, as written or with
+	 * the checks of a compiled program's stream operands, and the bindings around it.
+	 * @return the form, or null for one that does more
+	 */
+	private static @Nullable LispVal writtenText(LispVal form, LispSymbol stream) {
+		if (!(form instanceof LispCons cons) || !(cons.car() instanceof LispSymbol head) || !cons.isProperList()) {
+			return null;
+		}
+		List<LispVal> parts = cons.toList();
+		int body;
+		switch (head.name()) {
+			case LispNames.FORMAT -> {
+				if (parts.size() < 3 || !stream.equals(parts.get(1)) || !(parts.get(2) instanceof LispString)) {
+					return null;
+				}
+				parts = new java.util.ArrayList<>(parts);
+				parts.set(1, LispNil.INSTANCE);
+				LispVal text = listToCons(parts);
+				return usesSymbol(text, stream.name()) ? null : text;
+			}
+			case LispNames.FORMAT_WRITE_INTERNAL -> {
+				return parts.size() == 4 && parts.get(1).equals(callOf(LispNames.FORMAT_DESTINATION_INTERNAL, stream))
+						&& !usesSymbol(parts.get(2), stream.name()) ? parts.get(2) : null;
+			}
+			case LispNames.WRITE_STRING -> {
+				if (parts.size() != 3 || usesSymbol(parts.get(1), stream.name())) {
+					return null;
+				}
+				if (isCheckedStream(parts.get(2), stream) || parts.get(1) instanceof LispString) {
+					return parts.get(1);
+				}
+				return stream.equals(parts.get(2)) ? mvCall(LispNames.CHECK_STRING_INTERNAL, parts.get(1),
+						unspelledQuoteOf(LispNames.WRITE_STRING)) : null;
+			}
+			case LispNames.LET, LispNames.LET_STAR -> {
+				if (parts.size() == 3 && parts.get(1) instanceof LispCons bindings
+						&& bindings.toList().getLast() instanceof LispCons held && held.isProperList()
+						&& held.toList().size() == 2 && held.car() instanceof LispSymbol alias
+						&& isCheckedStream(held.toList().get(1), stream)) {
+					// The checks of a computed string's write hold both operands.
+					List<LispVal> kept = bindings.toList().subList(0, bindings.toList().size() - 1);
+					if (kept.stream().anyMatch(binding -> usesSymbol(binding, stream.name()))
+							|| usesSymbol(parts.get(2), stream.name())) {
+						return null;
+					}
+					LispVal written = writtenText(parts.get(2), alias);
+					return written == null ? null : listToCons(List.of(head, consList(kept), written));
+				}
+				body = 2;
+			}
+			case LispNames.WITH_SLOTS, LispNames.WITH_ACCESSORS -> body = 3;
+			default -> {
+				return null;
+			}
+		}
+		int last = parts.size() - 1;
+		if (last < body) {
+			return null;
+		}
+		for (int i = 1; i < last; i++) {
+			if (usesSymbol(parts.get(i), stream.name()) || i >= body && !isDeclareForm(parts.get(i))) {
+				return null;
+			}
+		}
+		LispVal text = writtenText(parts.get(last), stream);
+		if (text == null) {
+			return null;
+		}
+		parts = new java.util.ArrayList<>(parts);
+		parts.set(last, text);
+		return listToCons(parts);
+	}
+
+	/** Whether a form is the check of a write's stream ({@code %check-stream}). */
+	private static boolean isCheckedStream(LispVal form, LispSymbol stream) {
+		return form instanceof LispCons check && check.car() instanceof LispSymbol head
+				&& LispNames.CHECK_STREAM_INTERNAL.equals(head.name()) && check.cdr() instanceof LispCons operands
+				&& stream.equals(operands.car());
 	}
 
 	/**
@@ -50493,6 +50778,9 @@ public final class LispMacroExpander {
 			if (!(clauseVal instanceof LispCons clause)) {
 				throw new IllegalArgumentException("etypecase clause must be a list, got: " + clauseVal.print());
 			}
+			if (isUnselected(clause)) {
+				continue;
+			}
 			List<LispVal> clauseParts = clause.toList();
 			List<LispVal> body = clauseParts.subList(1, clauseParts.size());
 			LispVal test = typeTestIn(var, clauseParts.get(0), closRegistry);
@@ -50506,7 +50794,7 @@ public final class LispMacroExpander {
 			}
 			condParts.add(listToCons(condClause));
 		}
-		condParts.add(makeExhaustiveErrorClause(var, "ETYPECASE"));
+		condParts.add(listToCons(List.of(LispTrue.INSTANCE, noClauseMatches(var, clauses, true))));
 		return makeLet(ETYPECASE_VAR, keyform, listToCons(condParts));
 	}
 
@@ -51627,6 +51915,22 @@ public final class LispMacroExpander {
 	 */
 	public static LispVal expandCheckType(LispCons cons, ClosRegistry closRegistry, boolean rendered,
 			boolean restartMode) {
+		return expandCheckType(cons, closRegistry, rendered, restartMode, false);
+	}
+
+	/**
+	 * Expands {@code (check-type ...)} as above, with a failure that is a call of the
+	 * program's {@link #checkTypeFailedDefun()} where it has one.
+	 * @param cons the check-type expression
+	 * @param closRegistry the class registry
+	 * @param rendered false on a wasm-GC module outside EH mode, whose signal is a bare
+	 * trap ({@link SignalMessages#LAZY}): the condition carries no report there
+	 * @param restartMode whether the program uses the restart system
+	 * @param shared whether the program has the function
+	 * @return the expanded expression
+	 */
+	public static LispVal expandCheckType(LispCons cons, ClosRegistry closRegistry, boolean rendered,
+			boolean restartMode, boolean shared) {
 		List<LispVal> parts = cons.toList();
 		if (parts.size() < 3 || parts.size() > 4) {
 			throw new IllegalArgumentException("check-type expects a place and a type specifier, got: " + cons.print());
@@ -51644,7 +51948,12 @@ public final class LispMacroExpander {
 		LispVal errorCall = listToCons(List.of(new LispSymbol(LispNames.ERROR), quoteOf("SIMPLE-TYPE-ERROR"),
 				new LispSymbol(":DATUM"), var, new LispSymbol(":EXPECTED-TYPE"), quotedValue(typeSpec),
 				new LispSymbol(":FORMAT-CONTROL"), rendered ? textControlForm(report) : LispNil.INSTANCE));
-		if (rendered) {
+		if (shared && string == null) {
+			errorCall = listToCons(List.of(new LispSymbol(LispNames.CHECK_TYPE_FAILED_INTERNAL), var,
+					unspelledQuoted(typeSpec), unspelledQuoted(
+							new LispString(WrittenReports.subject(parts).substring("The value of ".length())))));
+		}
+		else if (rendered) {
 			String control = ClosRegistry.textControl(WrittenReports.subject(parts)) + " is ~S, which is not ";
 			if (string == null || string instanceof LispString) {
 				String expected = string instanceof LispString text ? text.value() : "of type " + typeSpec.print();
@@ -54022,6 +54331,30 @@ public final class LispMacroExpander {
 	public static boolean runsFormsAtRunTime(SymbolCensus program) {
 		return program.anyHolding(form -> formContainsOperator(form, RUN_TIME_FORM_OPERATORS, true),
 				RUN_TIME_FORM_OPERATORS.toArray(String[]::new));
+	}
+
+	/** Whether a program holds a call of one of the operators. */
+	private static boolean holdsCall(SymbolCensus program, String... operators) {
+		java.util.Set<String> names = java.util.Set.of(operators);
+		return program.anyHolding(form -> formContainsOperator(form, names, false), operators);
+	}
+
+	/**
+	 * Whether a program has so many {@code check-type}s without a string operand that
+	 * {@link #checkTypeFailedDefun} is smaller than their signals: it prints the type,
+	 * which each of them spells.
+	 */
+	private static boolean holdsSharedCheckTypes(SymbolCensus program) {
+		int[] calls = { 0 };
+		return program.anyHolding(form -> CallSiteWalk.anyCall(form, (call, head) -> {
+			if (LispNames.CHECK_TYPE.equals(head.unqualifiedName()) && call.isProperList()) {
+				List<LispVal> parts = call.toList();
+				if (parts.size() > 2 && WrittenReports.string(parts) == null) {
+					calls[0]++;
+				}
+			}
+			return calls[0] > 2;
+		}), LispNames.CHECK_TYPE);
 	}
 
 	/**
@@ -58188,6 +58521,7 @@ public final class LispMacroExpander {
 			LispNames.LOGXOR, LispNames.ASH, LispNames.FLOAT, LispNames.STRING_EQ, LispNames.CHAR_EQ, LispNames.SETQ,
 			LispNames.OBJ_REF, LispNames.OBJ_IS, LispNames.OBJ_WHICH, LispNames.OBJ_P, LispNames.OBJ_NEW,
 			LispNames.OBJ_SLOT_INDEX, LispNames.STRUCT_TYPE_ERROR_INTERNAL, LispNames.STRUCT_MISS_INTERNAL,
+			LispNames.NO_KEY_MATCHES_INTERNAL, LispNames.NO_TYPE_MATCHES_INTERNAL, LispNames.CHECK_TYPE_FAILED_INTERNAL,
 			LispNames.STR_FRESH);
 
 	/** Whether evaluating the form cannot publish through the channel. */
