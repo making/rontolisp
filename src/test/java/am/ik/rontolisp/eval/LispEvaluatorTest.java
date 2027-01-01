@@ -8778,7 +8778,8 @@ class LispEvaluatorTest {
 		// inline, and return/prog are CL macros the evaluator runs natively. SBCL 2.2.9.
 		// handler-case, what else establishes handlers and restarts, and the definers
 		// expand to forms a walker reads as code (or, past defun, as data) and that fold
-		// back to the native form, as does a setf only the program explains. The
+		// back to the native form, as do a setf only the program explains and what has a
+		// restart in a program of restarts. The
 		// multiple-value macros answer the calls they are in CL. A type a program can
 		// define a subtype of is asked for where the test runs.
 		assertThat(eval("""
@@ -8795,6 +8796,11 @@ class LispEvaluatorTest {
 				      (macroexpand-1 '(defvar *v* 1))
 				      (macroexpand-1 '(setf a 1 (slot-value o 'n) 2))
 				      (macroexpand-1 '(setf (slot-value o 'n) 2))
+				      (macroexpand-1 '(check-type (car x) string))
+				      (macroexpand-1 '(assert (< a 5) (a (car b)) "a is ~a" a))
+				      (macroexpand-1 '(assert (< a 5)))
+				      (macroexpand-1 '(ccase (car x) (1 :one) ((2 3) :more)))
+				      (macroexpand-1 '(ctypecase x (integer 1)))
 				      (macroexpand-1 '(typecase x (error 1) (integer 2)))
 				      (macroexpand-1 '(multiple-value-list (f)))
 				      (macroexpand-1 '(multiple-value-bind (a b) (f) (g a b)))
@@ -8808,6 +8814,11 @@ class LispEvaluatorTest {
 				+ " (%DEFUN '(SETF F) #'(LAMBDA (V X) \"d\" (DECLARE (IGNORE X)) (BLOCK F V)))"
 				+ " (%DEFINITION '(DEFVAR *V* 1))"
 				+ " (PROGN (SETF A 1) (SETF (SLOT-VALUE O 'N) 2)) (%SETF 'SLOT-VALUE O 'N 2)"
+				+ " (%CHECK-TYPE (CAR X) 'STRING \"The value of (CAR X)\")"
+				+ " (%ASSERT (< A 5) (LIST A (CAR B)) \"a is ~a\" A)"
+				+ " (%ASSERT (< A 5) NIL \"The assertion (< A 5) failed.\")"
+				+ " (%CCASE (CAR X) '1 #'(LAMBDA NIL :ONE) '(2 3) #'(LAMBDA NIL :MORE))"
+				+ " (%CTYPECASE X 'INTEGER #'(LAMBDA NIL 1))"
 				+ " (LET ((|__typecase| X)) (COND ((TYPEP |__typecase| 'ERROR) 1) ((INTEGERP |__typecase|) 2)))"
 				+ " (MULTIPLE-VALUE-CALL #'LIST (F))"
 				+ " (MULTIPLE-VALUE-CALL #'(LAMBDA (&OPTIONAL A B &REST %IGNORED-VALUES)"

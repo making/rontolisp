@@ -19119,6 +19119,17 @@ cases:
                                                    :report-function (lambda (s) (write-string "Double" s))))
                         (invoke-restart 'ci-wa-double x))))
       (print (ci-wa-doubled 4))
+      ;; The correctable operators offer their restart and store in the place.
+      (defmacro ci-wa-with-value (value &body body)
+        `(handler-bind ((error (lambda (c) (declare (ignore c)) (store-value ,value)))) ,@body))
+      (defun ci-wa-corrected (x)
+        (list (ci-wa-with-value "s" (ci-wa-walked (check-type (car x) string)) (copy-list x))
+              (ci-wa-with-value 3 (ci-wa-walked (ccase (cadr x) (0 :zero) ((2 3) :more))))
+              (ci-wa-with-value 4 (ci-wa-walked (ctypecase (car x) (integer :integer) (symbol :symbol))))
+              (handler-bind ((error (lambda (c) (declare (ignore c)) (setf (car x) 5) (continue))))
+                (ci-wa-walked (assert (eql (car x) 5) () "~a is no five" x))
+                (ci-wa-walked (assert (integerp (car x)) ((car x)))) x)))
+      (print (ci-wa-corrected (list 0 1)))
       ;; A setf stores into what the program explains: a slot, a property, the place of a
       ;; setf expander or a macro, also one inside another.
       (defvar *ci-wa-cells* (list 0 0))
@@ -19146,6 +19157,13 @@ cases:
                            (macroexpand-1 '(defvar *ci-wa-late* 6))
                            (macroexpand-1 '(setf (get 'ci-wa-late 'count) 8))
                            '(list (ci-wa-late 4) (ci-wa-late 10) *ci-wa-late*))))
+      (defvar *ci-wa-corrected* (list 0 1))
+      (print (ci-wa-with-value "s"
+               (list (mapcar #'eval
+                             (list (macroexpand-1 '(check-type (car *ci-wa-corrected*) string))
+                                   (macroexpand-1 '(ccase (cadr *ci-wa-corrected*) (("s") :no) (("t" 2) :two) (1 :one)))
+                                   (macroexpand-1 '(ctypecase (cadr *ci-wa-corrected*) (symbol :symbol) (string :string)))))
+                     *ci-wa-corrected*)))
     expected: |
       2
       42
@@ -19159,8 +19177,10 @@ cases:
       ((:ERROR) (:NOTICE) (:ERROR) (:RETURNED))
       (:NONE (:USED 3 7))
       8
+      (("s" 1) :MORE :INTEGER (5 3))
       (1 2 (0 3) ((:B 5 :A 4)) "bbc" :NO-CHARACTER)
       (:CAUGHT NIL 8 12 CI-WA-LATE *CI-WA-LATE* 8 (20 :BIG 6))
+      ((NIL :ONE :STRING) ("s" "s"))
   # ',@xs in a backquote template = (quote ,@xs) = (cons 'quote xs): the
   # one-element splice yields 'x (trivia level0's `(equal ,*what* ',@args)),
   # the empty splice (QUOTE), the two-element splice (QUOTE A B).

@@ -1104,6 +1104,9 @@ restart and loops with `tagbody`/`go`: the clause stores the supplied value into
   name). The lite expansion names no place, and `FreeVarAnalyzer` does
   not know the mode, so a closure missed a variable the places alone name and the store was lost:
   `compiler/CorrectablePlaces` marks such a place (`(%place z)`) in restart mode.
+- A code walker gets an internal form that turns back into the operator ([symbol-runtime-api.md](symbol-runtime-api.md)):
+  its expansion, made without the program, offers no restart. One whose place carries a `%place` (a place macro's own
+  walk made it) answers the expansion.
 - **A pass that reads built-in macros through their expansion keeps `assert` and `restart-case` as they are**
   (`SpecialDeclarationScoping.walkAssert`, `walkRestartCase`): the expansion without the program's facts offers no
   restart and associates none.

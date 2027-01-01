@@ -7,10 +7,6 @@ reports and the class hierarchy are there on every backend but `--no-gc` (`.kb/e
 from the ANSI `conditions` chapter of 2027-01-01 (suite `ca06bd9`; 657 / 673 on the interpreter, the JVM and wasm)
 and probes against SBCL 2.2.9. In the order of what a program meets:
 
-- **What a code walker makes of `check-type`, `assert`, `ccase` and `ctypecase` has no restart**
-  (2026-12-30, on every backend): `macroexpand-1` answers the expansion outside restart mode
-  (`LispMacroExpander.expandForWalker`), so inside iterate's `iter` the handler finds no restart. A form
-  `foldNativeExpansion` turns back, with the place as code, would keep it as `%handler-bind` keeps a handler.
 - **`print-object` of a condition with `*print-escape*` nil writes the instance**, where `princ` writes the
   report: `condition-16`- to `condition-18-report.1`. The system method (`%pos-default`, or
   `LispMacroExpander.expandPrintObjectDefault` where there is no walk) has to ask `%condition-report-str` first.

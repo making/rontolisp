@@ -13141,8 +13141,9 @@ public final class LispEvaluator {
 	private @Nullable LispVal rareOperatorExpansion(LispCons cons, Environment env, String name) {
 		switch (name) {
 			case LispNames.HANDLER_CASE_INTERNAL, LispNames.HANDLER_BIND_INTERNAL, LispNames.RESTART_CASE_INTERNAL,
-					LispNames.RESTART_BIND_INTERNAL, LispNames.SETF_INTERNAL, LispNames.DEFUN_INTERNAL,
-					LispNames.DEFINITION_INTERNAL:
+					LispNames.RESTART_BIND_INTERNAL, LispNames.CHECK_TYPE_INTERNAL, LispNames.ASSERT_INTERNAL,
+					LispNames.CCASE_INTERNAL, LispNames.CTYPECASE_INTERNAL, LispNames.SETF_INTERNAL,
+					LispNames.DEFUN_INTERNAL, LispNames.DEFINITION_INTERNAL:
 				// macroexpand-1's answer for a natively-run CL macro, as a walker emits
 				// it
 				return builtinMacroExpansion(cons,

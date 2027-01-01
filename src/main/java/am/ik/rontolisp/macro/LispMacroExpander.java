@@ -270,9 +270,11 @@ public final class LispMacroExpander {
 	 * answer CL's own ({@link #expandMultipleValuesForWalker}), not the reads of the
 	 * spill channel they lower to, which mean nothing outside compiled code;
 	 * <li>{@code handler-case}, the definers and the forms that establish handlers and
-	 * restarts, which the scans of a program look for by name, and a {@code setf} of a
-	 * place whose store is read off the program ({@link #expandSetfForWalker}) answer a
-	 * form {@link #foldNativeExpansion} turns back into the native one.
+	 * restarts, which the scans of a program look for by name, the four operators whose
+	 * {@code store-value} restart is there only in a program that uses restarts, and a
+	 * {@code setf} of a place whose store is read off the program
+	 * ({@link #expandSetfForWalker}) answer a form {@link #foldNativeExpansion} turns
+	 * back into the native one.
 	 * </ul>
 	 * @param cons the form to expand
 	 * @return the expansion, or {@code null} when the operator has none here
@@ -284,8 +286,10 @@ public final class LispMacroExpander {
 		return switch (sym.name()) {
 			case LispNames.TYPECASE -> expandTypecase(cons, ASKED_WHERE_IT_RUNS);
 			case LispNames.ETYPECASE -> expandEtypecase(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.CTYPECASE -> expandCtypecase(cons, ASKED_WHERE_IT_RUNS);
-			case LispNames.CHECK_TYPE -> expandCheckType(cons, ASKED_WHERE_IT_RUNS);
+			case LispNames.CCASE -> expandCorrectableCaseNatively(LispNames.CCASE_INTERNAL, cons);
+			case LispNames.CTYPECASE -> expandCorrectableCaseNatively(LispNames.CTYPECASE_INTERNAL, cons);
+			case LispNames.CHECK_TYPE -> expandCheckTypeNatively(cons);
+			case LispNames.ASSERT -> expandAssertNatively(cons);
 			case LispNames.WITH_SLOTS -> expandWithSlots(cons, true);
 			case LispNames.WITH_ACCESSORS -> expandWithAccessors(cons, true);
 			case LispNames.MULTIPLE_VALUE_LIST, LispNames.MULTIPLE_VALUE_BIND, LispNames.NTH_VALUE ->
@@ -544,6 +548,68 @@ public final class LispMacroExpander {
 		return listToCons(expansion);
 	}
 
+	/**
+	 * {@code (check-type place type [string])} as {@code (%check-type place 'type "The
+	 * value of place" [string])}: the report names the place as it was written, whatever
+	 * a walker makes of it.
+	 */
+	private static LispVal expandCheckTypeNatively(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 3 || parts.size() > 4 || StoredPlaces.anyIn(cons)) {
+			return expandCheckType(cons, ASKED_WHERE_IT_RUNS);
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(LispNames.CHECK_TYPE_INTERNAL), parts.get(1),
+				quoteOf(parts.get(2)), new LispString(WrittenReports.subject(parts))));
+		expansion.addAll(parts.subList(3, parts.size()));
+		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (assert test [(place...) [datum argument...]])} as {@code (%assert test
+	 * (list place...) datum argument...)}, the datum the message of the test as it was
+	 * written where there is none.
+	 */
+	private static LispVal expandAssertNatively(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		LispVal places = parts.size() > 2 ? parts.get(2) : LispNil.INSTANCE;
+		if (parts.size() < 2 || StoredPlaces.anyIn(cons)
+				|| !(places instanceof LispNil || places instanceof LispCons list && list.isProperList())) {
+			return expandAssert(cons);
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(LispNames.ASSERT_INTERNAL), parts.get(1),
+				places instanceof LispNil ? places : new LispCons(new LispSymbol(LispNames.LIST), places)));
+		if (parts.size() > 3) {
+			expansion.addAll(parts.subList(3, parts.size()));
+		}
+		else {
+			expansion.add(new LispString(WrittenReports.message(parts.get(1))));
+		}
+		return listToCons(expansion);
+	}
+
+	/**
+	 * {@code (ccase place (keys . body)...)} as {@code (%ccase place 'keys #'(lambda () .
+	 * body)...)}, a {@code ctypecase} the same. One whose place says what is stored
+	 * ({@link StoredPlaces}) answers its expansion, restart and all.
+	 */
+	private static LispVal expandCorrectableCaseNatively(String internal, LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 2 || StoredPlaces.anyIn(cons)
+				|| !parts.subList(2, parts.size())
+					.stream()
+					.allMatch(clause -> clause instanceof LispCons keyed && keyed.isProperList())) {
+			return LispNames.CCASE_INTERNAL.equals(internal) ? expandCcase(cons)
+					: expandCtypecase(cons, ASKED_WHERE_IT_RUNS, StoredPlaces.anyIn(cons));
+		}
+		List<LispVal> expansion = new ArrayList<>(List.of(new LispSymbol(internal), parts.get(1)));
+		for (LispVal form : parts.subList(2, parts.size())) {
+			LispCons clause = (LispCons) form;
+			expansion.add(quoteOf(clause.car()));
+			expansion.add(functionOfLambda(new LispCons(LispNil.INSTANCE, clause.cdr())));
+		}
+		return listToCons(expansion);
+	}
+
 	/** The elements of a binding or a clause: a name, what it names, any more. */
 	private static @Nullable List<LispVal> namedParts(LispVal form) {
 		return form instanceof LispCons cons && cons.isProperList() && cons.cdr() instanceof LispCons ? cons.toList()
@@ -684,12 +750,13 @@ public final class LispMacroExpander {
 	/**
 	 * The native form behind an expansion {@link #expandForWalker} answered for a CL
 	 * macro rontolisp runs as a special form or finds by name ({@code %handler-case},
-	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind}, {@code %setf},
-	 * {@code %defun}, {@code %definition}) or lowers to better code than the CL call it
-	 * is ({@link #foldMultipleValueCall}), whatever a walker did to the sub-forms it
-	 * exposes; null for any other form. The interpreter evaluates the answer in the
-	 * expansion's place and the compile path folds it before any pass that looks for the
-	 * native head.
+	 * {@code %handler-bind}, {@code %restart-case}, {@code %restart-bind},
+	 * {@code %check-type}, {@code %assert}, {@code %ccase}, {@code %ctypecase},
+	 * {@code %setf}, {@code %defun}, {@code %definition}) or lowers to better code than
+	 * the CL call it is ({@link #foldMultipleValueCall}), whatever a walker did to the
+	 * sub-forms it exposes; null for any other form. The interpreter evaluates the answer
+	 * in the expansion's place and the compile path folds it before any pass that looks
+	 * for the native head.
 	 * @param form a form
 	 * @return the native form, or null
 	 */
@@ -702,6 +769,10 @@ public final class LispMacroExpander {
 			case LispNames.HANDLER_BIND_INTERNAL -> foldBindings(LispNames.HANDLER_BIND, cons);
 			case LispNames.RESTART_BIND_INTERNAL -> foldBindings(LispNames.RESTART_BIND, cons);
 			case LispNames.RESTART_CASE_INTERNAL -> foldRestartCase(cons);
+			case LispNames.CHECK_TYPE_INTERNAL -> foldCheckType(cons);
+			case LispNames.ASSERT_INTERNAL -> foldAssert(cons);
+			case LispNames.CCASE_INTERNAL -> foldCorrectableCase(LispNames.CCASE, cons);
+			case LispNames.CTYPECASE_INTERNAL -> foldCorrectableCase(LispNames.CTYPECASE, cons);
 			case LispNames.SETF_INTERNAL -> foldSetf(cons);
 			case LispNames.DEFUN_INTERNAL -> foldDefun(cons);
 			case LispNames.DEFINITION_INTERNAL -> foldDefinition(cons);
@@ -767,6 +838,60 @@ public final class LispMacroExpander {
 			clause.addAll(parts.subList(i + 2, next));
 			clause.addAll(lambdaParts.subList(2, lambdaParts.size()));
 			nativeForm.add(listToCons(clause));
+		}
+		return listToCons(nativeForm);
+	}
+
+	private static LispVal foldCheckType(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		LispVal type = parts.size() == 4 || parts.size() == 5 ? quotedDatum(parts.get(2)) : null;
+		if (type == null || !(parts.get(3) instanceof LispString subject)) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> checkType = new ArrayList<>(List.of(new LispSymbol(LispNames.CHECK_TYPE), parts.get(1), type));
+		checkType.addAll(parts.subList(4, parts.size()));
+		return WrittenReports.reporting((LispCons) listToCons(checkType), subject.value());
+	}
+
+	private static LispVal foldAssert(LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 4) {
+			throw malformedNativeExpansion(cons);
+		}
+		LispVal test = parts.get(1);
+		LispVal places = parts.get(2);
+		if (places instanceof LispCons list) {
+			if (!(list.car() instanceof LispSymbol head && LispNames.LIST.equals(head.name()))) {
+				throw malformedNativeExpansion(cons);
+			}
+			places = list.cdr();
+		}
+		List<LispVal> form = new ArrayList<>(List.of(new LispSymbol(LispNames.ASSERT), test));
+		// The message a native form without a datum has is none of its own.
+		if (parts.size() > 4 || !(parts.get(3) instanceof LispString message)
+				|| !message.value().equals(WrittenReports.message(test))) {
+			form.add(places);
+			form.addAll(parts.subList(3, parts.size()));
+		}
+		else if (!(places instanceof LispNil)) {
+			form.add(places);
+		}
+		return listToCons(form);
+	}
+
+	private static LispVal foldCorrectableCase(String operator, LispCons cons) {
+		List<LispVal> parts = cons.isProperList() ? cons.toList() : List.of();
+		if (parts.size() < 2 || parts.size() % 2 != 0) {
+			throw malformedNativeExpansion(cons);
+		}
+		List<LispVal> nativeForm = new ArrayList<>(List.of(new LispSymbol(operator), parts.get(1)));
+		for (int i = 2; i < parts.size(); i += 2) {
+			LispVal keys = quotedDatum(parts.get(i));
+			LispCons lambda = functionLambda(parts.get(i + 1));
+			if (keys == null || lambda == null) {
+				throw malformedNativeExpansion(cons);
+			}
+			nativeForm.add(new LispCons(keys, ((LispCons) lambda.cdr()).cdr()));
 		}
 		return listToCons(nativeForm);
 	}
