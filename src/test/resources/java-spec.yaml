@@ -5232,6 +5232,14 @@ cases:
                           case 3 -> new ArrayList<>(List.of(new Flat(1)));
                           default -> List.of(new Round(1));
                       }) + " " + Stream.of("bb", "a").sorted(on ? Comparator.comparing(s -> s.length()) : Comparator.naturalOrder()).toList());
+              // a key of a type nothing says leaves the map's values theirs
+              System.out.println(Stream.of("bb", "a").collect(Collectors.groupingBy(s -> cast(s), TreeMap::new, Collectors.counting())).firstEntry().getValue().intValue() + " " + firsts(List.of("a", "b", "cc"), String::length));
+              // what a call is made on is an expression of its own, its T an Object
+              System.out.println(Stream.of(1, 2).map(n -> cast(n)).toList().get(1));
+              // a function a lambda gives says what the call's types are, as a value does
+              System.out.println(applied(x -> y -> x.repeat(y), "ab", 2).length() + " " + applied(x -> {
+                  return y -> List.of(x, y);
+              }, 1, 2).size() + " " + summed(List.of(new Late<>(() -> 1), new Late<>(() -> 2.5))));
               Map<String, Integer> ranks = new TreeMap<>(Map.of("a", 2, "b", 1));
               System.out.println(ranks.entrySet().stream().sorted(Comparator.comparing(Map.Entry<String, Integer>::getValue).reversed()).toList() + " "
                       + Stream.of(new Round(1), new Round(2)).filter((Object o) -> o != null).map((Shape s) -> rank(s)).toList());
@@ -5285,6 +5293,22 @@ cases:
               System.out.println(flat + " " + text + " " + late("a", () -> 1) + " " + late(List.of("a"), () -> new ArrayList<>()) + " "
                       + kind(() -> 1, 'c') + " " + kind(() -> 'c', 1) + " " + kind(() -> 1, 2L) + " "
                       + holds(() -> List.<Shape>of(new Round(1)), new Round(1)) + " " + late(1, () -> late("a", () -> late(2.0, () -> 'z'))));
+          }
+
+          static <A, B, C> C applied(Function<A, ? extends Function<? super B, ? extends C>> f, A a, B b) {
+              return f.apply(a).apply(b);
+          }
+
+          record Late<T>(Supplier<? extends T> value) {
+          }
+
+          static int summed(List<? extends Late<? extends Number>> values) {
+              return values.stream().mapToInt(late -> late.value().get().intValue()).sum();
+          }
+
+          // the stream says what T is, a ? super T only what it is under
+          static <T, K> Collection<T> firsts(Collection<T> all, Function<? super T, ? extends K> key) {
+              return all.stream().collect(Collectors.toMap(key, Function.identity(), (x, y) -> x, LinkedHashMap::new)).values();
           }
 
           public static void main(String[] args) {
@@ -5361,6 +5385,9 @@ cases:
       3 of 2
       Flat[w=2] string 1 [] Integer Character Integer true z
       5 15 11 15 5 6 10 [a, bb]
+      1 [a, cc]
+      2
+      4 2 3
       [a=2, b=1] [1, 2]
       2 1 4 1 [a, bb, ccc] [9, 2, 10] -3 3
       7 2Serializable Serializable Object int[] int[] Serializable1
@@ -6116,8 +6143,8 @@ cases:
       i1 l2 d3.5 1.5 8589934592 2 1.5 3 -3
       [subscribed, item0, item1, item2, complete, cancelled] 256 true
   # A type pattern and a record pattern of a parameterized record take their arguments
-  # from the type of the value they test; a sealed parameterized interface is covered by
-  # the classes it permits.
+  # from the type of the value they test, its wildcards too; a sealed parameterized
+  # interface is covered by the classes it permits.
   - name: a-pattern-names-a-parameterized-class-with-what-its-value-settles
     main: GenericPatterns
     source: |
@@ -6178,6 +6205,56 @@ cases:
               return "?";
           }
 
+          // the pattern T value takes every value of a T (JLS 14.11.1.1)
+          static <T> int count(Expr<T> e) {
+              return switch (e) {
+                  case Const<T>(T value) -> value == null ? 0 : 1;
+                  case Add<T>(Expr<T> l, Expr<T> r) -> count(l) + count(r);
+                  case Neg<T>(Expr<T> inner) -> count(inner);
+              };
+          }
+
+          // a permitted class the type arguments leave out is no case to cover
+          // (JLS 14.11.1.1), but one a value made by an unchecked cast can be
+          sealed interface Typed<T> {
+              record Int(int value) implements Typed<Integer> {
+              }
+
+              record Bool(boolean value) implements Typed<Boolean> {
+              }
+
+              record Same<A>(A left, A right) implements Typed<Boolean> {
+              }
+
+              record If<T>(Typed<Boolean> test, Typed<T> then, Typed<T> otherwise) implements Typed<T> {
+              }
+          }
+
+          static int number(Typed<Integer> e) {
+              return switch (e) {
+                  case Typed.Int(int value) -> value;
+                  case Typed.If<Integer>(var test, var then, var otherwise) -> number(truth(test) ? then : otherwise);
+              };
+          }
+
+          static boolean truth(Typed<? super Boolean> e) {
+              return switch (e) {
+                  case Typed.Bool(boolean value) -> value;
+                  case Typed.If<?> i -> false;
+                  case Typed.Same<?> s -> s.left().equals(s.right());
+              };
+          }
+
+          @SuppressWarnings("unchecked")
+          static String unchecked(Typed<?> e) {
+              try {
+                  return "" + number((Typed<Integer>) e);
+              }
+              catch (MatchException ex) {
+                  return "no match";
+              }
+          }
+
           static String unwrap(Object o) {
               return switch (o) {
                   case Const<?>(String s) -> "text " + s.length();
@@ -6188,19 +6265,36 @@ cases:
               };
           }
 
+          static <T extends CharSequence> List<T> held(Collection<? extends Option<? extends T>> options) {
+              List<T> held = new ArrayList<>();
+              int length = 0;
+              for (Option<? extends T> option : options) {
+                  switch (option) {
+                      case Option.Some(var value) when value.length() > 1 -> held.add(value);
+                      case Option.Some<? extends T>(T value) -> length += value.length();
+                      case Option.None() -> length += 10;
+                  }
+              }
+              return options instanceof List<? extends Option<? extends T>> list && length > 10 ? held.subList(0, list.size() - 2) : held;
+          }
+
           public static void main(String[] args) {
               Expr<Integer> e = new Add<>(new Const<>(3), new Neg<>(new Const<>(1)));
-              System.out.println(eval(e) + " " + show(e) + " " + show(new Const<>("s")));
+              System.out.println(eval(e) + " " + show(e) + " " + show(new Const<>("s")) + " " + count(e));
               Option<String> some = Option.of("text");
               Option<String> none = Option.of(null);
+              System.out.println(held(List.of(some, none, Option.of("x"))) + " " + held(Set.of(some)));
               System.out.println(some.map(String::length).orElse(-1) + " " + none.map(String::length).orElse(-1) + " " + some + " " + none + " " + some.map(s -> s + "!").orElse("?"));
               System.out.println(unwrap(new Const<>("abc")) + ", " + unwrap(new Const<>(41)) + ", " + unwrap(new Const<>(1.5)) + ", " + unwrap(new ArrayList<String>()) + ", " + unwrap(e));
+              System.out.println(number(new Typed.If<>(new Typed.Same<>("a", "a"), new Typed.Int(1), new Typed.Int(2))) + " " + unchecked(new Typed.Bool(true)));
           }
       }
     expected: |
-      2 (3 + -1) s
+      2 (3 + -1) s 2
+      [text] [text]
       4 -1 Some[value=text] None[] text!
       text 3, number 42, const 1.5, list of 0, other
+      1 no match
   # A cast to a type variable tests its bound, to a parameterized type its class, to a
   # collection of the library its own predicate; an Object is cast to a primitive through
   # the box.
@@ -11810,6 +11904,37 @@ cases:
               }, (s, down) -> seen("finish"))).toList());
           }
 
+          static class Seen {
+              int count;
+          }
+
+          // the state's type is the supplier's, the element's the stream's: what a call
+          // given for an argument leaves out another argument or the call around it says
+          static <T> Gatherer<T, ?, T> first(int n) {
+              return Gatherer.ofSequential(Seen::new, Gatherer.Integrator.ofGreedy((seen, x, down) -> seen.count++ >= n || down.push(x)));
+          }
+
+          static <T, R> Gatherer<T, ?, R> each(Function<? super T, ? extends R> f) {
+              return Gatherer.of((state, x, down) -> down.push(f.apply(x)));
+          }
+
+          static <T, U, R> Gatherer<T, ?, R> then(Gatherer<T, ?, U> a, Gatherer<U, ?, R> b) {
+              return a.andThen(b);
+          }
+
+          static <T, R> Supplier<R> then(Supplier<T> a, Function<? super T, ? extends R> b) {
+              return () -> b.apply(a.get());
+          }
+
+          static void inferred() {
+              List<Integer> kept = new ArrayList<>();
+              Stream.of(1, 2, 3).gather(first(2)).forEach(kept::add);
+              show("first", kept + " " + Stream.of("a", "bb").gather(first(2)).mapToInt(x -> x.length()).sum());
+              show("first then fold", Stream.of(1, 2, 3, 4).gather(then(first(3), Gatherers.fold(() -> "", (a, x) -> a + x.intValue()))).map(x -> x.length()).toList());
+              show("each then first", Stream.of(1, 2, 3).gather(then(each(x -> List.of(x.intValue())), first(2))).map(x -> x.size()).toList());
+              show("each of itself", Stream.of("a", "bb").gather(each(Function.identity())).collect(Collectors.reducing(0, x -> x.length(), Integer::sum)));
+          }
+
           static void joined() {
               Gatherer<Integer, ?, Integer> doubled = Gatherer.of((s, x, down) -> down.push(x * 2));
               Gatherer<Integer, ?, String> texts = Gatherer.of(Gatherer.Integrator.ofGreedy((s, x, down) -> down.push("<" + x + ">")));
@@ -11884,6 +12009,7 @@ cases:
           public static void main(String[] args) {
               made();
               written();
+              inferred();
               joined();
           }
       }
@@ -11947,6 +12073,10 @@ cases:
       after:  | closed
       gather twice: java.lang.IllegalStateException: stream has already been operated upon or closed
       gather throws: java.lang.IllegalStateException: in 1
+      first: [1, 2] 3
+      first then fold: [3]
+      each then first: [1, 1]
+      each of itself: 3
       andThen: [<2>, <4>, <6>]
       andThen windows: [2, 4, 5]
       andThen firstTwo: [50, 51, 60, 61, -10, -9] | init 5 in5 push50=true push51=true 6 in6 push60=true push61=true finish2 push-10=true push-9=true
@@ -20760,6 +20890,8 @@ standalone:
               };
               System.out.println(anonymous.name());
               System.out.println(new Under().kind() + ", " + new Below().kind() + ", " + Circle.told("text"));
+              System.out.println(Circle.label(new Tiny()) + ", " + Circle.label(new Apart()) + ", " + Helper.told() + ", "
+                      + new Square.Corner().name());
               System.out.println(util.Registry.size());
               System.out.println(util.Registry.size());
               kinds.Desc.Generic made = new kinds.Pool.Typed.Arr();
@@ -20806,6 +20938,20 @@ standalone:
                   return new Kind().name();
               }
           }
+
+          // a method of package access is overridden from another package only through
+          // one between them that overrides it there (JLS 8.4.8.1)
+          static class Tiny extends Unit {
+              protected String label() {
+                  return "tiny";
+              }
+          }
+
+          static class Apart extends Circle {
+              protected String label() {
+                  return "apart";
+              }
+          }
       }
     files:
       kinds/Desc.java: |
@@ -20841,9 +20987,17 @@ standalone:
         import java.util.List;
         import shapes.Shape;
 
+        import static shapes.Circle.*;
+        import static shapes.Unit.*;
+
         class Helper {
             static int count(List<Shape> shapes) {
                 return shapes.size();
+            }
+
+            // the one Unit hides is not the one meant, whichever is imported first
+            static String told() {
+                return say("told");
             }
         }
 
@@ -20921,6 +21075,14 @@ standalone:
             public Unit() {
                 super(1);
             }
+
+            protected String label() {
+                return "unit";
+            }
+
+            public static String say(String text) {
+                return "a unit " + text;
+            }
         }
       shapes/Circle.java: |
         package shapes;
@@ -20954,6 +21116,18 @@ standalone:
             public static String told(Object value) {
                 return "public " + value;
             }
+
+            String label() {
+                return "circle";
+            }
+
+            public static String label(Circle circle) {
+                return circle.label();
+            }
+
+            public static String say(String text) {
+                return "a circle " + text;
+            }
         }
       shapes/Square.java: |
         package shapes;
@@ -20982,6 +21156,13 @@ standalone:
             protected int sides() {
                 return 4;
             }
+
+            // named through the public class inheriting it
+            public static class Corner {
+                public String name() {
+                    return "corner";
+                }
+            }
         }
     stdout: |
       HELLO! 42 5 true
@@ -20990,6 +21171,7 @@ standalone:
       2 Pair[key=a, value=1]
       anonymous of 2.0
       the program's, the program's, public text
+      tiny, circle, a unit told, corner
       registry ready
       1
       1
@@ -33645,7 +33827,7 @@ standalone:
               }
               // a lambda made for a function of a class nobody has, where it runs
               StringBuilder functions = new StringBuilder(Linked.function(0));
-              for (int asked = 1; asked <= 4; asked++) {
+              for (int asked = 1; asked <= 5; asked++) {
                   String made;
                   try {
                       made = Linked.function(asked);
@@ -33829,7 +34011,14 @@ standalone:
                     java.util.function.Supplier<Object> late = () -> Gone.made();
                     return "late " + (late != null);
                 }
+                if (asked == 5) {
+                    return "marks " + marks(java.util.List.of("a").stream().map(text -> new Gone()).toList());
+                }
                 return "no function";
+            }
+
+            private static int marks(java.util.List<Gone> marks) {
+                return marks.size();
             }
 
             private static boolean taken(java.util.function.Predicate<? super Gone[]> test) {
@@ -34130,7 +34319,7 @@ standalone:
       java.lang.NoClassDefFoundError under
       not named
       java.lang.NoClassDefFoundError named
-      no function | NoClassDefFoundError | NoClassDefFoundError | NoClassDefFoundError | late true
+      no function | NoClassDefFoundError | NoClassDefFoundError | NoClassDefFoundError | late true | NoClassDefFoundError
       java.lang.NoClassDefFoundError adapter
       java.lang.NoClassDefFoundError guard
       java.lang.NoClassDefFoundError watch
