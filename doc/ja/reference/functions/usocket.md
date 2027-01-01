@@ -30,12 +30,13 @@ UDP(`socket-send` / `socket-receive`)は非対応です。変数
 | `usocket:get-local-name` | `(usocket:get-local-name sock)` | ローカルのアドレスとポートを `(values address port)` で返す |
 | `usocket:get-peer-name` | `(usocket:get-peer-name sock)` | リモートのアドレスとポートを `(values address port)` で返す |
 | `usocket:host-to-hostname` | `(usocket:host-to-hostname #(192 168 0 1))` | ホスト指定子 (文字列・4 要素ベクタ・16 オクテット・ホストバイトオーダ整数・`nil`) をホスト名／アドレスの文字列として返す |
+| `usocket:vector-quad-to-dotted-quad` | `(usocket:vector-quad-to-dotted-quad #(192 168 0 1))` | 4 オクテットをドット区切り表記で返す |
 | `usocket:get-host-by-name` | `(usocket:get-host-by-name "example.com")` | NAME の最初のアドレスをオクテットのベクタで返す: 数値のアドレスと `localhost` はシムが読み、それ以外の名前はターゲットのリゾルバに問い合わせる。アドレスがなければ `usocket:ns-host-not-found-error` |
 
 `with-*` 便利マクロ(`usocket:with-client-socket` / `with-connected-socket` /
-`with-server-socket` / `with-socket-listener`)は
+`with-server-socket` / `with-socket-listener` / `with-mapped-conditions`)は
 [マクロページ](../macros.md)に一覧があり、
 [リファレンスページ](../macros/usocket-with-macros.md)で説明しています。
-あらゆる脱出時にソケットを閉じます
+ソケットを束縛するものは、あらゆる脱出時にソケットを閉じます
 ([`unwind-protect`](../special-forms/unwind-protect.md) に展開されます)。
 

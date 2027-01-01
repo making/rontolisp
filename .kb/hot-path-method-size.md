@@ -66,6 +66,9 @@ enclosing method's value.
   inside: its exception range covers the continuation CALL and no continuation can leave it
   lexically (`.kb/dynamic-special-variables.md`) -- `tagbodyScopes`, `spillScopes`, or a live set
   past `MAX_CONTINUATION_PARAMS` (**200**, under the JVM's 255 argument slots).
+- A statement that never returns leaves no value, so its `PopValue` is the queue's first item with an
+  empty stack: no split there (`readyToSplit`), or the continuation pops what is not there and the class
+  fails verification (caveman2's body; `JvmLispCompilerTest#aFunctionBodyPastTheMethodSizeBudgetSplitsIntoTailContinuations`).
 - **Nothing is spliced or reordered**, so a body under budget is byte-identical to the nested-loop
   emission this replaced. No split point inside **a branch**: a tail `cond` chain is ONE item.
 

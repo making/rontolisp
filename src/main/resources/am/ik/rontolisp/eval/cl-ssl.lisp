@@ -87,3 +87,16 @@
      "cl+ssl:make-ssl-client-stream: :hostname is required (the name the server certificate is verified against, and the SNI sent)"))
   (or (rontolisp:tls-upgrade stream hostname :insecure (if verify nil t))
    (error "tls-upgrade: cannot upgrade the stream to TLS against ~A" hostname)))
+
+;; The server's side of the library, which has no backing: a server that can serve
+;; TLS loads (hunchentoot, whose ssl-acceptor alone calls these) and signals where
+;; it asks for it.
+(defun cl+ssl:make-ssl-server-stream (stream &rest options)
+  (declare (ignore stream options))
+  (error
+   "cl+ssl:make-ssl-server-stream: TLS is supported for a client only (rontolisp:tls-upgrade has no server side)"))
+
+(defun cl+ssl:ssl-stream-x509-certificate (stream)
+  (declare (ignore stream))
+  (error
+   "cl+ssl:ssl-stream-x509-certificate: the peer's certificate is not available"))

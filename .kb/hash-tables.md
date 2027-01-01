@@ -347,14 +347,14 @@ a store into either side O(log n).** A copying loop made a map grown one `assoc`
 
 **Invariant: a wasm-GC reference has no address, so an object's identity hash lives IN the object,
 and only in a module that can key by identity.** In a module that makes an `eq`/`eql` table, one with
-no `:test` included (`Ctx.usesIdentityHashTables`, the same flag that tags the counts) `TYPE_CONS`, `TYPE_CELL` and
-`TYPE_INSTANCE` carry a trailing `(mut i32) ihash`, `0` until first keyed. Every other module keeps
-the narrower structs byte for byte.
+no `:test` included (`Ctx.identitySlots` is `EVERY`, the same answer that tags the counts) `TYPE_CONS`, `TYPE_CELL`,
+`TYPE_CLOSURE` and `TYPE_INSTANCE` carry a trailing `(mut i32) ihash`, `0` until first keyed. Every other module keeps
+the narrower structs byte for byte, but one that keeps the numbers of its Java objects there (`OBJECTS`, below).
 
 - **Every allocation goes through `WasmEmitHelper.emitNewCons/emitNewCell/emitNewInstance`**, which
   push the slot's `0` exactly when the type section declares it. A site spelling its own
   `struct.new` compiles clean and fails validation in identity-table modules only; static builders
-  get the flag as an explicit `boolean identityHash` parameter.
+  get the answer as an explicit `IdentitySlots identityHash` parameter.
 - **`_ihash`** (`WasmIdentityHashRuntimeBuilder`, a constant-0 stub in other modules): on `0` assigns
   `fmix32(++seq)` -- murmur3's finalizer is a bijection, so a value of 1 or more never mixes to the
   unassigned `0`, and it spreads consecutive assignments over the low bits a bucket mask reads. A
@@ -372,6 +372,10 @@ the narrower structs byte for byte.
 - **`TYPE_CLOSURE` carries the slot too** (third field, `WasmEmitHelper.emitNewClosure` at every
   closure-allocation site). Pinned by
   `WasmLispCompilerIntegrationTest.compileEqHashTableWithManyClosureAndPackedArrayKeysStaysHashed`.
+- **`%identity-slot`** (`LispNames.IDENTITY_SLOT`, wasm only) is the number of a Java object kept in the slot of a
+  module that hashes nothing by identity: every carrier but the cons has the slot (`IdentitySlots.OBJECTS`), `_ihash`
+  is `buildNumbers`, and no table, nor `_hash`, reads it ([java-frontend.md](java-frontend.md), "An object's identity
+  number on wasm"). The three shapes' rec groups stay apart: `WasmStructShapeTest`.
 - **A packed array stays in bucket 0 -- a measured, documented decision, not an oversight.**
   `TYPE_FARRAY` could carry the slot, but its `struct.new` sites include the `--simd` kernel runtimes,
   which do not thread an `identityHash` flag, so the blast radius reaches another backend. The packed
@@ -407,8 +411,11 @@ hash is deliberately absent (`.kb/emitted-output-determinism.md`).
 A MACRO, like `with-package-iterator`: the name is bound by `flet` to a local FUNCTION, not CL's
 `macrolet`, so the iterator can be passed as a value. It lowers to a `let` over a SNAPSHOT alist plus
 an `flet` answering `(values t key value)`, then the one value nil -- the snapshot avoids a
-per-backend cursor. An entry added or removed DURING the walk is not seen. The walk is NEWEST first,
-unlike `maphash`'s insertion order, so the page keeps "the order is unspecified" and no case pins it.
+per-backend cursor. An entry added or removed DURING the walk is not seen. The walk is in `maphash`'s
+insertion order, as LOOP's `being the hash-keys` is, the same snapshot (both newest first until
+2027-01-01): the page keeps "the order is unspecified", but a library's output shows it, and lisp-unit's,
+fiasco's and plump's then equal SBCL's (ci-spec's `being the hash-keys` lines). Not equal: a key added
+after a `remhash`, which takes the freed place in SBCL and the end here.
 Internal variables are named after the ITERATOR (`__whti_<name>`), not gensyms, so nesting shadows as
 the iterator names do and the form is identical across backends. The prefix goes on the MEMBER: an
 uninterned name gives `#:__whti_G1`, a qualified one `P::__whti_N` -- spliced onto the whole name, a

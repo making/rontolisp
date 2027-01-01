@@ -418,11 +418,21 @@ public final class StreamOperandChecks {
 		render.set(1, LispNil.INSTANCE);
 		LispVal destination = list(new LispSymbol(LispNames.FORMAT_DESTINATION_INTERNAL), parts.get(1));
 		if (parts.get(2) instanceof LispString && !LispMacroExpander.rendersWholeAtRunTime(call)) {
-			LispVal startsFresh = LispMacroExpander.formatStartsFresh(parts.get(2));
-			return SourceProvenance.inherit(call,
-					list(new LispSymbol(LispNames.FORMAT_WRITE_INTERNAL), destination,
+			LispMacroExpander.FormatOpening opening = LispMacroExpander.formatOpening(parts.get(2),
+					parts.subList(3, parts.size()));
+			render = new ArrayList<>(render.subList(0, 3));
+			render.addAll(opening.args());
+			boolean bound = !opening.bindings().isEmpty();
+			LispVal written = SourceProvenance.inherit(call,
+					list(new LispSymbol(LispNames.FORMAT_WRITE_INTERNAL),
+							bound ? new LispSymbol(FORMAT_DESTINATION_VAR) : destination,
 							SourceProvenance.inherit(call, list(render.toArray(LispVal[]::new))),
-							startsFresh == null ? LispNil.INSTANCE : startsFresh));
+							opening.test() == null ? LispNil.INSTANCE : opening.test()));
+			return bound
+					? SourceProvenance.inherit(call,
+							list(ReaderSymbols.LET, list(list(new LispSymbol(FORMAT_DESTINATION_VAR), destination)),
+									list(ReaderSymbols.LET, list(opening.bindings().toArray(LispVal[]::new)), written)))
+					: written;
 		}
 		// A computed control is held, evaluated after the destination, and rendered for
 		// the destination, where a logical block, a ~T or a ~_ in it is laid out -- as a

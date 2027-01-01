@@ -145,14 +145,14 @@ final class WasmJsonRuntimeBuilder {
 	/**
 	 * The module flags the bodies read.
 	 *
-	 * @param identityHash whether conses and cells carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param charvecPossible whether a character vector can exist in the module
 	 * ({@code Ctx.charvecPossible})
 	 * @param equalpTables whether an entry may keep its key as written beside a folded
 	 * one
 	 * @param tagged whether a hash table's count carries its test in two low bits
 	 */
-	record Flags(boolean identityHash, boolean charvecPossible, boolean equalpTables, boolean tagged) {
+	record Flags(IdentitySlots identityHash, boolean charvecPossible, boolean equalpTables, boolean tagged) {
 	}
 
 	/**

@@ -422,7 +422,7 @@ final class WasmFutureRuntimeBuilder {
 	 * async-calling interface
 	 * @param cb the callback-task wiring, or {@code null} when the module has no
 	 * callback-lifted export
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @param spillGlobal the {@code %mv-spill} channel's global index, or -1 when the
 	 * program has no multiple-value consumer (the poll then publishes nothing)
 	 * @param reawaitFunc {@code --report-locations}' {@code _uncaught_reawait}, which the
@@ -440,7 +440,7 @@ final class WasmFutureRuntimeBuilder {
 	 */
 	static byte[] build(int off, int base, int futureType, int frameType, int streamType, int currentTaskGlobal,
 			@org.jspecify.annotations.Nullable Sched sched, @org.jspecify.annotations.Nullable Cb cb,
-			boolean identityHash, int spillGlobal, int reawaitFunc,
+			IdentitySlots identityHash, int spillGlobal, int reawaitFunc,
 			WasmOperandTypes.@org.jspecify.annotations.Nullable StreamCheck streamCheck, boolean blockExitTag,
 			@org.jspecify.annotations.Nullable HandlerState handlerState, boolean deferred) {
 		return switch (off) {
@@ -477,7 +477,7 @@ final class WasmFutureRuntimeBuilder {
 
 	// _suspend (frame, future, i31) -> frame: the frame's state from the i31's high bits,
 	// and _add_waiter(future, closure(the resume of its low bits, frame)).
-	private static byte[] buildSuspend(int base, int frameType, boolean identityHash) {
+	private static byte[] buildSuspend(int base, int frameType, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int PACKED = 3;
@@ -691,7 +691,7 @@ final class WasmFutureRuntimeBuilder {
 	}
 
 	// _future_add_waiter (future, resumeClosure) -> nil: FIFO-appends a waiter node.
-	private static byte[] buildAddWaiter(int futureType, boolean identityHash) {
+	private static byte[] buildAddWaiter(int futureType, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int NODE = 2, CUR = 3;
@@ -771,7 +771,7 @@ final class WasmFutureRuntimeBuilder {
 	// a doorbell not yet created -- the owner is still in its eager phase -- skips the
 	// ring, and the owner's suspend path drains the list).
 	private static byte[] buildWakeList(int base, int futureType, int frameType, int currentTaskGlobal,
-			WasmFutureRuntimeBuilder.@org.jspecify.annotations.Nullable Cb cb, boolean identityHash,
+			WasmFutureRuntimeBuilder.@org.jspecify.annotations.Nullable Cb cb, IdentitySlots identityHash,
 			boolean blockExitTag, @org.jspecify.annotations.Nullable HandlerState handlerState) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
@@ -1270,7 +1270,7 @@ final class WasmFutureRuntimeBuilder {
 
 	// _subtask_future (token, lift) -> future. token = the async-lowered call's
 	// (packed . retptr) cons; lift = the member's lift wrapper as a function value.
-	private static byte[] buildSubtaskFuture(int futureType, Sched sched, boolean identityHash) {
+	private static byte[] buildSubtaskFuture(int futureType, Sched sched, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int TOKEN = 0, FN = 1, PACKED = 2, SUB = 3, FUT = 4;
@@ -1385,7 +1385,7 @@ final class WasmFutureRuntimeBuilder {
 	// The exit polls: a settled chain flattens to the value, a rejection re-signals on
 	// $lisp-cond. The serve `handle` boundary does NOT use this: it returns the packed
 	// WAIT code to the host instead and the events arrive through _async_cb.
-	private static byte[] buildSchedLoop(int base, int futureType, Sched sched, boolean identityHash) {
+	private static byte[] buildSchedLoop(int base, int futureType, Sched sched, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int FUT = 0, EVTP = 1, EV = 2, LIST = 3, REV = 4;
@@ -1451,7 +1451,7 @@ final class WasmFutureRuntimeBuilder {
 	// buffer, unjoins the stream handle (it survives for the next read) and runs the
 	// stream's close protocol when the completion is EOF (kind 1). Settling wakes the
 	// entry's waiters -- possibly deferring cross-task ones through their doorbells.
-	private static byte[] buildSchedDispatch(int base, int streamType, Sched sched, boolean identityHash) {
+	private static byte[] buildSchedDispatch(int base, int streamType, Sched sched, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int EV = 0, WAITABLE = 1, CODE = 2;
@@ -1717,10 +1717,10 @@ final class WasmFutureRuntimeBuilder {
 	 * its copy's packed result reports DROPPED ({@link StreamLatch}).
 	 * @param listGlobal the global index of the list
 	 * @param renameFuncIndex the function index of {@code _stream_rename}
-	 * @param identityHash whether the module's conses carry the identity-hash slot
+	 * @param identityHash which objects carry the identity-hash slot
 	 * @return the function body bytes (reuses TYPE_WRITE_STR)
 	 */
-	static byte[] buildStreamLatchBody(int listGlobal, int renameFuncIndex, boolean identityHash) {
+	static byte[] buildStreamLatchBody(int listGlobal, int renameFuncIndex, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int RESULT = 0, HANDLE = 1;
@@ -1749,7 +1749,7 @@ final class WasmFutureRuntimeBuilder {
 	// _task_begin () -> nil: fresh task record
 	// (id . (root . (rx . (tx . (set . ready))))), CURRENT = the record, task
 	// waitable-set = 0 (created lazily by this task).
-	private static byte[] buildTaskBegin(int currentTaskGlobal, Cb cb, boolean identityHash) {
+	private static byte[] buildTaskBegin(int currentTaskGlobal, Cb cb, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		w.write(0); // no locals
@@ -1783,7 +1783,7 @@ final class WasmFutureRuntimeBuilder {
 	// _task_suspend (future) -> code: record the root, ensure the task waitable-set,
 	// create+arm+join the doorbell, register the task and its context slots, then
 	// _task_finish (which drains ready waiters deposited before the doorbell existed).
-	private static byte[] buildTaskSuspend(int base, int currentTaskGlobal, Cb cb, boolean identityHash) {
+	private static byte[] buildTaskSuspend(int base, int currentTaskGlobal, Cb cb, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int FUT = 0, RX = 1, TX = 2, R = 3, D = 4, REC = 5, CELL = 6;
@@ -1884,7 +1884,7 @@ final class WasmFutureRuntimeBuilder {
 	// list is the module's, not the task's: settling an entry hands another task's waiter
 	// to that task's ready list.
 	private static byte[] buildTaskFinish(int base, int futureType, int currentTaskGlobal, Cb cb,
-			@org.jspecify.annotations.Nullable Sched sched, boolean identityHash) {
+			@org.jspecify.annotations.Nullable Sched sched, IdentitySlots identityHash) {
 		ByteArrayOutputStream body = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 		WasmWriter w = new WasmWriter(body);
 		final int REC = 1, CELL = 2, PREV = 3, CUR = 4;
@@ -1997,7 +1997,8 @@ final class WasmFutureRuntimeBuilder {
 	// and settles each entry's future in the order the calls were made (waking its
 	// waiters, whose own host calls that return at once go on the emptied list, for the
 	// turn after). Uses two (ref null eq) scratch locals.
-	private static void emitNextTurn(WasmWriter w, int base, Sched sched, boolean identityHash, int list, int rev) {
+	private static void emitNextTurn(WasmWriter w, int base, Sched sched, IdentitySlots identityHash, int list,
+			int rev) {
 		globalGet(w, sched.nextTurnGlobal());
 		setLocal(w, list);
 		refNullEq(w);
@@ -2170,7 +2171,7 @@ final class WasmFutureRuntimeBuilder {
 		w.write(Instruction.GC_PREFIX, Instruction.I31_GET_S);
 	}
 
-	private static void newCons(WasmWriter w, boolean identityHash) {
+	private static void newCons(WasmWriter w, IdentitySlots identityHash) {
 		WasmEmitHelper.emitNewCons(w, identityHash);
 	}
 
