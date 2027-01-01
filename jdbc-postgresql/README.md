@@ -47,9 +47,11 @@ nothing needs where the classes run.
 - **Results**: every row is read with its result, or, under `setFetchSize(n)` inside a
   transaction (`setAutoCommit(false)`) and for a result set that moves forward only, `n`
   rows at a time, which is all the program then holds; those rows end with the transaction.
-  A result set walks forward or both ways and updates nothing. Values are read as the `java.lang`, `java.math`, `java.sql`,
-  `java.time` and `java.util.UUID` classes; a type of the server's own (json, an interval)
-  is its text.
+  A result set walks forward or both ways and updates nothing. Values are read as the
+  `java.lang`, `java.math`, `java.sql`, `java.time` and `java.util.UUID` classes; a type of
+  the server's own (json, an interval) is its text. `infinity` is `LocalDate.MAX`,
+  `LocalDateTime.MAX` or `OffsetDateTime.MAX` (`-infinity` the `MIN`) and the time `24:00:00`
+  `LocalTime.MAX`, read and written.
 - **Arrays** of every type and of any number of dimensions: `getArray` and `getObject`
   answer a `java.sql.Array`, whose `getArray()` is a Java array of the elements' class
   (`Integer[]`, `String[]`, `Integer[][]` for two dimensions). `createArrayOf` takes the
