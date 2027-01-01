@@ -185,11 +185,10 @@
                                                &allow-other-keys)
   (declare (ignore %cfp-keys))
   (if %cfp-output-file
-      (uiop/pathname:merge-pathnames* %cfp-output-file
-                                      (make-pathname
-                                       :defaults
-                                       (uiop/pathname:merge-pathnames*
-                                        %cfp-input-file)))
+      (merge-pathnames %cfp-output-file
+                       (make-pathname :defaults
+                                      (uiop/pathname:merge-pathnames*
+                                       %cfp-input-file)))
       nil))
 
 ;;; Warnings-file plumbing. rontolisp has no deferred warnings and no

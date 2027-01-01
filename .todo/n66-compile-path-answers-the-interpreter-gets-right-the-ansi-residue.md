@@ -38,7 +38,7 @@ Size 2026-12-30 (raw / `gzip -9 -n`): byte-identical to 4c8c8f0222 (`hello-clack
 `hello-ningle` 532,964 / 266,870, `httpbin` 72,405 / 37,502, `spring-di` 1,030,600 / 622,517) and,
 after merging 1870c4b393, byte-identical to a build of 1870c4b393 (`hello-clack` 146,876 / 81,728,
 `hello-ningle` 495,753 / 250,427, `httpbin` and `spring-di` the same). The `open` stream-path
-changes are gated on `LispMacroExpander.pathMayTakeStream`, scanned on the program's own source forms
+changes are gated on `FileStreamPaths.mayTakeStream`, scanned on the program's own source forms
 before the bundled libraries are spliced (so java.lisp's `%java-file-open` is not a program's
 `open`), and the stream unwrap in the open lowering and wrappers shares that gate; see
 `.kb/pathnames.md`.

@@ -685,7 +685,7 @@ final class SchemeBuiltins {
 			("with-output-to-file" file value
 			 ((f p) (rontolisp::%scheme-with-file (rontolisp::%scheme-open-output-file "with-output-to-file" f) 1
 			                                      (rontolisp::%scheme-ensure-procedure p))))
-			("file-exists?" file pred ((f) (probe-file f)))
+			("file-exists?" file pred ((f) (let ((*default-pathname-defaults* #P"")) (probe-file f))))
 			("delete-file" file effect ((f) (rontolisp::%scheme-delete-file f)))
 
 			;; --- (scheme eval), (scheme repl) and the R5RS scheme-report-environment:

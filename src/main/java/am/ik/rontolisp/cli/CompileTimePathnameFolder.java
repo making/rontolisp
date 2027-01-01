@@ -352,7 +352,19 @@ final class CompileTimePathnameFolder {
 		}
 
 		private @Nullable LispVal value(LispVal form) {
-			return reduce(form, this.systems, this.parameters, Map.of(), false);
+			Map<String, LispVal> defaults = Map.of();
+			if (mergesWithTheVariable(form) && !rebindsPathnameDefaults()) {
+				defaults = Map.of(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR, PathnameOps.pathnameValue(""));
+			}
+			return reduce(form, this.systems, this.parameters, defaults, false);
+		}
+
+		// (uiop:merge-pathnames* specified) takes *default-pathname-defaults*.
+		private static boolean mergesWithTheVariable(LispVal form) {
+			return form instanceof LispCons call && call.car() instanceof LispSymbol op
+					&& op.qualifiedName() instanceof PackageRegistry.QualifiedName name
+					&& UiopExports.denotes(name.pkg(), name.member(), LispNames.MERGE_PATHNAMES_STAR)
+					&& call.cdr() instanceof LispCons arguments && arguments.cdr() instanceof LispNil;
 		}
 
 		/**
@@ -916,23 +928,15 @@ final class CompileTimePathnameFolder {
 		if (specifiedNs == null) {
 			return null;
 		}
-		String defaults = "";
-		if (args.size() == 2) {
-			LispVal defaultsVal = reduce(args.get(1), systems, parameters, locals, loadPath);
-			String defaultsNs = defaultsVal == null ? null : PathnameOps.designatorNamestring(defaultsVal);
-			if (defaultsNs != null) {
-				defaults = defaultsNs;
-			}
-			else if (defaultsVal instanceof LispNil) {
-				defaults = "";
-			}
-			else {
-				return null;
-			}
+		// A load the compiler reads ignores *default-pathname-defaults*.
+		LispVal defaults = args.size() == 2 ? reduce(args.get(1), systems, parameters, locals, loadPath)
+				: loadPath ? new LispString("") : locals.get(LispNames.DEFAULT_PATHNAME_DEFAULTS_VAR);
+		if (defaults instanceof LispNil) {
+			return specified;
 		}
-		// Real uiop:merge-pathnames* answers a pathname; the interpreter's Java twin
-		// wraps too, so the fold and the runtime agree.
-		return PathnameOps.pathnameValue(PathnameOps.mergePathnames(specifiedNs, defaults));
+		String defaultsNs = defaults == null ? null : PathnameOps.designatorNamestring(defaults);
+		return defaultsNs == null ? null
+				: PathnameOps.pathnameValue(PathnameOps.mergePathnames(specifiedNs, defaultsNs));
 	}
 
 	/**

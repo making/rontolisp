@@ -25,8 +25,7 @@ import am.ik.rontolisp.LispVal;
  * classifier ({@code LispMacroExpander.opensComputedWideElementStream}), which
  * {@link #of} reads off the spliced defun, as it does the merge of a path
  * ({@link #mergesPath}). A program admitting nothing keeps the six-leaf dispatch and its
- * bytes. The interpreter opens through its own {@code open}, which takes every value and
- * merges the path ({@link #NATIVE}).
+ * bytes. The interpreter's own {@code open} takes every value and merges the path.
  *
  * @param bidirectional whether {@code :io} and {@code :overwrite} are admitted; also the
  * gate of the backends' bidirectional stream runtime
@@ -34,19 +33,14 @@ import am.ik.rontolisp.LispVal;
  * @param wide whether an integer element type of any width is admitted
  * @param computedKey whether an {@code open} / {@code with-open-file} computes an option
  * KEY, which the call hands to the function {@code open}
- * @param nativeOpen whether a computed option is handed to the interpreter's {@code open}
- * as written instead of dispatched
  * @param mergesPath whether the program defines {@link LispNames#DEFAULTED_PATH_INTERNAL}
  * and a backend hands it the path of every {@code open}
  */
-public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, boolean computedKey, boolean nativeOpen,
+public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, boolean computedKey,
 		boolean mergesPath) {
 
 	/** The six-leaf dispatch: no value beyond {@code :input} / {@code :output}. */
-	public static final OpenAdmission LITERAL_ONLY = new OpenAdmission(false, false, false, false, false, false);
-
-	/** The interpreter's reading: every value, through its own {@code open}. */
-	public static final OpenAdmission NATIVE = new OpenAdmission(true, true, true, true, true, false);
+	public static final OpenAdmission LITERAL_ONLY = new OpenAdmission(false, false, false, false, false);
 
 	private static final Set<String> BIDIRECTIONAL_SPELLINGS = Set.of(LispNames.IO_KEYWORD, LispNames.OVERWRITE_KEYWORD,
 			LispNames.IO_APPEND_KEYWORD, LispNames.IO_OVERWRITE_KEYWORD);
@@ -80,7 +74,7 @@ public record OpenAdmission(boolean bidirectional, boolean probe, boolean wide, 
 		boolean bidirectional = scan.literalBidirectional || (scan.spellsBidirectional && scan.computedSite);
 		boolean probe = scan.spellsProbe && scan.computedSite;
 		return (bidirectional || probe || wide || scan.computedKey || mergesPath)
-				? new OpenAdmission(bidirectional, probe, wide, scan.computedKey, false, mergesPath) : LITERAL_ONLY;
+				? new OpenAdmission(bidirectional, probe, wide, scan.computedKey, mergesPath) : LITERAL_ONLY;
 	}
 
 	private static final class Scan {

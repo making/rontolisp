@@ -1751,7 +1751,7 @@ class RontoLispCliTest {
 				(load "lib.scm")
 				(define path "%s/scm.txt")
 				(call-with-output-file path (lambda (port) (write (twice 2) port)))
-				(write (call-with-input-file path read))
+				(write (list (call-with-input-file path read) (file-exists? path) (file-exists? "o.txt")))
 				(delete-file path)
 				(newline)
 				""".formatted(files));
@@ -1795,7 +1795,7 @@ class RontoLispCliTest {
 				""".formatted(this.tempDir);
 		String out = """
 				42
-				4
+				(4 #t #f)
 				"a\\nb\\n" ("a" "b")
 				65 "Ac"
 				2 true true true true

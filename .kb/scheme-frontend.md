@@ -749,7 +749,7 @@ or compared there.
 - **Binary file ports** go to `read-byte`/`write-byte`. `read-bytevector` from a file builds
   through `%scheme-bytevector`, so the bytevector fixpoint counts it -- computed with the files
   feature only for a program with file ports, so no other program's bytevector decision moves.
-- **`file-exists?` is `(probe-file f)`, no helper**, so it pulls in no port machinery.
+- **`file-exists?` is a `probe-file`, no helper**, so it pulls in no port machinery.
 - **Everything file-specific is behind a third reader feature**, `rontolisp-scheme-files`
   (`SchemeLibrary.FILES_FEATURE`); `makesFiles` is `makesPorts`' derivation one feature up. A
   file program implies the ports feature. The interpreter always reads with all three.
