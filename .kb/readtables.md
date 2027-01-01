@@ -293,7 +293,8 @@ honored or signalled, never misread.**
   per dispatch character: 26.5 s to load named-readtables. The port walks
   `%readtable-macro-entries` (the table plus the standard macro characters): 0.43 s.
 - `swank:*readtable-alist*` exists (nil) on the interpreter: the swank package always does,
-  so `in-readtable`'s `%frob-swank-readtable-alist` reaches it (`(boundp nil)` is true).
+  so `in-readtable`'s `%frob-swank-readtable-alist` reaches it (`(boundp nil)` is true). A compiled
+  program has it where it loads `swank` (the shim's). Pinned by `NamedReadtablesE2eTest`.
 - Load on the interpreter: named-readtables, cl-interpol (`#?"..."`, 9.7 s with cl-unicode),
   cl-annot (`enable-annot-syntax`, `@export`), cl-syntax, cl-csv (since h35's `.asd` as Lisp),
   and (h58, 2026-10-31, output = SBCL 2.2.9) jonathan (`parse`/`to-json`) and parenscript (`ps`).
