@@ -33,6 +33,7 @@ import am.ik.rontolisp.LispInteger;
 import am.ik.rontolisp.macro.CompiledAheadSite;
 import am.ik.rontolisp.macro.EvalMacroRows;
 import am.ik.rontolisp.macro.FormatRenderer;
+import am.ik.rontolisp.macro.JavaIdentitySlots;
 import am.ik.rontolisp.macro.LispMacroExpander;
 import am.ik.rontolisp.macro.OpenAdmission;
 import am.ik.rontolisp.LispNames;
@@ -1133,14 +1134,16 @@ public final class WasmLispCompiler implements LispCompiler {
 	private boolean usesEqualpHashTables;
 
 	/**
-	 * Whether the program writes {@code (make-hash-table :test 'eq)},
-	 * {@code (make-hash-table :test 'eql)} or a {@code make-hash-table} with no
-	 * {@code :test} somewhere. Beside {@link #usesEqualpHashTables}: a program with
+	 * Which objects carry the identity-hash slot: every one where the program writes
+	 * {@code (make-hash-table :test 'eq)}, {@code (make-hash-table :test 'eql)} or a
+	 * {@code make-hash-table} with no {@code :test} somewhere, or asks
+	 * {@code %identity-hash}. Beside {@link #usesEqualpHashTables}: a program with
 	 * neither keeps its exact bytes -- the header count is the plain entry count and no
 	 * site emits a test -- while a program with either tags the count with the two-bit
-	 * test code every count read agrees on.
+	 * test code every count read agrees on. One that only asks for an object's number
+	 * ({@code %identity-slot}) has the slot on the objects it asks, and no such table.
 	 */
-	private boolean usesIdentityHashTables;
+	private IdentitySlots identitySlots = IdentitySlots.NONE;
 
 	// Whether an async program binds a stream alias's -write-behind.
 	private boolean writesStreamsBehind;
@@ -4503,6 +4506,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		// layout addresses are needed as constants before any body is compiled. Restart
 		// mode forces it on: the signal hook synthesizes simple-* instances for plain
 		// string signals.
+		// The numbers of a Java program's objects go into the objects where the table
+		// java.lisp keeps them in is the one thing hashing by identity: asked of the
+		// program the identity gate below is decided on, which then finds no table.
+		program = JavaIdentitySlots.process(program);
 		// The gates decided on this snapshot: each reads the program and the registry
 		// alone, so they run together where the threads pay.
 		final List<LispVal> gatesProgram = program;
@@ -4511,7 +4518,9 @@ public final class WasmLispCompiler implements LispCompiler {
 						|| restartMode,
 				() -> am.ik.rontolisp.compiler.ComplexCapability.mayObserveComplex(gatesProgram, closRegistry),
 				() -> LispMacroExpander.programMakesEqualpHashTable(gatesProgram),
-				() -> LispMacroExpander.programHashesByIdentity(gatesProgram),
+				() -> LispMacroExpander.programHashesByIdentity(gatesProgram) ? IdentitySlots.EVERY
+						: LispMacroExpander.programAsksIdentitySlots(gatesProgram) ? IdentitySlots.OBJECTS
+								: IdentitySlots.NONE,
 				() -> LispMacroExpander.mayCreateStreamValues(gatesProgram), () -> OpenAdmission.of(gatesProgram));
 		this.usesInstances = (Boolean) gates[0] || !unforeseenInstances.isEmpty();
 		// The complex gate, decided on the same snapshot and for the same reason: the
@@ -4526,8 +4535,9 @@ public final class WasmLispCompiler implements LispCompiler {
 		// The identity tables, decided on the same snapshot for the same reason: a
 		// table whose aggregates key by identity carries its test in the header
 		// count, so every count read in the module has to agree about the tag. A
-		// %identity-hash call reads the same slot, so it turns the gate on too.
-		this.usesIdentityHashTables = (Boolean) gates[3];
+		// %identity-hash call reads the same slot, so it turns the gate on too. An
+		// %identity-slot call alone has no such table, and no cons is asked for its slot.
+		this.identitySlots = (IdentitySlots) gates[3];
 		// The stream-value gate is decided on the SAME program snapshot, because
 		// mayCreateInstances above already answers for it: read them apart and a later
 		// desugaring could turn one on without the other, which is a %obj-new with no
@@ -5234,8 +5244,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Whether the symbol-name wrapper can be reached: only then does its computed
 		// site make the module carry _intern (Ctx.symbolNameCompiled), as the shaker
 		// drops it otherwise. A call compiles in place without it.
-		final boolean symbolNameValueLive = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad)
-				|| settled.symbolNameNamed.get();
+		final boolean anyValueLive = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
+		final boolean symbolNameValueLive = anyValueLive || settled.symbolNameNamed.get();
+		// And whether the make-hash-table wrapper, injected with the group below, can:
+		// only then does its site make a table the module may hold (Ctx.hashTableMade).
+		final boolean makeHashTableValueLive = anyValueLive || programUsesSymbol(program, LispNames.MAKE_HASH_TABLE);
 		// Hash-table wrappers compile inline hash code (and register maphash's arity-2
 		// dispatch); only inject them when the program uses a hash table, gating the
 		// whole
@@ -5840,13 +5853,12 @@ public final class WasmLispCompiler implements LispCompiler {
 		// starts with it. Only beside the fold of a program that can build an instance.
 		int equalpMarkerGlobalIndex = equalpGasGlobalIndex >= 0 && this.usesInstances ? equalpGasGlobalIndex + 1 : -1;
 		int lastEqualpGlobalIndex = equalpMarkerGlobalIndex >= 0 ? equalpMarkerGlobalIndex : equalpGasGlobalIndex;
+		int lastHashGlobalIndex = lastEqualpGlobalIndex >= 0 ? lastEqualpGlobalIndex
+				: hashGasGlobalIndex >= 0 ? hashGasGlobalIndex : rawSentinelGlobalIndex;
 		// The identity-hash sequence _ihash draws from (WasmIdentityHashRuntimeBuilder):
-		// present exactly when the module's conses, cells and instances carry the slot
-		// it fills, i.e. when the program makes an eq/eql table -- which also makes it a
-		// hash-table-using program, so the two hash counters above are there too. After
-		// the equalp globals, so every other module keeps the globals it had.
-		int identityHashSeqGlobalIndex = this.usesIdentityHashTables
-				? (lastEqualpGlobalIndex >= 0 ? lastEqualpGlobalIndex : hashGasGlobalIndex) + 1 : -1;
+		// present exactly when objects of the module carry the slot it fills. After the
+		// equalp globals, so every other module keeps the globals it had.
+		int identityHashSeqGlobalIndex = this.identitySlots.objects() ? lastHashGlobalIndex + 1 : -1;
 		// The renderers' shared cycle guard (the wasm twin of RenderCycleGuard): the
 		// current rendering path -- a TYPE_HASH_BUCKETS array lazily allocated by the
 		// print branch -- and its depth. A value already on the path, or the frame past
@@ -5854,9 +5866,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// wasm stack, and the cons arm's chain-cycle detection rides the same pair.
 		// Unconditional -- the cons arm is in every module -- and
 		// appended after the recursion counters for the same reason they are last.
-		int lastCounterGlobalIndex = identityHashSeqGlobalIndex >= 0 ? identityHashSeqGlobalIndex
-				: lastEqualpGlobalIndex >= 0 ? lastEqualpGlobalIndex
-						: hashGasGlobalIndex >= 0 ? hashGasGlobalIndex : rawSentinelGlobalIndex;
+		int lastCounterGlobalIndex = identityHashSeqGlobalIndex >= 0 ? identityHashSeqGlobalIndex : lastHashGlobalIndex;
 		int renderPathGlobalIndex = lastCounterGlobalIndex + 1;
 		int renderDepthGlobalIndex = lastCounterGlobalIndex + 2;
 		// The operator register (WasmOperandTypes), EH mode only: outside it a
@@ -5932,7 +5942,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		// memory, so it keeps the Preview 1 base and stops reserving 384 KB of address
 		// space per instance.
 		int dataBase = this.component && !this.noWasi ? COMPONENT_DATA_BASE_OFFSET : DATA_BASE_OFFSET;
-		StringTable stringTable = new StringTable(dataBase, this.usesEqualpHashTables, this.usesIdentityHashTables);
+		StringTable stringTable = new StringTable(dataBase, this.usesEqualpHashTables, this.identitySlots.tables());
 		StringTable.StringEntry tSymEntry = stringTable.addBodyString("T");
 		// Whether the operand landings can build a type-error (operandTypeErrorShape): a
 		// handler landing pad bakes the class (usedLayoutTags) and forces the instance
@@ -6218,6 +6228,14 @@ public final class WasmLispCompiler implements LispCompiler {
 		// Told by the emitters where a function value is called and what may arrive
 		// there; the registry gate below asks it.
 		WasmDesignatorFlow designatorFlow = new WasmDesignatorFlow();
+		for (DefunDecl defun : defuns) {
+			// the prelude's, which names an internal of its own
+			if ((LispNames.GET_MACRO_CHARACTER.equals(defun.name())
+					|| LispNames.GET_DISPATCH_MACRO_CHARACTER.equals(defun.name()))
+					&& programUsesSymbol(defun.bodyExprs(), LispNames.RT_ENTRY_INTERNAL)) {
+				designatorFlow.answersKept(defun.name());
+			}
+		}
 		// Set by a Preview 1 %sleep-ms site (Ctx.sleepCompiled), read where the
 		// poll_oneoff import is appended.
 		boolean[] sleepCompiled = new boolean[1];
@@ -6226,6 +6244,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] symbolNameCompiled = new boolean[1];
 		// Set by a %string-hash site (Ctx.stringHashCompiled), read where _hash is built.
 		boolean[] stringHashCompiled = new boolean[1];
+		// Set by a make-hash-table site (Ctx.hashTableMade), read where _hash is built.
+		boolean[] hashTableMade = new boolean[1];
 		// Set by a vector-push-extend of a computed extension (Ctx.extensionCompiled),
 		// read where _vec_push is built.
 		boolean[] extensionCompiled = new boolean[1];
@@ -6336,6 +6356,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.sleepCompiled(sleepCompiled)
 			.symbolNameCompiled(symbolNameCompiled)
 			.stringHashCompiled(stringHashCompiled)
+			.hashTableMade(hashTableMade)
 			.extensionCompiled(extensionCompiled)
 			.datumTextCompiled(datumTextCompiled)
 			.arrayKindsAsked(arrayKindsAsked)
@@ -6422,7 +6443,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
 			.usesEqualpHashTables(this.usesEqualpHashTables)
-			.usesIdentityHashTables(this.usesIdentityHashTables)
+			.identitySlots(this.identitySlots)
 			.usesStreamValues(usesStreamValues)
 			.resolvesStreamDesignators(resolvesStreamDesignators)
 			.openAdmission(openAdmission)
@@ -6539,6 +6560,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			ctxBuilder
 				.symbolNameCompiled(injectedBody && !symbolNameValueLive && LispNames.SYMBOL_NAME.equals(defun.name)
 						? new boolean[1] : symbolNameCompiled);
+			ctxBuilder
+				.hashTableMade(injectedBody && !makeHashTableValueLive && LispNames.MAKE_HASH_TABLE.equals(defun.name)
+						? new boolean[1] : hashTableMade);
 			ctxBuilder.extensionCompiled(injectedBody && LispNames.VECTOR_PUSH_EXTEND.equals(defun.name)
 					? new boolean[1] : extensionCompiled);
 			if (importWrappers.containsKey(defun.name) || componentImportWrappers.containsKey(defun.name)
@@ -6693,6 +6717,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		ctxBuilder.fdlibmUsed(fdlibmUsed);
 		ctxBuilder.charvecPossible(this.charvecPossible);
 		ctxBuilder.symbolNameCompiled(symbolNameCompiled);
+		ctxBuilder.hashTableMade(hashTableMade);
+		ctxBuilder.extensionCompiled(extensionCompiled);
 
 		// Pass 2b: Build _start function body
 		ByteArrayOutputStream startBody = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
@@ -6787,10 +6813,10 @@ public final class WasmLispCompiler implements LispCompiler {
 			else {
 				emitStandardStreamDefault(startWriter, streamVar.getValue(), ctx);
 			}
-			WasmEmitHelper.emitNewCons(startWriter, this.usesIdentityHashTables);
+			WasmEmitHelper.emitNewCons(startWriter, this.identitySlots);
 			startWriter.write(Instruction.GET_GLOBAL);
 			startWriter.writeUnsignedLeb128(GLOBAL_ENV);
-			WasmEmitHelper.emitNewCons(startWriter, this.usesIdentityHashTables);
+			WasmEmitHelper.emitNewCons(startWriter, this.identitySlots);
 			startWriter.write(Instruction.SET_GLOBAL);
 			startWriter.writeUnsignedLeb128(GLOBAL_ENV);
 		}
@@ -7360,7 +7386,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						body = WasmStreamWriteBuilder.build(new WasmStreamWriteBuilder.Wiring(streamWritesTypeIndex(),
 								streamEndedGlobalIndex + 1 + streamWriters.indexOf(async), streamWriters.size() > 1,
 								ordinal, importSlotIndex.getOrDefault(cancel, -1), asyncWaitOrdinals, sched,
-								asyncFuncBase(), asyncTypeBase(), this.usesIdentityHashTables, this.charvecPossible));
+								asyncFuncBase(), asyncTypeBase(), this.identitySlots, this.charvecPossible));
 					}
 					userFunctionBodies.set(Objects.requireNonNull(importBodySlots.get(async.lispName())), body);
 					continue;
@@ -7907,21 +7933,25 @@ public final class WasmLispCompiler implements LispCompiler {
 		Map<String, WasmFunctionInfo> runTimeDispatchers = ShadowedBuiltins.runTimeNames(closRegistry, functions::get);
 		// A symbol a program of a language with failures of its own calls is a value of
 		// another class, which is such a failure: its run time calls none by its name.
-		boolean designatorSymbolArrives = !signalsRawFailures
-				&& (usesRuntimeDesignator || usesApplyRuntime || nameResolvable || anyDefunNameSpelled(defuns,
-						runTimeDispatchers.keySet(), userSpelledLiterals, symbolBuilders))
-				&& designatorFlow.symbolArrives(functions.values());
+		WasmDesignatorFlow.Arrival arrival = !signalsRawFailures
+				&& (usesRuntimeDesignator || usesApplyRuntime || nameResolvable
+						|| anyDefunNameSpelled(defuns, runTimeDispatchers.keySet(), userSpelledLiterals,
+								symbolBuilders)) ? designatorFlow.symbolArrives(functions.values())
+										: WasmDesignatorFlow.Arrival.NONE;
 		// A computed (symbol-function x) / (fdefinition x) boxes the resolved funcId
 		// as a function VALUE, and a (coerce v 'function) over a literal function
 		// designator (or a computed result type, which can name FUNCTION at run
 		// time) lowers to the same box -- so the name registry has to be live even
 		// when no funcall/apply call site spell it.
 		boolean runtimeFunctionBox = settled.runtimeFunctionBox.get();
-		boolean registryLive = usesEval || designatorSymbolArrives || runtimeFunctionBox;
+		boolean registryLive = usesEval || arrival != WasmDesignatorFlow.Arrival.NONE || runtimeFunctionBox;
 		// The registry's rows are the names a runtime designator can carry; the ladders
 		// take those plus every funcId materialized as a value. Computed together, so a
 		// row always has its case.
-		Predicate<String> arrivesUnspelled = arrivesUnspelled(nameResolvable);
+		// Where no symbol but those the program quotes arrives, none a run makes of data
+		// does.
+		Predicate<String> arrivesUnspelled = arrivesUnspelled(
+				nameResolvable && (usesEval || arrival == WasmDesignatorFlow.Arrival.ANY || runtimeFunctionBox));
 		Set<Integer> registryFuncIds = registryFuncIds(defuns, runTimeDispatchers, valueFuncIds, spelledLiterals,
 				registryLive, arrivesUnspelled, symbolBuilders, callOnlyRuntimes);
 		Set<Integer> dispatchableFuncIds = new HashSet<>(valueFuncIds);
@@ -8059,8 +8089,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						this.usesInstances ? operandTypeErrorShape(closRegistry, layoutAddresses) : null,
 						this.usesInstances ? conditionInstance(ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, closRegistry,
 								layoutAddresses) : null,
-						slotIndex(closRegistry, ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, "NAME"),
-						this.usesIdentityHashTables, this.unreadReports, rawFailures)
+						slotIndex(closRegistry, ClosRegistry.UNDEFINED_FUNCTION_CLASS_NAME, "NAME"), this.identitySlots,
+						this.unreadReports, rawFailures)
 				: null;
 		// The two reports of a value that names no function, made in one function the
 		// dispatchers and _undefined_function call where that is fewer bytes than each
@@ -8117,8 +8147,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						ladderArityReport == null ? null : ladderArityReport.numbered(numbers).missedIn(missedIn),
 						ladderArityChkIndex, this.optimize.prefersSizeOverSpeed(),
 						named || ladderNotFunction == null ? ladderNotFunction : ladderNotFunction.unnamed(),
-						this.usesIdentityHashTables, ladderRawSentinel, ladderFuncallable, routes, maxPages, tabled,
-						central, numbers);
+						this.identitySlots, ladderRawSentinel, ladderFuncallable, routes, maxPages, tabled, central,
+						numbers);
 		// The page slots a ladder over the finished module's numbers can need, whichever
 		// of these values it is left.
 		final int ladderPages = !numbersValues ? 0 : WasmRuntimeBuilder
@@ -8211,7 +8241,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		byte[] printValBody = WasmRuntimeBuilder.buildPrintValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
-				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables, !printsPayloads,
+				renderDepthGlobalIndex, this.charvecPossible, this.identitySlots, !printsPayloads,
 				this.layoutBarredKeys, printAsk != null ? printAsk.funcIndex() : -1);
 		byte[] printI32NoNlBody = WasmRuntimeBuilder.buildPrintI32Core(false);
 		// The fdlibm functions that get real bodies: what Pass 2 (and the --simd
@@ -8228,15 +8258,15 @@ public final class WasmLispCompiler implements LispCompiler {
 			}
 		}
 		// (a non-list lands in _type_err_list under APPEND in EH mode)
-		byte[] appendBody = WasmRuntimeBuilder.buildAppendBody(this.usesIdentityHashTables, operandOpGlobalIndex,
+		byte[] appendBody = WasmRuntimeBuilder.buildAppendBody(this.identitySlots, operandOpGlobalIndex,
 				operandOperators.ids().getOrDefault(LispNames.APPEND, 0));
 		byte[] readLineBody = WasmRuntimeBuilder.buildReadLineBody(stringTable, this.usesReadLinePairs,
 				!this.optimize.prefersSizeOverSpeed());
 		byte[] princValBody = WasmRuntimeBuilder.buildPrincValBody(stringTable, this.simd,
 				this.asyncMode ? asyncTypeBase() : -1, this.usesP1Streams ? p1StreamTypeBase() : -1,
 				this.usesInstances ? instanceTypeBase() : -1, this.layoutFormat, renderPathGlobalIndex,
-				renderDepthGlobalIndex, this.charvecPossible, this.usesIdentityHashTables,
-				MarkerColonNames.mayHold(program), signalsRawFailures, this.layoutKeywordsBelow);
+				renderDepthGlobalIndex, this.charvecPossible, this.identitySlots, MarkerColonNames.mayHold(program),
+				signalsRawFailures, this.layoutKeywordsBelow);
 
 		// Build the eval runtime (interpreter + function-name registry). The registry
 		// maps a symbol-name string offset to the funcId. Because the string table
@@ -8314,7 +8344,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		List<byte[]> functionCellBodies = new ArrayList<>();
 		this.functionCells.forEachBody(functionCellRows,
 				name -> Objects.requireNonNull(functions.get(name)).funcIndex(), rawSentinelGlobalIndex,
-				this.usesIdentityHashTables, functionCellBodies::add);
+				this.identitySlots, functionCellBodies::add);
 		// The table _fun_name searches to print a closure value as
 		// #<function NAME> (interpreter parity). One 12-byte {number, nameOff,
 		// nameLen} row per defun whose funcId MATERIALIZES as a callable value
@@ -8372,7 +8402,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] funcrefBody;
 		if (this.emitsFuncref) {
 			funcrefBody = WasmEvalRuntimeBuilder.buildFuncrefBody(defuns.size(), quoteGlobals.funcBoxTableIndex(),
-					this.usesIdentityHashTables);
+					this.identitySlots);
 		}
 		else {
 			funcrefBody = new byte[0];
@@ -8384,8 +8414,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				? new WasmRuntimeBuilder.UnboundVariableReport(stringTable,
 						this.usesInstances ? conditionInstance(ClosRegistry.UNBOUND_VARIABLE_CLASS_NAME, closRegistry,
 								layoutAddresses) : null,
-						slotIndex(closRegistry, ClosRegistry.UNBOUND_VARIABLE_CLASS_NAME, "NAME"),
-						this.usesIdentityHashTables, this.unreadReports)
+						slotIndex(closRegistry, ClosRegistry.UNBOUND_VARIABLE_CLASS_NAME, "NAME"), this.identitySlots,
+						this.unreadReports)
 				: null;
 		List<Integer> lambdaListKeywordOffsets = new ArrayList<>();
 		WasmEvalRuntimeBuilder.EvalHooks evalHooks = WasmEvalRuntimeBuilder.EvalHooks.NONE;
@@ -8478,9 +8508,9 @@ public final class WasmLispCompiler implements LispCompiler {
 			envLookupBody = WasmEvalRuntimeBuilder.buildEnvLookupBody(true,
 					evalHooks.carries(LispNames.EVAL_SPECIAL_LET) ? offsets.of(LispNames.EVAL_SPECIAL_MARK) : -1);
 			evalBody = WasmEvalRuntimeBuilder.buildEvalBody(offsets, counts,
-					evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4), evalForwarders,
-					this.usesIdentityHashTables, symfuncrefFuncIndex(), unboundReport, evalHooks);
-			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.usesIdentityHashTables, evalHooks,
+					evalRuntimeIndex(functions, LispNames.GLOBAL_ACCESS_RUNTIME, 4), evalForwarders, this.identitySlots,
+					symfuncrefFuncIndex(), unboundReport, evalHooks);
+			storeBody = WasmEvalRuntimeBuilder.buildStoreBody(offsets, this.identitySlots, evalHooks,
 					operandOpGlobalIndex, operandOperators.ids());
 		}
 		else {
@@ -8488,15 +8518,14 @@ public final class WasmLispCompiler implements LispCompiler {
 			envLookupBody = usesEval ? WasmEvalRuntimeBuilder.buildEnvLookupBody(false, -1)
 					: WasmEvalRuntimeBuilder.buildEnvLookupStub();
 			evalBody = WasmEvalRuntimeBuilder.buildEvalStub();
-			storeBody = usesEval ? WasmEvalRuntimeBuilder.buildVariableStoreBody(this.usesIdentityHashTables)
+			storeBody = usesEval ? WasmEvalRuntimeBuilder.buildVariableStoreBody(this.identitySlots)
 					: WasmEvalRuntimeBuilder.buildStoreStub();
 		}
 		// _apply exists whenever the apply runtime does; without the _eval interpreter
 		// its body skips the $fenv and interpreted-closure arms (nothing can create
 		// either without _eval/_store).
-		applyBody = appliesAtRunTime
-				? WasmEvalRuntimeBuilder.buildApplyBody(evalRunsForms, arityChkIndex, lambdaListKeywordOffsets,
-						this.usesIdentityHashTables, evalHooks.valueChannel())
+		applyBody = appliesAtRunTime ? WasmEvalRuntimeBuilder.buildApplyBody(evalRunsForms, arityChkIndex,
+				lambdaListKeywordOffsets, this.identitySlots, evalHooks.valueChannel())
 				: WasmEvalRuntimeBuilder.buildApplyStub();
 
 		// The symbol-API helper bodies (always emitted) embed the offset of the symbol
@@ -8592,8 +8621,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			if (usesRead) {
 				WasmReadRuntimeBuilder.ReadCtx readCtx = WasmReadRuntimeBuilder.buildReadCtx(stringTable, nilOffset,
 						internEmptyNameOffset, quoteOffset, functionOffset, ehMode, this.simd,
-						this.usesInstances ? instanceTypeBase() : -1, this.usesIdentityHashTables, closRegistry,
-						layoutAddresses, this.layoutFormat,
+						this.usesInstances ? instanceTypeBase() : -1, this.identitySlots, closRegistry, layoutAddresses,
+						this.layoutFormat,
 						new WasmReadRuntimeBuilder.ReadBaseVar(globalIndices.getOrDefault(LispNames.READ_BASE_VAR, -1),
 								reentrantTaskGlobalIndex >= 0 && dynSlots.containsKey(LispNames.READ_BASE_VAR)
 										? reentrantTaskGlobalIndex : -1,
@@ -8614,7 +8643,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				rdArrayNBody = WasmReadRuntimeBuilder.buildRdArrayNBody(readCtx);
 				rdPackedBody = WasmReadRuntimeBuilder.buildRdPackedBody(readCtx);
 				rdStructBody = WasmReadRuntimeBuilder.buildRdStructBody(readCtx);
-				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody();
+				rdTokenBody = WasmReadRuntimeBuilder.buildRdTokenBody(readCtx);
 				rdLenBody = WasmReadRuntimeBuilder.buildRdLenBody(readCtx);
 				rdLevelBody = WasmReadRuntimeBuilder.buildRdLevelBody(readCtx);
 				rdDimsBody = WasmReadRuntimeBuilder.buildRdDimsBody(readCtx);
@@ -8677,10 +8706,10 @@ public final class WasmLispCompiler implements LispCompiler {
 		final byte[] unboundVariableBody = this.emitsUnboundVariable
 				? WasmRuntimeBuilder.buildUnboundVariableBody(Objects.requireNonNull(unboundReport)) : new byte[0];
 		final byte[] fboundpBody = WasmSymbolApiRuntimeBuilder.buildFboundp(symbolTOffset);
-		final byte[] fmakunboundBody = WasmSymbolApiRuntimeBuilder.buildFmakunbound(this.usesIdentityHashTables,
+		final byte[] fmakunboundBody = WasmSymbolApiRuntimeBuilder.buildFmakunbound(this.identitySlots,
 				this.functionCells.publishIndex());
-		final byte[] setSymbolFunctionBody = WasmSymbolApiRuntimeBuilder
-			.buildSetSymbolFunction(this.usesIdentityHashTables, this.functionCells.publishIndex());
+		final byte[] setSymbolFunctionBody = WasmSymbolApiRuntimeBuilder.buildSetSymbolFunction(this.identitySlots,
+				this.functionCells.publishIndex());
 
 		// Case-fold tables. Two compressed (from, to, delta) triple tables, generated
 		// from Character.toUpperCase(int) / toLowerCase(int) so char-upcase /
@@ -8801,7 +8830,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// type 2: print_i32 / _print_i32_no_nl
 				types.addFunc(new Type[] { Type.I32 }, new Type[] {});
 				// types 3-7: struct types in rec group. In a module that makes an
-				// eq/eql table (usesIdentityHashTables) the cons, the cell and the
+				// eq/eql table (identitySlots) the cons, the cell and the
 				// closure carry a trailing (mut i32) IDENTITY-HASH slot, 0 until the
 				// object is first keyed (WasmIdentityHashRuntimeBuilder); the instance
 				// struct below carries the same. Every allocation site goes through
@@ -8815,7 +8844,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					rec.addSubFinalStruct(fields -> {
 						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
-						if (this.usesIdentityHashTables) {
+						if (this.identitySlots.conses()) {
 							fields.addField(true, w -> w.write(Type.I32));
 						}
 					});
@@ -8846,7 +8875,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						fields.addField(true, w -> w.writeRefType(true, Type.EQ));
 						fields.addField(true, w -> w.writeRefType(true, TYPE_HASH_BUCKETS));
 						fields.addField(true, w -> w.writeRefType(true, TYPE_CONS));
-						if (this.usesIdentityHashTables) {
+						if (this.identitySlots.objects()) {
 							fields.addField(true, w -> w.write(Type.I32));
 						}
 					});
@@ -8855,7 +8884,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					rec.addSubFinalStruct(fields -> {
 						fields.addField(false, w -> w.write(Type.I32));
 						fields.addField(false, w -> w.writeRefType(true, Type.EQ));
-						if (this.usesIdentityHashTables) {
+						if (this.identitySlots.objects()) {
 							fields.addField(true, w -> w.write(Type.I32));
 						}
 					});
@@ -9472,7 +9501,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					// telling an instance from a future. The slots field is of the
 					// slots array's own type, so a slot read is the instance's cast and
 					// no second one.
-					// With the identity-hash slot (usesIdentityHashTables) the shape is
+					// With the identity-hash slot (identitySlots) the shape is
 					// {mut i32, mut eqref, mut i32}, which nothing else in the module
 					// has either; the twin stays, so the group's size is the same
 					// argument in both shapes.
@@ -9480,7 +9509,7 @@ public final class WasmLispCompiler implements LispCompiler {
 						rec.addSubFinalStruct(fields -> {
 							fields.addField(true, w -> w.write(Type.I32));
 							fields.addField(true, w -> w.writeRefType(true, TYPE_HASH_BUCKETS));
-							if (this.usesIdentityHashTables) {
+							if (this.identitySlots.objects()) {
 								fields.addField(true, w -> w.write(Type.I32));
 							}
 						});
@@ -10503,7 +10532,7 @@ public final class WasmLispCompiler implements LispCompiler {
 					g.write(am.ik.wasm.Mutability.CONST.code());
 					g.write(Instruction.REF_NULL);
 					g.writeHeapType(Type.EQ);
-					WasmEmitHelper.emitNewCell(g, this.usesIdentityHashTables);
+					WasmEmitHelper.emitNewCell(g, this.identitySlots);
 					g.write(Instruction.END);
 				});
 				// The _hash recursion depth at hashDepthGlobalIndex, a (mut i32) = 0:
@@ -10568,8 +10597,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 				// The identity-hash sequence at identityHashSeqGlobalIndex, a (mut i32)
 				// = 0 that _ihash advances before mixing, so the first hash it hands out
-				// is fmix32(1) and never the unassigned 0. Present exactly when the
-				// module's objects carry the slot (usesIdentityHashTables).
+				// is fmix32(1) and never the unassigned 0. Present exactly when objects
+				// of the module carry the slot (identitySlots).
 				if (identityHashSeqGlobalIndex >= 0) {
 					gs.add(g -> {
 						g.write(Type.I32);
@@ -10941,8 +10970,8 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(WasmStringRuntimeBuilder.buildCaseConvertBody(true))
 					.addFunction(WasmStringRuntimeBuilder.buildCaseConvertBody(false))
 					.addFunction(WasmStringRuntimeBuilder.buildCapitalizeBody())
-					.addFunction(WasmStringRuntimeBuilder.buildSubseqBody(this.usesIdentityHashTables, ehMode,
-							subseqBoundsForLength))
+					.addFunction(
+							WasmStringRuntimeBuilder.buildSubseqBody(this.identitySlots, ehMode, subseqBoundsForLength))
 					.addFunction(WasmStringRuntimeBuilder.buildStringEqBody(false))
 					.addFunction(WasmStringRuntimeBuilder.buildStringEqBody(true))
 					.addFunction(WasmStringRuntimeBuilder.buildTrimBody())
@@ -10953,25 +10982,27 @@ public final class WasmLispCompiler implements LispCompiler {
 					.addFunction(WasmRuntimeBuilder.buildEqualBody(this.usesInstances ? instanceTypeBase() : -1,
 							this.addressKeyedLayout, this.layoutFormat, this.charvecPossible, this.bitVectorsPossible))
 					.addFunction(this.noWasi ? WasmHostStrings.buildStub()
-							: WasmGetenvRuntimeBuilder.build(usesHostEnviron, this.usesIdentityHashTables));
+							: WasmGetenvRuntimeBuilder.build(usesHostEnviron, this.identitySlots));
 				// Dispatch function bodies
 				for (byte[] body : dispatchBodies) {
 					code.addFunction(body);
 				}
 				// plist runtime helper body (FUNC_PLIST_GET)
 				code.addFunction(WasmPlistRuntimeBuilder.buildPlistGet());
-				// Hash-table runtime helper bodies (FUNC_HASH, FUNC_HT_ENTRIES)
+				// Hash-table runtime helper bodies (FUNC_HASH, FUNC_HT_ENTRIES). A module
+				// that asks something of a table and makes none has no key to place.
+				boolean holdsTables = hashTableMade[0] || this.emitsJsonCodec;
 				code.addFunction(WasmRuntimeBuilder.buildHashBody(this.usesInstances ? instanceTypeBase() : -1,
-						this.addressKeyedLayout, this.layoutFormat, hashDepthGlobalIndex, hashGasGlobalIndex,
-						this.charvecPossible, this.usesIdentityHashTables, !this.optimize.prefersSizeOverSpeed(),
-						this.bitVectorsPossible, stringHashCompiled[0]));
+						this.addressKeyedLayout, this.layoutFormat, holdsTables ? hashDepthGlobalIndex : -1,
+						holdsTables ? hashGasGlobalIndex : -1, this.charvecPossible, this.identitySlots,
+						!this.optimize.prefersSizeOverSpeed(), this.bitVectorsPossible, stringHashCompiled[0]));
 				code.addFunction(WasmHashTableRuntimeBuilder
-					.buildEntries(this.usesEqualpHashTables || this.usesIdentityHashTables));
+					.buildEntries(this.usesEqualpHashTables || this.identitySlots.tables()));
 				// Modulo / remainder runtime helper bodies (FUNC_RAT_REM, FUNC_RAT_MOD)
-				code.addFunction(WasmRatioRuntimeBuilder.buildRatRemBody(false, nonFiniteRemainderMessage,
-						this.usesIdentityHashTables));
-				code.addFunction(WasmRatioRuntimeBuilder.buildRatRemBody(true, nonFiniteRemainderMessage,
-						this.usesIdentityHashTables));
+				code.addFunction(
+						WasmRatioRuntimeBuilder.buildRatRemBody(false, nonFiniteRemainderMessage, this.identitySlots));
+				code.addFunction(
+						WasmRatioRuntimeBuilder.buildRatRemBody(true, nonFiniteRemainderMessage, this.identitySlots));
 				// gensym runtime helper body (FUNC_GENSYM)
 				code.addFunction(WasmGensymRuntimeBuilder.build());
 				// p1-future-await runtime helper body (FUNC_P1_FUTURE_AWAIT)
@@ -11096,7 +11127,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigBitopBody(am.ik.wasm.Instruction.I64_XOR));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigNotBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigAshBody(ashTooLargePrefix, operandOpGlobalIndex,
-						this.usesIdentityHashTables, this.unreadReports));
+						this.identitySlots, this.unreadReports));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigIntlenBody());
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigLogbitpBody(logbitpIndexType));
 				code.addFunction(WasmBigIntRuntimeBuilder.buildBigGcdBody());
@@ -11130,7 +11161,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// peek-char runtime helper body (FUNC_PEEK_CHAR)
 				code.addFunction(WasmIoRuntimeBuilder.buildPeekCharBody());
 				// %list-directory runtime helper body (FUNC_LIST_DIRECTORY)
-				code.addFunction(WasmIoRuntimeBuilder.buildListDirectoryBody(this.usesIdentityHashTables));
+				code.addFunction(WasmIoRuntimeBuilder.buildListDirectoryBody(this.identitySlots));
 				// unboxed-local boxed-read helper body (FUNC_UB_READ)
 				code.addFunction(WasmFxRuntimeBuilder.buildUbReadBody(rawSentinelGlobalIndex));
 				// %fixed-decimal runtime helper body (FUNC_FIXED_DEC)
@@ -11145,7 +11176,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmEmitHelper.buildAsF64Body());
 				// shared general-array element access bodies (FUNC_ARR_GET/FUNC_ARR_SET)
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrGetBody(this.simd));
-				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd, this.usesIdentityHashTables,
+				code.addFunction(WasmArrayRuntimeBuilder.buildArrSetBody(this.simd, this.identitySlots,
 						!this.optimize.prefersSizeOverSpeed()));
 				// shared generic sequence-length dispatch body (FUNC_SEQ_LEN)
 				// (a non-sequence lands in _type_err_list under LENGTH in EH mode)
@@ -11166,13 +11197,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				// declares.
 				code.addFunction(argvOrdinals == null ? WasmHostStrings.buildStub()
 						: WasmArgvRuntimeBuilder.build(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + argvOrdinals[0],
-								WasmImportCompiler.PLACEHOLDER_FUNC_BASE + argvOrdinals[1],
-								this.usesIdentityHashTables));
+								WasmImportCompiler.PLACEHOLDER_FUNC_BASE + argvOrdinals[1], this.identitySlots));
 				// equalp key-fold body (FUNC_EQUALP_KEY); an identity stub unless the
 				// program writes a :test 'equalp table, since nothing else calls it.
 				code.addFunction(equalpDepthGlobalIndex < 0 ? WasmEqualpKeyRuntimeBuilder.buildStub()
 						: WasmEqualpKeyRuntimeBuilder.build(equalpDepthGlobalIndex, equalpGasGlobalIndex,
-								this.charvecPossible, this.usesIdentityHashTables,
+								this.charvecPossible, this.identitySlots,
 								equalpMarkerGlobalIndex >= 0 ? instanceTypeBase() : -1, this.addressKeyedLayout,
 								this.layoutFormat, equalpMarkerGlobalIndex));
 				// file-length body (FUNC_FILE_LENGTH), over the fd_filestat_get import.
@@ -11204,7 +11234,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmStringRuntimeBuilder.buildStrCharRefBody(ehMode, operandOpGlobalIndex,
 						!this.optimize.prefersSizeOverSpeed()));
 				// string -> mutable character vector body (FUNC_STR_TO_CV)
-				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody(this.usesIdentityHashTables));
+				code.addFunction(WasmStringRuntimeBuilder.buildStrToCvBody(this.identitySlots));
 				// mutable-result string/list subseq lane body (FUNC_SUBSEQ_STR)
 				code.addFunction(WasmStringRuntimeBuilder.buildSubseqStrBody(ehMode, subseqBoundsForLength));
 				// flipped-producer mutable-result wrap body (FUNC_TO_MUT_STR)
@@ -11218,7 +11248,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrFpBody());
 				// shared aref/%aset rank-check body (FUNC_ARR_CHECK_RANK)
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrCheckRankBody(operandOpGlobalIndex, rankNames,
-						this.usesIdentityHashTables, this.unreadReports));
+						this.identitySlots, this.unreadReports));
 				// shared displaced-view materialization body (FUNC_ARR_UNDISPLACE)
 				code.addFunction(WasmArrayRuntimeBuilder.buildArrUndisplaceBody(this.simd));
 				// exact float floor-family division body (FUNC_F64_FDIV)
@@ -11265,12 +11295,17 @@ public final class WasmLispCompiler implements LispCompiler {
 							? WasmFdlibmRuntimeBuilder.build(fn, WasmLispCompiler::fdlibmFunc, fdlibmTablesBase)
 							: WasmFdlibmRuntimeBuilder.stub(fn));
 				}
-				// the identity-hash body (FUNC_IHASH): real exactly when the module's
-				// objects carry the slot it reads, a constant-0 stub otherwise.
-				code.addFunction(identityHashSeqGlobalIndex >= 0
-						? WasmIdentityHashRuntimeBuilder.build(identityHashSeqGlobalIndex,
-								this.usesInstances ? instanceTypeBase() : -1, this.addressKeyedLayout)
-						: WasmIdentityHashRuntimeBuilder.buildStub());
+				// the identity-hash body (FUNC_IHASH): what a table places a key by, or
+				// what a program asking for its objects' numbers alone reads, where the
+				// module's objects carry the slot; a constant-0 stub otherwise.
+				int identityInstance = this.usesInstances ? instanceTypeBase() : -1;
+				code.addFunction(switch (this.identitySlots) {
+					case EVERY -> WasmIdentityHashRuntimeBuilder.build(identityHashSeqGlobalIndex, identityInstance,
+							this.addressKeyedLayout);
+					case OBJECTS ->
+						WasmIdentityHashRuntimeBuilder.buildNumbers(identityHashSeqGlobalIndex, identityInstance);
+					case NONE -> WasmIdentityHashRuntimeBuilder.buildStub();
+				});
 				// the eq/eql tail body (FUNC_EQL_TAIL): shaken when no site compares.
 				code.addFunction(WasmRuntimeBuilder.buildEqlTailBody(this.usesInstances ? instanceTypeBase() : -1,
 						this.addressKeyedLayout));
@@ -11288,10 +11323,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(rawFailures != null
 						? WasmOperandTypes.buildRawFailureLandingBody(rawFailures, operandOperators.indexed())
 						: this.unreadReports && ehMode
-								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance,
-										this.usesIdentityHashTables)
+								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance, this.identitySlots)
 								: WasmOperandTypes.buildSharedLandingBody(operandTexts, operandOperators,
-										operandOpGlobalIndex, operandTypeError, this.usesIdentityHashTables));
+										operandOpGlobalIndex, operandTypeError, this.identitySlots));
 				// the text-control body (FUNC_TILDE): shaken when no condition stores or
 				// renders text.
 				code.addFunction(WasmStringRuntimeBuilder.buildTildeBody(datumTextCompiled[0]));
@@ -11313,13 +11347,12 @@ public final class WasmLispCompiler implements LispCompiler {
 				}
 				code.addFunction(rawFailures != null ? WasmOperandTypes.buildRawFailureLandingBody(rawFailures, false)
 						: this.unreadReports && ehMode
-								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance,
-										this.usesIdentityHashTables)
+								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance, this.identitySlots)
 								: WasmOperandTypes.buildCompoundLandingBody(operandTexts, operandOperators,
-										operandOpGlobalIndex, operandTypeError, this.usesIdentityHashTables));
+										operandOpGlobalIndex, operandTypeError, this.identitySlots));
 				// the fill-pointer check body (FUNC_FP_HDR): shaken with its sites.
 				code.addFunction(WasmOperandTypes.buildFillPointerCheckBody(operandTexts, operandOpGlobalIndex,
-						this.usesIdentityHashTables));
+						this.identitySlots));
 				// the ratio-to-double body (FUNC_RAT_TO_F64): shaken with the ratios.
 				code.addFunction(WasmRatioRuntimeBuilder.buildRatToF64Body());
 				// the division-by-zero landing body (FUNC_DIV_ZERO): shaken when nothing
@@ -11327,20 +11360,19 @@ public final class WasmLispCompiler implements LispCompiler {
 				code.addFunction(rawFailures != null && divZeroMessage != null
 						? WasmRuntimeBuilder.buildRawFailureDivZeroBody(rawFailures)
 						: this.unreadReports && divZeroMessage != null
-								? WasmRuntimeBuilder.buildUnreadThrowBody(divZeroInstance, this.usesIdentityHashTables)
+								? WasmRuntimeBuilder.buildUnreadThrowBody(divZeroInstance, this.identitySlots)
 								: WasmRuntimeBuilder.buildDivZeroBody(divZeroMessage, divZeroInstance,
-										this.usesIdentityHashTables));
+										this.identitySlots));
 				// the subseq bounds landing body (FUNC_SUBSEQ_BAD): shaken when nothing
 				// refuses a range.
 				code.addFunction(rawFailures != null ? WasmOperandTypes.buildRawFailureLandingBody(rawFailures, false)
 						: this.unreadReports && ehMode
-								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance,
-										this.usesIdentityHashTables)
+								? WasmRuntimeBuilder.buildUnreadThrowBody(operandTypeErrorInstance, this.identitySlots)
 								: WasmStringRuntimeBuilder.buildSubseqBadBody(subseqBoundsPrefix, subseqBoundsComma,
 										operandTypeError,
 										operandTexts != null ? operandTexts.compoundNames()
 											.get(am.ik.rontolisp.compiler.OperandTypes.INTEGER_TYPE) : null,
-										this.usesIdentityHashTables));
+										this.identitySlots));
 				// the bounds check body (FUNC_CK_BOUNDS): shaken when nothing spells a
 				// bound.
 				code.addFunction(WasmStringRuntimeBuilder.buildCheckBoundsBody(ehMode, subseqBoundsForLength));
@@ -11371,7 +11403,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the hash-table runtime block (FUNC_HT_BASE ..): shaken from a module
 				// that makes no table.
 				WasmHashTableRuntimeBuilder.Flags tableFlags = new WasmHashTableRuntimeBuilder.Flags(
-						this.usesEqualpHashTables || this.usesIdentityHashTables, this.usesIdentityHashTables,
+						this.usesEqualpHashTables || this.identitySlots.tables(), this.identitySlots,
 						this.usesEqualpHashTables);
 				for (int i = 0; i < WasmHashTableRuntimeBuilder.FUNC_COUNT; i++) {
 					code.addFunction(WasmHashTableRuntimeBuilder.build(i, tableFlags));
@@ -11394,8 +11426,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// module; shaken from a program naming neither.
 				code.addFunction(writeDateOrdinal < 0 ? WasmIoRuntimeBuilder.buildNothingThereBody()
 						: WasmIoRuntimeBuilder.buildFileStatBody(
-								WasmImportCompiler.PLACEHOLDER_FUNC_BASE + writeDateOrdinal,
-								this.usesIdentityHashTables));
+								WasmImportCompiler.PLACEHOLDER_FUNC_BASE + writeDateOrdinal, this.identitySlots));
 				code.addFunction(
 						setTimesOrdinal < 0 ? WasmIoRuntimeBuilder.buildNothingThereBody() : WasmIoRuntimeBuilder
 							.buildFileSetTimesBody(WasmImportCompiler.PLACEHOLDER_FUNC_BASE + setTimesOrdinal));
@@ -11414,7 +11445,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				// the buffered read (FUNC_FD_READ_BUFFERED): shaken with the readers.
 				code.addFunction(WasmStdinBufferRuntimeBuilder.buildFdReadBody(stdinBufferBase));
 				// the bulk primitives (FUNC_BULK_BASE ..): shaken with their sites.
-				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.usesIdentityHashTables,
+				WasmBulkRuntimeBuilder.Flags bulkFlags = new WasmBulkRuntimeBuilder.Flags(this.identitySlots,
 						this.charvecPossible, !this.optimize.prefersSizeOverSpeed(), this.pairsJoined, internLive,
 						symbolNameCache, arrayKindsAsked, this.simd, this.usesInstances ? instanceTypeBase() : -1,
 						this.layoutFormat, bareNames, operandOpGlobalIndex,
@@ -11474,14 +11505,14 @@ public final class WasmLispCompiler implements LispCompiler {
 								? new WasmOperandTypes.StreamCheck(operandOpGlobalIndex,
 										operandOperators.ids().getOrDefault(LispNames.STREAM_READ, 0),
 										operandOperators.ids().getOrDefault(LispNames.STREAM_CLOSE, 0), operandTexts,
-										this.usesIdentityHashTables)
+										this.identitySlots)
 								: null;
 				// Async future runtime bodies (asyncMode only), in asyncFuncBase() order.
 				if (this.asyncMode) {
 					for (int i = 0; i < WasmFutureRuntimeBuilder.FUNC_COUNT; i++) {
 						code.addFunction(WasmFutureRuntimeBuilder.build(i, asyncFuncBase(), asyncTypeBase(),
 								asyncTypeBase() + 1, asyncTypeBase() + 2, currentTaskGlobalIndex, sched, cb,
-								this.usesIdentityHashTables, globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
+								this.identitySlots, globalIndices.getOrDefault(LispNames.MV_SPILL, -1),
 								uncaughtLocations != null ? uncaughtLocations.reawaitFuncIndex() : -1, streamCheck,
 								blockExitTag,
 								WasmFutureRuntimeBuilder.HandlerState.of(globalIndices, ehDepthGlobalIndex),
@@ -11534,9 +11565,9 @@ public final class WasmLispCompiler implements LispCompiler {
 				// The function cells' block, in functionCellsBase() order.
 				functionCellBodies.forEach(code::addFunction);
 				// The JSON codec's bodies, in jsonCodecFuncBase() order.
-				WasmJsonRuntimeBuilder.Flags jsonFlags = new WasmJsonRuntimeBuilder.Flags(this.usesIdentityHashTables,
+				WasmJsonRuntimeBuilder.Flags jsonFlags = new WasmJsonRuntimeBuilder.Flags(this.identitySlots,
 						this.charvecPossible, this.usesEqualpHashTables,
-						this.usesEqualpHashTables || this.usesIdentityHashTables);
+						this.usesEqualpHashTables || this.identitySlots.tables());
 				if (this.emitsJsonCodec) {
 					for (int i = 0; i < WasmJsonRuntimeBuilder.FUNC_COUNT; i++) {
 						code.addFunction(WasmJsonRuntimeBuilder.build(i, jsonCodecFuncBase(), jsonFlags));
@@ -11584,7 +11615,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				if (streamLatch != null) {
 					code.addFunction(WasmFutureRuntimeBuilder.buildStreamRenameBody(streamEndedGlobalIndex));
 					code.addFunction(WasmFutureRuntimeBuilder.buildStreamLatchBody(streamEndedGlobalIndex,
-							streamLatch.renameFuncIndex(), this.usesIdentityHashTables));
+							streamLatch.renameFuncIndex(), this.identitySlots));
 				}
 				// The --reentrant park-block allocator bodies, matching the
 				// function-section order.
@@ -11674,15 +11705,14 @@ public final class WasmLispCompiler implements LispCompiler {
 							this.emitsArityMessage && arityReport != null ? arityReport : null, uncaughtLocations,
 							funNames, emittedRows,
 							this.emitsFuncref ? size -> WasmEvalRuntimeBuilder.buildFuncrefBody(size,
-									quoteGlobals.funcBoxTableIndex(), this.usesIdentityHashTables) : null,
+									quoteGlobals.funcBoxTableIndex(), this.identitySlots) : null,
 							() -> internSym.apply(true), dataBase, functionCellRows,
 							name -> Objects.requireNonNull(functions.get(name))),
 					!evalRunsForms ? Map.of()
 							: Map.of(FUNC_APPLY,
 									WasmEvalRuntimeBuilder.buildApplyBody(false, arityChkIndex, List.of(),
-											this.usesIdentityHashTables, -1),
-									FUNC_STORE,
-									WasmEvalRuntimeBuilder.buildVariableStoreBody(this.usesIdentityHashTables)));
+											this.identitySlots, -1),
+									FUNC_STORE, WasmEvalRuntimeBuilder.buildVariableStoreBody(this.identitySlots)));
 			coreModule = narrowed.module();
 			functionNames = narrowed.names();
 			printedNames = narrowed.printed();
@@ -13649,15 +13679,15 @@ public final class WasmLispCompiler implements LispCompiler {
 		if (on && this.handlersReadNoClass) {
 			// No landing asks the class, and a wrong count still has to reach the
 			// landing.
-			return new WasmRuntimeBuilder.ArityReport(stringTable, -1, -1, 0, 0, this.usesIdentityHashTables,
+			return new WasmRuntimeBuilder.ArityReport(stringTable, -1, -1, 0, 0, this.identitySlots,
 					arityOperatorFuncIds, declaredFuncIds, unbackedOperators, arityMessageFuncIndex(), true);
 		}
 		if (instance == null) {
 			return null;
 		}
 		return new WasmRuntimeBuilder.ArityReport(stringTable, instance.layoutAddress(), instance.instanceTypeIndex(),
-				instance.slotCapacity(), instance.formatControlSlot(), this.usesIdentityHashTables,
-				arityOperatorFuncIds, declaredFuncIds, unbackedOperators, arityMessageFuncIndex(), this.unreadReports);
+				instance.slotCapacity(), instance.formatControlSlot(), this.identitySlots, arityOperatorFuncIds,
+				declaredFuncIds, unbackedOperators, arityMessageFuncIndex(), this.unreadReports);
 	}
 
 	/**
@@ -13681,7 +13711,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		for (int i = 0; i < info.slots().size(); i++) {
 			if ("FORMAT-CONTROL".equals(info.slots().get(i).baseName())) {
 				return new WasmRuntimeBuilder.ConditionInstance(address, instanceTypeBase(), layout.capacity(), i,
-						this.usesIdentityHashTables);
+						this.identitySlots);
 			}
 		}
 		return null;
@@ -14945,8 +14975,9 @@ public final class WasmLispCompiler implements LispCompiler {
 
 		/**
 		 * The locals no suspend site emitted from here on spills, because nothing after
-		 * it reads them: those of a finished statement of a guarded sequence, and an
-		 * await's own temporary once it has landed. Locals are never recycled, so a
+		 * it reads them: those of a finished statement of a guarded sequence, an await's
+		 * own temporary once it has landed, and what an exit takes through the cleanups
+		 * it runs, written and read between two sites. Locals are never recycled, so a
 		 * statement's are read by its own code alone, and a back edge reaching that code
 		 * again rebinds them first.
 		 */
@@ -15889,6 +15920,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean[] stringHashCompiled;
 
 		/**
+		 * Whether a site making a hash table was emitted. A module with none and no JSON
+		 * codec holds no table, whatever it asks of one, so its {@code _hash} places
+		 * nothing. Shared by every {@code Ctx}, like {@link #sleepCompiled}.
+		 */
+		boolean[] hashTableMade;
+
+		/**
 		 * Whether a {@code vector-push-extend} was emitted whose extension is no literal
 		 * in range, so {@code _vec_push} checks the one it gets. Shared by every
 		 * {@code Ctx}, like {@link #sleepCompiled}.
@@ -16188,18 +16226,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean usesEqualpHashTables = false;
 
 		/**
-		 * True when the program writes {@code (make-hash-table :test 'eq)} or
-		 * {@code (make-hash-table :test 'eql)} somewhere, so a table can carry the
-		 * two-bit TEST TAG in its header count and the table primitives compare and place
-		 * by it -- and, the SAME answer, so every {@code TYPE_CONS}, {@code TYPE_CELL}
-		 * and {@code TYPE_INSTANCE} of the module carries the trailing identity-hash slot
-		 * the placement reads ({@code WasmIdentityHashRuntimeBuilder}): the type section
+		 * Which objects of the module carry the trailing identity-hash slot
+		 * ({@code WasmIdentityHashRuntimeBuilder}): every one when the program writes
+		 * {@code (make-hash-table :test 'eq)} or {@code (make-hash-table :test 'eql)}
+		 * somewhere, whose table can carry the two-bit TEST TAG in its header count, the
+		 * table primitives comparing and placing by it, the SAME answer. The type section
 		 * declares the slot and every allocation site pushes its 0 through
 		 * {@code WasmEmitHelper.emitNewCons/emitNewCell/emitNewInstance} by this one
-		 * flag. Carried into each top-level chunk context like the fold flag above, for
+		 * answer. Carried into each top-level chunk context like the fold flag above, for
 		 * the same agreement reason; a program with neither keeps its exact bytes.
 		 */
-		boolean usesIdentityHashTables = false;
+		IdentitySlots identitySlots = IdentitySlots.NONE;
 
 		/**
 		 * True when an OPEN stream VALUE ({@code LispLayout.STREAM}) can exist in this
@@ -17041,6 +17078,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.sleepCompiled = builder.sleepCompiled;
 			this.symbolNameCompiled = builder.symbolNameCompiled;
 			this.stringHashCompiled = builder.stringHashCompiled;
+			this.hashTableMade = builder.hashTableMade;
 			this.extensionCompiled = builder.extensionCompiled;
 			this.datumTextCompiled = builder.datumTextCompiled;
 			this.arrayKindsAsked = builder.arrayKindsAsked;
@@ -17075,7 +17113,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesSynonymStreams = builder.usesSynonymStreams;
 			this.asksStreamDirection = builder.asksStreamDirection;
 			this.usesEqualpHashTables = builder.usesEqualpHashTables;
-			this.usesIdentityHashTables = builder.usesIdentityHashTables;
+			this.identitySlots = builder.identitySlots;
 			this.usesStreamValues = builder.usesStreamValues;
 			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
 			this.openAdmission = builder.openAdmission;
@@ -17227,6 +17265,8 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean[] stringHashCompiled = new boolean[1];
 
+			private boolean[] hashTableMade = new boolean[1];
+
 			private boolean[] extensionCompiled = new boolean[1];
 
 			private boolean[] datumTextCompiled = new boolean[1];
@@ -17295,7 +17335,7 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			private boolean usesEqualpHashTables = false;
 
-			private boolean usesIdentityHashTables = false;
+			private IdentitySlots identitySlots = IdentitySlots.NONE;
 
 			private boolean usesStreamValues = false;
 
@@ -17483,6 +17523,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.sleepCompiled = proto.sleepCompiled;
 				this.symbolNameCompiled = proto.symbolNameCompiled;
 				this.stringHashCompiled = proto.stringHashCompiled;
+				this.hashTableMade = proto.hashTableMade;
 				this.extensionCompiled = proto.extensionCompiled;
 				this.datumTextCompiled = proto.datumTextCompiled;
 				this.arrayKindsAsked = proto.arrayKindsAsked;
@@ -17517,7 +17558,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesSynonymStreams = proto.usesSynonymStreams;
 				this.asksStreamDirection = proto.asksStreamDirection;
 				this.usesEqualpHashTables = proto.usesEqualpHashTables;
-				this.usesIdentityHashTables = proto.usesIdentityHashTables;
+				this.identitySlots = proto.identitySlots;
 				this.usesStreamValues = proto.usesStreamValues;
 				this.resolvesStreamDesignators = proto.resolvesStreamDesignators;
 				this.openAdmission = proto.openAdmission;
@@ -17688,6 +17729,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder stringHashCompiled(boolean[] stringHashCompiled) {
 				this.stringHashCompiled = stringHashCompiled;
+				return this;
+			}
+
+			Builder hashTableMade(boolean[] hashTableMade) {
+				this.hashTableMade = hashTableMade;
 				return this;
 			}
 
@@ -17906,8 +17952,8 @@ public final class WasmLispCompiler implements LispCompiler {
 				return this;
 			}
 
-			Builder usesIdentityHashTables(boolean usesIdentityHashTables) {
-				this.usesIdentityHashTables = usesIdentityHashTables;
+			Builder identitySlots(IdentitySlots identitySlots) {
+				this.identitySlots = identitySlots;
 				return this;
 			}
 

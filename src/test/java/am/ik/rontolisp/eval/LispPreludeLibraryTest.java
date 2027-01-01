@@ -10,6 +10,9 @@ import am.ik.rontolisp.ArrayElementTypes;
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
+import am.ik.rontolisp.cli.CompileFrontendAccess;
+import am.ik.rontolisp.cli.CompileFrontendAccess.Program;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -176,6 +179,38 @@ class LispPreludeLibraryTest {
 				"(print (apply #'read-from-string \"a\" '(nil :e)))")) {
 			assertThat(splicedNames(more)).as(more).contains(helper, "%RD-DATUM", "%RD-WHITESPACE-P");
 		}
+	}
+
+	// A file operator merges its path with *default-pathname-defaults* in a program that
+	// can give the variable a value (.kb/pathnames.md). Every other keeps the operators
+	// it
+	// had, and the calls the other languages' libraries make of them lose the binding
+	// they stand in.
+	@Test
+	void thePathMergeIsSplicedOnlyWhereTheProgramCanGiveTheDefaultPathnameAValue() {
+		String files = "(print (with-open-file (s \"a\") (list (probe-file s) (delete-file \"b\") (load \"c\"))))";
+		for (Program plain : List.of(commonLisp(files),
+				commonLisp(files + "(print (merge-pathnames \"a\" *default-pathname-defaults*))"),
+				commonLisp(files + "(print (eval (read)))"),
+				commonLisp("(let ((*default-pathname-defaults* #P\"\")) " + files + ")"),
+				CompileFrontendAccess.clojure("(spit \"a\" 1) (print (slurp \"a\"))", false, false),
+				CompileFrontendAccess.scheme("(load (call-with-input-file \"a\" read-line))", false, false))) {
+			assertThat(plain.forms().stream().map(LispVal::print)).filteredOn(
+					form -> form.contains("%DEFAULTED-PATH") || form.contains("(*DEFAULT-PATHNAME-DEFAULTS* #P\"\")"))
+				.isEmpty();
+		}
+		for (String given : List.of("(let ((*default-pathname-defaults* #P\"/d/\")) %s)",
+				"(setq *default-pathname-defaults* (pathname (read-line))) %s",
+				"(defun f (*default-pathname-defaults*) %s)",
+				"(progv (list '*default-pathname-defaults*) (list #P\"/d/\") %s)",
+				"(uiop:with-pathname-defaults (#P\"/d/\") %s)",
+				"(uiop:call-with-enough-pathname #P\"/d/a\" #P\"/d/\" (lambda (p) (print p) %s))")) {
+			assertThat(splicedNames(given.formatted(files))).as(given).contains("%DEFAULTED-PATH");
+		}
+	}
+
+	private static Program commonLisp(String source) {
+		return new Program(CompileFrontendAccess.corpus(source, Features.JVM, false, false), Features.JVM);
 	}
 
 	// The readtable reader (.kb/readtables.md, "The run-time reader") is a program's

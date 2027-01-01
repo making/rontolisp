@@ -29,8 +29,8 @@ It also works on a connected socket handle, where it reports the local
   `java.net.ServerSocket` / `Socket`. A value that is not an open socket or
   listener handle signals the `simple-error`
   `TCP-LOCAL-PORT expects a socket or listener handle` on both.
-- **WASM**: component-only, via `wasi:sockets`' `get-local-address`; returns
-  `nil` for a handle that is not a socket or listener. Call-time error in
+- **WASM**: component-only, via `wasi:sockets`' `get-local-address`, with the
+  same `simple-error` for a wrong kind of handle. Call-time error in
   Preview 1 (core-module) mode, like every tcp built-in.
 - **Native executable** (`--native`): as on the interpreter and the JVM, the
   `simple-error` for a wrong kind of handle included

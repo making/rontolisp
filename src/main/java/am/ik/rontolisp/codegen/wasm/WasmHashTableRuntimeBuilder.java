@@ -267,11 +267,17 @@ final class WasmHashTableRuntimeBuilder {
 	 *
 	 * @param tagged whether counts carry the two-bit test tag
 	 * ({@code entries * 4 + test})
-	 * @param identity whether a table may be eql or eq -- and so whether conses and cells
-	 * carry the identity-hash slot their allocations must fill
+	 * @param slots which objects carry the identity-hash slot their allocations must
+	 * fill, every one where a table may be eql or eq
 	 * @param equalp whether a table may be equalp, folding its keys
 	 */
-	record Flags(boolean tagged, boolean identity, boolean equalp) {
+	record Flags(boolean tagged, IdentitySlots slots, boolean equalp) {
+
+		/** Whether a table may be eql or eq. */
+		boolean identity() {
+			return this.slots.tables();
+		}
+
 	}
 
 	/**
@@ -984,8 +990,8 @@ final class WasmHashTableRuntimeBuilder {
 		a.get(2).len().newArray().set(3);
 		a.get(3).i32(0).get(2).i32(0).get(2).len().copy();
 		a.get(1).car().get(3);
-		WasmEmitHelper.emitNewCons(a.w, flags.identity());
-		WasmEmitHelper.emitNewCell(a.w, flags.identity());
+		WasmEmitHelper.emitNewCons(a.w, flags.slots());
+		WasmEmitHelper.emitNewCell(a.w, flags.slots());
 		a.ret();
 		a.end();
 		emitIsFlat(a, 2);
@@ -997,16 +1003,16 @@ final class WasmHashTableRuntimeBuilder {
 		// The source owns nothing it shares from here.
 		a.get(1).castCons().get(4).setCdr();
 		a.get(1).car().get(3);
-		WasmEmitHelper.emitNewCons(a.w, flags.identity());
-		WasmEmitHelper.emitNewCell(a.w, flags.identity());
+		WasmEmitHelper.emitNewCons(a.w, flags.slots());
+		WasmEmitHelper.emitNewCell(a.w, flags.slots());
 		a.ret();
 		a.end();
 		a.i32(0).i31();
 		emitNewSmallRecord(a.w);
-		WasmEmitHelper.emitNewCons(a.w, flags.identity());
+		WasmEmitHelper.emitNewCons(a.w, flags.slots());
 		a.set(10);
 		a.get(10);
-		WasmEmitHelper.emitNewCell(a.w, flags.identity());
+		WasmEmitHelper.emitNewCell(a.w, flags.slots());
 		a.set(5);
 		emitIsSmall(a, 2);
 		a.ifVoid();

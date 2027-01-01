@@ -36,8 +36,20 @@ public sealed interface Token {
 	record UnquoteSplicing() implements Token {
 	}
 
-	/** Vector literal open ({@code #(}) token; closed by a {@link RightParen}. */
-	record VectorOpen() implements Token {
+	/**
+	 * Vector literal open ({@code #(} / {@code #n(}) token; closed by a
+	 * {@link RightParen}.
+	 *
+	 * @param length the length {@code #n(} gives, which fewer elements fill by repeating
+	 * the last one (CLHS 2.4.8.3), or -1 for {@code #(}
+	 */
+	record VectorOpen(int length) implements Token {
+
+		/** A vector as long as its elements. */
+		VectorOpen() {
+			this(-1);
+		}
+
 	}
 
 	/**

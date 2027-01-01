@@ -58,7 +58,11 @@ A cleanup that signals replaces the pending unwind (CL: newer exit wins).
   (`UnwindScope.namedTargets`, `WasmReturnFromCompiler.exit`). Cleanups that throw nothing are still
   inlined; `go` keeps the inlining. Pinned by `ci-spec.yaml`
   `a-cleanup-a-return-from-runs-is-outside-every-handler-it-left` and `java-spec.yaml`
-  `try-with-resources-finally-exits-and-causes`.
+  `try-with-resources-finally-exits-and-causes`. A resumable body's region has it too: a cleanup
+  cannot await, so no suspend site lies between the exit and its target and none keeps the
+  selector or the value (`AsyncResume.deadSlots`). Pinned for a Lisp async body by
+  `OwnHandlerStacksPrograms.SUSPENDING` (`own-exit`), for a Java thread by java-spec's `Turns`
+  (`closes`).
 - **A cleanup's VALUES are discarded, its value COUNT included**: save/restore of the `%mv-spill`
   channel in each backend's SHARED cleanup emitter, so `return`/`go`-inlined copies get it too
   ([multiple-values.md](multiple-values.md)).
@@ -1822,6 +1826,10 @@ Here: `rontolisp::closed-stream-error` (a `stream-error`, `stream-error-stream` 
   method and `~/name/` write to one of their own). A special variable, a byte write and a read stay
   checked.
 - **Interpreter**: `LispEvaluator.checkStreamOperand`.
+- **A defun of the implementation's own has no check on the compile paths** (the caller's site checked
+  its stream), which the interpreter makes wherever the operator runs. A library function given the
+  program's stream must read it in an exported function's body, not in a helper
+  (`usocket:wait-for-input`).
 - **The stream nil stands for** -- `(princ 1)`, `(princ 1 n)` with `n` nil at run time,
   `(funcall #'princ 1)` -- is the value of `*standard-output*` or `*standard-input*`, which may have been
   closed since it was bound. In a program that can build a stream value and binds or assigns one of the

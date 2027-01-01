@@ -372,12 +372,12 @@ final class WasmUncaughtLocations {
 			this.noteFuncIndex = ctx.userFuncBase + ctx.numDefuns + ctx.lambdaDecls.size();
 			ctx.lambdaDecls.add(new WasmLispCompiler.LambdaInfo(ctx.nextFuncId[0]++, "_uncaught_note",
 					List.of("%file", "%line", "%name", "%hop"), false, List.of(), List.of(), this.noteFuncIndex,
-					noteBody(ctx.usesIdentityHashTables)));
+					noteBody(ctx.identitySlots)));
 			if (this.reawaits) {
 				this.reawaitFuncIndex = ctx.userFuncBase + ctx.numDefuns + ctx.lambdaDecls.size();
-				ctx.lambdaDecls.add(new WasmLispCompiler.LambdaInfo(ctx.nextFuncId[0]++, "_uncaught_reawait",
-						List.of("%payload"), false, List.of(), List.of(), this.reawaitFuncIndex,
-						reawaitBody(ctx.usesIdentityHashTables)));
+				ctx.lambdaDecls
+					.add(new WasmLispCompiler.LambdaInfo(ctx.nextFuncId[0]++, "_uncaught_reawait", List.of("%payload"),
+							false, List.of(), List.of(), this.reawaitFuncIndex, reawaitBody(ctx.identitySlots)));
 			}
 		}
 
@@ -401,7 +401,7 @@ final class WasmUncaughtLocations {
 		 * line . name)}, in an association list keyed by the future; each later await
 		 * restores it. A payload the note is not about changes nothing.
 		 */
-		private byte[] reawaitBody(boolean identityHash) {
+		private byte[] reawaitBody(IdentitySlots identityHash) {
 			final int future = 0;
 			final int payload = 1;
 			final int cursor = 2;
@@ -609,7 +609,7 @@ final class WasmUncaughtLocations {
 		 * which rethrows it, or to a landing pad inside the frame
 		 * ({@link WasmUncaughtLocations#notePad}).
 		 */
-		private byte[] noteBody(boolean identityHash) {
+		private byte[] noteBody(IdentitySlots identityHash) {
 			ByteArrayOutputStream out = new am.ik.wasm.UnsynchronizedByteArrayOutputStream();
 			WasmWriter w = new WasmWriter(out);
 			// one extra (ref null eq) local: a new hop cell
@@ -668,7 +668,7 @@ final class WasmUncaughtLocations {
 		 * Past an async boundary: the first frame with a line is the await site of the
 		 * innermost hop, {@code (file-id . "line")}.
 		 */
-		private void fillAwaitSite(WasmWriter w, boolean identityHash) {
+		private void fillAwaitSite(WasmWriter w, IdentitySlots identityHash) {
 			ifKnown(w, NOTE_LINE);
 			getGlobal(w, this.lastHopGlobal);
 			consField(w, 0);
@@ -695,7 +695,7 @@ final class WasmUncaughtLocations {
 		 * An async body the condition leaves opens a hop, {@code (text . await-site)},
 		 * appended so the list reads innermost first.
 		 */
-		private void openHop(WasmWriter w, boolean identityHash) {
+		private void openHop(WasmWriter w, IdentitySlots identityHash) {
 			ifKnown(w, NOTE_HOP);
 			get(w, NOTE_HOP);
 			w.write(Instruction.REF_NULL);

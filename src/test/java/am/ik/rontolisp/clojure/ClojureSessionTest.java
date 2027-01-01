@@ -37,8 +37,9 @@ class ClojureSessionTest {
 			.startsWith("(SETQ RONTOLISP::%CLOJURE-FALSE '|false|)")
 			.last()
 			.asString()
-			.startsWith(INPUT + "(DEFUN |c%twice| (|c%x|) " + ClojureLoweringTest.arity("user/twice")
-					+ " (RONTOLISP::%CLOJURE-BD-* 2 |c%x|)) " + ClojureLoweringTest.noteFnClass("twice", "user$twice")
+			.startsWith(INPUT + "(DEFUN |c%twice| (|c%x%local|) " + ClojureLoweringTest.arity("user/twice")
+					+ " (RONTOLISP::%CLOJURE-BD-* 2 |c%x%local|)) "
+					+ ClojureLoweringTest.noteFnClass("twice", "user$twice")
 					+ " (RONTOLISP::%CLOJURE-VAR \"user/twice\"");
 		List<ClojureTopLevel> call = session.read("(twice 21)");
 		assertThat(call.get(0).forms().stream().map(LispVal::print).toList()).containsExactly(input("(|c%twice| 21)"));
@@ -353,18 +354,23 @@ class ClojureSessionTest {
 	@Test
 	void aLaterBufferAltersTheRootOfAVarAnEarlierOneDefined() {
 		// every caller an earlier input lowered reaches the new root, a defn's called by
-		// name too, whatever it is; a multimethod's calls do not go through its var, so
-		// its alteration is refused where the oracle's REPL alters it
+		// name too, whatever it is, past a local of its name; a multimethod's calls do
+		// not go through its var, so its alteration is refused where the oracle's REPL
+		// alters it
 		assertThat(runSession("(def sx-root 1)", "(println (alter-var-root #'sx-root inc) sx-root)",
 				"(defn sx-direct [x] [:direct x])", "(defn sx-caller [x] (sx-direct x))",
 				"(println (with-redefs [sx-direct {1 :one}] (sx-caller 1)) (sx-caller 1))",
+				"(let [sx-direct 5 sx-root 3] (def sx-root sx-root)"
+						+ " (println (with-redefs [user/sx-direct {1 sx-direct}] (sx-caller 1)) user/sx-root))",
+				"(defn sx-early [*sx-late*] [(sx-caller 1) *sx-late*])", "(def ^:dynamic *sx-late* 1)",
+				"(println (with-redefs [sx-direct (fn [_] *sx-late*)] (sx-early 2)))",
 				"(let [v #'sx-direct] (alter-var-root v (fn [f] (fn [x] [:altered (f x)]))))",
 				"(println (sx-caller 1) (map sx-direct [2]))", "(alter-var-root #'sx-direct (constantly #{1}))",
 				"(println (sx-caller 1) sx-direct)", "(defn sx-direct [x] [:again x])", "(println (sx-caller 1))",
 				"(defmulti sx-multi identity)",
 				"(println (try (alter-var-root #'sx-multi (constantly 2))"
 						+ " (catch UnsupportedOperationException e (ex-message e))))"))
-			.isEqualTo("2 2\n:one [:direct 1]\n[:altered [:direct 1]] ([:altered [:direct 2]])\n1 #{1}\n"
+			.isEqualTo("2 2\n:one [:direct 1]\n5 3\n[1 2]\n[:altered [:direct 1]] ([:altered [:direct 2]])\n1 #{1}\n"
 					+ "[:again 1]\nalter-var-root of #'user/sx-multi is not supported: its calls do not go through"
 					+ " the var (a defn an earlier input defined without ^:redef, a multimethod, protocol method,"
 					+ " record constructor or test)\n");
@@ -530,8 +536,8 @@ class ClojureSessionTest {
 			.flatMap(top -> top.forms().stream())
 			.map(LispVal::print)
 			.toList();
-		assertThat(required).anyMatch(form -> form.contains("(DEFUN |c%app.lib/f| (|c%x|) "
-				+ ClojureLoweringTest.arity("app.lib/f") + " (RONTOLISP::%CLOJURE-BD-+ |c%x| 1))"));
+		assertThat(required).anyMatch(form -> form.contains("(DEFUN |c%app.lib/f| (|c%x%local|) "
+				+ ClojureLoweringTest.arity("app.lib/f") + " (RONTOLISP::%CLOJURE-BD-+ |c%x%local| 1))"));
 		assertThat(session.read("(l/f 1)").get(0).forms().stream().map(LispVal::print).toList())
 			.containsExactly(input("(|c%app.lib/f| 1)"));
 		List<String> again = session.read("(require 'app.lib)")

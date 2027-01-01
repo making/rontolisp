@@ -280,7 +280,7 @@ final class ClojureDataReaders {
 					ClojureLowerUtil.list(fn, quoted), UNBOUND);
 		}
 		if (kind == ClojureLowering.Kind.VARIABLE || kind == ClojureLowering.Kind.DECLARED) {
-			LispSymbol cell = ClojureLowering.varSym(key);
+			LispSymbol cell = ctx.cellSym(key);
 			return ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
 					ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"),
 							ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), cell)),
@@ -404,7 +404,7 @@ final class ClojureDataReaders {
 				// a later input may define it: the function, else the value cell, else
 				// unbound (the session runs on the interpreter, where both probes are
 				// cheap)
-				LispSymbol cell = ClojureLowering.varSym(key);
+				LispSymbol cell = ctx.cellSym(key);
 				LispVal quoted = ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), cell);
 				root = ClojureLowerUtil.list(ClojureLowerUtil.sym("cond"),
 						ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("fboundp"), quoted),

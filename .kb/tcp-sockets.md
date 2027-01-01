@@ -4,13 +4,25 @@ Handles are bidirectional stream VALUES in the file-stream handle space (`LispLa
 `:SOCKET-SERVER`, `.kb/read-load-streams.md`). The print family to a socket is deliberately NOT
 part of the surface anywhere; `read` does not work on sockets. Blocking and synchronous, except
 that on `--component` a read inside an ASYNC body is a real suspension point. Errors:
-interpreter/JVM and `--native` signal (one text), the WASM component returns `nil` -- but a read past
-its deadline signals the interpreter's text everywhere ("Read deadlines"), a write or flush whose
-peer has gone signals on all four (the component `Broken pipe`: a stream write short of its length
-says no more), and `usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no sockets (call-time
-error); a `--no-wasi` module has its host's under `--host-sockets` ("A reactor's sockets").
+interpreter/JVM and `--native` signal (one text). The WASM component answers `nil` for what its HOST
+refused (a connect, a listen, an accept, an address, a handshake) and signals the rest as they do: a
+handle of no open entry of the operator's kind, a closed stream, a read past its deadline ("Read
+deadlines"), a write or flush whose peer has gone (there `Broken pipe`: a stream write short of its
+length says no more); `usocket:socket-connect` signals on all four. A plain Preview 1 `.wasm` has no
+sockets (call-time error); a `--no-wasi` module has its host's under `--host-sockets` ("A reactor's
+sockets").
 
-## Argument refusals (interpreter and JVM, one condition and text)
+**A closed socket is a closed stream on all four** ([error-handling.md](error-handling.md), "A closed
+stream and a stream of the wrong direction"): every stream operator signals `#<STREAM> is closed`,
+`usocket:wait-for-input` too (its `listen` stands in the exported function, since
+`StreamOperandChecks` leaves an internal defun alone: in one, the JVM's wait had no end), the `tcp-*`
+ones their refusal below. Both providers' `%io-close` must set the value's mark
+(`LispLayout.STREAM_CLOSED_CELL`); without it a component read its `fd_read` into a trap and `--native`
+answered the end of the input. Closing a synonym stream closes no socket. Pins: `TcpReadSomeFixture`
+(every operator, the listener, a close in another task, a second close), on every socket backend;
+`UsocketWaitFixture`.
+
+## Argument refusals (interpreter and JVM, one condition and text; of a handle on all four)
 Every argument is checked, in argument order, before the host acts. A non-string host, path or
 password, a port outside `(INTEGER 0 65535)` and a `tcp-set-timeout` count outside
 `(OR NULL (INTEGER 0))` are the operator's `type-error` (a count past an int clamps on both; the
@@ -90,6 +102,11 @@ words).
   connect to ...` and exits 134.
 - TLS stays off (the client pair keeps the Preview 1 call-time error; the runner's rustls is the
   fetch client's only).
+- **A socket's handle is past every descriptor** (`*sock-next-fd*` from 2^20): a file's handle is the
+  host's number in the same space, and with the sockets from 200 a program of 200 open files read the
+  socket's entry for a file (`cast failure`). Pinned by `NativeTcpTest`. Not far past: `_line_mark`'s
+  table is as long as the largest number the print family wrote to, 1 GB and 1.4 s for one `princ` to a
+  socket numbered from 2^29 (2 MB here).
 - **`listen` asks the kernel**: bytes left in the chunk, else `FIONREAD` > 0 -- the JDK's
   `available()` question, consuming nothing, not even a pending error (a `peek` would: on Linux 6.8
   after a reset, `recv(MSG_PEEK)` answered `ECONNRESET` and the next read EOF). nil at the eof mark,
@@ -272,9 +289,16 @@ library carries live-but-unreached sites: dexador's `request` reaches the cl+ssl
 - The entry is swapped onto the cleartext ends IN PLACE, so here `tls-upgrade` answers the SAME fd
   where interpreter/JVM answer a NEW one.
 - **A TLS entry's buffered writes are PACED**: after the handshake each piece goes out after a
-  `(wait-for 1)`; while one task has a piece in flight, another flusher waits, so pieces keep buffer
-  order. Real cl+ssl's buffer flushes at fewer points (force/finish-output, full, close), so a
-  program correct against it is correct here.
+  `(wait-for 1)`; while one task waits to send, another flusher waits its turn, so pieces keep buffer
+  order and a close comes behind them. Real cl+ssl's buffer flushes at fewer points
+  (force/finish-output, full, close), so a program correct against it is correct here.
+- **That wait is the one point of a flush where another task runs** (a write holds the instance,
+  [wasi-component.md](wasi-component.md)), so the pace, the flush as an async body and every guard
+  against a close meanwhile are read only where `TlsLibrary` spliced the client: sockets.lisp's
+  `#+rontolisp-tls` (`SocketsLibrary.TLS`, the library read's alone). Any other socket program is
+  830 to 900 B raw smaller without them (the accept loop by hand 831 / 50 of `gzip -9`, 966 / 346 at
+  `--optimize=size`; 2027-01-02). Pin: `StdinLibraryTest`; the close during the wait:
+  `componentTcpReadDeadlineListenProbeAndWithdrawnReads`, which paces a plain socket by hand.
 - **Why: wasmtime-wasi-tls drops the tail of a write** (49.0.0 and 51.0.0, against 1.1.1.1 and
   httpbin.org). Unbuffered, more than about 128 writes before a read, or ONE write past 16 KiB, lost
   the end. Host cause (`p3/util/tokio_streams.rs`, `p3/util/pipe.rs`): the cleartext consumer
@@ -286,7 +310,7 @@ library carries live-but-unreached sites: dexador's `request` reaches the cl+ssl
 - **Residual**: a peer slower than the 1 ms wait can still strand the last piece; not observed. The
   upstream fix is the consumer reporting a write complete only after `poll_flush` is `Ready`.
   **Trigger**: on every wasmtime floor bump re-run the opt-in `componentTlsFetchesARealHostOverHttps`
-  with the buffer bypassed (after the handshake, `(rplaca (nthcdr 9 e) nil)` and the same at 12 on
+  with the buffer bypassed (after the handshake, `(rplaca (nthcdr 9 e) nil)` and the same at 11 on
   `%sock-entry`'s entry); when it passes, the wait and the buffer can go (keep the buffer only if
   fewer records are wanted -- byte-wise writes cost one record each).
 - Errors nil; `connector.connect`'s err arm is an `own<error>` RESOURCE the handler releases.
@@ -334,6 +358,11 @@ so fetch+tcp and serve+tcp compose in one component.
   socket calls return `nil` (`componentTcpWithoutNetworkFlagsReturnsNil`).
 
 ### Inside sockets.lisp
+- **A socket's handle never reaches the adapter**: its descriptor functions compute a slot of their
+  64 from the number with no bound, and a socket's (from 200) is an address among the preopens' names,
+  then past the scratch page. `fd_close` of one trapped `unknown handle index N` with a third `--dir`
+  of a long name (a second close, before `%io-close` marked the value: `%close-raw` leaves a marked
+  one alone). Pin: `componentTcpLoopbackEcho`.
 - **A connected socket BUFFERS its writes** (sockets.lisp, "the output buffer"): every socket-layer
   host wait flushes EVERY entry with buffered bytes, because a single-threaded program writes on one
   socket and then waits on its peer's end (the loopback echo choreography). A plain write of 8 KiB or
@@ -609,10 +638,10 @@ backends.** cl-postgres reads every text value and every message's framing one `
   missing-newline-p, at top level) on every socket backend.
 
 ## Address accessors
-For the usocket shim's `get-local-*`/`get-peer-*`. A wrong-kind entry is the refusal text on
-interpreter/JVM; WASM component: REAL (the dotted quad, or the JDK's eight groups, formatted in
-Lisp), a wrong-kind handle or host error yields `nil`. Preview 1: the call-time error. An
-address of sixteen octets reads `0:0:0:0:0:0:0:1` on all four.
+For the usocket shim's `get-local-*`/`get-peer-*`. A wrong-kind entry is the refusal text on all four.
+WASM component: REAL (the dotted quad, or the JDK's eight groups, formatted in Lisp), a host error
+yields `nil`. Preview 1: the call-time error. An address of sixteen octets reads `0:0:0:0:0:0:0:1` on
+all four.
 
 ## Read deadlines and the usocket timeout/wait decisions
 `tcp-set-timeout` (nil clears) sets a per-socket READ deadline, and on a listener its ACCEPT
@@ -632,14 +661,16 @@ seconds)` rides it.
   `OP: Read timed out`. Nothing stays in flight, so the socket reads on afterwards, as after
   `SO_TIMEOUT`. The losing timer is left to fire (exit is not delayed); a fast stream under a long
   deadline holds one pending timer per blocked read until each expires. 0 clears; a bad count is a
-  `simple-error`, a non-socket handle answers nil.
+  `simple-error` of its own text.
 - **A read left in flight is a trap waiting for the close**: dropping a recv stream with a read in
   flight traps `cannot remove busy stream`, and dropping only the `tcp-socket` does NOT end the read
   (it waits on the peer). That is why the loser is withdrawn at once rather than kept for the next
   read, and why `%io-close` withdraws whatever another task still has in flight (a read, or an accept)
-  after taking the entry out of the table and marking its end -- the withdrawal wakes that reader
-  synchronously, and one that still found the socket open would start a fresh read on the stream
-  being dropped.
+  after taking the entry out of the table, marking its end and taking its socket away -- the
+  withdrawal wakes that reader synchronously, and one that still found the socket open would start a
+  fresh read on the stream being dropped. **The reader signals `OP: Socket closed`**, a thread's text on
+  the interpreter and the JVM: an entry with no socket is how `%sock-fill` and `%tcp-accept-f` tell a
+  close from the peer's end and from `%tcp-shutdown`'s, which answer the end.
 - **`listen` on the component is a probe**: bytes left in the chunk, else a read started and, when
   the host has nothing, withdrawn at once (`%sock-probe-f`); a chunk that comes is buffered. It
   answers what the host has SURFACED: a peer's bytes still on their way, even from a socket of the
@@ -770,20 +801,21 @@ Upstream's system `usocket-server`. The oracle is usocket 0.8.9 and bordeaux-thr
 - The interpreter proclaims the two variables special before the library loads: a program that calls its
   handler itself binds them, perhaps before any usocket name was resolved.
 
-Bytes (raw / `gzip -9`, 2027-01-01) of a program whose handler writes its line back, beside the accept
+Bytes (raw / `gzip -9`, 2027-01-02) of a program whose handler writes its line back, beside the accept
 loop written by hand:
 
 | program | component | `.class` |
 |---|---|---|
-| `socket-accept` in a loop, `with-connected-socket` | 74,879 / 31,262 | 48,599 / 21,022 |
-| `socket-server` | 77,715 / 32,611 | 82,643 / 33,431 |
+| `socket-accept` in a loop, `with-connected-socket` | 74,215 / 31,284 | 48,599 / 21,022 |
+| `socket-server` | 77,052 / 32,679 | 82,643 / 33,431 |
 | and `:in-new-thread t :multi-threading t` | refused | 83,197 / 33,677 |
-| the handler reads `*remote-port*` | 81,615 / 34,777 | 83,415 / 33,679 |
-| the handler reads `*remote-host*` | 87,840 / 37,207 | 95,249 / 38,126 |
-| `socket-server` after `(asdf:load-system "usocket-server")` | 141,766 / 56,810 | 168,186 / 63,557 |
+| the handler reads `*remote-port*` | 80,956 / 34,827 | 83,415 / 33,679 |
+| the handler reads `*remote-host*` | 87,185 / 37,243 | 95,249 / 38,126 |
+| `socket-server` after `(asdf:load-system "usocket-server")` | 140,975 / 56,706 | 168,186 / 63,557 |
 
-The `.class` pays for the threads that may start. The last row is `bordeaux-threads`' own: the loop by
-hand with that system loaded is 139,926 and 139,900
+Of the loop's component, 167 / 72 are the refusals of a closed socket and of a read under a close
+(120 / 106 at `--optimize=size`). The `.class` pays for the threads that may start. The last row is
+`bordeaux-threads`' own: the loop by hand with that system loaded is 139,138 and 139,900
 (`.todo/r39-a-librarys-deftype-keeps-what-it-names-in-every-program.md`).
 
 ## The cl+ssl shim (`cl+ssl` package, `cl-ssl.lisp` + `ShimLibraries`)

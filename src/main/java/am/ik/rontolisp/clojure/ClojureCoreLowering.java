@@ -1413,8 +1413,7 @@ final class ClojureCoreLowering {
 	private static @Nullable LispVal internedHere(ClojureLowering ctx, List<LispVal> items) {
 		String ns = ClojureNamespaceLowering.namespaceDesignator(ctx, items.get(1));
 		String var = ClojureNamespaceLowering.literalSymbol(items.get(2));
-		if (ns == null || !ns.equals(ctx.currentNs) || var == null || ClojureLowering.qualifierSlash(var) >= 0
-				|| ctx.isLocal(var)) {
+		if (ns == null || !ns.equals(ctx.currentNs) || var == null || ClojureLowering.qualifierSlash(var) >= 0) {
 			return null;
 		}
 		LispSymbol symbol = new LispSymbol(var);

@@ -436,6 +436,13 @@ public final class Environment implements Scope {
 		@Nullable private UnaryOperator<String> physicalNamestringResolver;
 
 		/**
+		 * The designator {@code open} acts on for the one it is given: merged with
+		 * {@code *default-pathname-defaults*}. Installed by the evaluator, which holds
+		 * the variable's bindings; a bare Environment merges nothing.
+		 */
+		@Nullable private UnaryOperator<LispVal> pathDefaulter;
+
+		/**
 		 * Interns each symbol token of a runtime read in the current package, as CL's
 		 * reader does -- set by the evaluator, which holds the package state.
 		 * {@code null} (a bare Environment) keeps the names as read.
@@ -498,8 +505,8 @@ public final class Environment implements Scope {
 		@Nullable private StringStreamTable stringStreams;
 
 		/**
-		 * The text and the stop index of the last one-argument {@code read-from-string}
-		 * read under a non-standard readtable: the second value
+		 * The string and the stop index of the last one-argument {@code read-from-string}
+		 * read under a syntax that is not the standard one: the second value
 		 * {@code %read-from-string-end} answers for the SAME string, since a second read
 		 * would run its reader macros twice.
 		 */
@@ -708,6 +715,15 @@ public final class Environment implements Scope {
 	}
 
 	/**
+	 * Installs the merge with {@code *default-pathname-defaults*}; see
+	 * {@link Globals#pathDefaulter}.
+	 * @param defaulter maps a path designator to the merged one
+	 */
+	public void setPathDefaulter(UnaryOperator<LispVal> defaulter) {
+		this.globals.pathDefaulter = defaulter;
+	}
+
+	/**
 	 * Installs the symbol-token interning of the runtime read built-ins; see
 	 * {@link Globals#readSymbolHome}.
 	 * @param home maps a symbol token's name to its spelling in the current package
@@ -768,10 +784,10 @@ public final class Environment implements Scope {
 	/**
 	 * One {@link Globals#lastSyntaxRead}.
 	 *
-	 * @param input the text read, compared by identity
+	 * @param input the string read, compared by identity
 	 * @param end its stop index
 	 */
-	private record SyntaxRead(String input, LispVal end) {
+	private record SyntaxRead(LispString input, LispVal end) {
 	}
 
 	/** The feature set the runtime read built-ins test their guards against. */
@@ -7653,6 +7669,11 @@ public final class Environment implements Scope {
 			if (keywordForm) {
 				requireBuiltinKeywords(LispNames.OPEN, args, 1);
 			}
+			UnaryOperator<LispVal> defaulter = env.globals.pathDefaulter;
+			if (defaulter != null) {
+				args = new ArrayList<>(args);
+				args.set(0, defaulter.apply(args.get(0)));
+			}
 			String openPath = PathnameOps.designatorNamestring(args.get(0));
 			if (openPath == null) {
 				throw OperandTypeException.notAPathname(args.get(0));
@@ -7884,7 +7905,7 @@ public final class Environment implements Scope {
 				return fileStreamValue(handle, path, abilities);
 			}
 			catch (IOException | InvalidPathException ex) {
-				// A file-error carrying the designator as given, with the message every
+				// A file-error carrying the designator opened, with the message every
 				// backend spells identically (LispMacroExpander.openFailureMessage).
 				String message = LispNames.OPEN + ": cannot open file " + path.value();
 				throw new LispEvalException(message,
@@ -9326,6 +9347,7 @@ public final class Environment implements Scope {
 			if (!(args.get(0) instanceof LispString str)) {
 				throw OperandTypeException.of(args.get(0), OperandTypes.Kind.STRING, LispNames.READ_FROM_STRING);
 			}
+			am.ik.rontolisp.reader.ReadSyntax syntax = env.currentReadSyntax();
 			if (env.globals.readSuppressQuery != null && env.globals.readSuppressQuery.getAsBoolean()) {
 				// *read-suppress* (CLHS 2.2): the characters of the datum are consumed
 				// -- which is the stop index, and the whole of what a suppressed read
@@ -9333,15 +9355,19 @@ public final class Environment implements Scope {
 				// Nothing is parsed, so an unknown package, an unresolvable symbol and
 				// an out-of-range digit all pass silently; the scan still refuses what
 				// no datum is (a stray ')', #<, text ending inside one).
-				LispLexer.datumEnd(str.value(), env.currentReadFeatures(), env.globals.readTimeEvalResolver);
+				String input = str.value();
+				int end = LispLexer.datumEnd(input, env.currentReadFeatures(), env.globals.readTimeEvalResolver,
+						syntax);
+				if (syntax != null) {
+					env.globals.lastSyntaxRead = new SyntaxRead(str, new LispInteger(input.codePointCount(0, end)));
+				}
 				return LispNil.INSTANCE;
 			}
-			am.ik.rontolisp.reader.ReadSyntax syntax = env.currentReadSyntax();
 			if (syntax != null) {
 				// A non-standard readtable: ONE datum, read with it -- reading the whole
 				// text would run the reader macros of the datums after it
 				// (.kb/readtables.md).
-				return readOneWithSyntax(env, str.value(), syntax, streams, nextStreamHandle);
+				return readOneWithSyntax(env, str, syntax, streams, nextStreamHandle);
 			}
 			// Folds like read above (upcase premise), so (read-from-string "foo") is
 			// the symbol FOO and (read-from-string "car") folds to the standard car.
@@ -9358,7 +9384,7 @@ public final class Environment implements Scope {
 				throw new LispEvalException(LispNames.READ_FROM_STRING_END + " expects a string");
 			}
 			SyntaxRead last = env.globals.lastSyntaxRead;
-			if (last != null && last.input() == str.value() && env.currentReadSyntax() != null) {
+			if (last != null && last.input() == str && env.currentReadSyntax() != null) {
 				return last.end();
 			}
 			return readDatumStop(str.value(), env.currentReadFeatures(), env.globals.readTimeEvalResolver);
@@ -12318,8 +12344,9 @@ public final class Environment implements Scope {
 	 * not run ({@code .kb/readtables.md}). The stop index is kept for
 	 * {@code %read-from-string-end}.
 	 */
-	private static LispVal readOneWithSyntax(Environment env, String input, am.ik.rontolisp.reader.ReadSyntax syntax,
+	private static LispVal readOneWithSyntax(Environment env, LispString text, am.ik.rontolisp.reader.ReadSyntax syntax,
 			Map<Long, Closeable> streams, AtomicLong nextStreamHandle) {
+		String input = text.value();
 		UnaryOperator<LispVal> resolver = env.globals.readTimeEvalResolver;
 		boolean markers = resolver != null && input.contains("#.");
 		LispReader.Forms forms = LispReader.forms(input, env.currentReadFeatures(), markers, null, resolver, 0, false)
@@ -12333,7 +12360,7 @@ public final class Environment implements Scope {
 		if (end < input.length() && Character.isWhitespace(input.charAt(end))) {
 			end++;
 		}
-		env.globals.lastSyntaxRead = new SyntaxRead(input, new LispInteger(input.codePointCount(0, end)));
+		env.globals.lastSyntaxRead = new SyntaxRead(text, new LispInteger(input.codePointCount(0, end)));
 		return markers ? java.util.Objects.requireNonNull(resolver).apply(datum) : datum;
 	}
 

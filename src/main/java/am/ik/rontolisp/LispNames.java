@@ -6807,6 +6807,16 @@ public final class LispNames {
 	public static final String FILE_PATH_NAMESTRING_INTERNAL = "%FILE-PATH-NAMESTRING";
 
 	/**
+	 * The internal {@code (%defaulted-path designator)} helper: the designator merged
+	 * with {@link #DEFAULT_PATHNAME_DEFAULTS_VAR}, which is the path a file operator acts
+	 * on (CLHS 19.2.3). The designator itself where the variable holds the empty
+	 * pathname, and a file stream itself, its path having been merged when it was opened.
+	 * A compiled program holds the helper only where the variable can have another value
+	 * ({@code compiler.PathnameDefaults}).
+	 */
+	public static final String DEFAULTED_PATH_INTERNAL = "%DEFAULTED-PATH";
+
+	/**
 	 * The {@code pathname-match-p} built-in: component-wise wildcard matching over the
 	 * flat namestring, the same per-component rule {@link #TRANSLATE_PATHNAME} matches by
 	 * (a missing wildcard component matches anything, {@code *} a missing component).
@@ -13780,6 +13790,16 @@ public final class LispNames {
 	 * {@code Object.hashCode}.
 	 */
 	public static final String IDENTITY_HASH = "%IDENTITY-HASH";
+
+	/**
+	 * {@code (%identity-slot object)} -- the number a Java object is known by, kept in
+	 * the slot {@link #IDENTITY_HASH} reads on wasm: that of a vector or other array, a
+	 * function or an instance, the next of {@code java.lisp}'s sequence where it has none
+	 * yet; -1 for a value without the slot, a cons among them, and the next of the
+	 * sequence for nil. WASM only, in a program that hashes nothing by identity, whose
+	 * {@code %java-identity-number} reads it in place of a table (.kb/hash-tables.md).
+	 */
+	public static final String IDENTITY_SLOT = "%IDENTITY-SLOT";
 
 	/**
 	 * {@code rontolisp:bfloat16-bits} -- the bfloat16 bit pattern of a real, as an

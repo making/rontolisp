@@ -79,7 +79,7 @@ final class WasmUnwindProtectCompiler {
 		// it returns straight out (skipping the cleanups) and the resume re-enters this
 		// try_table from the top, re-arming them.
 		compileRegion(() -> WasmAsyncEmit.spine(protectedForm, ctx), cleanups, ctx, true,
-				ctx.asyncResume == null && WasmReturnFromCompiler.holdsNamedExit(protectedForm));
+				WasmReturnFromCompiler.holdsNamedExit(protectedForm));
 	}
 
 	/**
@@ -135,6 +135,7 @@ final class WasmUnwindProtectCompiler {
 		int selectorSlot = -1;
 		if (named) {
 			selectorSlot = ctx.allocTemp();
+			neverSuspendedOver(selectorSlot, ctx);
 			ctx.writer.write(Instruction.BLOCK);
 			ctx.writer.writeRefType(true, Type.EQ);
 			ctx.wasmCtrlDepth++;
@@ -332,6 +333,7 @@ final class WasmUnwindProtectCompiler {
 			return;
 		}
 		int valueSlot = ctx.allocTemp();
+		neverSuspendedOver(valueSlot, ctx);
 		ctx.writer.write(Instruction.SET_LOCAL);
 		ctx.writer.writeUnsignedLeb128(valueSlot);
 		compileCleanups(cleanups, ctx);
@@ -353,6 +355,17 @@ final class WasmUnwindProtectCompiler {
 				ctx.wasmCtrlDepth--;
 				ctx.writer.write(Instruction.END); // if
 			}
+		}
+	}
+
+	/**
+	 * Tells a resumable body that no suspend site has to keep a local: an exit writes it
+	 * and its landing reads it, with nothing between them but cleanups, which cannot
+	 * suspend.
+	 */
+	private static void neverSuspendedOver(int slot, WasmLispCompiler.Ctx ctx) {
+		if (ctx.asyncResume != null) {
+			ctx.asyncResume.deadSlots.set(slot);
 		}
 	}
 
