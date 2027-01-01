@@ -7890,6 +7890,18 @@ public final class LispNames {
 	public static final String ASDF_REGISTRY_MARK = "%ASDF-REGISTRY-MARK";
 
 	/**
+	 * Internal marker {@code (%asdf-features "FEATURE"...)} inserted by
+	 * {@code LoadInliner} where the program loads a {@code .asd} that pushed those
+	 * features, which stay on {@code *features*} for every source after it: the reads
+	 * that follow and the macro-time pass take them from it, and
+	 * {@code LispMacroExpander.lowerLoadContextMarkers} pushes them at run time in a
+	 * program that asks what the variable holds, and drops the marker in any other. The
+	 * payload is strings for the same reason {@link #BEGIN_SYSTEM}'s is one. Consumed by
+	 * the resolver like {@link #BEGIN_FILE} as the backstop.
+	 */
+	public static final String ASDF_FEATURES = "%ASDF-FEATURES";
+
+	/**
 	 * The interpreter's ASDF registry seams, which its {@code asdf-search.lisp} and
 	 * {@code asdf.lisp} call: the record and names of the declared systems, the search
 	 * path and a search along it, the inference, notation, location and clearing of a

@@ -251,17 +251,6 @@
 
 ;;; --- wait-for-input ---
 
-(defun usocket::%usock-ready (sockets)
-  ;; The subset of SOCKETS with immediately-available input, probed through
-  ;; cl:listen: the kernel receive buffer on the interpreter, the JVM and in a
-  ;; native executable, what the host hands over at once on the WASM component.
-  ;; Stream sockets only -- listen on a listener handle signals on the
-  ;; interpreter and the JVM (no backend has a non-blocking accept probe).
-  (let ((%wfi-ready nil))
-    (dolist (%wfi-s sockets)
-      (when (listen %wfi-s) (setq %wfi-ready (cons %wfi-s %wfi-ready))))
-    (reverse %wfi-ready)))
-
 (defun usocket::%usock-wfi-result
     (socket-or-sockets ready ready-only timeout start)
   ;; Upstream's two return values: the ready sockets (the original argument
@@ -283,7 +272,11 @@
   ;; :timeout it waits indefinitely. A REAL wait on every backend with sockets:
   ;; listen asks the kernel on the interpreter, the JVM and in a native
   ;; executable, and the host (a read started and withdrawn) on the WASM
-  ;; component. wait-list objects are not supported.
+  ;; component. Stream sockets only: listen on a listener handle signals on the
+  ;; interpreter and the JVM (no backend has a non-blocking accept probe). The
+  ;; probe is in this function's own body: a program's check of a stream operand
+  ;; reaches no internal function, and a closed socket has no input to wait for.
+  ;; wait-list objects are not supported.
   (if (null socket-or-sockets)
       (progn
         (when timeout (sleep timeout))
@@ -297,14 +290,17 @@
               (if timeout
                   (+ %wfi-start
                      (round (* timeout internal-time-units-per-second)))
-                  nil)))
-        (do ((%wfi-ready
-              (usocket::%usock-ready %wfi-list)
-              (usocket::%usock-ready %wfi-list)))
-            ((or %wfi-ready
-                 (if %wfi-deadline
-                     (>= (get-internal-real-time) %wfi-deadline)
-                     nil))
-             (usocket::%usock-wfi-result socket-or-sockets %wfi-ready ready-only
-                                         timeout %wfi-start))
+                  nil))
+             (%wfi-ready nil))
+        (do ()
+            ((progn
+               (dolist (%wfi-s %wfi-list)
+                 (when (listen %wfi-s)
+                   (setq %wfi-ready (cons %wfi-s %wfi-ready))))
+               (or %wfi-ready
+                   (if %wfi-deadline
+                       (>= (get-internal-real-time) %wfi-deadline)
+                       nil)))
+             (usocket::%usock-wfi-result socket-or-sockets (reverse %wfi-ready)
+                                         ready-only timeout %wfi-start))
           (sleep 0.01)))))

@@ -82,7 +82,8 @@ public final class AsdfSystems {
 	 * while THIS system's own clauses are parsed and while its component files are read,
 	 * and each loader widens its own base set with them ({@code Features.with}) -- so the
 	 * backend feature stays the loader's, and a dependency (parsed from its own
-	 * {@code .asd}) never inherits them
+	 * {@code .asd}) never inherits them. A pushed one is also in {@code *features*} for
+	 * every source loaded after the file ({@link AsdImage#open})
 	 * @param packageInferredDir the directory a SUB-SYSTEM name resolves against when
 	 * this system is a {@code :class :package-inferred-system} ({@code ""} when the
 	 * system declares no {@code :pathname}, so sub-systems sit beside the {@code .asd}),
@@ -573,8 +574,8 @@ public final class AsdfSystems {
 	 * {@code warn}, a {@code find-system} probe, a feature it computes and pushes -- so
 	 * it runs in one ({@link #loadAsd}). The interpreter's image is the program's own
 	 * evaluator; a compile path's is a build-time evaluator whose state never reaches the
-	 * program, so what the program gets from a {@code .asd} is the plan its
-	 * {@code defsystem} forms record, on every backend alike.
+	 * program, which gets the plan the file's {@code defsystem} forms record and what the
+	 * file leaves the systems' sources ({@link AsdContribution}).
 	 */
 	@FunctionalInterface
 	public interface AsdImage {
@@ -583,10 +584,11 @@ public final class AsdfSystems {
 		 * Opens the load of one {@code .asd}: {@code *package*} bound to
 		 * {@code asdf-user} (an {@code in-package} inside is scoped to the load),
 		 * {@code *load-pathname*}/{@code *load-truename*} to the file, and
-		 * {@code *features*} to its current value, so what the file pushes is ITS
-		 * declaration ({@link AsdLoad#pushedFeatures}), undone when the load ends. A
-		 * system the file's own forms load stays loaded, and so do the features it
-		 * pushes.
+		 * {@code *features*} to its current value without what other {@code .asd} files
+		 * pushed. What this one pushes is its systems' declaration
+		 * ({@link AsdLoad#pushedFeatures}) and, when the load ends, the image's, for the
+		 * sources loaded after it. A system the file's own forms load stays loaded, and
+		 * so do the features it pushes.
 		 * @param asdPath the resolved path of the {@code .asd} file
 		 * @param nestedDefsystems records an {@code asdf:defsystem} that EVALUATION
 		 * reaches -- one a {@code when} guards, or a macro expands to -- and answers the
@@ -671,10 +673,10 @@ public final class AsdfSystems {
 	 * </ul>
 	 * Each form is read with the loader's {@code features} widened by what the file has
 	 * pushed so far, so a {@code #+} sees the push of any form above it -- CL's
-	 * form-at-a-time {@code load}. A pushed feature is the file's declaration and reaches
-	 * only the systems it defines after the push (their {@link LispSystem#features}); it
-	 * does not stay in {@code *features*}, so no other system's read, and no other
-	 * {@code .asd}, depends on which files happened to load first.
+	 * form-at-a-time {@code load}. A pushed feature reaches the systems the file defines
+	 * after the push (their {@link LispSystem#features}) and every source loaded after
+	 * the file, but no other {@code .asd}: what a file defines does not depend on which
+	 * files happened to load first.
 	 * @param source the {@code .asd} source text
 	 * @param asdPath the resolved path of the {@code .asd} file (for the base directory
 	 * and error messages)

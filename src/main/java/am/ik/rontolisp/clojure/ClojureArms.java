@@ -796,7 +796,8 @@ public final class ClojureArms {
 		 * A refusal carrying the class the oracle throws where the run-time library or
 		 * the lowering refuses ({@link Family#refusals}): only a program reading a
 		 * condition's class -- a catch by class, {@code class} or {@code instance?} of
-		 * one -- can tell it from the plain error reporting its message, so those readers
+		 * one, the exception a failed future's {@code deref} throws, whose message names
+		 * it -- can tell it from the plain error reporting its message, so those readers
 		 * are the family's producers. {@code vec}'s argument check, which refuses a
 		 * non-collection as the oracle's {@code RuntimeException}, is its one view. Ahead
 		 * of it {@link #EXCEPTION} folds the {@code class} arm of a program that can hold
@@ -806,7 +807,7 @@ public final class ClojureArms {
 				Map.of(ClojureRefusals.SUBS, "SUBSEQ", ClojureRefusals.CHAR_AT, "CHAR",
 						ClojureRefusals.SUBS_BY_REFLECTION, "SUBSEQ", ClojureRefusals.CHAR_AT_BY_REFLECTION, "CHAR"),
 				Set.of("RONTOLISP::%CLOJURE-CATCHES", ClojureDispatchLowering.EXCEPTION_CLASS,
-						ClojureDispatchLowering.INSTANCE_OF),
+						ClojureDispatchLowering.INSTANCE_OF, ClojureFutureLowering.FUTURE_START),
 				Set.of(), false, Set.of(), ClojureRefusals.CARRIERS, Set.of(ClojureRefusals.CONDITION)),
 
 		/**
@@ -1233,15 +1234,22 @@ public final class ClojureArms {
 				ClojurePortableIdentityMapLowering.OWNED),
 
 		/**
-		 * A Clojure future or promise -- what {@code future} and {@code future-call}
-		 * spawn on their own thread, and what {@code promise} builds -- which the future
-		 * verbs and {@code deref} (with or without a timeout) read through the host task,
-		 * and {@code realized?} through its settled or delivered flag: only those three
-		 * verbs make one (on the interpreter and the JVM; the WASM backends refuse the
-		 * call), so a program making neither folds every arm.
+		 * A Clojure future -- what {@code future}, {@code future-call} and {@code pmap}
+		 * spawn on a thread of its own -- which the future verbs, {@code realized?} and
+		 * {@code deref} (with or without a timeout) read through the host task: only
+		 * those three make one (on the interpreter and the JVM; the WASM backends refuse
+		 * the call), so a program making none folds every arm.
 		 */
-		FUTURE("future-and-promise", Set.of(ClojureFutureLowering.WRAPPER_P, ClojureFutureLowering.PROMISE_P), Set.of(),
-				Map.of(), Set.of(ClojureFutureLowering.FUTURE_START, ClojureFutureLowering.PROMISE_MAKE), Set.of()),
+		FUTURE("future", Set.of(ClojureFutureLowering.WRAPPER_P), Set.of(), Map.of(),
+				Set.of(ClojureFutureLowering.FUTURE_START), Set.of()),
+
+		/**
+		 * A Clojure promise, which {@code realized?}, {@code deliver} and {@code deref}
+		 * (with or without a timeout) read: only {@code promise} makes one, where a
+		 * thread can wait on it, so a program making none folds every arm.
+		 */
+		PROMISE("promise", Set.of(ClojureFutureLowering.PROMISE_P), Set.of(), Map.of(),
+				Set.of(ClojureFutureLowering.PROMISE_MAKE), Set.of()),
 
 		/**
 		 * A reader over a fetched reply's body that decodes it as it arrives -- the

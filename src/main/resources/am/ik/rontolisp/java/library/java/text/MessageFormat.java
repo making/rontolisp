@@ -2,16 +2,18 @@
 // and behaviour; nothing here is copied or translated from a JDK
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 //
-// A pattern of text and arguments {n}, an argument of the format type number or choice
-// written by a NumberFormat or a ChoiceFormat. What the specification leaves to the
-// implementation -- the refusals' words, the largest index, the quotes toPattern writes,
-// how a number with no format type prints, which style a format is written back as, which
-// styles are trimmed, the hash code (the text's) -- is a JDK 25's answers to a grid of
-// patterns and arguments (.kb/java-frontend.md, "The library"; .todo/artefacts of k87,
-// Messages.java, MessageStyles.java).
+// A pattern of text and arguments {n}, an argument of the format type number, choice, date
+// or time written by a NumberFormat, a ChoiceFormat or a SimpleDateFormat. What the
+// specification leaves to the implementation -- the refusals' words, the largest index,
+// the quotes toPattern writes, how a number and a date with no format type print, which
+// style a format is written back as, which styles are trimmed, the hash code (the text's)
+// -- is a JDK 25's answers to a grid of patterns and arguments (.kb/java-frontend.md, "The
+// library"; .todo/artefacts of k87, Messages.java, MessageStyles.java, MessageDates.java,
+// MessageQuotes.java).
 package java.text;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -21,8 +23,9 @@ import rontolisp.internal.Exact;
 public class MessageFormat extends Format {
 
     /**
-     * The format types a JDK knows, by their lower-case names: each but number and choice
-     * refused by name, and those two in a program whose patterns cannot name them.
+     * The format types a JDK knows, by their lower-case names: each but number, choice,
+     * date and time refused by name, and those four in a program whose patterns cannot name
+     * them.
      */
     private static final String[] TYPES = {"number", "choice", "date", "time", "list", "dtf_date", "dtf_time",
         "dtf_datetime",
@@ -153,8 +156,9 @@ public class MessageFormat extends Format {
     /**
      * The format of a type and a style: none for no type, a NumberFormat of the locale for
      * number with no style or a keyword (trimmed, of either case), else a DecimalFormat of
-     * the style as written; a ChoiceFormat of the style for choice. Any other type a JDK
-     * knows is refused by name.
+     * the style as written; a ChoiceFormat of the style for choice; for date and time the
+     * locale's of a style, else a SimpleDateFormat of the style as written. Any other type
+     * a JDK knows is refused by name.
      */
     private Format made(String type, String style) {
         String name = type.trim().toLowerCase(Locale.ROOT);
@@ -167,6 +171,12 @@ public class MessageFormat extends Format {
             Format format = subformat(name, style);
             if (format != null) {
                 return format;
+            }
+        }
+        if (dated()) {
+            boolean time = name.equals("time");
+            if (time || name.equals("date")) {
+                return dateFormat(time, style);
             }
         }
         for (String known : TYPES) {
@@ -204,6 +214,16 @@ public class MessageFormat extends Format {
             return new ChoiceFormat(style);
         }
         return null;
+    }
+
+    /** The locale's format of a date or a time in a style, or the date format of a pattern. */
+    private Format dateFormat(boolean time, String style) {
+        String keyword = style.trim().toLowerCase(Locale.ROOT);
+        int known = keyword.isEmpty() || keyword.equals("medium") ? DateFormat.MEDIUM
+                : keyword.equals("short") ? DateFormat.SHORT
+                        : keyword.equals("long") ? DateFormat.LONG : keyword.equals("full") ? DateFormat.FULL : -1;
+        return new SimpleDateFormat(
+                known < 0 ? style : DateFormat.pattern(time ? -1 : known, time ? known : -1, this.locale), this.locale);
     }
 
     private static int index(String digits) {
@@ -268,8 +288,8 @@ public class MessageFormat extends Format {
     }
 
     /**
-     * The type and style of a format written back: number and a keyword where the format
-     * equals the locale's NumberFormat of it, else number or choice and its pattern with
+     * The type and style of a format written back: number, date or time and a keyword where
+     * the format equals the locale's of it, else number, date or choice and its pattern with
      * its braces quoted; nothing for a format of another kind.
      */
     private void written(StringBuilder pattern, Format format) {
@@ -280,6 +300,28 @@ public class MessageFormat extends Format {
             pattern.append(",choice");
             styled(pattern, choice.toPattern());
         }
+        else if (dates() && format instanceof SimpleDateFormat date) {
+            date(pattern, date);
+        }
+    }
+
+    private void date(StringBuilder pattern, SimpleDateFormat date) {
+        String text = date.toPattern();
+        if (date.equals(new SimpleDateFormat(text, this.locale))) {
+            // made as the locale's styles are: the one of this pattern, a date's before a time's
+            for (int i = 0; i < 8; i++) {
+                int style = i % 4;
+                if (DateFormat.pattern(i < 4 ? style : -1, i < 4 ? -1 : style, this.locale).equals(text)) {
+                    pattern.append(i < 4 ? ",date" : ",time");
+                    if (style != DateFormat.MEDIUM) {
+                        pattern.append(style == DateFormat.SHORT ? ",short" : style == DateFormat.LONG ? ",long" : ",full");
+                    }
+                    return;
+                }
+            }
+        }
+        pattern.append(",date");
+        styled(pattern, text);
     }
 
     private void decimal(StringBuilder pattern, DecimalFormat decimal) {
@@ -299,22 +341,35 @@ public class MessageFormat extends Format {
         styled(pattern, decimal.toPattern());
     }
 
-    /** A style written after a comma: its unquoted braces quoted, each by itself. */
+    /**
+     * A style written after a comma: its braces and its quoted texts in quotes, opened and
+     * closed only where the next character needs it, and a doubled quote as it is.
+     */
     private static void styled(StringBuilder pattern, String style) {
         pattern.append(',');
         boolean quoted = false;
+        boolean open = false;
         for (int i = 0; i < style.length(); i++) {
             char c = style.charAt(i);
             if (c == '\'') {
-                quoted = !quoted;
-                pattern.append(c);
-            }
-            else if (!quoted && (c == '{' || c == '}')) {
-                pattern.append('\'').append(c).append('\'');
+                if (i + 1 < style.length() && style.charAt(i + 1) == c) {
+                    pattern.append("''");
+                    i++;
+                }
+                else {
+                    quoted = !quoted;
+                }
             }
             else {
+                if (open != (quoted || c == '{' || c == '}')) {
+                    pattern.append('\'');
+                    open = !open;
+                }
                 pattern.append(c);
             }
+        }
+        if (open) {
+            pattern.append('\'');
         }
     }
 
@@ -399,7 +454,8 @@ public class MessageFormat extends Format {
                     result.append(written);
                 }
                 else {
-                    result.append(value instanceof Number number ? number(number) : String.valueOf(value));
+                    result.append(value instanceof Number number ? number(number)
+                            : moments() ? moment(value) : String.valueOf(value));
                 }
             }
             result.append(this.texts[i + 1]);
@@ -408,11 +464,27 @@ public class MessageFormat extends Format {
     }
 
     /**
-     * Whether a pattern of the program can name a format type: a constant one given to a
+     * Whether a pattern of the program can name number or choice: a constant one given to a
      * member taking one holds one, or one is computed where it runs (answered while
      * lowering). A program whose patterns name none holds nothing of NumberFormat.
      */
     private static native boolean typed();
+
+    /**
+     * Whether a pattern of the program can name date or time: a constant one holds one, or
+     * one is computed in a program that hands a Date on as an object (answered while
+     * lowering).
+     */
+    private static native boolean dated();
+
+    /** Whether a message can hold a date format: one named, or one set (answered while lowering). */
+    private static native boolean dates();
+
+    /**
+     * Whether a message may be given a Date: the program hands one on as an object (answered
+     * while lowering).
+     */
+    private static native boolean moments();
 
     /** Whether the program makes a DecimalFormat (answered while lowering). */
     private static native boolean decimals();
@@ -452,6 +524,14 @@ public class MessageFormat extends Format {
     public String toString() {
         return "MessageFormat [locale: \"" + (this.locale == null ? "null" : LocaleNames.of(this.locale))
                 + "\", pattern: \"" + toPattern() + "\"]\n";
+    }
+
+    /** A value with no format type: a date in the locale's short styles, any other as its text. */
+    private String moment(Object value) {
+        return value instanceof Date date
+                ? new SimpleDateFormat(DateFormat.pattern(DateFormat.SHORT, DateFormat.SHORT, this.locale), this.locale)
+                    .format(date)
+                : String.valueOf(value);
     }
 
     /** A number as the root and English locales write one: grouped by three. */

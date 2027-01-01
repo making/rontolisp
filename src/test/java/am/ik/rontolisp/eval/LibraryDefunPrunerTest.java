@@ -446,7 +446,8 @@ class LibraryDefunPrunerTest {
 		// of a method its generic function does not take. All else a dead one has to say
 		// a compile of the whole program says (RontoLispCliStreamsTest). And whatever a
 		// live form can reach by a name it makes out of data stays: the program calls its
-		// own functions so. What only a dead form makes reaches nothing.
+		// own functions so. What only a dead form makes reaches nothing. A function only
+		// what a compound type expands to calls is called where the type is asked for.
 		String definitions = """
 				(defvar *count* 0)
 				(defvar *counted* (incf *count*))
@@ -464,20 +465,25 @@ class LibraryDefunPrunerTest {
 				(defun dead (x) (area (make-instance 'shape)) (error 'unmet) (eval (read)) (load x))
 				(defun |small| () 1)
 				(defun live () 2)
+				(defun countedp (x) (eql x 1))
+				(deftype counted (&optional n) (if (eql n 1) '(satisfies countedp) 'integer))
 				""";
 		String[] alwaysThere = { "DEFVAR *COUNT*", "DEFVAR *COUNTED*", "DEFCLASS COUNTING", "DEFGENERIC NARROW",
-				"DEFMETHOD NARROW", "DEFMETHOD KEYED" };
+				"DEFMETHOD NARROW", "DEFMETHOD KEYED", "DEFTYPE COUNTED" };
 		Function<String, List<String>> surviving = entry -> survivingHeads(
 				CompileFrontendAccess.withSystemPath(definitions + entry, List.of(), true, false).forms())
 			.stream()
 			.filter(head -> head.matches("DEF.* (\\*COUNT\\*|\\*COUNTED\\*|\\*UNREAD\\*|VERTEX|SHAPE|COUNTING|AREA"
-					+ "|NARROW|KEYED|PRINT-OBJECT|UNMET|DEAD|small|LIVE)"))
+					+ "|NARROW|KEYED|PRINT-OBJECT|UNMET|DEAD|small|LIVE|COUNTEDP?)"))
 			.toList();
 		assertThat(surviving.apply("(print (live))")).contains(alwaysThere)
 			.contains("DEFUN LIVE")
 			.hasSize(alwaysThere.length + 1);
 		assertThat(surviving.apply("(print (funcall (intern \"small\")))")).contains(alwaysThere)
 			.contains("DEFUN small")
+			.hasSize(alwaysThere.length + 1);
+		assertThat(surviving.apply("(print (typep 1 '(counted 1)))")).contains(alwaysThere)
+			.contains("DEFUN COUNTEDP")
 			.hasSize(alwaysThere.length + 1);
 		assertThat(surviving.apply("(area (make-instance 'shape))")).contains(alwaysThere)
 			.contains("DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA", "DEFMETHOD AREA",
@@ -496,8 +502,8 @@ class LibraryDefunPrunerTest {
 				.contains(alwaysThere)
 				.contains("DEFPARAMETER *UNREAD*", "DEFSTRUCT VERTEX", "DEFCLASS SHAPE", "DEFGENERIC AREA",
 						"DEFMETHOD AREA", "DEFMETHOD PRINT-OBJECT", "DEFINE-CONDITION UNMET", "DEFUN DEAD",
-						"DEFUN small", "DEFUN LIVE")
-				.hasSize(alwaysThere.length + 10);
+						"DEFUN small", "DEFUN LIVE", "DEFUN COUNTEDP")
+				.hasSize(alwaysThere.length + 11);
 		}
 		// What the program's compiler-macro-function reads stays where the one form that
 		// could have written it is dead.
@@ -798,6 +804,66 @@ class LibraryDefunPrunerTest {
 		assertThat(systemSurvivingHeads(
 				"(asdf:load-system :demo) (handler-case (demo:used) (error (e) (demo::demo-error-code e)))", files))
 			.contains("DEFINE-CONDITION DEMO-ERROR");
+	}
+
+	@Test
+	void aDeftypeIsKeptByWhatNamesItOrByARunThatCanBringItsName() {
+		// A type is asked for by its name alone, so it goes as a function does, and what
+		// only its expansion calls with it: one a macro wrote, which stands behind the
+		// program again for the compilers, and the record of what a compound specifier
+		// expands to, or a binding that reads as one. A declamation asks for none.
+		Map<String, String> files = demoSystem("""
+				(deftype small () '(satisfies smallp))
+				(defun smallp (x) (< -10 x 10))
+				(deftype chain () 'small)
+				(deftype odds (&optional n) (if (eql n 1) '(satisfies oddsp) 'integer))
+				(defun oddsp (x) (member x '(1 3)))
+				(macrolet ((define (name predicate)
+				             `(progn (deftype ,name () '(satisfies ,predicate)) (defun ,predicate (x) x))))
+				  (define made madep))
+				(deftype octet () '(unsigned-byte 8))
+				(declaim (ftype (function (small octet) t) used))
+				(defun used (x) x)
+				(defun checked (x) (declare (type small x)) x)
+				(defun odds-of (x) (let ((odds (smallp x))) odds))
+				(defclass holder () ((item :type small)))
+				""");
+		Function<String, List<String>> types = program -> systemSurvivingHeads("(asdf:load-system :demo) " + program,
+				files)
+			.stream()
+			.filter(head -> head.matches("DEFTYPE .*|DEFUN (SMALL|ODDS|MADE)P"))
+			.distinct()
+			.toList();
+		String[] every = { "DEFTYPE SMALL", "DEFUN SMALLP", "DEFTYPE CHAIN", "DEFTYPE ODDS", "DEFTYPE MADE",
+				"DEFUN MADEP", "DEFTYPE OCTET" };
+		assertThat(types.apply("(print (demo:used 1))")).isEmpty();
+		for (String named : List.of("(typep 1 'demo::small)", "(demo::checked 1)", "(make-instance 'demo::holder)",
+				"(let ((type 'demo::small)) (subtypep type 'integer))")) {
+			assertThat(types.apply("(print " + named + ")")).as(named)
+				.containsExactlyInAnyOrder("DEFTYPE SMALL", "DEFUN SMALLP");
+		}
+		assertThat(types.apply("(print (typep 1 'demo::chain))")).containsExactlyInAnyOrder("DEFTYPE CHAIN",
+				"DEFTYPE SMALL", "DEFUN SMALLP");
+		assertThat(types.apply("(print (typep 1 'demo::made))")).containsExactlyInAnyOrder("DEFTYPE MADE",
+				"DEFUN MADEP");
+		assertThat(types.apply("(print (typep 1 '(demo::odds 1)))")).containsExactlyInAnyOrder("DEFTYPE ODDS",
+				"DEFUN ODDSP");
+		assertThat(types.apply("(deftype mine () 'demo::octet)")).containsExactlyInAnyOrder("DEFTYPE MINE",
+				"DEFTYPE OCTET");
+		// A name no form spells comes of data. A subtypep answers for one without a
+		// definition and a make-array makes a general array of it, where a typep signals
+		// that it is no type's.
+		for (String made : List.of("(read)", "(intern (string-upcase (read-line)) :demo)",
+				"(do-symbols (s :demo) (return s))")) {
+			for (String compared : List.of("(subtypep %s 'integer)", "(reduce 'subtypep (list %s 'integer))")) {
+				assertThat(types.apply("(print " + compared.formatted(made) + ")")).as(compared, made)
+					.containsExactlyInAnyOrder(every);
+			}
+			assertThat(types.apply("(print (make-array 1 :element-type %s))".formatted(made))).as(made)
+				.containsExactly("DEFTYPE OCTET");
+			assertThat(types.apply("(print (typep 1 %s))".formatted(made))).as(made).isEmpty();
+			assertThat(types.apply("(print %s)".formatted(made))).as(made).isEmpty();
+		}
 	}
 
 	@Test

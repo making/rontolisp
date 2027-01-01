@@ -300,14 +300,22 @@ public abstract class TimeZone implements Serializable, Cloneable {
 
     /**
      * The instant a local time names, read with the raw offset or a ZONE_OFFSET the program
-     * set, and with the zone's savings where it is in daylight saving at the local time less
-     * that offset, or a DST_OFFSET the program set. Past is 0 where the local time is within
-     * a long, else -1 or 1: the local time is then the exact one less a multiple of 2^64.
+     * set (1 of offsets), and with the zone's savings where it is in daylight saving at the
+     * local time less that offset, or a DST_OFFSET the program set (2). Past is 0 where the
+     * local time is within a long, else -1 or 1: the local time is then the exact one less a
+     * multiple of 2^64.
      */
-    long instant(long local, int past, boolean zoneSet, int zone, boolean dstSet, int dst) {
-        int raw = zoneSet ? zone : getRawOffset();
-        int daylight = dstSet ? dst : inDaylightTime(new Date(local - raw)) ? getDSTSavings() : 0;
-        return local - raw - daylight;
+    long instant(long local, int past, int offsets, int zone, int dst) {
+        int raw = getRawOffset();
+        if (Calendar.offsets()) {
+            if ((offsets & 1) != 0) {
+                raw = zone;
+            }
+            if ((offsets & 2) != 0) {
+                return local - raw - dst;
+            }
+        }
+        return local - raw - (inDaylightTime(new Date(local - raw)) ? getDSTSavings() : 0);
     }
 
     /**
@@ -315,7 +323,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
      * it does, the offsets before and after the change into change.
      */
     boolean skips(long local, long[] change) {
-        long instant = instant(local, 0, false, 0, false, 0);
+        long instant = instant(local, 0, 0, 0, 0);
         if (instant + getOffset(instant) == local) {
             return false;
         }
