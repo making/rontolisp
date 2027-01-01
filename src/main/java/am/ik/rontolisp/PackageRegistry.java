@@ -1234,9 +1234,15 @@ public final class PackageRegistry {
 		rontolispSymbols.add(LispNames.CONDITION_VARIABLE_NEW_INTERNAL);
 		rontolispSymbols.add(LispNames.CONDITION_WAIT_INTERNAL);
 		rontolispSymbols.add(LispNames.CONDITION_NOTIFY_INTERNAL);
-		// Internal: the subprocess behind uiop:run-program, spelled rontolisp::%... by
-		// its one call site (uiop-run-program.lisp).
-		rontolispSymbols.add(LispNames.RUN_PROGRAM_INTERNAL);
+		// Internal: the subprocess behind uiop:launch-program, spelled rontolisp::%... by
+		// its call sites (uiop-launch-program.lisp).
+		rontolispSymbols.add(LispNames.LAUNCH_PROGRAM_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_STREAM_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_WAIT_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_ALIVE_P_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_PID_INTERNAL);
+		rontolispSymbols.add(LispNames.PROCESS_TERMINATE_INTERNAL);
+		rontolispSymbols.add(LispNames.OWN_STANDARD_P_INTERNAL);
 		// Internal: the compare-and-swap behind the atomics arm, spelled rontolisp::%...
 		// by its call sites.
 		rontolispSymbols.add(LispNames.CONS_CAS_CAR_INTERNAL);

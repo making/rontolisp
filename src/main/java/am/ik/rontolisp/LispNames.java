@@ -10232,16 +10232,53 @@ public final class LispNames {
 	public static final String CONDITION_NOTIFY_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + CONDITION_NOTIFY_INTERNAL;
 
 	/**
-	 * The internal {@code rontolisp::%run-program} primitive behind
-	 * {@code uiop:run-program}: {@code (%run-program argv directory input output
-	 * error-output modes)} starts a program, waits for it and answers its exit code
-	 * ({@code runtime/RontoProcess}). Interpreter and JVM only: no WASM backend starts a
-	 * process, and uiop's definition there signals instead of calling this.
+	 * The internal {@code rontolisp::%launch-program} primitive behind
+	 * {@code uiop:launch-program} and {@code uiop:run-program}:
+	 * {@code (%launch-program argv directory input output error-output modes)} starts a
+	 * program and answers it ({@code runtime/RontoProcess}, which names the mode bits).
+	 * Interpreter and JVM only, like the other {@code %process-} primitives: no WASM
+	 * backend starts a process, and uiop's definitions there signal instead of calling
+	 * these.
 	 */
-	public static final String RUN_PROGRAM_INTERNAL = "%RUN-PROGRAM";
+	public static final String LAUNCH_PROGRAM_INTERNAL = "%LAUNCH-PROGRAM";
 
-	/** The canonical spelling of {@code rontolisp::%run-program}. */
-	public static final String RUN_PROGRAM_INTERNAL_QUALIFIED = RONTOLISP_PKG + "::" + RUN_PROGRAM_INTERNAL;
+	/**
+	 * The internal {@code rontolisp::%process-stream} primitive:
+	 * {@code (%process-stream process index octets)} is the stream-table handle of this
+	 * process's end of a stream started as a pipe (0 input, 1 output, 2 error output).
+	 */
+	public static final String PROCESS_STREAM_INTERNAL = "%PROCESS-STREAM";
+
+	/**
+	 * The internal {@code rontolisp::%process-wait} primitive: {@code (%process-wait
+	 * process)} waits for the program to exit and answers its exit code, or {@code nil}
+	 * when the wait was interrupted.
+	 */
+	public static final String PROCESS_WAIT_INTERNAL = "%PROCESS-WAIT";
+
+	/**
+	 * The internal {@code rontolisp::%process-alive-p} primitive: whether the program has
+	 * yet to exit.
+	 */
+	public static final String PROCESS_ALIVE_P_INTERNAL = "%PROCESS-ALIVE-P";
+
+	/** The internal {@code rontolisp::%process-pid} primitive: the host's process id. */
+	public static final String PROCESS_PID_INTERNAL = "%PROCESS-PID";
+
+	/**
+	 * The internal {@code rontolisp::%process-terminate} primitive:
+	 * {@code (%process-terminate process urgent)} asks the program to exit, or kills it,
+	 * and answers whether there was one to ask.
+	 */
+	public static final String PROCESS_TERMINATE_INTERNAL = "%PROCESS-TERMINATE";
+
+	/**
+	 * The internal {@code rontolisp::%own-standard-p} primitive: whether the program's
+	 * standard stream with that descriptor (0 input, 1 output, 2 error output) is the
+	 * process's own, so that a subprocess sharing the descriptor reads or writes where
+	 * the program does. An evaluator over captured streams answers {@code nil}.
+	 */
+	public static final String OWN_STANDARD_P_INTERNAL = "%OWN-STANDARD-P";
 
 	/**
 	 * The {@code rontolisp:current-file} read-time literal: the origin file of the source
@@ -14579,13 +14616,6 @@ public final class LispNames {
 	 * {@code execute-file.lisp} has five of them.
 	 */
 	public static final String FILE_EXISTS_P = "FILE-EXISTS-P";
-
-	/**
-	 * {@code uiop:run-program} (stub: resolves, undefined when called). Spawning an
-	 * external process is outside every backend's sandbox by design, so the honest answer
-	 * is a call-time error rather than a silent no-op.
-	 */
-	public static final String RUN_PROGRAM = "RUN-PROGRAM";
 
 	/**
 	 * {@code uiop:directory-exists-p} -- the directory twin of {@link #FILE_EXISTS_P}:

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import am.ik.rontolisp.CharacterFilePositionFixture;
 import am.ik.rontolisp.HelperWrapperFixture;
@@ -64,6 +65,7 @@ import am.ik.rontolisp.testsupport.RunProgramPrograms;
 import am.ik.rontolisp.testsupport.SocketTest;
 import am.ik.rontolisp.testsupport.StringStreamPrograms;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import static java.util.stream.Collectors.joining;
@@ -27088,16 +27090,20 @@ class LispEvaluatorTest {
 	}
 
 	@Test
+	@Timeout(value = 2, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	void evalUiopRunProgramStartsAProgramAndWaitsForIt(@TempDir Path dir) {
 		// The JVM twin is JvmLispCompilerTest#compileAndRunUiopRunProgramStartsAProgram;
 		// the WASM backends signal (WasmLispCompilerIntegrationTest).
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		LispEvaluator evaluator = new LispEvaluator(new PrintStream(baos, true, StandardCharsets.UTF_8));
+		// A program sharing the standard output of an evaluator that was given one
+		// writes there, not on the process's own.
 		for (LispVal expr : LispReader
-			.readAllFromString(RunProgramPrograms.program(dir.resolve("appended.txt").toString()))) {
+			.readAllFromString(RunProgramPrograms.program(dir.resolve("appended.txt").toString())
+					+ "(uiop:run-program '(\"echo\" \"captured\") :output t)")) {
 			evaluator.eval(expr);
 		}
-		assertThat(baos.toString(StandardCharsets.UTF_8).trim()).isEqualTo(RunProgramPrograms.EXPECTED);
+		assertThat(baos.toString(StandardCharsets.UTF_8).trim()).isEqualTo(RunProgramPrograms.EXPECTED + "\ncaptured");
 	}
 
 	@Test

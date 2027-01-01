@@ -9692,7 +9692,7 @@ interpreter and the JVM answer every line a JDK's but its helpful `NullPointerEx
   `Disk.modes()` (`%java-file-modes`, `#+rontolisp-wasm` nil) is asked first, so the order of
   a JDK without the view holds (the view before the file).
 - **The host layer**: `%file-stat`'s list has a sixth element, the mode (nil on both WASI
-  backends). Four primitives on the interpreter and the JVM only, as `%run-program` is:
+  backends). Four primitives on the interpreter and the JVM only, as `%launch-program` is:
   `%file-access`, `%file-space`, `%file-set-mode` (`Files.setAttribute(p, "unix:mode", m)`,
   which keeps 07000) and `%file-make` (with a `PosixFilePermissions` attribute, so the host
   applies the umask). One class, `runtime/RontoFileModes`, answers them for both, the JVM by

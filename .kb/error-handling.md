@@ -2453,7 +2453,9 @@ from a call form and from a first-class call alike, behind the call's evaluated 
   `program-error`; cast / arithmetic / negative-size -> `rawFailureConditionClass`; an
   `UnsupportedOperationException` -- a rontolisp LIMITATION -- stays raw, since catching a limitation
   would let a program run on past what this implementation cannot do. Per-site rejections not lowered
-  are catchable interpreted and a compile-time `error:` compiled -- the CL-conformant asymmetry.
+  are catchable interpreted and a compile-time `error:` compiled -- the CL-conformant asymmetry. An
+  `UncheckedIOException` (a write to a pipe nobody reads, a full device) is an error under the host's
+  own sentence, as in a compiled class.
 - **Arity**: a surplus argument past `&optional` is `Function expects at most N ...`
   ([lambda-lists.md](lambda-lists.md)). Interpreter counts (`Environment.requireArgCount*`, lambda
   application, macros, built-ins) are `program-error`s spelled through `ClosRegistry.arityMessage`. The
