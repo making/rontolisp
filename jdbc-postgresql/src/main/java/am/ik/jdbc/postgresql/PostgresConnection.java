@@ -1,5 +1,6 @@
 package am.ik.jdbc.postgresql;
 
+import java.sql.Array;
 import java.sql.ClientInfoStatus;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -10,9 +11,11 @@ import java.sql.SQLException;
 import java.sql.SQLWarning;
 import java.sql.Savepoint;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Executor;
@@ -36,8 +39,9 @@ final class PostgresConnection extends UnsupportedConnection {
 
 	private @Nullable SQLWarning warnings;
 
-	// The names of the types the driver does not tell apart, as the catalog gave them.
-	private final Map<Integer, String> typeNames = new HashMap<>();
+	// The types the driver does not tell apart, as the catalog gave them: each by its
+	// number, an array by the name the program has for its elements' type too.
+	private final Map<Object, CatalogType> types = new HashMap<>();
 
 	PostgresConnection(Session session) {
 		this.session = session;
@@ -82,24 +86,119 @@ final class PostgresConnection extends UnsupportedConnection {
 		}
 	}
 
-	/**
-	 * The server's name of a type, asked of the catalog once for one the driver does not
-	 * tell apart.
-	 */
+	// Types.
+
+	/** What the catalog tells of a type. */
+	private static final class CatalogType {
+
+		final int number;
+
+		final String name;
+
+		// The type of its elements, 0 for a type that is no array.
+		final int element;
+
+		// What is between two of its elements.
+		final char delimiter;
+
+		CatalogType(int number, String name, int element, char delimiter) {
+			this.number = number;
+			this.name = name;
+			this.element = element;
+			this.delimiter = delimiter;
+		}
+
+	}
+
+	// A type the driver does not tell apart, asked of the catalog once. An array is a
+	// type another one names as its array: int2vector and oidvector have elements and are
+	// written otherwise.
+	private @Nullable CatalogType type(Object key, String condition) throws SQLException {
+		synchronized (this.session) {
+			CatalogType known = this.types.get(key);
+			if (known == null) {
+				try (ResultSet rows = query("SELECT t.oid, t.typname, e.oid, e.typdelim FROM pg_catalog.pg_type t"
+						+ " LEFT JOIN pg_catalog.pg_type e ON e.typarray = t.oid WHERE " + condition)) {
+					if (rows.next()) {
+						String delimiter = rows.getString(4);
+						known = new CatalogType((int) rows.getLong(1), String.valueOf(rows.getString(2)),
+								(int) rows.getLong(3), delimiter != null ? delimiter.charAt(0) : ',');
+						this.types.put(key, known);
+						this.types.put(known.number, known);
+					}
+				}
+			}
+			return known;
+		}
+	}
+
+	private CatalogType type(int type) throws SQLException {
+		String number = Integer.toUnsignedString(type);
+		CatalogType known = type(type, "t.oid = " + number);
+		return known != null ? known : new CatalogType(type, number, 0, ',');
+	}
+
+	/** The server's name of a type. */
 	String typeName(int type) throws SQLException {
 		String name = TypeId.name(type);
-		if (name != null) {
-			return name;
+		return name != null ? name : type(type).name;
+	}
+
+	/** The type of an array type's elements, 0 for a type that is no array. */
+	int element(int type) throws SQLException {
+		int element = TypeId.element(type);
+		return element >= 0 ? element : type(type).element;
+	}
+
+	/** What is between two elements of an array type. */
+	char delimiter(int type) throws SQLException {
+		return TypeId.element(type) > 0 ? ',' : type(type).delimiter;
+	}
+
+	/**
+	 * The constant of {@link Types} a type is read as: the one of what {@code getObject}
+	 * answers.
+	 */
+	int jdbc(int type) throws SQLException {
+		int jdbc = TypeId.jdbc(type);
+		return jdbc == Types.OTHER && element(type) != 0 ? Types.ARRAY : jdbc;
+	}
+
+	/** The name of the class {@code getObject} answers for a type. */
+	String className(int type) throws SQLException {
+		return jdbc(type) == Types.ARRAY ? "java.sql.Array" : TypeId.className(type);
+	}
+
+	/**
+	 * An array for a parameter.
+	 * @param typeName the type of its elements: the server's name of it or SQL's
+	 * ({@code int4}, {@code integer}), or what a statement would write for it
+	 * ({@code app."Mood"})
+	 */
+	@Override
+	public Array createArrayOf(String typeName, Object[] elements) throws SQLException {
+		return array(typeName, elements);
+	}
+
+	/**
+	 * An array of a type the program names.
+	 * @param elements an array of objects or of a primitive type
+	 */
+	PostgresArray array(String typeName, Object elements) throws SQLException {
+		open();
+		if (typeName == null || elements == null) {
+			throw new SQLException("An array needs a type and elements", "22023");
 		}
-		synchronized (this.session) {
-			name = this.typeNames.get(type);
-			if (name == null) {
-				name = value("SELECT typname FROM pg_catalog.pg_type WHERE oid = " + Integer.toUnsignedString(type));
-				name = name != null ? name : Integer.toUnsignedString(type);
-				this.typeNames.put(type, name);
+		int type = TypeId.array(typeName.trim().toLowerCase(Locale.ROOT));
+		if (type == TypeId.UNSPECIFIED) {
+			CatalogType known = type(typeName,
+					"e.oid = pg_catalog.to_regtype(E'" + typeName.replace("\\", "\\\\").replace("'", "''") + "')");
+			if (known == null) {
+				throw new SQLException("The server has no array of the type " + typeName, "42704");
 			}
-			return name;
+			type = known.number;
 		}
+		return new PostgresArray(this, type, PostgresArray.text(elements, delimiter(type)));
 	}
 
 	// Statements.

@@ -90,6 +90,77 @@ final class TypeId {
 		};
 	}
 
+	// The array types of the types above, each before the type of its elements.
+	private static int[] arrays() {
+		return new int[] { 1000, BOOL, 1001, BYTEA, 1002, CHAR, 1003, NAME, 1005, INT2, 1007, INT4, 1009, TEXT, 1014,
+				BPCHAR, 1015, VARCHAR, 1016, INT8, 1021, FLOAT4, 1022, FLOAT8, 1028, OID, 1115, TIMESTAMP, 1182, DATE,
+				1183, TIME, 1185, TIMESTAMPTZ, 1231, NUMERIC, 1270, TIMETZ, 2951, UUID, 199, JSON, 3807, JSONB, 143,
+				XML };
+	}
+
+	/**
+	 * The type of an array type's elements: 0 for a type read as its text, -1 for one the
+	 * driver does not tell apart.
+	 */
+	static int element(int type) {
+		switch (type) {
+			case CHAR, NAME, TEXT, JSON, XML, UNKNOWN, BPCHAR, VARCHAR, UUID, JSONB -> {
+				return 0;
+			}
+			default -> {
+				int[] arrays = arrays();
+				for (int i = 0; i < arrays.length; i += 2) {
+					if (arrays[i] == type) {
+						return arrays[i + 1];
+					}
+				}
+				return -1;
+			}
+		}
+	}
+
+	/**
+	 * The array type of a type's elements, {@link #UNSPECIFIED} for one the driver does
+	 * not tell apart.
+	 */
+	static int array(int element) {
+		int[] arrays = arrays();
+		for (int i = 0; i < arrays.length; i += 2) {
+			if (arrays[i + 1] == element) {
+				return arrays[i];
+			}
+		}
+		return UNSPECIFIED;
+	}
+
+	/**
+	 * The array type of the elements a type's name is of, in lower case: the server's own
+	 * name or the one SQL has for it (PostgreSQL documentation, "Data Types").
+	 * @return {@link #UNSPECIFIED} for a name the driver does not know
+	 */
+	static int array(String name) {
+		String own = switch (name) {
+			case "boolean" -> "bool";
+			case "smallint" -> "int2";
+			case "int", "integer" -> "int4";
+			case "bigint" -> "int8";
+			case "real" -> "float4";
+			case "double precision" -> "float8";
+			case "decimal" -> "numeric";
+			// The server's own char, of one octet, is the one in quotes.
+			case "char", "character" -> "bpchar";
+			case "character varying" -> "varchar";
+			default -> name;
+		};
+		int[] arrays = arrays();
+		for (int i = 0; i < arrays.length; i += 2) {
+			if (own.equals(name(arrays[i + 1]))) {
+				return arrays[i];
+			}
+		}
+		return UNSPECIFIED;
+	}
+
 	/** The type a parameter of a constant of {@link Types} is sent as. */
 	static int of(int jdbc) {
 		return switch (jdbc) {

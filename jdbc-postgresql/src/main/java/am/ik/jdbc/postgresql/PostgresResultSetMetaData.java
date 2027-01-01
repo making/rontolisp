@@ -119,7 +119,7 @@ final class PostgresResultSetMetaData implements ResultSetMetaData {
 
 	@Override
 	public int getColumnType(int column) throws SQLException {
-		return TypeId.jdbc(column(column).type);
+		return this.connection.jdbc(column(column).type);
 	}
 
 	@Override
@@ -129,7 +129,7 @@ final class PostgresResultSetMetaData implements ResultSetMetaData {
 
 	@Override
 	public String getColumnClassName(int column) throws SQLException {
-		return TypeId.className(column(column).type);
+		return this.connection.className(column(column).type);
 	}
 
 	@Override

@@ -3,11 +3,13 @@ package am.ik.jdbc.postgresql;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.StringReader;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.sql.Array;
 import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -39,9 +41,11 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.TimeZone;
 import java.util.UUID;
@@ -495,13 +499,41 @@ class PostgresDriverTest {
 				assertThat(rows.next()).isFalse();
 				assertThatThrownBy(() -> rows.getInt(1)).hasFieldOrPropertyWithValue("SQLState", "24000");
 			}
+			// An array's parts are counted from 1 whatever its bounds are; one of another
+			// class is taken by its elements.
+			Array foreign = (Array) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { Array.class },
+					(proxy, method, arguments) -> method.getName().equals("getArray") ? new int[] { 7, 8 } : "int4");
+			try (PreparedStatement select = connection
+				.prepareStatement("select ?, '[5:8]={10,NULL,30,40}'::int[], 1")) {
+				select.setArray(1, foreign);
+				try (ResultSet rows = select.executeQuery()) {
+					assertThat(rows.next()).isTrue();
+					assertThat(rows.getArray(1).getArray()).isEqualTo(new Integer[] { 7, 8 });
+					Array array = rows.getArray(2);
+					assertThat(array.getArray(2, 2)).isEqualTo(new Integer[] { null, 30 });
+					assertThat(array.getArray(4, 9)).isEqualTo(new Integer[] { 40 });
+					assertThatThrownBy(() -> array.getArray(0, 1)).hasFieldOrPropertyWithValue("SQLState", "2202E");
+					assertThatThrownBy(() -> array.getArray(Map.of("int4", String.class)))
+						.isInstanceOf(SQLFeatureNotSupportedException.class);
+					assertThat(rows(array.getResultSet(3, 1)))
+						.isEqualTo(List.of(List.of("INDEX", "VALUE"), List.of("3", "30")));
+					array.free();
+					assertThatThrownBy(array::getArray).hasFieldOrPropertyWithValue("SQLState", "HY010");
+					assertThatThrownBy(() -> rows.getArray(3)).isInstanceOf(SQLDataException.class);
+				}
+				assertThatThrownBy(() -> select.setObject(1, new Object[] { new Object() }))
+					.isInstanceOf(SQLFeatureNotSupportedException.class);
+			}
+			assertThatThrownBy(() -> connection.createArrayOf("no_type", new Object[0]))
+				.hasFieldOrPropertyWithValue("SQLState", "42704");
 		}
 	}
 
 	/**
 	 * Literals of the server's types read through this driver and through pgjdbc: the
 	 * text, the class of {@code getObject} and the constant of {@link Types} are the same
-	 * but where a line of {@code differences} says what each answers.
+	 * but where a line of {@code differences} says what each answers; so are an array's
+	 * elements, and an array the program made as the server takes it.
 	 */
 	@Test
 	void whatAValueOfEachTypeReadsAsBesidePgjdbc() throws Exception {
@@ -509,8 +541,18 @@ class PostgresDriverTest {
 				"12.50::numeric(6,2)", "'a'::varchar(3)", "'b'::text", "'c'::char(2)", "'\\x0102'::bytea",
 				"date '2026-11-22'", "time '08:06:59.5'", "timestamp '2026-11-22 08:06:00.25'",
 				"timestamptz '2026-11-22 08:06:00+09'", "timetz '08:06:59+09'",
-				"'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid", "'{\"a\": 1}'::jsonb", "'{1,2}'::int[]",
-				"interval '1 day'", "null", "'x'::name", "'1'::oid", "''::xml" };
+				"'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid", "'{\"a\": 1}'::jsonb", "interval '1 day'", "null",
+				"'x'::name", "'1'::oid", "''::xml", "'1 2'::int2vector", "'{1,NULL}'::int[]", "'{t,f,NULL}'::bool[]",
+				"'{1,NULL}'::int2[]", "'{9000000000}'::int8[]", "'{1.5,NaN}'::float4[]", "'{1e300}'::float8[]",
+				"'{1.50,NULL}'::numeric[]", "'{a,NULL,\"b c\",\"\",\"NULL\",\"q\\\"q\",\"b\\\\s\",\"{,}\"}'::text[]",
+				"'{a}'::varchar[]", "'{a}'::char(2)[]", "'{a}'::name[]", "'{a}'::\"char\"[]",
+				"array['\\x0102'::bytea, null]", "'{2026-11-22}'::date[]", "'{08:06:59.5}'::time[]",
+				"'{08:06:59+09}'::timetz[]", "array[timestamp '2026-11-22 08:06:00.25']",
+				"array[timestamptz '2026-11-22 08:06:00+09']", "'{0f8fad5b-d9cb-469f-a165-70867728950e}'::uuid[]",
+				"array['{\"a\": [1, 2]}'::jsonb]", "array['{\"a\": 1}'::json]", "array['<a/>'::xml]", "'{1,2}'::oid[]",
+				"'{}'::int[]", "null::int[]", "'{{1,2},{3,NULL}}'::int[]", "'{{{a},{\"{b}\"}},{{c},{NULL}}}'::text[]",
+				"'[2:3][-1:0]={{1,2},{3,4}}'::int[]", "'{(1,1),(0,0);(3,3),(2,2)}'::box[]",
+				"'{sad,\"so,so\"}'::mood[]" };
 		List<String> differences = new ArrayList<>();
 		String sql = "select " + String.join(", ", literals);
 		try (Connection here = connect();
@@ -519,6 +561,7 @@ class PostgresDriverTest {
 				Statement theirs = there.createStatement()) {
 			// The two sessions show a time with a time zone on the same wall.
 			theirs.execute("set timezone = 'UTC'");
+			mine.execute("create type mood as enum ('sad', 'so,so')");
 			try (ResultSet a = mine.executeQuery(sql); ResultSet b = theirs.executeQuery(sql)) {
 				assertThat(a.next() && b.next()).isTrue();
 				ResultSetMetaData described = a.getMetaData();
@@ -536,8 +579,40 @@ class PostgresDriverTest {
 							|| a.getObject(column) instanceof Boolean || a.getObject(column) instanceof UUID) {
 						compare(differences, what + " value", a.getObject(column), b.getObject(column));
 					}
+					if (a.getObject(column) instanceof Array array) {
+						Array other = b.getArray(column);
+						compare(differences, what + " elements' type",
+								array.getBaseType() + " " + array.getBaseTypeName(),
+								other.getBaseType() + " " + other.getBaseTypeName());
+						compare(differences, what + " elements", shown(array.getArray()), shown(other.getArray()));
+						// (pgjdbc writes an inner array's elements in quotes.)
+						compare(differences, what + " rows", rows(array.getResultSet()).toString().replace("\"", ""),
+								rows(other.getResultSet()).toString().replace("\"", ""));
+						assertThat(a.getObject(column, Array.class)).hasToString(a.getString(column));
+					}
 				}
 			}
+			// An array of the program's, as the server takes it: made by the name of its
+			// elements' type, or given to setObject as it is.
+			Timestamp wall = Timestamp.valueOf("2026-11-22 08:06:00.25");
+			Object[][] made = { { "int4", new Integer[] { 1, null } }, { "integer", new Integer[] { 1 } },
+					{ "bigint", new Long[] { 1L } }, { "smallint", new Short[] { 1 } },
+					{ "real", new Float[] { 1.5f } }, { "double precision", new Double[] { 1.5, Double.NaN } },
+					{ "boolean", new Boolean[] { true } }, { "decimal", new BigDecimal[] { new BigDecimal("1E+3") } },
+					{ "text", new String[] { "a", "" } },
+					{ "character varying", new String[] { "a", null, "", "b c", "q\"q", "b\\s", "{,}", "NULL" } },
+					{ "bytea", new byte[][] { { 1, 2 }, {} } }, { "date", new Date[] { Date.valueOf("2026-11-22") } },
+					{ "time", new Time[] { Time.valueOf("08:06:59") } }, { "timestamp", new Timestamp[] { wall } },
+					{ "timestamptz", new Timestamp[] { wall } }, { "uuid", new UUID[] { new UUID(1, 2) } },
+					{ "jsonb", new String[] { "{\"a\": 1}" } }, { "mood", new String[] { "so,so" } },
+					{ "box", new String[] { "(1,1),(0,0)", "(3,3),(2,2)" } }, { "int4", new Integer[0] },
+					{ "int4", new Integer[][] { { 1, 2 }, { 3, null } } } };
+			for (Object[] array : made) {
+				String what = array[0] + " " + shown(array[1]);
+				compare(differences, what + " made", taken(here, array[0], array[1]), taken(there, array[0], array[1]));
+				compare(differences, what + " as it is", taken(here, null, array[1]), taken(there, null, array[1]));
+			}
+			mine.execute("drop type mood");
 		}
 		assertThat(differences).containsExactly(
 				// The JDBC specification's constant for a boolean; pgjdbc's is BIT.
@@ -545,14 +620,57 @@ class PostgresDriverTest {
 				// A type of the server's own is read as its text, where pgjdbc has a
 				// class of its own.
 				"'{\"a\": 1}'::jsonb class: java.lang.String / org.postgresql.util.PGobject",
-				"'{1,2}'::int[] class: java.lang.String / org.postgresql.jdbc.PgArray",
-				"'{1,2}'::int[] type: 1111 / 2003",
 				"interval '1 day' class: java.lang.String / org.postgresql.util.PGInterval",
-				"''::xml class: java.lang.String / org.postgresql.jdbc.PgSQLXML");
+				"''::xml class: java.lang.String / org.postgresql.jdbc.PgSQLXML",
+				"'1 2'::int2vector class: java.lang.String / org.postgresql.util.PGobject",
+				"'{t,f,NULL}'::bool[] elements' type: 16 bool / -7 bool",
+				"array['<a/>'::xml] elements: String[][<a/>] / Object[][<a/>]",
+				"'{(1,1),(0,0);(3,3),(2,2)}'::box[] elements: String[][(1,1),(0,0), (3,3),(2,2)] /"
+						+ " Object[][(1.0,1.0),(0.0,0.0), (3.0,3.0),(2.0,2.0)]",
+				"'{sad,\"so,so\"}'::mood[] elements' type: 1111 mood / 12 mood",
+				// setObject's types: a time has no zone, a timestamp's is the server's to
+				// tell, as an empty array's is. A timestamp made is the program's
+				// instant.
+				"time Time[][08:06:59] as it is: {08:06:59} time without time zone[] / {08:06:59+00} time with time zone[]",
+				"timestamp Timestamp[][2026-11-22 08:06:00.25] as it is: {\"2026-11-22 08:06:00.25+09:00\"} text /"
+						+ " {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]",
+				"timestamptz Timestamp[][2026-11-22 08:06:00.25] made: {\"2026-11-21 23:06:00.25+00\"} timestamp with"
+						+ " time zone[] / {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]",
+				"timestamptz Timestamp[][2026-11-22 08:06:00.25] as it is: {\"2026-11-22 08:06:00.25+09:00\"} text /"
+						+ " {\"2026-11-22 08:06:00.25+00\"} timestamp with time zone[]");
 	}
 
 	private static String className(Object value) {
-		return value == null ? "null" : value.getClass().getName();
+		return value == null ? "null" : value instanceof Array ? "java.sql.Array" : value.getClass().getName();
+	}
+
+	// An array's class and elements.
+	private static String shown(Object array) {
+		if (!(array instanceof Object[] elements)) {
+			return array instanceof byte[] octets ? Arrays.toString(octets) : String.valueOf(array);
+		}
+		List<String> texts = new ArrayList<>();
+		for (Object element : elements) {
+			texts.add(shown(element));
+		}
+		return array.getClass().getSimpleName() + texts;
+	}
+
+	// An array of a type's elements, or as it is, and its type, as the server read them.
+	private static String taken(Connection connection, Object type, Object array) throws SQLException {
+		try (PreparedStatement select = connection
+			.prepareStatement("select v::text, pg_typeof(v)::text from (select ?) t(v)")) {
+			if (type == null) {
+				select.setObject(1, array);
+			}
+			else {
+				select.setArray(1, connection.createArrayOf((String) type, (Object[]) array));
+			}
+			try (ResultSet rows = select.executeQuery()) {
+				assertThat(rows.next()).isTrue();
+				return rows.getString(1) + " " + rows.getString(2);
+			}
+		}
 	}
 
 	private static void compare(List<String> differences, String what, Object here, Object there) {
@@ -1058,13 +1176,11 @@ class PostgresDriverTest {
 				"getTables TABLE TYPE_CAT: null / ", "getTables TABLE TYPE_SCHEM: null / ",
 				"getTables TABLE TYPE_NAME: null / ", "getTables TABLE SELF_REFERENCING_COL_NAME: null / ",
 				"getTables TABLE REF_GENERATION: null / ",
-				// A column's type is what a result set of it tells (an array OTHER, a
-				// boolean
-				// BOOLEAN, serial int4, a date of ten characters); no digits where none
-				// apply.
-				"getColumns DATA_TYPE: 1111 / 2003, 16 / -7", "getColumns TYPE_NAME: int4 / serial",
+				// A column's type is what a result set of it tells (a boolean BOOLEAN,
+				// serial int4, a date of ten characters); no digits where none apply.
+				"getColumns DATA_TYPE: 16 / -7", "getColumns TYPE_NAME: int4 / serial",
 				"getColumns COLUMN_SIZE: 10 / 13", "getColumns DECIMAL_DIGITS: null / 0",
-				"getColumns t% DATA_TYPE: 1111 / 2003", "getColumns t% DECIMAL_DIGITS: null / 0",
+				"getColumns t% DECIMAL_DIGITS: null / 0",
 				// Ordered by the column's name, as JDBC says.
 				"getPrimaryKeys COLUMN_NAME: author / book, book / author", "getPrimaryKeys KEY_SEQ: 2 / 1, 1 / 2",
 				// JDBC's thirteen columns.
@@ -1113,9 +1229,6 @@ class PostgresDriverTest {
 		}
 		catch (SQLException ex) {
 			differences.add(what + ": refused " + ex);
-			for (List<String> line : rows(question.ask(there))) {
-				System.out.println("DUMP " + what + " " + line);
-			} // TEMP
 			return;
 		}
 		List<List<String>> theirs = rows(question.ask(there));

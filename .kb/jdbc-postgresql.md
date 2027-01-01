@@ -126,6 +126,24 @@ Java library: `.kb/java-frontend-provenance.md`).
   schema, nullability and numbering are one query of `pg_attribute` the first time one is
   asked, for every column of the result that is a table's (the RowDescription's table and
   column number).
+- **An array is its text, read when its elements are asked for** (`PostgresArray`):
+  PostgreSQL's "Array Input and Output Syntax" (quotes, backslashes, `NULL`, nested braces,
+  bounds before `=`), the delimiter the catalog's (`;` for a `box[]`, `:` for PostGIS).
+  An array type and its element's number are a table of the types the driver tells apart
+  (`TypeId.arrays`); any other type is asked of `pg_type` once a connection
+  (`PostgresConnection.type`), so the first `getColumnType` of an enum, an `inet`, .. costs a
+  round trip, as pgjdbc's does (`getObject` asks only of a text that starts as an array's).
+  An array is a type another names as its `typarray`: `int2vector` and `oidvector` are not.
+  `getArray()` is a Java array of
+  `getObject`'s class for the element, `Short[]` for an `int2[]` (pgjdbc's), `Integer[][]` for
+  two dimensions. `createArrayOf`'s name is the server's, SQL's, or anything `to_regtype`
+  reads. `setObject` takes a Java array by its elements' class (pgjdbc's rule). **Trap**: an
+  interface call keeps every implementation: `setObject` calling `Array.getArray()` for an
+  `Array` of another class kept the reader of arrays in each program of `setObject` (`Tour`
+  +7.9 KB against +1.0), so that one is refused there and taken by `setArray`; and a class
+  told by `getClass().getName()` kept class objects `instanceof` does not (`Notes` +2.6 KB
+  against +1.2). A component at `--optimize=size`, before -> after (2027-01-01): `Hello` and
+  `Ladder` byte-identical, `Tour` 202,366 -> 203,410, `examples/java/jdbc` 198,729 -> 199,956.
 - **`getSQLKeywords` is the server's `pg_get_keywords()` less SQL:2003's key words**, the
   list being the SQL:2003 column of PostgreSQL 8.4's "SQL Key Words" (521 words, 4.6 KB of
   text sent as a parameter). pgjdbc's list has 22 more (`connection`, `restrict`,
@@ -172,14 +190,18 @@ Java library: `.kb/java-frontend-provenance.md`).
 
 ## Where it answers differently from pgjdbc 42.7.14
 
-`PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 24 literals through both
-(the text, the class of `getObject`, the `Types` constant, the type name); they agree but:
+`PostgresDriverTest#whatAValueOfEachTypeReadsAsBesidePgjdbc` reads 54 literals through both
+(the text, the class of `getObject`, the `Types` constant, the type name; of an array the
+elements, their type and the rows of `getResultSet`) and has both send 21 arrays of the
+program's; they agree but:
 
 | | here | pgjdbc |
 |---|---|---|
 | `boolean`'s constant | `BOOLEAN` | `BIT` |
-| `jsonb`, an interval, an array, `xml` by `getObject` | `String` (the server's text) | `PGobject`, `PGInterval`, `PgArray`, `PgSQLXML` |
-| an array's constant | `OTHER` | `ARRAY` |
+| `jsonb`, an interval, `xml` by `getObject` | `String` (the server's text) | `PGobject`, `PGInterval`, `PgSQLXML` |
+| an element of an `xml[]`, a `box[]`; an enum's constant | `String`; `OTHER` | `PGobject`, `PGbox`; `VARCHAR` |
+| `setObject` of a `Time[]` / a `Timestamp[]` | `time[]` / the server's to tell | `timetz[]` / `timestamptz[]` |
+| a `Timestamp` in a `timestamptz[]` | the instant | the wall's fields on the session's wall |
 
 `PostgresDriverTest#theMetadataBesidePgjdbc` asks both every fact of `DatabaseMetaData`
 (each method without an argument, and with the constants it takes) and the catalog's
@@ -197,7 +219,7 @@ sequence). They agree but (l23, 2026-11-24, pgjdbc 42.7.14 against PostgreSQL 17
 | `getMaxColumnsInSelect`, `getMaxConnections`, `getMaxRowSize` | 1664, `max_connections`, 0 | 0, 8192, 1 GB | "PostgreSQL Limits" |
 | `getSchemas` | lists `pg_toast` | does not | |
 | `getTables`' `TYPE_CAT` .. `REF_GENERATION` | null | empty | JDBC: "may be null" |
-| `getColumns`' `DATA_TYPE` of an array / a boolean | `OTHER` / `BOOLEAN` | `ARRAY` / `BIT` | what a result set of the column says |
+| `getColumns`' `DATA_TYPE` of a boolean | `BOOLEAN` | `BIT` | what a result set of the column says |
 | `getColumns`' `TYPE_NAME` of a serial, `COLUMN_SIZE` of a date | `int4`, 10 | `serial`, 13 | the same |
 | `getColumns`' `DECIMAL_DIGITS` of a text, a boolean, .. | null | 0 | JDBC: null where not applicable |
 | `getPrimaryKeys`' order | by `COLUMN_NAME` | by `KEY_SEQ` | JDBC's order |
@@ -214,7 +236,7 @@ prepared statement is never server-side.
 
 A client certificate, `sslfactory`, GSS and SSPI logins, more than one host, `CallableStatement`, COPY
 (`COPY FROM STDIN` is ended with a CopyFail, `TO STDOUT` is refused after its rows are
-dropped), LISTEN / NOTIFY, arrays, large objects, `SQLXML`, updatable result sets, a cursor
+dropped), LISTEN / NOTIFY, large objects, `SQLXML`, updatable result sets, a cursor
 that fetches in pieces, binary transfer, the catalog's `getTypeInfo`, `getProcedures`,
 `getFunctions` and their columns, the privileges, `getBestRowIdentifier`,
 `getVersionColumns`, the UDTs, super types and tables, attributes and pseudo columns, JDBC

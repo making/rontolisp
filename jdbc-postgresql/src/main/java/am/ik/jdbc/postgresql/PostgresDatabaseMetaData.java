@@ -1028,7 +1028,7 @@ final class PostgresDatabaseMetaData extends UnsupportedDatabaseMetaData {
 				boolean domain = rows.getBoolean(8);
 				int type = domain ? (int) rows.getLong(9) : (int) rows.getLong(5);
 				int modifier = domain ? rows.getInt(10) : rows.getInt(6);
-				int jdbc = TypeId.jdbc(type);
+				int jdbc = this.connection.jdbc(type);
 				String typeName = Objects.requireNonNull(rows.getString(7));
 				Integer size = PostgresResultSetMetaData.precision(type, modifier);
 				Integer digits = switch (jdbc) {

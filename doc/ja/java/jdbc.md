@@ -56,11 +56,11 @@ JDK では、同じプログラムが、このドライバーの jar をクラ�
 
 このドライバーは、`trust`、`password`、`md5`、SCRAM-SHA-256 でログインします。文、
 プリペアドステートメント、バッチを実行し、値を `java.lang`、`java.math`、`java.sql`、`java.time` の
-クラスとして読みます。トランザクションとセーブポイントを扱い、サーバーが拒否した内容は、その
+クラスとして、配列を `java.sql.Array` として読みます。トランザクションとセーブポイントを扱い、サーバーが拒否した内容は、その
 SQLSTATE に対応する `SQLException` のクラスで返します。`DatabaseMetaData` のテーブル、列、キー、
 インデックスについての問い合わせに答え、クラス名を渡されたプールのための `DataSource`
 （`PostgresDataSource`）にもなります。持っている機能と拒否する機能（`CallableStatement`、
-COPY、配列、更新可能な結果セット）は
+COPY、更新可能な結果セット）は
 [README](https://github.com/making/rontolisp/blob/develop/jdbc-postgresql/README.md) にあります。
 
 [`examples/java/jdbc/`](https://github.com/making/rontolisp/tree/develop/examples/java/jdbc)
@@ -165,8 +165,8 @@ Preview 1 モジュールは、このインタフェースをインポートで�
   enum、`float8` の配列）は、テキストにキャストして読みます。
 
 カタログ（`getTables`、`getColumns`、キー、インデックス）は `jdbc-postgresql` と同じ答えを返します。
-プリペアドステートメントは実行前に調べられます（クエリの列と、すべての文のパラメータ）。`int4`、`int8`、
-`numeric`、`text` の配列は `getArray` で読めます。`createArrayOf` と `setArray` は、どの要素型も受け取ります。
+プリペアドステートメントは実行前に調べられます（クエリの列と、すべての文のパラメータ）。ホストが読める配列は、
+`int4`、`int8`、`numeric`、`text` の 1 次元のものです。`createArrayOf` と `setArray` は、どの要素型も受け取ります。
 
 クエリの行はまとめて渡されます。結果セットが前にだけ進む文で `setFetchSize(n)`（`n > 0`）を指定すると、
 ホストがサーバーから読むのに合わせて、多くとも `n` 行ずつ読みます。クエリが何行を返しても

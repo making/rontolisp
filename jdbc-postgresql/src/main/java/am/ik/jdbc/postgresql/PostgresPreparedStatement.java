@@ -359,11 +359,16 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 			set(parameter, null, TypeId.UNSPECIFIED);
 			return;
 		}
-		int type = Values.type(x);
+		if (x instanceof PostgresArray array) {
+			set(parameter, array.text(), array.type());
+			return;
+		}
+		boolean array = PostgresArray.isArray(x);
+		int type = array ? PostgresArray.type(x) : Values.type(x);
 		if (type < 0) {
 			throw Failures.unsupported("A parameter of the class " + x.getClass().getName());
 		}
-		set(parameter, Values.text(x), type);
+		set(parameter, array ? PostgresArray.text(x, ',') : Values.text(x), type);
 	}
 
 	/**
@@ -376,6 +381,9 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 		int type = TypeId.of(targetSqlType);
 		if (x == null) {
 			set(parameter, null, type);
+		}
+		else if (x instanceof PostgresArray || PostgresArray.isArray(x)) {
+			setObject(parameter, x);
 		}
 		else if (x instanceof Boolean flag && type != TypeId.BOOL && type != TypeId.VARCHAR
 				&& type != TypeId.UNSPECIFIED) {
@@ -395,6 +403,18 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	@Override
 	public void setURL(int parameter, @Nullable URL x) throws SQLException {
 		set(parameter, x == null ? null : x.toString(), TypeId.VARCHAR);
+	}
+
+	@Override
+	public void setArray(int parameter, @Nullable Array x) throws SQLException {
+		if (x == null) {
+			set(parameter, null, TypeId.UNSPECIFIED);
+		}
+		else {
+			PostgresArray array = x instanceof PostgresArray own ? own
+					: this.connection.array(x.getBaseTypeName(), x.getArray());
+			set(parameter, array.text(), array.type());
+		}
 	}
 
 	// A stream is read to its end, or to the length stated, when the parameter is set.
@@ -549,11 +569,6 @@ final class PostgresPreparedStatement extends PostgresStatement implements Prepa
 	@Override
 	public void setNClob(int parameter, Reader x, long length) throws SQLException {
 		throw Failures.unsupported("PreparedStatement.setNClob");
-	}
-
-	@Override
-	public void setArray(int parameter, Array x) throws SQLException {
-		throw Failures.unsupported("PreparedStatement.setArray");
 	}
 
 	@Override

@@ -7,6 +7,7 @@ import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.sql.Array;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -446,7 +447,30 @@ final class PostgresResultSet extends UnsupportedResultSet {
 			return null;
 		}
 		int type = this.columns[index].type;
-		return type == TypeId.BYTEA ? getBytes(column) : Values.as(Values.natural(type), text(index), type);
+		if (type == TypeId.BYTEA) {
+			return getBytes(column);
+		}
+		Class<?> natural = Values.natural(type);
+		String text = text(index);
+		// Only what could be an array's text costs the question what its type is.
+		if (natural == String.class && (text.startsWith("{") || text.startsWith("["))
+				&& this.connection.element(type) != 0) {
+			return new PostgresArray(this.connection, type, text);
+		}
+		return Values.as(natural, text, type);
+	}
+
+	@Override
+	public @Nullable Array getArray(int column) throws SQLException {
+		int index = value(column);
+		if (index < 0) {
+			return null;
+		}
+		int type = this.columns[index].type;
+		if (this.connection.element(type) == 0) {
+			throw Failures.data("The value is no array: " + text(index));
+		}
+		return new PostgresArray(this.connection, type, text(index));
 	}
 
 	@Override
@@ -471,6 +495,9 @@ final class PostgresResultSet extends UnsupportedResultSet {
 		}
 		if (asked == byte[].class) {
 			return asked.cast(getBytes(column));
+		}
+		if (asked == Array.class) {
+			return asked.cast(getArray(column));
 		}
 		return asked.cast(Values.as(asked, text(index), this.columns[index].type));
 	}
@@ -604,6 +631,11 @@ final class PostgresResultSet extends UnsupportedResultSet {
 	@Override
 	public <T> @Nullable T getObject(String label, Class<T> asked) throws SQLException {
 		return getObject(findColumn(label), asked);
+	}
+
+	@Override
+	public @Nullable Array getArray(String label) throws SQLException {
+		return getArray(findColumn(label));
 	}
 
 	@Override
