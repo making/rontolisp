@@ -5303,6 +5303,12 @@ public final class LispMacroExpander {
 								afterDefault(placeParts, value))),
 						structAccessors, closRegistry, stringsExist, setfFunctions, everyValue, reachable);
 			}
+			if (isGenericPlace(accessor) && structAccessors.getOrDefault(accessor, 0) <= SETF_FUNCTION_MARKER) {
+				// The program has a method on the writer, which is then the generic that
+				// takes the store below as its default method.
+				return setfFunctionCall(cons, LispNames.FUNCALL, new LispSymbol(setfFunctionName(accessor)),
+						placeParts.subList(1, placeParts.size()), value, false);
+			}
 			return switch (accessor) {
 				// (setf (documentation 'name 'doc-type) "...") -> the docstring value,
 				// behind the place's computed subforms: docstrings are not stored
@@ -5759,6 +5765,17 @@ public final class LispMacroExpander {
 			};
 		}
 		throw new IllegalArgumentException(NO_PLACE_MESSAGE);
+	}
+
+	/**
+	 * Whether the {@code (setf name)} function of a standard accessor is a generic
+	 * function (CLHS {@code documentation}, {@code class-name}), so that a {@code setf}
+	 * of its place runs the methods the program defines on it.
+	 * @param accessor the accessor's name
+	 * @return whether it is
+	 */
+	public static boolean isGenericPlace(String accessor) {
+		return LispNames.DOCUMENTATION.equals(accessor) || LispNames.CLASS_NAME.equals(accessor);
 	}
 
 	/**

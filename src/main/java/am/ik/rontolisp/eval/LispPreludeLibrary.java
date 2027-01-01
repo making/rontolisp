@@ -6938,7 +6938,6 @@ public final class LispPreludeLibrary {
 		setfFunction(LispNames.NTH, "%sf-n %sf-list", "(nth %sf-n %sf-list)");
 		setfFunction(LispNames.GETHASH, "%sf-key %sf-table &optional %sf-default", "(gethash %sf-key %sf-table)");
 		setfFunction(LispNames.SLOT_VALUE, "%sf-object %sf-slot", "(slot-value %sf-object %sf-slot)");
-		setfFunction(LispNames.DOCUMENTATION, "%sf-object %sf-type", "(documentation %sf-object %sf-type)");
 		setfFunction(LispNames.FIND_CLASS, "%sf-name &optional %sf-errorp %sf-environment", "(find-class %sf-name)");
 		for (String accessor : List.of(LispNames.CHAR, LispNames.SCHAR, LispNames.ELT, LispNames.SVREF,
 				LispNames.ROW_MAJOR_AREF)) {
@@ -6948,9 +6947,9 @@ public final class LispPreludeLibrary {
 			setfFunction(accessor, "%sf-name &optional %sf-environment", "(" + accessor + " %sf-name)");
 		}
 		List<String> unary = new ArrayList<>(List.of(LispNames.FILL_POINTER, LispNames.SYMBOL_VALUE,
-				LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION, LispNames.CLASS_NAME, LispNames.FIRST,
-				LispNames.SECOND, LispNames.THIRD, LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH,
-				LispNames.SEVENTH, LispNames.EIGHTH, LispNames.NINTH, LispNames.TENTH, LispNames.REST));
+				LispNames.SYMBOL_FUNCTION, LispNames.FDEFINITION, LispNames.FIRST, LispNames.SECOND, LispNames.THIRD,
+				LispNames.FOURTH, LispNames.FIFTH, LispNames.SIXTH, LispNames.SEVENTH, LispNames.EIGHTH,
+				LispNames.NINTH, LispNames.TENTH, LispNames.REST));
 		for (List<String> paths = List.of("A", "D"); paths.get(0).length() <= 4;) {
 			paths.forEach(path -> unary.add("C" + path + "R"));
 			paths = paths.stream().flatMap(path -> java.util.stream.Stream.of("A" + path, "D" + path)).toList();
@@ -6958,6 +6957,12 @@ public final class LispPreludeLibrary {
 		for (String accessor : unary) {
 			setfFunction(accessor, "%sf-object", "(" + accessor + " %sf-object)");
 		}
+		// A place of these two is a call of the function where the program has a method
+		// on it (LispMacroExpander.isGenericPlace), so its default method spells the
+		// store: no docstring is kept, and a class's name is a slot of it.
+		setfFunction(LispNames.CLASS_NAME, "%sf-class", "(slot-value %sf-class 'name)");
+		SOURCES.put(LispMacroExpander.setfFunctionName(LispNames.DOCUMENTATION),
+				"(defun |%setf-DOCUMENTATION| (%sf-new %sf-object %sf-type) %sf-new)");
 		// equalp of two hash tables (CLHS): the same count and test, and every key of one
 		// found in the other by ITS test with an equalp value. The walk sets a flag
 		// rather than leaving maphash: a return-from out of the lambda would put every
@@ -8266,7 +8271,10 @@ public final class LispPreludeLibrary {
 		// program builds such lists, FunctionDesignators.referenceForSplices has written
 		// those of the names it holds.
 		if (entry.startsWith(ClosRegistry.SETF_FUNCTION_PREFIX)) {
-			return spelled.namesSetfFunction(entry.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length()));
+			String accessor = entry.substring(ClosRegistry.SETF_FUNCTION_PREFIX.length());
+			// A slot's :accessor is a method on it too, and then the place calls it.
+			return spelled.namesSetfFunction(accessor) || LispMacroExpander.isGenericPlace(accessor) && spelled
+				.walkedAny("accessor-" + accessor, forms -> methodedNames(forms, canonical).contains(entry), accessor);
 		}
 		// macro-function: compile-runtime.lisp, injected after this pass, asks it of the
 		// name (compile 'name) hands it.

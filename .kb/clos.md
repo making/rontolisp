@@ -465,6 +465,10 @@ byte-identical.
   is the dispatcher (`CallSiteRenamer`); the dispatcher prints and reports counts under the
   built-in's name (`arityOperator`, `printedName`). A write of the name reaches the dispatcher's
   cell (`.kb/symbol-runtime-api.md`, "A write through a computed name").
+- **The writers**: `setf` of a `documentation` or `class-name` place calls the program's method
+  ([symbol-runtime-api.md](symbol-runtime-api.md), "A `(setf name)` function name"); pinned by
+  `MethodedBuiltinFixture`. Left: a direct `(documentation x type)` does not ask a method on the reader
+  (`#'documentation` does), SBCL's does, 2027-01-01.
 - **A generic has one function object on the interpreter** (`LispEvaluator.functionValue`), so
   `(eq #'g #'g)` is T as on the compile paths and SBCL.
 
