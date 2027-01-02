@@ -1325,17 +1325,26 @@ class ClojureLoweringTest {
 		// a class table holds the classes the program can ask about alone, none where it
 		// names none; a reader of the class graph may answer any
 		assertThat(lowered("(isa? :a :b)")).contains("C%H-ISA?").doesNotContain("C%H-SUPERS");
-		// isa? reads a class value as its tag only where the two can meet: never where
+		// isa? reads a class value as its tag only where the two can meet, never where
 		// the
-		// dispatch function is an fn of class calls and the rows spell their classes
-		String readsTags = "(DEFUN C%H-ISA? (|h| |child| |parent|) (LET* ((|child| (RONTOLISP::%CLOJURE-DISPATCH-KIND |child|))";
+		// dispatch function is an fn of class calls and the rows spell their classes: a
+		// kind's where the rows spell them all, any where a row or a derived child is
+		// computed
+		String readsTags = "(DEFUN C%H-ISA? (|h| |child| |parent|) (LET* ((|child| (RONTOLISP::%CLOJURE-";
 		String pairs = "(def c (class 1)) (defmulti area (fn [x y] [(class x) (type y) 3 :k])) ";
 		assertThat(lowered(pairs + "(defmethod area [String clojure.lang.Keyword 3 :k] [x y] x)")).contains("C%H-ISA?")
 			.doesNotContain(readsTags);
-		assertThat(lowered(pairs + "(defmethod area [c String 3 :k] [x y] x)")).contains(readsTags);
+		assertThat(lowered(pairs + "(defmethod area [c String 3 :k] [x y] x)"))
+			.contains(readsTags + "CLASS-TAG |child|))")
+			.doesNotContain("%CLOJURE-NOTE-VECTOR-ROW");
+		assertThat(lowered(pairs + "(derive c ::num)")).contains(readsTags + "CLASS-TAG |child|))");
 		assertThat(lowered(
 				"(def f (let [n 3] (fn [x] [(class x) n]))) (defmulti area f)" + " (defmethod area [String 3] [x] x)"))
-			.contains(readsTags);
+			.contains(readsTags + "DISPATCH-KIND |child|))");
+		// class answers a tag where it is the dispatch value or an element of it alone
+		assertThat(lowered("(defmulti area (fn [x] (let [c (class x)] (if (map? x) [c :m] c))))"))
+			.doesNotContain("%CLOJURE-CLASS-OF");
+		assertThat(lowered("(defmulti area (fn [x] (if (= String (class x)) :s :o)))")).contains("%CLOJURE-CLASS-OF");
 		assertThat(lowered(
 				"(defmulti area class) (defmethod area Number [n] n) (defmethod area java.io.IOException [e] e)"))
 			.contains("(\"java.lang.Long\" \"java.lang.Number\")")

@@ -225,11 +225,11 @@
   持ちます）。
 - multimethod のディスパッチ値はマップのキーと同じく（ベクターも含めて `=` で）比較されます。
  階層経由のディスパッチは厳密に最も具体的なメソッドを優先し、その後
- `prefer-method` の選択に従います。クラス上の `defmethod` は、ディスパッチ関数の中で
- `class` が答えるタグ（コアのクラスでは種類のキーワード）の下に格納されます。真の nil は `(:C%NIL)` マーカーへ写されるので、
- どの表も nil をキーにしません。一方リテラルに `:nil` な値はキーワード行のままです
- （オラクル通り。ディスパッチ関数の中の `class` 呼び出しは nil 引数に nil 自身を答えるので、
-  null 判定でそこでもマーカーへ写ります。素のものでも他の関数で包んだものでも、記録した定義から再降低される名前付き `defn`・`def` 済み関数経由でも、インラインなディスパッチ datum の中でそれらを呼び出す場合（呼び出し位置で同じ降低をインライン化。実行中にコードを評価しうるプログラムでは呼び出すので、後からの再定義もディスパッチに届きます）でも同様です）。
+ `prefer-method` の選択に従います。`defmethod` のディスパッチ値の中のクラスは、書いたものも計算したものも
+ タグ（コアのクラスでは種類のキーワード）として格納されます。`class` がそのタグを答えるのは、答えがディスパッチ値そのものか
+ その要素になる位置だけです。ディスパッチ関数のそれ以外の位置（条件、マップやセットの要素、`str`、メソッド呼び出し）では、
+ 関数の外と同じくクラス値を答え、クラス値を含むディスパッチ値も同じメソッドに届きます。真の nil は `(:C%NIL)` マーカーへ写されるので、
+ どの表も nil をキーにしません。一方リテラルに `:nil` な値はキーワード行のままです（オラクル通り）。
  `Object` メソッドは検索の後・デフォルトの先に捕まえます。throwable、ストリーム、数値のクラスは
  その名前のキーワード（`:java.lang.Long`・`:java.lang.Double`・
  `:clojure.lang.Ratio`・`:clojure.lang.BigInt`・`:java.math.BigDecimal`・`:java.lang.Number`）の下に格納され、検索はオラクルの継承と同じく
@@ -249,7 +249,7 @@
  record や deftype のクラスは、オラクルの基底に `isa?` で答えます。`Object`、本体で
  名指すインタフェース（プロトコルの `user.P`。そのためインタフェースのメソッドは届きます）、
  続いてレコードでは `IRecord` の 6 つ・`java.util.Map`・`java.io.Serializable`、deftype では
- `IType` です。ここではクラスのタグがキーワードなので、`:java.lang.Exception` と綴った
+ `IType` です。ここではクラスのタグがキーワードなので、`:string` や `:java.lang.Exception` と綴った
  キーワードもそのクラスとしてディスパッチします。ディスパッチ値・階層の引数・ディスパッチ
  ベクターに書いたクラス名が種類のキーワードに降低されるのは、`class` がある種類の値に
  答えるクラス（完全名で `String`・`PersistentVector`・`PersistentArrayMap` など）だけです。
@@ -270,12 +270,10 @@
 - `(methods mt)` と `get-method`・`remove-method`・`prefer-method` は multimethod の名前
   （`defmulti` の var。alias や refer 経由も可）を降低時に読むため、`defmulti` が作っていない
   名前はそこで拒否します。それ以外の引数（ローカル、var の deref）は値と同じく下の実行時
-  レジストリを読みます。`methods` が返すマップは、クラスを書いて格納した行をオラクルと同じく
-  そのクラスで引きます。そのキーはここではクラス名と型のタグが格納するキーワードまたは
-  `(:C%CLASS name)` 指示子（`:clojure.lang.Fn`・`:map`）として印字され、オラクルはクラス
-  オブジェクト（`interface clojure.lang.Fn`・`class clojure.lang.PersistentArrayMap`）を
-  印字します。複数メソッドの拒否ではディスパッチ値をそのキーワード（`:vector`）で示し、
-  一致したメソッドのクラスを列挙しません。`prefers` は各ディスパッチ値と
+  レジストリを読みます。`methods` が返すマップのキーはオラクルと同じく、`defmethod` が書いた、または
+  計算したディスパッチ値で、クラスはクラス値です。メソッドが見つからないときと複数メソッドの拒否では、
+  ディスパッチ値の中のクラスをそのタグ（`:java.lang.Long`・`:vector`）で示し、後者は
+  一致したメソッドを列挙しません。`prefers` は各ディスパッチ値と
   優先される値の集合の対応を答え、`remove-all-methods` はメソッドと優先指定を消して
   multimethod を返します。どちらも名前の取り方は同じです。値としては（`methods`・
   `get-method`・`remove-method`・`prefer-method`・`prefers`・`remove-all-methods`）
@@ -520,7 +518,7 @@
   ベクターを印字し、`=` は要素を比べ、`coll?`・`vector?`・`sequential?`・`counted?` は真で、
   `aset` はどんな値も格納し、`alength` と `aclone` はベクターを受けます。オラクルは配列のクラスを答え、
   識別ハッシュ付きの `#object` を印字し、同一性で比べ、コレクション述語は偽で、型違いの `aset` を拒否し、
-  `alength`・`aclone` にベクターを拒否します。型付き配列は、それが表す Java の配列として `java:` メンバーへ渡ります（`object-array` は `Object[]`、`int-array` は `int[]`）。Java の配列を返すメンバーの結果は、同じように要素型を記憶したベクタです。メンバーが配列引数へ書き込んだ値は、復帰時にベクタへコピーされます。`to-array-2d` はベクタのベクタを答え、入れ子の [aget](reference/aget.md) で読みます（1 つの配列に複数の添字は、入れ子のベクター一般と同様にランク違反です）。`aset-int`・`aset-long`・`aset-double`・`aset-float`・`aset-short`・`aset-boolean`・`aset-char` は、プリミティブへのキャスト値をどのベクターにも格納し、値自体を答えます。オラクルは要素型を検査します。複数の添字は入れ子のベクターに格納します。オラクルの行は `Object` 配列で、リフレクションが拒否します。`ints`・`longs`・`doubles`・`floats`・`shorts`・`chars`・`booleans` はどのベクターも狭めます（広げます）。オラクルはプリミティブ配列でないものを拒否します。`float` は `float` と同じく倍精度を持つので、
+  `alength`・`aclone` にベクターを拒否します。型付き配列は、それが表す Java の配列として `java:` メンバーへ渡ります（`object-array` は `Object[]`、`int-array` は `int[]`）。可変長引数のメンバーには、その引数の並びとして渡ります。Java の配列を返すメンバーの結果は、同じように要素型を記憶したベクタです。メンバーが配列引数へ書き込んだ値は、復帰時にベクタへコピーされます。`to-array-2d` はベクタのベクタを答え、入れ子の [aget](reference/aget.md) で読みます（1 つの配列に複数の添字は、入れ子のベクター一般と同様にランク違反です）。`aset-int`・`aset-long`・`aset-double`・`aset-float`・`aset-short`・`aset-boolean`・`aset-char` は、プリミティブへのキャスト値をどのベクターにも格納し、値自体を答えます。オラクルは要素型を検査します。複数の添字は入れ子のベクターに格納します。オラクルの行は `Object` 配列で、リフレクションが拒否します。`ints`・`longs`・`doubles`・`floats`・`shorts`・`chars`・`booleans` はどのベクターも狭めます（広げます）。オラクルはプリミティブ配列でないものを拒否します。`float` は `float` と同じく倍精度を持つので、
   `(first (float-array [1/3]))` は長く印字されます（オラクルは `0.33333334`）。2 引数の `short` の初期値は
   short 範囲の整数ならどれでも詰めます。オラクルは `Short` にだけ詰めます（`Short` はここでは整数です）。
   小さな `N` リテラルは `Long` なので、オラクルの `BigInt` が拒否するところで `Long` の要素型を取ります。

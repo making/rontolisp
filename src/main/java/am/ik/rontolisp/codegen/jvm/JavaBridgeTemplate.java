@@ -2333,8 +2333,8 @@ final class JavaBridgeTemplate {
 
 	// A java:view List converts, for a target it is an instance of, to itself -- a host
 	// object of its class -- and, where an array is expected, to an array of its items,
-	// at COST_VIEW_ARRAY plus their costs as the component (mirrors eval/JavaInterop's
-	// marshalListView).
+	// at COST_VIEW_ARRAY plus their costs as the component, or at what the stamp of the
+	// typed array it stands for costs (mirrors eval/JavaInterop's marshalListView).
 	private static int marshalListView(Object view, Class<?> target, @Nullable Object[] out, int index, int functions,
 			@Nullable Object through) {
 		if (!target.isPrimitive() && target.isInstance(view)) {
@@ -2359,8 +2359,7 @@ final class JavaBridgeTemplate {
 			List<@Nullable Object> elements = items == null ? List.of()
 					: items.getClass() == Object[].class ? properListElements((Object[]) items) : null;
 			if (elements != null) {
-				int cost = marshalSequence(elements, target, out, index, functions, through, component);
-				return cost == NO_MATCH ? NO_MATCH : cost - COST_CONVERT + COST_VIEW_ARRAY;
+				return marshalSequence(elements, target, out, index, functions, through, component);
 			}
 		}
 		if (items == null) {
@@ -2661,7 +2660,9 @@ final class JavaBridgeTemplate {
 				if (cost == NO_MATCH) {
 					return NO_MATCH;
 				}
-				total += cost;
+				if (javaComponent == null) {
+					total += cost;
+				}
 				Array.set(array, i, slot[0]);
 			}
 			out[index] = array;

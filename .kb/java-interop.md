@@ -339,6 +339,13 @@ Java objects standing for Lisp values, ONE implementation for both backends: the
   copy's own cost (`COST_BOXED` + elements'): it kept non-oracle choices (`String.valueOf` of a
   vector of characters `"ab"`, `List.of(v)` unpacking). Why not a fixed cost with the array at
   `COST_CONVERT`: `m(T...)` of one view would pack or unpack by its LENGTH (11 against 2 + 6n).
+  A view over a stamped array (a Clojure typed array, an array a member answered) IS that array:
+  it costs what the stamp does (`arrayComponentCost`, no element's cost added), so a varargs member
+  takes it whole at any length, on all three paths. Trap: the stamp is a quote-framed string, since
+  header slot 4 is shared with a remembered element type; an unframed one reads as none. Pins:
+  `JavaInteropPrograms.JAVA_VIEW_PROGRAM` (interpreter, direct and run-time sites),
+  `JavaBridgeTemplateParityTest` (the headers both copies build), clojure-spec
+  `a-java-array-answers-a-typed-array-and-crosses-back-as-its-component`.
 - `:bytes`: `(java:view value octets :bytes)` over an `(unsigned-byte 8)` vector is no collection
   and Java never holds it (`runtime/RontoJavaBytesView`, not a `RontoJavaValue`): wherever a
   `byte[]` fits (`JavaOverloads.bytesViewCost`: `byte[]` EXACT, `Object` / `Cloneable` /

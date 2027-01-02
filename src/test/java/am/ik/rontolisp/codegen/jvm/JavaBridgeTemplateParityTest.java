@@ -763,11 +763,19 @@ class JavaBridgeTemplateParityTest {
 		return method;
 	}
 
-	// A converted value's text without the identity hashes a vector's header prints:
-	// the bridge and a direct site each build their own header array, and only the
-	// CONTENTS are the parity claim.
+	// A converted value's text without identity hashes, a vector's header spelled out:
+	// the bridge and a direct site each build their own, and its contents -- the stamp of
+	// the Java array it stands for among them -- are the parity claim.
 	private static String deepText(@Nullable Object value) {
-		return Arrays.deepToString(new Object[] { value }).replaceAll("@[0-9a-f]+", "");
+		return Arrays.deepToString(new Object[] { spelledOut(value) }).replaceAll("@[0-9a-f]+", "");
+	}
+
+	private static @Nullable Object spelledOut(@Nullable Object value) {
+		if (value instanceof ArrayList<?> vector) {
+			return spelledOut(vector.toArray());
+		}
+		return value instanceof Object[] array
+				? Arrays.stream(array).map(JavaBridgeTemplateParityTest::spelledOut).toArray() : value;
 	}
 
 	// A Java value comes back the same whichever copy reads it: the bridge's unmarshal

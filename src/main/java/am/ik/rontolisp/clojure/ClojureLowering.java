@@ -916,7 +916,7 @@ public final class ClojureLowering {
 	 * Whether the form being lowered sits in the tail position of the innermost enclosing
 	 * recur target's body: only there may a {@code recur} lower, like the oracle.
 	 * {@link #lower} clears it (a call argument, an init or a test is never tail) and
-	 * {@link #lowerTail} sets it; a body form inherits it for its last form, a target
+	 * {@link #lowerTailSlot} keeps it, as a body form does for its last form; a target
 	 * body (a clause, a {@code loop}, or a {@code lazy-seq} body for its own zero-arity
 	 * target) forces it, and {@code doseq}, {@code dotimes} and {@code try} parts force
 	 * it off (their bodies are never tail, and the {@code try} body additionally trips
@@ -1043,27 +1043,12 @@ public final class ClojureLowering {
 	}
 
 	/**
-	 * One datum lowered in tail position: the tail slots (an {@code if} arm, a body's
-	 * last form) of a form already in tail position. Anything else lowers through
-	 * {@link #lower}, which clears the position.
-	 */
-	LispVal lowerTail(LispVal form) {
-		boolean outer = this.tailPosition;
-		this.tailPosition = true;
-		try {
-			return lowerPositioned(form);
-		}
-		finally {
-			this.tailPosition = outer;
-		}
-	}
-
-	/**
-	 * One tail slot lowered: tail when the enclosing form is in tail position, non-tail
-	 * otherwise.
+	 * One tail slot lowered, an {@code if} arm or a body's last form: its value is the
+	 * enclosing form's, so it keeps the tail position and the dispatch role of that form,
+	 * which {@link #lower} clears.
 	 */
 	LispVal lowerTailSlot(LispVal form) {
-		return this.tailPosition ? lowerTail(form) : lower(form);
+		return lowerPositioned(form);
 	}
 
 	/**
@@ -1301,22 +1286,45 @@ public final class ClojureLowering {
 	boolean anyClassValueVector;
 
 	/**
-	 * Whether a method's dispatch value is computed, so its row may hold a class value.
+	 * Whether a method's dispatch value is computed, so its row may be a class value's.
 	 */
 	boolean computedRows;
 
-	/** Whether the session's emitted {@code isa?} reads a class value as its tag. */
-	boolean classValuesMet;
+	/** Whether the child of a {@code derive} is computed, so it may be a class value. */
+	boolean computedChildren;
+
+	/** The {@link #searchReadings} the session's emitted search was made for. */
+	private List<Boolean> searchEmitted = List.of();
 
 	/**
-	 * Whether the search past an exact miss may meet a class value on one side and the
-	 * tag of its class on the other, which are one class: {@code isa?} then reads a class
-	 * value as its tag ({@link ClojureHierarchyLowering#basicIsaDefun}). Elsewhere the
-	 * two never meet, and the program does not pay for the reading.
+	 * Whether the search past an exact miss may meet a class value where a row, or a
+	 * derived child, holds the tag of its class: it then reads the value as its tag
+	 * ({@link ClojureHierarchyLowering#basicIsaDefun},
+	 * {@link ClojureHierarchyLowering#findDefun}). Elsewhere the two never meet, and the
+	 * program does not pay for the reading.
 	 */
 	boolean meetsClassValues() {
-		return this.classObjects && (this.computedRows || this.anyClassValueVector && !this.kindElementRows.isEmpty()
+		return computesClasses() || this.classObjects && (this.anyClassValueVector && !this.kindElementRows.isEmpty()
 				|| this.kindElementRows.stream().anyMatch(this.classValueVectors::contains));
+	}
+
+	/**
+	 * Whether a class value may key a method's row or be derived, each under its tag: the
+	 * program makes class values and computes a dispatch value or a derived child.
+	 */
+	boolean computesClasses() {
+		return this.classObjects && (this.computedRows || this.computedChildren);
+	}
+
+	/**
+	 * Whether the default dispatch value of a {@code defmulti} is a vector or computed,
+	 * so its row's key is the one {@code =} to it.
+	 */
+	boolean structuralDefaults;
+
+	/** What decides how the search past an exact miss reads a dispatch value. */
+	private List<Boolean> searchReadings() {
+		return List.of(meetsClassValues(), computesClasses(), this.structuralDefaults);
 	}
 
 	/**
@@ -1498,6 +1506,35 @@ public final class ClojureLowering {
 		if (!ClojureValueClasses.isKindClass(name)) {
 			this.namedClasses.add(name);
 		}
+	}
+
+	/**
+	 * Records the classes the program names as values as a hierarchy position spells them
+	 * once it stores a row or a derived child for a class value
+	 * ({@link #computesClasses}), which may be any of them: {@code isa?} then walks to it
+	 * from the class of a value below it. A class no value's class is below is found by
+	 * its tag alone.
+	 */
+	private void recordComputedClasses() {
+		if (computesClasses()) {
+			this.namedClasses.stream().filter(this::isAboveAValue).toList().forEach(this::recordSpelledClass);
+		}
+	}
+
+	/** Whether a class another class a value may have is below. */
+	private boolean isAboveAValue(String name) {
+		Set<String> classes = new HashSet<>(this.ownClasses);
+		classes.addAll(ClojureClassBases.NUMBERS);
+		classes.addAll(ClojureClassBases.implicitClasses());
+		ClojureClassBases.valueClasses().values().forEach(classes::addAll);
+		ClojureClassBases.KINDS.forEach(kind -> classes.addAll(ClojureValueClasses.kindBases(kind)));
+		this.types.values().forEach(type -> classes.addAll(ClojureProtocolLowering.typeBases(type)));
+		return name.equals(ClojureClassBases.OBJECT) || !ClojureClassBases.isTabled(name)
+				|| classes.stream().anyMatch(below -> ClojureClassBases.supersOf(below).contains(name))
+				|| ClojureClassBases.KINDS.stream().anyMatch(kind -> ClojureValueClasses.kindBases(kind).contains(name))
+				|| this.types.values()
+					.stream()
+					.anyMatch(type -> ClojureProtocolLowering.typeBases(type).contains(name));
 	}
 
 	/**
@@ -1719,41 +1756,42 @@ public final class ClojureLowering {
 	}
 
 	/**
-	 * Whether a {@code defmulti} dispatch function is being lowered: a {@code class} call
-	 * inside one answers nil itself for nil (see {@link #classForm(LispVal)}), so the
-	 * dispatcher's null test maps it onto the nil method's marker -- bare, wrapped in
-	 * another function, or inlined from a recorded definition at the call site (see
-	 * {@link #inlineDispatchCall(String, List)}) -- while an explicit {@code :nil}
-	 * keyword keeps its row, like the oracle. Saved and restored around the dispatch
-	 * lowering (see {@link ClojureDispatchLowering#defmultiForms}), so an ordinary
-	 * {@code class} keeps answering the {@code :nil} keyword.
+	 * What the form being lowered hands the dispatch value of the {@code defmulti} whose
+	 * dispatch function it stands in: a {@code class} call answers a tag only where its
+	 * value is the dispatch value or an element of one
+	 * ({@link ClojureDispatchLowering#classForm}). {@link #lower} clears it,
+	 * {@link #lowerTailSlot} and {@link #lowerPart} keep it.
 	 */
-	boolean inDispatchFn;
+	ClojureDispatchLowering.Role dispatchRole = ClojureDispatchLowering.Role.NONE;
+
+	/**
+	 * The arguments the call being lowered hands a dispatch role
+	 * ({@link ClojureDispatchLowering#handedBy}), or null.
+	 */
+	ClojureDispatchLowering.@Nullable Handed handed;
 
 	/**
 	 * The dispatch-function data of class-calling definitions, by name: a {@code defn}
 	 * name maps to its rebuilt {@code (fn ...)} datum, a {@code def} (or {@code defonce})
 	 * name to its {@code (fn ...)} value datum (or the datum an alias name points at). A
-	 * {@code defmulti} over one of these names re-lowers the recorded datum with the
-	 * dispatch lowering instead of calling the definition, so a named {@code (class x)}
-	 * answers nil itself for nil like the inline datum does, while a direct call to the
-	 * definition keeps answering the {@code :nil} keyword. A call to one of these names
-	 * nested inside an inline dispatch datum inlines the recorded datum at the call site
-	 * the same way. Only class-calling definitions are recorded (a redefinition without
-	 * one drops the name); a {@code ^:dynamic} name is never recorded, so a
-	 * {@code binding} rebind still routes through the value cell, and an open lowering
-	 * ({@link #open}) records none, so a later redefinition reaches the dispatch function
-	 * through the var. Recorded in definition order, so the oracle's define-before-use
-	 * order is what resolves. Keyed by var key, and read only for the current namespace's
-	 * definitions (a recorded datum re-lowers where its names resolve).
+	 * {@code defmulti} over one of these names re-lowers the recorded datum instead of
+	 * calling the definition, and so does a call of one that answers the dispatch value,
+	 * so the {@code class} calls that answer there are tags and the program makes no
+	 * class value for them ({@link ClojureDispatchLowering.Role}). Only class-calling
+	 * definitions are recorded (a redefinition without one drops the name); a
+	 * {@code ^:dynamic} name is never recorded, so a {@code binding} rebind still routes
+	 * through the value cell, and an open lowering ({@link #open}) records none, so a
+	 * later redefinition reaches the dispatch function through the var. Recorded in
+	 * definition order, so the oracle's define-before-use order is what resolves. Keyed
+	 * by var key, and read only for the current namespace's definitions (a recorded datum
+	 * re-lowers where its names resolve).
 	 */
 	final Map<String, LispVal> classDispatchFns = new HashMap<>();
 
 	/**
 	 * The recorded definitions currently being inlined into a {@code defmulti} dispatch
-	 * function (see {@link #inlineDispatchCall(String, List)}): a name already on the
-	 * stack keeps its direct call, so a (mutually) recursive definition still terminates
-	 * the lowering.
+	 * function ({@link #classDispatchFns}): a name already on the stack keeps its direct
+	 * call, so a (mutually) recursive definition still terminates the lowering.
 	 */
 	final Set<String> inliningDispatch = new HashSet<>();
 
@@ -2584,6 +2622,7 @@ public final class ClojureLowering {
 		lowering.bindCaught();
 		// and a deftype or reify shows Java its face only there
 		ClojureJavaFaces.settle(lowering);
+		lowering.recordComputedClasses();
 		// descendants of a class keyword is an exception of the program's runtime
 		lowering.usedExInfo |= lowering.usedClassChains && lowering.readsDescendants;
 		if (lowering.usedHierarchy) {
@@ -2674,7 +2713,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
-			this.classValuesMet = meetsClassValues();
+			this.searchEmitted = searchReadings();
 		}
 		if (this.usedProtocols) {
 			this.protocolsEmitted = true;
@@ -3001,6 +3040,7 @@ public final class ClojureLowering {
 		}
 		// a hierarchy meets a host class object once any buffer named the host
 		noteHost(out.stream().flatMap(top -> top.forms().stream()).toList());
+		recordComputedClasses();
 		// descendants of a class keyword is an exception of the program's runtime
 		this.usedExInfo |= this.usedClassChains && this.readsDescendants;
 		if (this.usedHierarchy && !this.hierarchyEmitted) {
@@ -3011,7 +3051,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
-			this.classValuesMet = meetsClassValues();
+			this.searchEmitted = searchReadings();
 		}
 		else if (this.usedClassChains) {
 			// The class-chain readers join an earlier buffer's hierarchy runtime (their
@@ -3020,10 +3060,11 @@ public final class ClojureLowering {
 			// first join the ones before them.
 			List<LispVal> forms = new ArrayList<>();
 			if (!this.classChainsEmitted || this.hostClassWalk != this.hostClassWalkEmitted
-					|| this.classObjects != this.classObjectsEmitted) {
+					|| this.classObjects != this.classObjectsEmitted || !this.searchEmitted.equals(searchReadings())) {
 				forms.addAll(ClojureHierarchyLowering.joiningClassRuntime(this));
 				this.hostClassWalkEmitted = this.hostClassWalk;
 				this.classObjectsEmitted = this.classObjects;
+				this.searchEmitted = searchReadings();
 			}
 			forms.addAll(ClojureHierarchyLowering.classRowForms(this, this.classChainsEmitted));
 			this.classChainsEmitted = true;
@@ -3031,10 +3072,10 @@ public final class ClojureLowering {
 				out.add(0, new ClojureTopLevel(forms, false));
 			}
 		}
-		else if (this.usedHierarchy && !this.classValuesMet && meetsClassValues()) {
+		else if (this.usedHierarchy && !this.searchEmitted.equals(searchReadings())) {
 			// the search of an earlier buffer's runtime first meets a class value
-			out.add(0, new ClojureTopLevel(List.of(ClojureHierarchyLowering.basicIsaDefun(this)), false));
-			this.classValuesMet = true;
+			out.add(0, new ClojureTopLevel(ClojureHierarchyLowering.joiningClassReadings(this), false));
+			this.searchEmitted = searchReadings();
 		}
 		if (this.usedProtocols && (!this.protocolsEmitted || this.walkTests.size() != this.walkTestsEmitted)) {
 			// The protocol runtime travels ahead of the buffer that first needs
@@ -4885,7 +4926,7 @@ public final class ClojureLowering {
 	private record Cursor(List<Map<String, Kind>> scopes, List<Set<String>> directScopes,
 			List<RecurTarget> recurTargets, List<ProxyMethod> proxyMethods, Map<String, HostClass> hostClasses,
 			List<Map<String, LispSymbol>> syntaxGens, Set<String> inliningDispatch, boolean tailPosition, int tryDepth,
-			boolean inDispatchFn) {
+			ClojureDispatchLowering.Role dispatchRole, ClojureDispatchLowering.@Nullable Handed handed) {
 	}
 
 	/**
@@ -4896,7 +4937,7 @@ public final class ClojureLowering {
 		Cursor saved = new Cursor(new ArrayList<>(this.scopes), new ArrayList<>(this.directScopes),
 				new ArrayList<>(this.recurTargets), new ArrayList<>(this.proxyMethods), new HashMap<>(this.hostClasses),
 				new ArrayList<>(this.syntaxGens), new HashSet<>(this.inliningDispatch), this.tailPosition,
-				this.tryDepth, this.inDispatchFn);
+				this.tryDepth, this.dispatchRole, this.handed);
 		this.scopes.clear();
 		this.scopes.add(new HashMap<>());
 		this.directScopes.clear();
@@ -4908,7 +4949,8 @@ public final class ClojureLowering {
 		this.inliningDispatch.clear();
 		this.tailPosition = false;
 		this.tryDepth = 0;
-		this.inDispatchFn = false;
+		this.dispatchRole = ClojureDispatchLowering.Role.NONE;
+		this.handed = null;
 		return saved;
 	}
 
@@ -4929,7 +4971,8 @@ public final class ClojureLowering {
 		this.inliningDispatch.addAll(saved.inliningDispatch());
 		this.tailPosition = saved.tailPosition();
 		this.tryDepth = saved.tryDepth();
-		this.inDispatchFn = saved.inDispatchFn();
+		this.dispatchRole = saved.dispatchRole();
+		this.handed = saved.handed();
 	}
 
 	/**
@@ -5566,16 +5609,38 @@ public final class ClojureLowering {
 	}
 
 	/**
-	 * One datum lowered, positioned: a lowering error names the innermost form's /** One
-	 * datum lowered outside tail position and positioned: a call argument, an init, a
+	 * One datum lowered outside tail position and positioned: a call argument, an init, a
 	 * test or any other non-tail slot clears the position, so only the tail slots
-	 * (lowered through {@link #lowerTail}) keep it. A lowering error names the innermost
-	 * form's {@code file:line:column} (through the reader's offsets), so
+	 * (lowered through {@link #lowerTailSlot}) keep it, and the dispatch role, except the
+	 * one a call hands this argument ({@link #handed}). A lowering error names the
+	 * innermost form's {@code file:line:column} (through the reader's offsets), so
 	 * {@code unknown name} and arity errors point at the call. An error that already
 	 * carries a position -- a reader error, or one an inner form attached -- passes
 	 * through untouched.
 	 */
 	LispVal lower(LispVal form) {
+		boolean outer = this.tailPosition;
+		ClojureDispatchLowering.Role outerRole = this.dispatchRole;
+		ClojureDispatchLowering.Handed outerHanded = this.handed;
+		this.tailPosition = false;
+		this.dispatchRole = outerHanded == null ? ClojureDispatchLowering.Role.NONE : outerHanded.roleOf(form);
+		this.handed = null;
+		try {
+			return lowerPositioned(form);
+		}
+		finally {
+			this.tailPosition = outer;
+			this.dispatchRole = outerRole;
+			this.handed = outerHanded;
+		}
+	}
+
+	/**
+	 * One datum lowered outside tail position whose value the enclosing form answers or
+	 * holds as an element -- an argument of {@code or}, a vector literal's element -- so
+	 * it keeps that form's dispatch role.
+	 */
+	LispVal lowerPart(LispVal form) {
 		boolean outer = this.tailPosition;
 		this.tailPosition = false;
 		try {
@@ -6142,7 +6207,8 @@ public final class ClojureLowering {
 				// the oracle's reader answers PersistentVector.EMPTY for []: one object
 				return ClojureCollectionLowering.EMPTY_VECTOR;
 			}
-			return ClojureLowerUtil.cons(ClojureLowerUtil.sym("vector"), lowers(items, 1));
+			return ClojureLowerUtil.cons(ClojureLowerUtil.sym("vector"),
+					items.stream().skip(1).map(this::lowerPart).toList());
 		}
 		if (ClojureLowerUtil.isSymbolNamed(head, "%hash-map")) {
 			return ClojureCollectionLowering.mapLiteral(this, items);
@@ -6275,7 +6341,9 @@ public final class ClojureLowering {
 	 * keyword) goes through the prelude dispatcher like a bound local does.
 	 */
 	private LispVal computedHeadCall(List<LispVal> items) {
-		LispVal fun = lower(items.get(0));
+		LispVal fun = this.dispatchRole == ClojureDispatchLowering.Role.ANSWER
+				? handing(ClojureDispatchLowering.Handed.function(items.get(0)), () -> lower(items.get(0)))
+				: lower(items.get(0));
 		List<LispVal> args = lowers(items, 1);
 		if (ClojureLowerUtil.yieldsFun(fun)) {
 			List<LispVal> call = new ArrayList<>();
@@ -6427,6 +6495,35 @@ public final class ClojureLowering {
 			+ " (java.lang.Class is in module java.base of loader 'bootstrap';"
 			+ " clojure.lang.IFn is in unnamed module of loader 'app')";
 
+	/** What a lowering answers in a dispatch role. */
+	<T> T inRole(ClojureDispatchLowering.Role role, Supplier<T> lowering) {
+		ClojureDispatchLowering.Role outer = this.dispatchRole;
+		this.dispatchRole = role;
+		try {
+			return lowering.get();
+		}
+		finally {
+			this.dispatchRole = outer;
+		}
+	}
+
+	/**
+	 * What a lowering answers while it hands some of the data it lowers a dispatch role.
+	 * @param handed the data and their role
+	 * @param lowering the lowering
+	 * @return its answer
+	 */
+	<T extends @Nullable LispVal> T handing(ClojureDispatchLowering.Handed handed, Supplier<T> lowering) {
+		ClojureDispatchLowering.Handed outer = this.handed;
+		this.handed = handed;
+		try {
+			return lowering.get();
+		}
+		finally {
+			this.handed = outer;
+		}
+	}
+
 	LispVal call(LispVal form, List<LispVal> items, boolean coreOnly) {
 		if (!(items.get(0) instanceof LispSymbol op)) {
 			throw new LispReadException("a call's head must be a name: " + items.get(0).print());
@@ -6455,7 +6552,11 @@ public final class ClojureLowering {
 		if (!known && ClojureStringLowering.isReName(name) && core) {
 			return ClojureStringLowering.reCall(this, name, items);
 		}
-		LispVal special = known || !core ? null : builtin(name, items);
+		LispVal special = null;
+		if (!known && core) {
+			ClojureDispatchLowering.Handed arguments = ClojureDispatchLowering.handedBy(this.dispatchRole, name, items);
+			special = arguments == null ? builtin(name, items) : handing(arguments, () -> builtin(name, items));
+		}
 		if (special != null) {
 			return special;
 		}
@@ -6489,11 +6590,10 @@ public final class ClojureLowering {
 		if (referred != null) {
 			return ClojureNamespaceLowering.namespaceCall(this, referred, items, form);
 		}
-		if (this.inDispatchFn) {
-			// a call to a recorded class-calling definition inside a dispatch
-			// function inlines the recorded datum with the dispatch lowering,
-			// so nil answers nil itself and hits the nil method, like the
-			// inline datum and the oracle
+		if (this.dispatchRole == ClojureDispatchLowering.Role.ANSWER) {
+			// a recorded class-calling definition called for the dispatch value:
+			// inlined, its class calls answer tags, so the program makes no class
+			// value for it
 			LispVal inlined = ClojureDispatchLowering.inlineDispatchCall(this, name, items);
 			if (inlined != null) {
 				return inlined;
@@ -7141,9 +7241,8 @@ public final class ClojureLowering {
 	 * snapshots keep distinct objects, so no call through a value moves. The transducer
 	 * widening ({@code filter}, {@code take}, ...) is shared with the verb: the whole
 	 * widened form is wrapped, so the one-argument arity answers the same transducer from
-	 * every site too. {@code class} and {@code type} lower dispatch-shaped inside a
-	 * {@code defmulti} dispatch function (nil answers nil itself there), so those sites
-	 * share a cell of their own.
+	 * every site too. {@code class} and {@code type} handed the dispatch value of a
+	 * {@code defmulti} answer a tag, so those sites share a cell of their own.
 	 * @param name the Clojure name
 	 * @param value the value form, widened where the name has a transducer arity
 	 * @return the shared-value call, or the form itself
@@ -7152,12 +7251,10 @@ public final class ClojureLowering {
 		if (isSharedOrFunction(value)) {
 			return value;
 		}
-		if (this.inDispatchFn && (name.equals("class") || name.equals("type"))) {
-			// a dispatch function's own cell: classForm answers nil itself for
-			// nil under the dispatch lowering, so the dispatch-shaped body
-			// differs from the normal one, and sharing the name would store
-			// whichever site ran first for both uses (a defmulti over type
-			// then misses its nil method)
+		if (this.dispatchRole == ClojureDispatchLowering.Role.FUNCTION
+				&& (name.equals("class") || name.equals("type"))) {
+			// a cell of its own: this one answers a tag, and sharing the name would
+			// store whichever site ran first for both uses
 			return sharedValue(name + " (dispatch fn)", value);
 		}
 		if (UNSHARED_VALUES.contains(name)) {
@@ -7541,6 +7638,11 @@ public final class ClojureLowering {
 		// the outermost definition's qualified spelling
 		names.add(this.fnNames.peekLast());
 		return spellsAny(datum, names);
+	}
+
+	/** Whether a datum mentions a name outside a quote. */
+	static boolean spells(LispVal datum, String name) {
+		return spellsAny(datum, Set.of(name));
 	}
 
 	private static boolean spellsAny(LispVal datum, Set<String> names) {

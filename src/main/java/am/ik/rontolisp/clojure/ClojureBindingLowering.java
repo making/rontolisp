@@ -899,14 +899,17 @@ final class ClojureBindingLowering {
 		LispVal body;
 		boolean variadic = params.contains(ClojureLowering.AMPERSAND_REST);
 		int fixed = variadic ? params.indexOf(ClojureLowering.AMPERSAND_REST) : params.size();
+		// the body answers the dispatch value only for a function that hands it one
+		ClojureDispatchLowering.Role role = ctx.dispatchRole == ClojureDispatchLowering.Role.FUNCTION
+				? ClojureDispatchLowering.Role.ANSWER : ClojureDispatchLowering.Role.NONE;
 		if (target == null) {
-			body = ctx.inScope(scope, () -> ctx.bodyOf(forms));
+			body = ctx.inScope(scope, () -> ctx.inRole(role, () -> ctx.bodyOf(forms)));
 		}
 		else {
 			target.setArity((variadic ? fixed + 1 : fixed) - target.leading(), variadic);
 			ctx.pushRecurTarget(target);
 			try {
-				body = ctx.inScope(scope, () -> ctx.bodyOfTail(forms));
+				body = ctx.inScope(scope, () -> ctx.inRole(role, () -> ctx.bodyOfTail(forms)));
 			}
 			finally {
 				ctx.recurTargets.pop();
@@ -947,8 +950,14 @@ final class ClojureBindingLowering {
 		String name = self;
 		String callName = ctx.localSym(name).name();
 		int from = at;
+		// a function that calls itself may read its own answer
+		ClojureDispatchLowering.Role role = items.subList(from, items.size())
+			.stream()
+			.anyMatch(form -> ClojureLowering.spells(form, name)) ? ClojureDispatchLowering.Role.NONE
+					: ctx.dispatchRole;
 		return ctx.inScope(scope, () -> {
-			ClojureLowering.SplitLambda split = singleOrMultiFn(ctx, items, from, name, callName, arityName);
+			ClojureLowering.SplitLambda split = ctx.inRole(role,
+					() -> singleOrMultiFn(ctx, items, from, name, callName, arityName));
 			// a labels self-binding: calls lower directly and the labels
 			// expansion rewrites them to the local; the value is the local
 			return labelsWithHead(callName, split.workers(), split.lambda());
@@ -1104,6 +1113,19 @@ final class ClojureBindingLowering {
 		return new ClojureLowering.SplitLambda(lambda, List.of(), used);
 	}
 
+	/**
+	 * Whether a {@code let} local of a dispatch function holds what the function answers
+	 * and nothing else reads it ({@link ClojureDispatchLowering#onlyAnswers}).
+	 */
+	private static boolean answers(ClojureLowering ctx, String name, List<LispVal> later, List<LispVal> let) {
+		if (ctx.dispatchRole != ClojureDispatchLowering.Role.ANSWER) {
+			return false;
+		}
+		List<LispVal> scope = new ArrayList<>(later);
+		scope.addAll(let.subList(2, let.size()));
+		return ClojureDispatchLowering.onlyAnswers(ctx, name, scope);
+	}
+
 	static LispVal let(ClojureLowering ctx, List<LispVal> items) {
 		ClojureLowerUtil.isTrue(items.size() >= 3, "let needs a binding vector and a body");
 		List<LispVal> bindings = ClojureLowerUtil.bindingItems(items.get(1), "let");
@@ -1118,7 +1140,8 @@ final class ClojureBindingLowering {
 				LispVal pattern = ClojureLowerUtil.stripMeta(bindings.get(i));
 				if (pattern instanceof LispSymbol) {
 					String name = ClojureLowerUtil.plainName(pattern, "let");
-					LispVal init = ctx.lower(bindings.get(i + 1));
+					LispVal init = answers(ctx, name, bindings.subList(i + 2, bindings.size()), items)
+							? ctx.lowerPart(bindings.get(i + 1)) : ctx.lower(bindings.get(i + 1));
 					pairs.add(ClojureLowerUtil.list(ctx.localSym(name), init));
 					// the init's hint is read before the name shadows an outer one
 					ctx.noteLocalHint(scope, name, bindings.get(i), bindings.get(i + 1));
@@ -1341,7 +1364,8 @@ final class ClojureBindingLowering {
 				String fname = ClojureLowerUtil.plainName(parts.get(0), "letfn");
 				String callName = ctx.localSym(fname).name();
 				ClojureLowering.SplitLambda split = ctx.inScope(captureScope,
-						() -> singleOrMultiFn(ctx, parts, 1, fname, callName, arityName(ctx, fname)));
+						() -> ctx.inRole(ClojureDispatchLowering.Role.NONE,
+								() -> singleOrMultiFn(ctx, parts, 1, fname, callName, arityName(ctx, fname))));
 				for (LispVal worker : split.workers()) {
 					LispVal key = ((LispCons) worker).car();
 					bindings.put(((LispSymbol) key).name(), worker);

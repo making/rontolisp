@@ -20,11 +20,12 @@ A `defmulti` of a name that already holds a multimethod changes nothing, like th
 methods, the dispatch function and the default stay. Another definition of the name in between
 (`defn`, `def`, ...) lets the next `defmulti` define again.
 
-A `class` dispatch runs over the tags `class` answers inside the dispatch function (`:string`,
-`:map`, `:java.lang.Long`, ...), so class spellings name the same rows: `String`, `Long`, `Double`,
+A `class` dispatch runs over tags (`:string`, `:map`, `:java.lang.Long`, ...; a miss names one),
+which the class spellings of its methods are stored as: `String`, `Long`, `Double`,
 `Number` (which a `Long` or a `Double` reaches through the hierarchy search), dotted
-names like `java.util.Map`, `clojure.lang.IPersistentVector`, and `nil`. An `Object`
-method catches what the hierarchy search misses, ahead of the default.
+names like `java.util.Map`, `clojure.lang.IPersistentVector`, and `nil`. Where the dispatch
+function reads the class itself (a test, a map's element, `str`), `class` answers the class
+value. An `Object` method catches what the hierarchy search misses, ahead of the default.
 
 ```clojure
 (defmulti area :shape)
@@ -46,4 +47,9 @@ method catches what the hierarchy search misses, ahead of the default.
 (println (printable "a")) ; str:a
 (println (printable nil)) ; was-nil
 (println (printable :k)) ; dflt
+
+(defmulti shape (fn [x] (if (= String (class x)) :text {:of (class x)})))
+(defmethod shape :text [x] :text)
+(defmethod shape {:of Long} [x] :number)
+(println (shape "a") (shape 1)) ; :text :number
 ```

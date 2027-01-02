@@ -2049,10 +2049,10 @@ final class JavaInterop {
 		JavaType component = target.componentType();
 		if (component != null) {
 			// A value that IS a Java array (a Clojure typed array, or one a java: call
-			// answered) crosses only where its array type fits: Object[] to Object[] and
-			// to
-			// a supertype array, Object[] never to long[]. Without the stamp the element
-			// costs decide, which is what a plain list or vector does.
+			// answered) crosses only where its array type fits, at what that costs:
+			// Object[] to Object[] and to a supertype array, Object[] never to long[].
+			// Without the stamp the element costs decide, which is what a plain list or
+			// vector does.
 			int componentCost = arrayComponentCost(javaComponent, target);
 			if (componentCost == NO_MATCH) {
 				return NO_MATCH;
@@ -2064,7 +2064,9 @@ final class JavaInterop {
 				if (cost == NO_MATCH) {
 					return NO_MATCH;
 				}
-				total += cost;
+				if (javaComponent == null) {
+					total += cost;
+				}
 				Array.set(array, i, slot[0]);
 			}
 			out[index] = array;
@@ -2089,11 +2091,10 @@ final class JavaInterop {
 	}
 
 	// A java:view List converts, for a target it is an instance of, to itself -- a host
-	// object of its class -- and, where an array is expected, to an array of its items,
-	// at
-	// COST_VIEW_ARRAY plus their costs as the component: after every way to pass it
-	// whole,
-	// its varargs packing included (compiled: JvmJavaDirectSites' view arms, the bridge's
+	// object of its class -- and, where an array is expected, to an array of its items:
+	// at COST_VIEW_ARRAY plus their costs as the component, after every way to pass it
+	// whole, its varargs packing included -- but one over a typed array is that array,
+	// at what its stamp costs (compiled: JvmJavaDirectSites' view arms, the bridge's
 	// marshalListView).
 	private static int marshalListView(RontoJavaListView view, JavaType target, Caller caller, @Nullable Object[] out,
 			int index, boolean proxies) {
@@ -2105,9 +2106,10 @@ final class JavaInterop {
 		if (items == null) {
 			return NO_MATCH;
 		}
-		int cost = marshalSequence(items, target, caller, out, index, proxies,
-				view.value() instanceof LispVal inner ? javaComponentOf(inner) : null);
-		return cost == NO_MATCH ? NO_MATCH : cost - JavaOverloads.COST_CONVERT + JavaOverloads.COST_VIEW_ARRAY;
+		String component = view.value() instanceof LispVal inner ? javaComponentOf(inner) : null;
+		int cost = marshalSequence(items, target, caller, out, index, proxies, component);
+		return cost == NO_MATCH || component != null ? cost
+				: cost - JavaOverloads.COST_CONVERT + JavaOverloads.COST_VIEW_ARRAY;
 	}
 
 	// A hash table converts, for any target a java.util.LinkedHashMap is assignable to,

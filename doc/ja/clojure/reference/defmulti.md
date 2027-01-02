@@ -8,10 +8,11 @@ multimethod を定義します。ディスパッチ値をキーとするメソ�
 
 すでに multimethod を保持する名前への `defmulti` は、オラクルと同じく何も変えません。メソッド・ディスパッチ関数・デフォルトはそのまま残ります。その間に同じ名前の別の定義（`defn`・`def` 等）があれば、次の `defmulti` は再び定義します。
 
-`class` ディスパッチはディスパッチ関数の中で `class` が答えるタグ（`:string`、`:map`、`:java.lang.Long`、…）
-の上で走るので、ホストの綴りが同じ行を指します。`String`、`Long`、`Double`、`Number`
+`class` ディスパッチはタグ（`:string`、`:map`、`:java.lang.Long`、…。メソッドが見つからないときのメッセージに現れます）
+の上で走り、メソッドに書いたクラス名はそのタグとして格納されます。`String`、`Long`、`Double`、`Number`
 （`Long` や `Double` は階層検索でここへ届きます）、`java.util.Map`
-のようなドット名、`clojure.lang.IPersistentVector`、`nil` です。`Object` メソッドは階層
+のようなドット名、`clojure.lang.IPersistentVector`、`nil` です。ディスパッチ関数がクラスそのものを
+読む位置（条件、マップの要素、`str`）では、`class` はクラス値を答えます。`Object` メソッドは階層
 検索を逃したものを、デフォルトの先に捕まえます。
 
 ```clojure
@@ -34,4 +35,9 @@ multimethod を定義します。ディスパッチ値をキーとするメソ�
 (println (printable "a")) ; str:a
 (println (printable nil)) ; was-nil
 (println (printable :k)) ; dflt
+
+(defmulti shape (fn [x] (if (= String (class x)) :text {:of (class x)})))
+(defmethod shape :text [x] :text)
+(defmethod shape {:of Long} [x] :number)
+(println (shape "a") (shape 1)) ; :text :number
 ```

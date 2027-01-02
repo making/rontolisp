@@ -231,16 +231,13 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   oracle's is interned nowhere and holds its REPL's loader).
 - Multimethod dispatch values compare like map keys (by `=`, vectors included);
   dispatch through a hierarchy prefers the strictly most specific method, then
-  `prefer-method` choices. A `defmethod` over a class stores under the tag `class` answers
-  inside a dispatch function (a core class's kind keyword); a true nil maps onto the `(:C%NIL)` marker,
-  so no table ever keys on nil, while a dispatch value that literally is `:nil`
-  keeps its keyword row, like the oracle (a `class` call inside the dispatch
-  function answers nil itself for a nil argument, so the null test maps it onto
-  the marker too -- bare, wrapped in another function, through a named `defn`
-  / `def`'d function re-lowered from its recorded definition, or a call to one
-  nested inside an inline dispatch datum (inlined at the call site the same way; a
-  program that may evaluate code as it runs calls it, so a later redefinition reaches the
-  dispatch), like the oracle);
+  `prefer-method` choices. A class in a `defmethod`'s dispatch value, spelled or computed, is
+  stored as a tag (a core class's kind keyword), and `class` answers that tag where its
+  answer is the dispatch value or an element of it; anywhere else in a dispatch function (a
+  test, a map's or a set's element, `str`, a method call) it is the class value, as outside
+  one, and a dispatch value holding a class value finds the same method. A true nil maps
+  onto the `(:C%NIL)` marker, so no table ever keys on nil, while a dispatch value that
+  literally is `:nil` keeps its keyword row, like the oracle;
   an `Object` method catches past the search but ahead of the default. A throwable,
   stream or number class stores under its name as a keyword (`:java.lang.Long`,
   `:java.lang.Double`, `:clojure.lang.Ratio`, `:clojure.lang.BigInt`,
@@ -262,8 +259,8 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   A record's or deftype's class `isa?` the oracle's bases: `Object`, the interfaces its
   body names (a protocol's `user.P`, so a method on the interface takes it), then
   `IRecord`'s six, `java.util.Map` and `java.io.Serializable` for a record, `IType` for a
-  deftype. Since a class's tag is a keyword here, a keyword spelled `:java.lang.Exception`
-  dispatches as that class too.
+  deftype. Since a class's tag is a keyword here, a keyword spelled `:string` or
+  `:java.lang.Exception` dispatches as that class too.
   A class spelling in a dispatch value, a hierarchy argument or a dispatch vector lowers to
   the kind keyword only for a class `class` answers for a kind's values, by full name
   (`String`, `PersistentVector`, `PersistentArrayMap` ...); any other class, an interface
@@ -285,13 +282,10 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
 - `(methods mt)` and `get-method`, `remove-method`, `prefer-method` read a multimethod's
   name (a `defmulti` var, through an alias or a referred one) where the program lowers, so
   a name no `defmulti` made is refused there; any other argument (a local, a var's deref)
-  reads the run-time registry below, like the values. The map `methods` answers keys a row
-  a class spelling stored by the class, like the oracle's. Its keys print here as the
-  keywords or `(:C%CLASS name)` designators a class spelling and a type's tag store
-  (`:clojure.lang.Fn`, `:map`), where the oracle's print class objects (`interface
-  clojure.lang.Fn`, `class clojure.lang.PersistentArrayMap`), and a multiple-methods
-  refusal names the dispatch value as that keyword (`:vector`) without listing the matching
-  methods' classes.
+  reads the run-time registry below, like the values. The map `methods` answers keys a row by
+  the dispatch value its `defmethod` spelled or computed, a class by the class value, like
+  the oracle's. A miss and a multiple-methods refusal name a class in the dispatch value by
+  its tag (`:java.lang.Long`, `:vector`), and the latter lists no matching method.
   `prefers` answers each dispatch value with the set preferred over it, and
   `remove-all-methods` clears the methods and the preferences, answering the
   multimethod; both take the name the same way. As values (`methods`,
@@ -551,9 +545,9 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   with the identity hash, compares by identity, takes no collection predicate, refuses a
   mistyped `aset`, and refuses a vector to `alength`/`aclone`. A typed array crosses
   into a `java:` member as the Java array it stands for (`object-array` as `Object[]`,
-  `int-array` as `int[]`), and a Java array a member answers is a vector stamped with
-  its component the same way; what a member writes into an array argument is copied
-  back when it returns. `to-array-2d` answers a
+  `int-array` as `int[]`), a varargs member's arguments included, and a Java array a member
+  answers is a vector stamped with its component the same way; what a member writes into an
+  array argument is copied back when it returns. `to-array-2d` answers a
   vector of vectors, read through nested [aget](reference/aget.md) (several indexes over
   one is a rank error, as over any nested vector). An `aset-int`, `aset-long`,
   `aset-double`, `aset-float`, `aset-short`, `aset-boolean` or `aset-char` stores the

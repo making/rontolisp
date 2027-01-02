@@ -598,13 +598,14 @@ public final class JavaInteropPrograms {
 	 * write an {@code UnsupportedOperationException} -- handed back as its value at a
 	 * resolved, a dispatched and a run-time site; where an array is expected a List view
 	 * is one of its items, after every way to pass it whole (packed into a varargs array,
-	 * the {@code Object} overload); a set or map view converts nowhere its class does not
-	 * fit; a vector view orders by its function, one without an order is no Comparable. A
-	 * handle with no text and hash is equal only to a handle of its very value and
-	 * spelled class@hash, a class splits equality and order (a {@code ClassCastException}
-	 * naming the classes), an order function compares by value against any object, and a
-	 * handle of a real number is a {@code Number}. Malformed calls are refused by name.
-	 * Prints {@link #JAVA_VIEW_OUTPUT}.
+	 * the {@code Object} overload), and one over an array Java answered is that array,
+	 * ahead of its packing; a set or map view converts nowhere its class does not fit; a
+	 * vector view orders by its function, one without an order is no Comparable. A handle
+	 * with no text and hash is equal only to a handle of its very value and spelled
+	 * class@hash, a class splits equality and order (a {@code ClassCastException} naming
+	 * the classes), an order function compares by value against any object, and a handle
+	 * of a real number is a {@code Number}. Malformed calls are refused by name. Prints
+	 * {@link #JAVA_VIEW_OUTPUT}.
 	 */
 	public static final String JAVA_VIEW_PROGRAM = """
 			(defvar *objects* "java.util.Objects")
@@ -633,6 +634,10 @@ public final class JavaInteropPrograms {
 			  (row (lambda () (list (java:static "java.util.Arrays" "toString" v) (java:static *arrays* "toString" v)
 			                        (java:call (java:static "java.util.Arrays" "asList" v) "size")
 			                        (java:static "java.lang.String" "valueOf" (java:view '(#\\a #\\b) '(#\\a #\\b) :list)))))
+			  (row (lambda () (let* ((a (java:call (java:static "java.util.Collections" "nCopies" 20 "x") "toArray"))
+			                         (view (java:view a a :vector)))
+			                    (list (java:call (java:static "java.util.Arrays" "asList" view) "size")
+			                          (java:call (java:static *arrays* "asList" view) "size")))))
 			  ;; a set and a map: the items' members and pairs, read-only, their own spelling without a printer
 			  (row (lambda () (list (java:call s "size") (java:call s "contains" "a") (java:call s "toString")
 			                        (java:call m "get" "j") (java:call m "containsKey" "q") (java:call m "toString")
@@ -686,6 +691,7 @@ public final class JavaInteropPrograms {
 			error calling am.ik.rontolisp.runtime.RontoJavaListView.add: java.lang.UnsupportedOperationException
 			(T T T)
 			("[1, two, 3.5]" "[1, two, 3.5]" 1 "[a, b]")
+			(20 20)
 			(2 T "[a, b]" 2 NIL "map" 1)
 			error calling am.ik.rontolisp.runtime.RontoJavaMapView.put: java.lang.UnsupportedOperationException
 			error calling java.util.Arrays.toString: java.lang.IllegalArgumentException: No matching method toString found taking 1 args
