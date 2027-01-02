@@ -558,9 +558,14 @@ class SpinPostgresDriverTest {
 				here.rollback();
 			}
 		}
-		// The driver's own name, and what a statement of the host answers: one result.
-		assertThat(differences).containsExactlyInAnyOrder("getDriverName: jdbc-spin-postgres / jdbc-postgresql",
-				"supportsMultipleResultSets: false / true", "supportsMultipleOpenResults: false / true");
+		// The driver's own name; a statement of the host answers one result; no escape
+		// {fn ..} is read; and the socket driver reads a large result through a cursor,
+		// which ends with its transaction.
+		assertThat(differences).extracting(difference -> difference.substring(0, difference.indexOf(" / ")))
+			.containsExactlyInAnyOrder("getDriverName: jdbc-spin-postgres", "supportsMultipleResultSets: false",
+					"supportsMultipleOpenResults: false", "getNumericFunctions: ", "getStringFunctions: ",
+					"getSystemFunctions: ", "getTimeDateFunctions: ", "supportsOpenCursorsAcrossCommit: true",
+					"supportsOpenCursorsAcrossRollback: true");
 	}
 
 	private static Object ask(Method method, DatabaseMetaData metadata, Object[] arguments) {

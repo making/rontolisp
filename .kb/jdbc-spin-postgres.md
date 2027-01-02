@@ -73,8 +73,11 @@ too, whose e2e job compiles it as a library and serves it under Spin.
   `SpinPostgresDriverTest#theCatalogBesideTheSocketDriver`: every fact of
   `DatabaseMetaData` and the catalog over one schema (a domain, serial, identity and
   generated columns, an array, a composite and a deferrable key, a partial and an expression
-  index, a view, a sequence) asked of both; three differences, the driver's name and
-  `supportsMultipleResultSets` / `supportsMultipleOpenResults` (one result a statement here).
+  index, a view, a sequence) asked of both; nine differences, the driver's name,
+  `supportsMultipleResultSets` / `supportsMultipleOpenResults` (one result a statement here), the four
+  function lists (no `{fn ..}` is read here) and `supportsOpenCursorsAcrossCommit` / `Rollback` (the
+  socket driver's cursor ends with its transaction). A change of `jdbc-postgresql`'s metadata runs
+  this project's tests too: they are outside the root reactor.
 - **A statement is described before it runs by statements of the driver's** (m26).
   `getMetaData()` of a query (`Sql.query`: SELECT, VALUES, TABLE, after WITH too) runs it
   inside `SELECT * FROM (..) AS described WHERE false`, its parameters NULL: the host
