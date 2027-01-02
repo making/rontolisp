@@ -3334,7 +3334,11 @@ function replacement.
     `prefers` answers class values for class spellings (`%clojure-prefers`), and builds its
     map's keys through the structural store. Size: a probe of 9 rows (missing/get/remove/prefers/
     class/vectors) 90,622 -> 92,795 B raw, 33,541 -> 34,366 `gzip -9` (2027-01-02); a
-    one-multimethod miss alone +57 / +33 (the wording).
+    one-multimethod miss alone +57 / +33 (the wording); the r72 clojure-spec corpus
+    6,939,582 / 1,576,280 -> 6,940,870 / 1,576,560 (+1,288 / +280: two new cases and the
+    wording in every multimethod), `bundled-namespaces.clj` (its required namespaces
+    define multimethods) 1,001,804 -> 1,001,847 (+43 / +42), the other nine Clojure
+    examples byte-identical (2027-01-02).
   - The miss reads `No method in multimethod '<name>' for dispatch value: <v>`, `null` for the
     nil marker; a class tag still prints as its tag (`:java.lang.Long`). Naming the class needs
     `%clojure-kind-class-names` and a class per map/set/list value the tag no longer holds;
