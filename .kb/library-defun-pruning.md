@@ -119,6 +119,16 @@ enough), or `noPrune(true)`.
   shim's where it says no package this compile knows. Without it a walk of `:bordeaux-threads` answered
   4 functions of 28. A walk that says a package without a shim's names keeps nothing: cl-ppcre's of its
   own exports is a root of every program that loads it (hello-ningle +33.5 KB with every shim's).
+- **A computed `find-symbol` of a literal package keeps that package's third-party definitions**
+  (2027-01-02, `PackageWalks.computedLookup`): a library dispatch table built by a macro
+  (`def-token-processor` ...) and looked up by a name spelled in run-time data is otherwise dead.
+  Names computed (`(symbol-name x)` etc.), the package a literal (`(find-package "P")`, or the
+  keyword it resolves to), `intern` excluded, shims/own excluded, and ASDF/UIOP/rontolisp
+  definitions excluded (asdf.lisp looks up its own names that way). Measured (2027-01-02,
+  final jar against the first r43 jar): all 17 Worker rows of the size report identical, 34
+  of 36 wasm-family rows identical (the two `zlib_java_*` rows differ by the merged o03
+  `Cold.java`, not this rule); a heavy example (`postgres-hello`) identical with the rule
+  disabled; djula runs without `--no-prune`.
 - **The limitation of every system and library** (`doc/*/compiling/jvm.md`): what only a name made at run
   time reaches goes, a shim's too: `(eval (read ...))` of `(bt:semaphore-p 1)`, `find-class` or
   `symbol-value` of an `intern`ed computed string. A third-party system's and `uiop`'s definitions

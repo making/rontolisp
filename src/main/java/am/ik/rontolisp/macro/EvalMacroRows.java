@@ -50,6 +50,13 @@ public final class EvalMacroRows {
 	private static final String ROW_PREFIX = "%EVAL-ROW-";
 
 	/**
+	 * The rows of the core macros {@code _eval} has arms for, which only a program
+	 * calling {@code macroexpand} at run time carries ({@link #macroexpandOperators}):
+	 * their names stay out of {@link #ROW_OPERATORS} so no other program gets them.
+	 */
+	private static final String MACROEXPAND_PREFIX = "%EVAL-MX-ROW-";
+
+	/**
 	 * The rows that stand in for those of {@link #ROW_PREFIX} in a program that uses the
 	 * restart system.
 	 */
@@ -135,6 +142,8 @@ public final class EvalMacroRows {
 	private static final Map<String, LispVal> DEFINITIONS = load();
 
 	private static final SequencedSet<String> ROW_OPERATORS = operatorsOf(ROW_PREFIX);
+
+	private static final SequencedSet<String> MACROEXPAND_OPERATORS = operatorsOf(MACROEXPAND_PREFIX);
 
 	private static final SequencedSet<String> CORRECTABLE_OPERATORS = operatorsOf(CORRECTABLE_PREFIX);
 
@@ -746,6 +755,15 @@ public final class EvalMacroRows {
 	}
 
 	/**
+	 * The core macros a program calling {@code macroexpand} or {@code macroexpand-1} on a
+	 * computed form carries rows for: the expansions {@code _eval}'s arms answer to.
+	 * @return the operator names
+	 */
+	public static Set<String> macroexpandOperators() {
+		return new TreeSet<>(MACROEXPAND_OPERATORS);
+	}
+
+	/**
 	 * Whether a top-level definition is the table's, which the library tree-shaker may
 	 * drop once no {@code eval} is left to reach it.
 	 * @param name a defined name
@@ -786,6 +804,9 @@ public final class EvalMacroRows {
 		for (String operator : operators) {
 			if (ROW_OPERATORS.contains(operator)) {
 				queue.add(ROW_PREFIX + operator);
+			}
+			if (MACROEXPAND_OPERATORS.contains(operator)) {
+				queue.add(MACROEXPAND_PREFIX + operator);
 			}
 			if (correctable.contains(operator)) {
 				queue.add(CORRECTABLE_PREFIX + operator);
@@ -981,6 +1002,9 @@ public final class EvalMacroRows {
 						.filter(selected::contains)
 						.findFirst()
 						.orElse(ROW_PREFIX + operator));
+		}
+		for (String operator : selectedOperators(selected, MACROEXPAND_PREFIX)) {
+			rows.put(operator, MACROEXPAND_PREFIX + operator);
 		}
 		if (needs.savesObjects()) {
 			rows.put(LispNames.OBJ_NEW, savedRow);

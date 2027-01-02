@@ -401,6 +401,11 @@ gzip -9, sha-256 `aa0accde797fda26`), Worker 5,011,998 / 2,458,065 (`4f26076736c
     at `--optimize`, the same bytes: `examples/cloudflare-workers/httpbin-ningle/check.lisp`
     21.1 -> 17.1 s, `examples/clojure/bundled-namespaces.clj` 13.6 -> 12.8 s,
     `examples/llm/llm.lisp` 3.1 -> 2.5 s.
+  - **Trap: a profile takes the message of an implicit exception** in a cold method: a caught
+    `ArrayIndexOutOfBoundsException` of `Calendar.set` read `Stack trace is imprecise, ...`
+    (GraalVM 25.0.4 and 25.0.5.1, 2027-01-02; CI's Linux binaries only, a build without a
+    profile answers right). `-H:-ReduceImplicitExceptionStackTraceInformation` beside `--pgo=`
+    keeps it, a one-class image 10,488,072 -> 11,012,360 B; the binary's own growth is not measured.
   - **CI builds it in the `native-image` job, on non-PR runs only**: an instrumented
     binary (`--pgo-instrument`, the FFM upcalls withheld above), the training compile
     (`rest-controller`'s closed Worker with `-XX:ProfilesDumpFile=`, under
