@@ -10,7 +10,7 @@ An array is a vector here, as one `make-array` makes: it reads through [aget](ag
 writes through [aset](aset.md) (which stores any value, where the oracle's reflection
 refuses one of another type), measures through [alength](alength.md), copies through
 [aclone](aclone.md), and takes every seq verb, `count`, `nth`, `get` and `=` as a vector
-does. `class` answers `:vector`, `str` and `pr` print the vector, and `=` compares
+does. `class` answers `clojure.lang.PersistentVector`, `str` and `pr` print the vector, and `=` compares
 elements, where the oracle answers its classes, prints `#object` and compares by
 identity ([deviations](../deviations.md)). Runs on every backend; as a value a function
 of one or two arguments.

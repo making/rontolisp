@@ -64,7 +64,7 @@ A URL keeps its spelling and answers `getProtocol`, `getHost`, `getPort`, `getPa
 `getFile`, `getQuery`, `getRef`, `getAuthority` and `getUserInfo` like `java.net.URL`; a
 spelling of no known protocol is the oracle's `java.net.MalformedURLException`. A `file:` URL
 opens its file, an `http:` or `https:` URL its reply ([HTTP URLs](#http-urls)). A URI answers
-`getScheme` and `getPath`, `toURL` its URL, and `uri?` is true of it. `class` of each answers its class's keyword (`:java.io.File`), and `instance?`, a
+`getScheme` and `getPath`, `toURL` its URL, and `uri?` is true of it. `class` of each answers its class (`java.io.File`), and `instance?`, a
 multimethod on `class` and a protocol extended to the class take the value, its supers
 included (`java.io.InputStream` for a byte stream).
 

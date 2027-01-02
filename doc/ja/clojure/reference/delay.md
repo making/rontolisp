@@ -9,7 +9,7 @@
 （インタプリタと JVM。wasm モジュールはシングルスレッドです）。
 [realized?](realized-p.md) は本体が実行済みかを返し、[delay?](delay-p.md) は `true` を返します。
 `clojure.lang.Delay`・`IDeref`・`IPending` の `instance?` は真、`=` は同一性、`class` は
-`:clojure.lang.Delay` を返します。タイムアウト付きの `deref` は、オラクルの future へのキャストと
+`clojure.lang.Delay` を返します。タイムアウト付きの `deref` は、オラクルの future へのキャストと
 同じく `ClassCastException` を投げます。遅延値はオラクルの
 `#object[clojure.lang.Delay {:status :pending, :val nil}]` として印字され（force 後は `:ready` と
 その値、例外の後は `:failed` とその例外）、`str` は `clojure.lang.Delay` です。どちらも同一性ハッシュは

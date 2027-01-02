@@ -7,7 +7,7 @@
 `java.util.UUID` で、`#uuid "..."` と印字され、`str` は小文字の綴りを返します。同じ種類の 2 つの
 値は、オラクルで `=` になるときに `=` です。`compare` はオラクルと同じ順に並べ（UUID は 2 つの
 半分を符号付き long として比べます）、マップやセットは `=` でキーを見つけます。どちらも
-コレクションでも関数でもありません。`class` は `:java.util.Date` と `:java.util.UUID` を返し、
+コレクションでも関数でもありません。`class` は `java.util.Date` と `java.util.UUID` を返し、
 `class` で振り分けるマルチメソッドとプロトコルはこれらのクラスでディスパッチします。
 種類の判定は [inst?](inst-p.md) と [uuid?](uuid-p.md) が行い、
 [clojure.instant](clojure-instant.md) はタイムスタンプを `java.sql.Timestamp` や
@@ -105,6 +105,6 @@ true (#inst "1999-01-01T00:00:00.000-00:00" #inst "2020-06-15T08:20:30.456-00:00
   `(.format java.time.format.DateTimeFormatter/ISO_INSTANT (java.util.Date. 0))` は
   `"1970-01-01T00:00:00Z"` です。`nil` はオラクルの `NullPointerException`、それ以外は
   `TemporalAccessor` への `ClassCastException` です。この値は `(:C%DATE-FORMATTER)` と印字され、
-  `class` は `:list` を返します。オラクルは Date の `.format` を拒否します（Date は
+  `class` は `clojure.lang.PersistentList` を返します。オラクルは Date の `.format` を拒否します（Date は
   `TemporalAccessor` ではないため）。インタプリタと JVM では、このフィールドはホストの
   オブジェクトのままで、`.format` もホストの呼び出しです。
