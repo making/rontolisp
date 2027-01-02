@@ -112,7 +112,7 @@ final class ClojureDispatchLowering {
 	static LispVal classValueInstance(ClojureLowering ctx, LispVal cls, LispVal lowered) {
 		LispSymbol c = ctx.freshTemp();
 		LispSymbol x = ctx.freshTemp();
-		LispVal test = ClojureLowerUtil.list(new LispSymbol(CLASS_INSTANCE_P), c, x, classTagForm(ctx, x));
+		LispVal test = ClojureLowerUtil.list(new LispSymbol(CLASS_INSTANCE_P), c, x, classTagForm(ctx, x, false));
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil.list(ClojureLowerUtil.list(c, cls), ClojureLowerUtil.list(x, lowered)),
 				ctx.booleanAnswer(test));
@@ -636,23 +636,94 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
+	 * What a form in a {@code defmulti}'s dispatch function hands the dispatch value,
+	 * which decides what a {@code class} call answers there ({@link #classForm}).
+	 */
+	enum Role {
+
+		/** Nothing the dispatcher reads: an argument, an init, a test. */
+		NONE,
+		/** The dispatch value, or an element of a vector or a sequence that is. */
+		ANSWER,
+		/** A function whose answer is one of those. */
+		FUNCTION
+
+	}
+
+	/**
+	 * The arguments a call hands a role, which are no part of it otherwise: each by
+	 * identity, since two data may spell the same.
+	 *
+	 * @param role their role
+	 * @param data the arguments
+	 */
+	record Handed(Role role, List<LispVal> data) {
+
+		static Handed function(LispVal datum) {
+			return new Handed(Role.FUNCTION, List.of(datum));
+		}
+
+		Role roleOf(LispVal form) {
+			return this.data.stream().anyMatch(datum -> datum == form) ? this.role : Role.NONE;
+		}
+
+	}
+
+	/**
+	 * What a core call standing in a role hands its arguments, or null: the calls a
+	 * dispatch function builds its value with -- a vector or a sequence of its arguments
+	 * or of a function's answers, a function made of others. An argument of any other
+	 * call, and a {@code class} called anywhere else, holds a class value, which the
+	 * dispatcher reads as its tag.
+	 * @param role the call's role
+	 * @param name the core name
+	 * @param items the call
+	 * @return the handed arguments, or null
+	 */
+	static @Nullable Handed handedBy(Role role, String name, List<LispVal> items) {
+		if (role == Role.NONE || items.size() < 2) {
+			return null;
+		}
+		List<LispVal> all = items.subList(1, items.size());
+		List<LispVal> first = items.subList(1, 2);
+		if (role == Role.ANSWER) {
+			return switch (name) {
+				case "vector", "list" -> new Handed(Role.ANSWER, all);
+				case "vec", "seq", "doall" -> new Handed(Role.ANSWER, first);
+				case "map", "mapv" -> new Handed(Role.FUNCTION, first);
+				default -> null;
+			};
+		}
+		return switch (name) {
+			case "juxt", "some-fn" -> new Handed(Role.FUNCTION, all);
+			case "comp", "partial", "memoize", "fnil" -> new Handed(Role.FUNCTION, first);
+			default -> null;
+		};
+	}
+
+	/**
 	 * {@code class}: the value's class value ({@link #CLASS_OF} over its dispatch tag,
 	 * {@link #classTagForm}): the host's {@code java.lang.Class} where the program
 	 * reaches the host, its {@code (:C%CLASS name)} designator elsewhere, the oracle's
-	 * class's name either way; nil for nil. Inside a {@code defmulti} dispatch function
-	 * (see {@link #defmultiForms}) it is the tag itself, which the method table is keyed
-	 * by.
+	 * class's name either way; nil for nil. Where the answer is the dispatch value of a
+	 * {@code defmulti} or an element of it ({@link Role#ANSWER}) it is the tag itself,
+	 * which the method table is keyed by, so a multimethod on {@code class} makes no
+	 * class value; the program sees it there only through the methods it selects.
 	 */
 	static LispVal classForm(ClojureLowering ctx, LispVal lowered) {
-		if (ctx.inDispatchFn) {
-			return classTagForm(ctx, lowered);
+		return classForm(ctx, lowered, ctx.dispatchRole == Role.ANSWER);
+	}
+
+	private static LispVal classForm(ClojureLowering ctx, LispVal lowered, boolean tag) {
+		if (tag) {
+			return classTagForm(ctx, lowered, true);
 		}
 		// a class value: the hierarchy readers answer class values too
 		ctx.classObjects = true;
 		LispSymbol one = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil.list(List.of(ClojureLowerUtil.list(one, lowered))),
-				ClojureLowerUtil.list(new LispSymbol(CLASS_OF), classTagForm(ctx, one), one));
+				ClojureLowerUtil.list(new LispSymbol(CLASS_OF), classTagForm(ctx, one, false), one));
 	}
 
 	/**
@@ -660,11 +731,14 @@ final class ClojureDispatchLowering {
 	 * kind the oracle gives several classes one keyword), a class keyword for a class of
 	 * no kind, a record's or deftype's designator, a host object's class. A value of no
 	 * Clojure kind answers its host class when it is a host object (interpreter and JVM),
-	 * else the refusal. Inside a {@code defmulti} dispatch function a nil answers nil
-	 * itself instead, so the dispatcher's null test maps it onto the nil method's marker
-	 * while an explicit {@code :nil} keyword keeps its row, like the oracle.
+	 * else the refusal.
+	 * @param ctx the hub
+	 * @param lowered the lowered value
+	 * @param dispatched whether the dispatcher reads the answer: nil answers nil itself
+	 * there, which its null test maps onto the nil method's marker while a {@code :nil}
+	 * keyword keeps its row, like the oracle
 	 */
-	static LispVal classTagForm(ClojureLowering ctx, LispVal lowered) {
+	private static LispVal classTagForm(ClojureLowering ctx, LispVal lowered, boolean dispatched) {
 		LispSymbol one = ctx.freshTemp();
 		List<LispVal> branches = new ArrayList<>();
 		// a record, deftype or reify answers its tag: its class value, which prints as
@@ -727,7 +801,7 @@ final class ClojureDispatchLowering {
 				ClojureLowerUtil.list(new LispSymbol("RONTOLISP::%CLOJURE-READER-VALUE-CLASS"), one)));
 		branches.addAll(timeValueClassBranches(one));
 		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("null"), one),
-				ctx.inDispatchFn ? ClojureLowering.NIL_CONST : ClojureCollectionLowering.keywordForm("nil")));
+				dispatched ? ClojureLowering.NIL_CONST : ClojureCollectionLowering.keywordForm("nil")));
 		branches.add(ClojureLowerUtil.list(ClojureLowerUtil.list(ClojureLowerUtil.sym("eq"), one, ctx.falseVariable),
 				ClojureCollectionLowering.keywordForm("boolean")));
 		branches.add(ClojureLowerUtil.list(
@@ -854,7 +928,8 @@ final class ClojureDispatchLowering {
 	/** {@code class} as a value: a one-argument lambda over the same read. */
 	static LispVal classValue(ClojureLowering ctx) {
 		LispSymbol one = new LispSymbol(ClojureLowering.mangle("class-one"));
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(one), classForm(ctx, one));
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(one),
+				classForm(ctx, one, ctx.dispatchRole == Role.FUNCTION));
 	}
 
 	/**
@@ -863,22 +938,27 @@ final class ClojureDispatchLowering {
 	 * oracle's {@code (or (get (meta x) :type) (class x))}. A schema registry's lookup
 	 * falls through to {@code (type x)} on a miss, which a class value misses like the
 	 * oracle's (malli's {@code class-schemas} keys {@code Pattern}'s), so an unregistered
-	 * value refuses with {@code :malli.core/invalid-schema}. Inside a {@code defmulti}
-	 * dispatch function the class is its tag, as {@code class} answers there.
+	 * value refuses with {@code :malli.core/invalid-schema}. The class is a tag where
+	 * {@code class}'s answer is one.
 	 */
 	static LispVal typeForm(ClojureLowering ctx, LispVal lowered) {
+		return typeForm(ctx, lowered, ctx.dispatchRole == Role.ANSWER);
+	}
+
+	private static LispVal typeForm(ClojureLowering ctx, LispVal lowered, boolean classTag) {
 		LispSymbol one = ctx.freshTemp();
 		LispSymbol tag = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"),
 				ClojureLowerUtil.list(ClojureLowerUtil.list(one, lowered),
 						ClojureLowerUtil.list(tag, ClojureLowerUtil.list(new LispSymbol(TYPE_TAG), one))),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("if"), tag, tag, classForm(ctx, one)));
+				ClojureLowerUtil.list(ClojureLowerUtil.sym("if"), tag, tag, classForm(ctx, one, classTag)));
 	}
 
 	/** {@code type} as a value: a one-argument lambda over the same read. */
 	static LispVal typeValue(ClojureLowering ctx) {
 		LispSymbol one = new LispSymbol(ClojureLowering.mangle("type-one"));
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(one), typeForm(ctx, one));
+		return ClojureLowerUtil.list(ClojureLowerUtil.sym("lambda"), ClojureLowerUtil.list(one),
+				typeForm(ctx, one, ctx.dispatchRole == Role.FUNCTION));
 	}
 
 	/** The logically true {@code :type} entry of a value's metadata, else nil. */
@@ -897,6 +977,33 @@ final class ClojureDispatchLowering {
 	 * program making no class value folds it to the value.
 	 */
 	static final String DISPATCH_KIND = "RONTOLISP::%CLOJURE-DISPATCH-KIND";
+
+	/**
+	 * A class value as the tag {@code class} answers in a dispatch function, a kind's or
+	 * its name's keyword, anything else itself ({@code clojure.lisp}).
+	 */
+	static final String CLASS_TAG = "RONTOLISP::%CLOJURE-CLASS-TAG";
+
+	/**
+	 * {@link #CLASS_TAG} of a dispatch value and of each element of the vector or the
+	 * sequence it is ({@code clojure.lisp}): what a row's class spellings are stored as.
+	 * A view of {@link ClojureArms.Family#CLASS_KEY}, like {@link #ROW_KEY} and
+	 * {@link #SPELLED_CLASS}.
+	 */
+	static final String CLASS_TAGS = "RONTOLISP::%CLOJURE-CLASS-TAGS";
+
+	/**
+	 * The key a method table stores a computed dispatch value's row under
+	 * ({@code clojure.lisp}): {@link #CLASS_TAGS}, noting the value for {@code methods}.
+	 */
+	static final String ROW_KEY = "RONTOLISP::%CLOJURE-ROW-KEY";
+
+	/**
+	 * A class spelled beside a computed element of a dispatch vector
+	 * ({@code clojure.lisp}): its class value, which {@link #ROW_KEY} reads back as the
+	 * tag and {@code methods} answers.
+	 */
+	static final String SPELLED_CLASS = "RONTOLISP::%CLOJURE-SPELLED-CLASS";
 
 	// IO entry points: spit/slurp/line-seq over the eval IO layer (plus the
 	// clojure.java.io/reader constructor and the line-seq reader arity)
@@ -1044,11 +1151,35 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
+	 * The key the row of a {@code remove-method} or {@code prefer-method} dispatch value
+	 * is stored under: {@link #dispatchKeyForm}, a class value a computed one holds as
+	 * its tag ({@link #CLASS_TAGS}).
+	 */
+	static LispVal storedKeyForm(ClojureLowering ctx, LispVal datum) {
+		LispVal key = dispatchKeyForm(ctx, datum);
+		return mayHoldClassValue(ctx, datum, key) ? ClojureLowerUtil.list(new LispSymbol(CLASS_TAGS), key) : key;
+	}
+
+	private static boolean mayHoldClassValue(ClojureLowering ctx, LispVal datum, LispVal lowered) {
+		return isComputedKey(ctx, datum)
+				&& ClojureCollectionLowering.KeyKind.of(lowered) == ClojureCollectionLowering.KeyKind.COMPUTED;
+	}
+
+	/**
 	 * A literal vector's element lowered: the table-key shape, except that a nil element
 	 * is nil itself, what a run-time vector holds -- the marker stands for a whole
 	 * dispatch value only. Nested vectors recurse here.
 	 */
-	static LispVal dispatchElementForm(ClojureLowering ctx, LispVal datum) {
+	private static LispVal dispatchElementForm(ClojureLowering ctx, LispVal datum) {
+		return dispatchElementForm(ctx, datum, false);
+	}
+
+	/**
+	 * {@link #dispatchElementForm(ClojureLowering, LispVal)}, with {@code noted} for the
+	 * key of a row {@link #ROW_KEY} notes: a class spelled there is its class value
+	 * ({@link #SPELLED_CLASS}).
+	 */
+	private static LispVal dispatchElementForm(ClojureLowering ctx, LispVal datum, boolean noted) {
 		if (isNilDatum(datum)) {
 			return ClojureLowering.NIL_CONST;
 		}
@@ -1062,11 +1193,13 @@ final class ClojureDispatchLowering {
 				// in a dispatch vector Object is the class every class value isa,
 				// which the whole-value dispatch value leaves to the object fallback
 				ctx.recordSpelledClass(ClojureClassBases.OBJECT);
-				return ClojureCollectionLowering.keywordForm(ClojureClassBases.OBJECT);
+				return spelledClass(ClojureCollectionLowering.keywordForm(ClojureClassBases.OBJECT),
+						ClojureClassBases.OBJECT, noted);
 			}
 			LispVal cls = dispatchClassKey(ctx, name);
 			if (cls != null) {
-				return cls;
+				return spelledClass(cls, ClojureNamespaceLowering.resolveClass(ctx, name),
+						noted && ctx.typeDefOf(name) == null);
 			}
 			if (!ctx.isLocal(name) && ctx.lookupVar(name) == null && ClojureNamespaceLowering.isClasslike(ctx, name)) {
 				// a class no keyword stands for keys its row by its class value
@@ -1082,11 +1215,15 @@ final class ClojureDispatchLowering {
 			List<LispVal> out = new ArrayList<>();
 			out.add(ClojureLowerUtil.sym("vector"));
 			for (int i = 1; i < parts.size(); i++) {
-				out.add(dispatchElementForm(ctx, parts.get(i)));
+				out.add(dispatchElementForm(ctx, parts.get(i), noted));
 			}
 			return ClojureLowerUtil.list(out);
 		}
 		return ctx.lower(datum);
+	}
+
+	private static LispVal spelledClass(LispVal tag, String name, boolean noted) {
+		return noted ? ClojureLowerUtil.list(new LispSymbol(SPELLED_CLASS), tag, LispString.literal(name)) : tag;
 	}
 
 	/**
@@ -1125,7 +1262,7 @@ final class ClojureDispatchLowering {
 	 * Whether a dispatch value, or an element of its literal vector, is read when the
 	 * program runs: a local, a var, a call.
 	 */
-	private static boolean isComputedKey(ClojureLowering ctx, LispVal datum) {
+	static boolean isComputedKey(ClojureLowering ctx, LispVal datum) {
 		LispVal bare = ClojureLowerUtil.stripMeta(datum);
 		if (bare instanceof LispSymbol s) {
 			return !isConstant(s) && ctx.typeDefOf(s.name()) == null
@@ -1262,9 +1399,8 @@ final class ClojureDispatchLowering {
 	/**
 	 * The dispatch datum a {@code defmulti} lowers: the recorded definition when the
 	 * datum names a class-calling {@code defn} or {@code def}'d function, so its
-	 * {@code class} calls answer nil itself for nil under the dispatch lowering, like the
-	 * inline datum does. A name a local shadows keeps its reference (the local is the
-	 * dispatch function, not the definition).
+	 * {@code class} calls answer tags like the inline datum's. A name a local shadows
+	 * keeps its reference (the local is the dispatch function, not the definition).
 	 */
 	static LispVal dispatchDatumFor(ClojureLowering ctx, LispVal dispatchDatum) {
 		if (dispatchDatum instanceof LispSymbol s) {
@@ -1295,14 +1431,12 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
-	 * A call inside a {@code defmulti} dispatch function to a recorded class-calling
-	 * definition, inlined from its recorded {@code (fn ...)} datum: the definition's own
-	 * lowering answers the {@code :nil} keyword for nil outside the dispatch lowering, so
-	 * a direct call there would miss the nil method -- re-lowering the recorded datum
-	 * applied to the call's argument datums answers nil itself instead, like the inline
-	 * datum and the oracle. A name a local shadows keeps its call (the local is the
-	 * function, not the definition), and a name already being inlined keeps its direct
-	 * call, so a (mutually) recursive definition still terminates the lowering.
+	 * A call of a recorded class-calling definition that answers a {@code defmulti}'s
+	 * dispatch value, inlined from its recorded {@code (fn ...)} datum: its {@code class}
+	 * calls answer tags there, so the program makes no class value for the dispatch. A
+	 * name a local shadows keeps its call (the local is the function, not the
+	 * definition), and a name already being inlined keeps its direct call, so a
+	 * (mutually) recursive definition still terminates the lowering.
 	 * @param name the called name
 	 * @param items the call datum, head included
 	 * @return the inlined form, or null when the name is no unshadowed recorded
@@ -1340,23 +1474,20 @@ final class ClojureDispatchLowering {
 	 * {@code (:C%NIL)} marker first (no table ever keys on nil, on any backend), so a
 	 * {@code nil} method answers both the {@code class} nil and the {@code identity} nil
 	 * while a dispatch value that literally is the {@code :nil} keyword keeps its keyword
-	 * row, like the oracle. A {@code class} call inside the dispatch function answers nil
-	 * itself for a nil argument (see {@link #classForm(LispVal)}), so the null test maps
-	 * it onto the marker too -- bare, wrapped in another function, or through a named
-	 * {@code defn} or {@code def}'d function (re-lowered from the recorded definition,
-	 * like the oracle). A call to one of these names nested inside an inline dispatch
-	 * datum inlines the recorded datum at the call site instead (see
-	 * {@link #inlineDispatchCall(String, List)}), so it answers nil itself too. The
-	 * default dispatch value is {@code :default} without a {@code :default} option (an
-	 * arbitrary keyword with one -- the corpus's {@code :everything-else} -- stored
-	 * per-multimethod like {@code :default} today); a miss with no method for the default
-	 * signals, like the oracle. With a {@code :hierarchy} option the dispatcher consults
-	 * that hierarchy value on a miss (the global one without the option): every method
-	 * whose key the dispatch value descends from ({@code isa?}) is a candidate, the
-	 * strictly most specific wins, {@code prefer-method} breaks the remaining ties, and
-	 * an unbroken tie signals -- like the oracle. Past the search but ahead of the
-	 * default, a defined {@code Object} method catches the rest, like the oracle's (which
-	 * it always beats); without one the slot is nil and the search decides alone.
+	 * row, like the oracle. A {@code class} call that answers the dispatch value, or an
+	 * element of it, answers the tag a method's class spelling is stored under
+	 * ({@link Role}), nil for nil; any other is a class value, which the dispatcher reads
+	 * as its tag ({@link #DISPATCH_KIND}, {@link ClojureHierarchyLowering#findDefun}).
+	 * The default dispatch value is {@code :default} without a {@code :default} option
+	 * (the option's value keyed like a method's with one, {@link #storedKeyForm}); a miss
+	 * with no method for the default signals, like the oracle. With a {@code :hierarchy}
+	 * option the dispatcher consults that hierarchy value on a miss (the global one
+	 * without the option): every method whose key the dispatch value descends from
+	 * ({@code isa?}) is a candidate, the strictly most specific wins,
+	 * {@code prefer-method} breaks the remaining ties, and an unbroken tie signals --
+	 * like the oracle. Past the search but ahead of the default, a defined {@code Object}
+	 * method catches the rest, like the oracle's (which it always beats); without one the
+	 * slot is nil and the search decides alone.
 	 */
 	static List<LispVal> defmultiForms(ClojureLowering ctx, @Nullable LispVal form, List<LispVal> items) {
 		ClojureLowerUtil.isTrue(items.size() >= 3, "defmulti takes a name, a dispatch function and options");
@@ -1418,7 +1549,10 @@ final class ClojureDispatchLowering {
 			dispatchFn = ClojureLowerUtil.yieldsFun(dispatched) ? held : ClojureLowering.realFun(held);
 		}
 		LispVal defaultForm = defaultDatum == null ? ClojureCollectionLowering.keywordForm("default")
-				: ctx.lower(defaultDatum);
+				: defaultDatum instanceof LispSymbol s && isObjectClassName(ctx, s.name())
+						? ClojureCollectionLowering.keywordForm("object") : storedKeyForm(ctx, defaultDatum);
+		ctx.structuralDefaults |= ClojureCollectionLowering.KeyKind
+			.of(defaultForm) == ClojureCollectionLowering.KeyKind.COMPUTED;
 		LispVal hierarchyForm = hierarchyDatum == null ? ClojureHierarchyLowering.hierarchyGlobal()
 				: ctx.lower(hierarchyDatum);
 		LispSymbol args = ctx.freshTemp();
@@ -1428,13 +1562,10 @@ final class ClojureDispatchLowering {
 		LispSymbol miss = ctx.freshTemp();
 		LispVal missForm = ClojureLowerUtil.list(new LispSymbol(ClojureHierarchyLowering.HIERARCHY_DISPATCH),
 				LispString.literal(name), methods, prefers, hierarchyForm, fallback, object, disp, args);
-		// A `class` call inside the dispatch function answers nil itself for a nil
-		// argument (see classForm), so the one null test maps every class-produced
-		// nil onto the marker while an explicit `:nil` keyword keeps its keyword row,
-		// like the oracle; a shadowed `class` is the caller's own function. A `type`
-		// call answers a host class designator for the colliding kinds (see
-		// typeForm), which reads back as its kind keyword here, so a designator
-		// finds the kind method a defmethod stores, like the keyword did.
+		// class answers nil for nil, as a tag and as a class value, so the one null
+		// test maps it onto the marker while an explicit `:nil` keyword keeps its
+		// keyword row, like the oracle; a class value of a kind's class reads as the
+		// kind's keyword, the row a defmethod of the class stores
 		LispVal nilTest = ClojureLowerUtil.list(ClojureLowerUtil.sym("null"), raw);
 		LispVal dispatch = ClojureLowerUtil.list(ClojureLowerUtil.sym("let*"), ClojureLowerUtil.list(List.of(
 				ClojureLowerUtil.list(raw, ClojureLowerUtil.list(ClojureLowerUtil.sym("apply"), dispatchFn, args)),
@@ -1513,18 +1644,48 @@ final class ClojureDispatchLowering {
 	}
 
 	/**
-	 * A {@code defmulti}'s dispatch function as a value, lowered in the dispatch mode
-	 * ({@link #classForm(LispVal)} answering nil itself for nil).
+	 * Whether a local of a dispatch function reaches nothing but the dispatch value, so
+	 * its init may answer as the value would: each form of its scope that mentions it is
+	 * the last, and mentions it only as its answer or an element of a vector that is. A
+	 * form this does not read as such holds it otherwise.
+	 * @param ctx the hub
+	 * @param name the local
+	 * @param scope the inits after it, then the body
 	 */
+	static boolean onlyAnswers(ClojureLowering ctx, String name, List<LispVal> scope) {
+		int last = scope.size() - 1;
+		return scope.subList(0, last).stream().noneMatch(form -> ClojureLowering.spells(form, name))
+				&& onlyAnswers(ctx, name, scope.get(last));
+	}
+
+	private static boolean onlyAnswers(ClojureLowering ctx, String name, LispVal form) {
+		if (form instanceof LispSymbol || !ClojureLowering.spells(form, name)) {
+			return true;
+		}
+		List<LispVal> parts = ClojureLowerUtil.items(form, List.of());
+		if (parts.size() < 2 || !(parts.get(0) instanceof LispSymbol head)) {
+			return false;
+		}
+		List<LispVal> rest = parts.subList(1, parts.size());
+		if (head == ClojureReader.VECTOR) {
+			return rest.stream().allMatch(element -> onlyAnswers(ctx, name, element));
+		}
+		if (isVariable(ctx, head.name()) || ctx.isMacro(head.name())) {
+			return false;
+		}
+		return switch (head.name()) {
+			case "or" -> rest.stream().allMatch(argument -> onlyAnswers(ctx, name, argument));
+			case "do", "when" -> onlyAnswers(ctx, name, rest);
+			case "if" -> !ClojureLowering.spells(rest.get(0), name)
+					&& rest.stream().skip(1).allMatch(branch -> onlyAnswers(ctx, name, branch));
+			default -> false;
+		};
+	}
+
+	/** A {@code defmulti}'s dispatch function as a value, whose answers are tags. */
 	private static LispVal dispatchFnValue(ClojureLowering ctx, LispVal dispatchDatum) {
-		boolean wasDispatch = ctx.inDispatchFn;
-		ctx.inDispatchFn = true;
-		try {
-			return ClojureBindingLowering.fnValue(ctx, dispatchDatumFor(ctx, dispatchDatum));
-		}
-		finally {
-			ctx.inDispatchFn = wasDispatch;
-		}
+		LispVal datum = dispatchDatumFor(ctx, dispatchDatum);
+		return ctx.handing(Handed.function(datum), () -> ClojureBindingLowering.fnValue(ctx, datum));
 	}
 
 	/**
@@ -1850,8 +2011,12 @@ final class ClojureDispatchLowering {
 													ClojureCollectionLowering.keywordForm("object"), methods),
 											lambda)));
 		}
-		LispVal keyForm = dispatchKeyForm(ctx, keyDatum);
 		noteRow(ctx, key, keyDatum);
+		LispVal keyForm = isComputedKey(ctx, keyDatum) ? dispatchElementForm(ctx, keyDatum, true)
+				: dispatchKeyForm(ctx, keyDatum);
+		if (mayHoldClassValue(ctx, keyDatum, keyForm)) {
+			keyForm = ClojureLowerUtil.list(new LispSymbol(ROW_KEY), keyForm, methods);
+		}
 		LispVal put = ClojureCollectionLowering.tablePut(methods, keyForm, lambda);
 		if (keyDatum instanceof LispSymbol s && !s.name().startsWith(":") && ctx.typeDefOf(s.name()) == null
 				&& dispatchClassKey(ctx, s.name()) != null) {
@@ -1859,7 +2024,45 @@ final class ClojureDispatchLowering {
 			// function; methods keys it by the class value, like the oracle's
 			return classRow(methods, keyForm, ClojureNamespaceLowering.resolveClass(ctx, s.name()), put);
 		}
+		if (isVector(keyDatum) && holdsClassSpelling(ctx, keyDatum) && !isComputedKey(ctx, keyDatum)
+				&& isSpelled(keyDatum)) {
+			return ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
+					ClojureLowerUtil.list(new LispSymbol(NOTE_VECTOR_ROW), methods, dispatchKeyForm(ctx, keyDatum),
+							spelledClasses(ctx, keyDatum)),
+					put);
+		}
 		return put;
+	}
+
+	/**
+	 * Whether a dispatch value calls nothing, so the note of its row may spell it too.
+	 */
+	private static boolean isSpelled(LispVal datum) {
+		List<LispVal> parts = ClojureLowerUtil.items(datum, List.of());
+		if (parts.isEmpty() || ClojureLowerUtil.isSymbolNamed(parts.get(0), "quote")) {
+			return true;
+		}
+		return parts.get(0) instanceof LispSymbol head && (isVector(datum) || LITERAL_HEADS.contains(head.name()))
+				&& parts.stream().skip(1).allMatch(ClojureDispatchLowering::isSpelled);
+	}
+
+	/**
+	 * The classes a dispatch vector spells: a vector of its shape, the name of each where
+	 * it stands and nil elsewhere; nil for an element that spells none.
+	 */
+	private static LispVal spelledClasses(ClojureLowering ctx, LispVal datum) {
+		if (!holdsClassSpelling(ctx, datum)) {
+			return ClojureLowering.NIL_CONST;
+		}
+		if (datum instanceof LispSymbol s) {
+			return LispString.literal(ClojureNamespaceLowering.resolveClass(ctx, s.name()));
+		}
+		return ClojureLowerUtil.cons(ClojureLowerUtil.sym("vector"),
+				ClojureLowerUtil.items(datum, List.of())
+					.stream()
+					.skip(1)
+					.map(element -> spelledClasses(ctx, element))
+					.toList());
 	}
 
 	/**
@@ -1878,6 +2081,12 @@ final class ClojureDispatchLowering {
 	 * {@code methods} keys that row by.
 	 */
 	static final String NOTE_CLASS_ROW = "RONTOLISP::%CLOJURE-NOTE-CLASS-ROW";
+
+	/** The same note of a dispatch vector that spells classes. */
+	static final String NOTE_VECTOR_ROW = "RONTOLISP::%CLOJURE-NOTE-VECTOR-ROW";
+
+	/** The same note of a computed dispatch value, which {@link #ROW_KEY} makes. */
+	static final String NOTE_VALUE_ROW = "RONTOLISP::%CLOJURE-NOTE-VALUE-ROW";
 
 	/**
 	 * Whether the multimethod argument of one of the six introspection verbs
@@ -1939,7 +2148,7 @@ final class ClojureDispatchLowering {
 		}
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("remhash"),
-						ClojureCollectionLowering.lookupKey(dispatchKeyForm(ctx, keyDatum), methods), methods),
+						ClojureCollectionLowering.lookupKey(storedKeyForm(ctx, keyDatum), methods), methods),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ClojureLowering.varSym(key)));
 	}
 

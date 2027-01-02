@@ -233,6 +233,20 @@ public final class ClojureArms {
 		return Set.copyOf(out);
 	}
 
+	/**
+	 * What makes a class designator: a construction spelling its tag, {@code class}'s
+	 * run-time answer, a class value of a name, a protocol interface's, a fn's class,
+	 * {@code supers} and {@code bases}, and the notes of a method's row {@code methods}
+	 * reads ({@link Family#METHOD_CLASS_ROW}).
+	 */
+	private static Set<String> classValueProducers() {
+		return Set.of(":C%CLASS", ClojureDispatchLowering.CLASS_OF, ClojureInteropLowering.CLASS_VALUE,
+				ClojureProtocolLowering.INTERFACE_CLASS, ClojureValueMethodLowering.FN_CLASS,
+				ClojureCoreLowering.SUPERS, ClojureCoreLowering.SUPERS_V, ClojureCoreLowering.BASES,
+				ClojureCoreLowering.BASES_V, ClojureDispatchLowering.NOTE_CLASS_ROW,
+				ClojureDispatchLowering.NOTE_VECTOR_ROW);
+	}
+
 	private static Set<String> streamProducers() {
 		Set<String> out = new HashSet<>(Set.of("RONTOLISP::%CLOJURE-OUT", "RONTOLISP::%CLOJURE-IN",
 				"RONTOLISP::%CLOJURE-ERR", "RONTOLISP::%CLOJURE-STRING-WRITER", "RONTOLISP::%CLOJURE-STRING-READER",
@@ -1082,6 +1096,21 @@ public final class ClojureArms {
 				Set.of()),
 
 		/**
+		 * What a method table's key stands for where its dispatch value holds a class,
+		 * noted beside a {@code defmethod}'s row
+		 * ({@link ClojureDispatchLowering#NOTE_CLASS_ROW}): only {@code methods} reads
+		 * it, keying such a row by the class value; a program calling no {@code methods}
+		 * sheds the notes. Ahead of {@link #CLASS_DESIGNATOR}, whose values the notes
+		 * that stay make.
+		 */
+		METHOD_CLASS_ROW("method-class-row", Set.of(), Set.of(), Map.of(),
+				Set.of(ClojureDispatchLowering.MULTI_METHODS), Set.of(), false, Set.of(), Set.of(), Set.of(), Map.of(),
+				Map.of(),
+				Set.of(ClojureDispatchLowering.NOTE_CLASS_ROW, ClojureDispatchLowering.NOTE_VECTOR_ROW,
+						ClojureDispatchLowering.NOTE_VALUE_ROW),
+				null, null, Set.of()),
+
+		/**
 		 * A class designator {@code (:C%CLASS name)}: a record's or deftype's class (its
 		 * dispatch tag, which its name evaluates to and {@code class} answers), what
 		 * {@code class} answers where the program does not reach the host, and a class
@@ -1092,20 +1121,39 @@ public final class ClojureArms {
 		 * argument read one, and the dispatcher reads a dispatch value that is one as its
 		 * kind ({@link ClojureDispatchLowering#DISPATCH_KIND}, a view): only a
 		 * construction spelling the {@code :C%CLASS} tag, {@code class}'s run-time
-		 * answer, a class value of a name ({@link ClojureInteropLowering#CLASS_VALUE})
-		 * and a protocol interface's class value
-		 * ({@link ClojureProtocolLowering#INTERFACE_CLASS}) make one. The alias is
-		 * {@code class?}'s call {@code (is-class value "java.lang.Class")}, which stands
-		 * for the host test it made before designators answered it.
+		 * answer, a class value of a name ({@link ClojureInteropLowering#CLASS_VALUE}), a
+		 * protocol interface's class value
+		 * ({@link ClojureProtocolLowering#INTERFACE_CLASS}) and a row's note
+		 * {@code methods} reads make one. The alias is {@code class?}'s call
+		 * {@code (is-class value "java.lang.Class")}, which stands for the host test it
+		 * made before designators answered it.
 		 */
 		CLASS_DESIGNATOR("class-designator", Set.of(ClojurePredicateLowering.CLASS_DESIGNATOR_P),
 				Set.of(ClojureDispatchLowering.DISPATCH_KIND),
-				Map.of(ClojurePredicateLowering.IS_CLASS, "RONTOLISP::%CLOJURE-HOST-INSTANCE-P"),
-				Set.of(":C%CLASS", ClojureDispatchLowering.CLASS_OF, ClojureInteropLowering.CLASS_VALUE,
-						ClojureProtocolLowering.INTERFACE_CLASS, ClojureValueMethodLowering.FN_CLASS,
-						ClojureCoreLowering.SUPERS, ClojureCoreLowering.SUPERS_V, ClojureCoreLowering.BASES,
-						ClojureCoreLowering.BASES_V),
+				Map.of(ClojurePredicateLowering.IS_CLASS, "RONTOLISP::%CLOJURE-HOST-INSTANCE-P"), classValueProducers(),
 				Set.of()),
+
+		/**
+		 * A class value where a method table or a hierarchy holds the class's tag: the
+		 * views read the key of a computed dispatch value's row as the key a class
+		 * spelling stores ({@link ClojureDispatchLowering#CLASS_TAGS} and the two beside
+		 * it). A designator's producers make one, and where the host is any {@code java:}
+		 * operator, whose class objects the designator's views leave to the host's walk.
+		 */
+		CLASS_KEY("class-key", Set.of(),
+				Set.of(ClojureDispatchLowering.CLASS_TAGS, ClojureDispatchLowering.ROW_KEY,
+						ClojureDispatchLowering.SPELLED_CLASS),
+				Map.of(), classValueProducers(), Set.of(), false, Set.of(), Set.of(), Set.of(), Map.of(), Map.of(),
+				Set.of(), null, null, Set.copyOf(LispNames.JAVA_OPERATORS_QUALIFIED)),
+
+		/**
+		 * A note of a dispatch vector holding a class or of a computed dispatch value,
+		 * which {@code methods} reads beside the class-spelled rows' (the arm its test
+		 * guards): only the store of such a row makes one.
+		 */
+		METHOD_VALUE_ROW("method-value-row", Set.of("RONTOLISP::%CLOJURE-VALUE-NOTE-P"),
+				Set.of(ClojureDispatchLowering.ROW_KEY, ClojureDispatchLowering.NOTE_VECTOR_ROW), null,
+				METHOD_CLASS_ROW),
 
 		/**
 		 * A namespace, which the printer, {@code str} and {@code class} spell: only a
@@ -1127,16 +1175,6 @@ public final class ClojureArms {
 		 */
 		LOCAL_BINDING("local-binding", Set.of(ClojureMacroLowering.LOCAL_BINDING_P), Set.of(), Map.of(),
 				Set.of(ClojureMacroLowering.LOCAL_BINDING, "RONTOLISP::%CLOJURE-LOCALS-BINDING"), Set.of()),
-
-		/**
-		 * The class a method table's key stands for, noted beside a class-spelled
-		 * {@code defmethod}'s row ({@link ClojureDispatchLowering#NOTE_CLASS_ROW}): only
-		 * {@code methods} reads it, keying such a row by the class value; a program
-		 * calling no {@code methods} sheds the notes.
-		 */
-		METHOD_CLASS_ROW("method-class-row", Set.of(), Set.of(), Map.of(),
-				Set.of(ClojureDispatchLowering.MULTI_METHODS), Set.of(), false, Set.of(), Set.of(), Set.of(), Map.of(),
-				Map.of(), Set.of(ClojureDispatchLowering.NOTE_CLASS_ROW), null, null, Set.of()),
 
 		/**
 		 * A fn's class name, the oracle's {@code ns$name} for a var's function: only
@@ -1458,7 +1496,8 @@ public final class ClojureArms {
 			this(label, tests, producers, owned, null);
 		}
 
-		Family(String label, Set<String> tests, Set<String> producers, String owned, @Nullable Family requires) {
+		Family(String label, Set<String> tests, Set<String> producers, @Nullable String owned,
+				@Nullable Family requires) {
 			this(label, tests, Set.of(), Map.of(), producers, Set.of(), false, Set.of(), Set.of(), Set.of(), Map.of(),
 					owned, requires);
 		}

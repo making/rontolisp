@@ -36,8 +36,8 @@ import static org.junit.jupiter.api.Assumptions.abort;
  * <li>{@code subs}, {@code .substring} and {@code .charAt} take a double or ratio bound
  * as its truncation where no condition's class is read (the refusal family is stripped
  * there, so its alias of {@code subseq} is plain {@code subseq}).</li>
- * <li>A multimethod finds the method a class value in a dispatch vector spells where no
- * class chain is walked.</li>
+ * <li>A multimethod finds the method a class value in a dispatch value spells where no
+ * class chain is walked, and its dispatch function reads a class as one.</li>
  * </ul>
  */
 class ClojureLoneProgramE2eTest {
@@ -86,7 +86,34 @@ class ClojureLoneProgramE2eTest {
 						(defmethod m :default [x] :default)
 						(println (m "a") (m (->R 1)) (m 1))
 						(println (= (get-method m [(class "a") [3 String]]) (get-method m [String [3 String]])))
-						""", ":string :record :default\ntrue\n"),
+						(defmulti listed (let [n 3] (fn [x] (list (class x) n))))
+						(defmethod listed [String 3] [x] :string)
+						(defmethod listed :default [x] :default)
+						(println (listed "a") (listed 1))
+						""", ":string :record :default\ntrue\n:string :default\n"),
+				new Program("a-class-a-dispatch-function-reads", """
+						(defmulti mapped (fn [x] {:c (class x)}))
+						(defmethod mapped {:c String} [x] :string)
+						(defmethod mapped :default [x] :default)
+						(defmulti member (fn [x] #{(class x) 1}))
+						(defmethod member #{String 1} [x] :string)
+						(defmethod member :default [x] :default)
+						(defmulti tested (fn [x] (if (= String (class x)) :s :o)))
+						(defmethod tested :s [x] :string)
+						(defmethod tested :o [x] :other)
+						(defmulti named (fn [x] (.getName (class x))))
+						(defmethod named "java.lang.String" [x] :string)
+						(defmethod named :default [x] :default)
+						(defmulti spelled (fn [x] (str (class x))))
+						(defmethod spelled "class java.lang.String" [x] :string)
+						(defmethod spelled :default [x] :default)
+						(defmulti looked-up (fn [x] (get {String :s} (class x) :none)))
+						(defmethod looked-up :s [x] :string)
+						(defmethod looked-up :none [x] :none)
+						(println (map (juxt mapped member tested named spelled looked-up) ["a" 1]))
+						""",
+						"([:string :string :string :string :string :string]"
+								+ " [:default :default :other :default :default :none])\n"),
 				new Program("a-computed-dispatch-value-holding-a-class", """
 						(def k [String 3])
 						(def cls (class :a))
@@ -98,7 +125,22 @@ class ClojureLoneProgramE2eTest {
 						(defmulti conv (fn [from to] [(class from) to]))
 						(defmethod conv [clojure.lang.Keyword String] [x _] (name x))
 						(println (conv :a String))
-						""", ":string :keyword :default\na\n"));
+						(defmethod m (list (class 1) 3) [x] :long)
+						(println (m 1) (contains? (methods m) [Long 3]) (contains? (methods m) [String 3]))
+						(remove-method m [(class "a") 3])
+						(println (m "a") (sort-by str (keys (methods m))))
+						(derive cls ::word)
+						(defmulti kind class :default String)
+						(defmethod kind ::word [x] :word)
+						(defmethod kind String [x] :string)
+						(println (kind :a) (kind "a") (kind 1))
+						""", """
+						:string :keyword :default
+						a
+						:long true true
+						:default ((java.lang.Long 3) :default [clojure.lang.Keyword 3])
+						:word :string :string
+						"""));
 	}
 
 	@ParameterizedTest(name = "{0}")

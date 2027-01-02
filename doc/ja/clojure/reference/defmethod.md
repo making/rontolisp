@@ -7,8 +7,8 @@
 ディスパッチ値はマップのキーと同じく `=` で比較されるので、ベクターのディスパッチ値も
 メソッドへ直接届きます。ディスパッチ値にはホスト
 クラス（`String`、`Number`、`java.util.Map`、`clojure.lang.IPersistentVector`、…）を
-書けて、`class` が答えるキーワードの下に格納されるので、`class` の multimethod がそこへ
-ディスパッチします。throwable のクラス（`IllegalArgumentException`、
+書けて、ディスパッチ値の中でそのクラスを表すキーワードの下に格納されるので、`class` の multimethod がそこへ
+ディスパッチします。計算したクラス（`(class "a")`、var）も同じキーの下に格納されます。throwable のクラス（`IllegalArgumentException`、
 `clojure.lang.ExceptionInfo`）、ストリームのクラス（`java.io.StringWriter`、
 `java.io.Writer`、`java.io.Reader`）、[clojure.java.io](clojure-java-io.md) の値のクラス
 （`java.io.File`、`java.io.InputStream`）、数値のクラス（`Long`、`Double`、

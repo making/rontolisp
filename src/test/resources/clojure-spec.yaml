@@ -19197,9 +19197,10 @@ cases:
   - name: a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells
     # A dispatch function made outside its defmulti, a helper it calls, an argument and a
     # computed method key hand the dispatch a class value, which finds the row a method's
-    # class spelling stores and the other way round, in nested vectors too. A program
-    # walking no class chain: ClojureLoneProgramE2eTest. Oracle-identical (clj 1.12.6,
-    # 2027-01-02).
+    # class spelling stores and the other way round, in nested vectors and in a list too.
+    # remove-method, :default, derive and methods take and answer the same class. A
+    # program walking no class chain: ClojureLoneProgramE2eTest. Oracle-identical (clj
+    # 1.12.6, 2027-01-02).
     source: |
       (defrecord DvcR [a])
       (deftype DvcT [a])
@@ -19230,12 +19231,110 @@ cases:
       (println (map dvc-computed ["a" :a 1]))
       (println (= (get-method dvc-m [(class "a") 3]) (get-method dvc-m [String 3]))
                (= (get-method dvc-m [(class :a) 3]) (get-method dvc-m [String 3])))
+      (def dvk-string (class "a"))
+      (def dvk-number Number)
+      (defmulti dvk-m class)
+      (defmethod dvk-m String [x] :one)
+      (defmethod dvk-m dvk-string [x] :string)
+      (defmethod dvk-m dvk-number [x] :number)
+      (defmethod dvk-m :default [x] :default)
+      (println (map dvk-m ["a" 1 1/2 :a]) (count (methods dvk-m)))
+      (remove-method dvk-m dvk-string)
+      (println (map dvk-m ["a" 1]) (sort-by str (keys (methods dvk-m))))
+      (defmulti dvk-v (fn [x] [(class x) 3]))
+      (defmethod dvk-v [String 3] [x] :one)
+      (defmethod dvk-v (list dvk-string 3) [x] :string)
+      (defmethod dvk-v [Long 3] [x] :long)
+      (defmethod dvk-v :default [x] :default)
+      (println (map dvk-v ["a" 1 :a]) (sort-by str (keys (methods dvk-v)))
+               (contains? (methods dvk-v) [String 3]) (contains? (methods dvk-v) [dvk-string 3]) (contains? (methods dvk-v) [:string 3]))
+      (remove-method dvk-v [dvk-string 3])
+      (println (map dvk-v ["a" 1]) (count (methods dvk-v)))
+      (defmulti dvk-d class :default String)
+      (defmethod dvk-d String [x] :default-string)
+      (defmethod dvk-d Long [x] :long)
+      (println (map dvk-d ["a" 1 :a nil]))
+      (defmulti dvk-e (fn [x] [(class x)]) :default [dvk-string])
+      (defmethod dvk-e [String] [x] :default-string)
+      (println (map dvk-e ["a" 1]))
+      (let [h (-> (make-hierarchy) (derive dvk-string ::text) (derive dvk-number ::number))]
+        (println (isa? h String ::text) (isa? h (class "b") ::text) (isa? h Long ::number) (isa? (underive h dvk-string ::text) String ::text)))
+      (derive dvk-string ::text)
+      (defmulti dvk-g (let [n 1] (fn [x] (class x))))
+      (defmethod dvk-g ::text [x] :text)
+      (defmethod dvk-g :default [x] :default)
+      (println (map dvk-g ["a" 1]))
+      (underive dvk-string ::text)
+      (println (map dvk-g ["a" 1]))
     expected: |
       (:string :keyword :record :type :nil :default)
       :strings :long-string :default
       a :b
       (:string :keyword :default)
       true false
+      (:string :number :number :default) 3
+      (:default :number) (:default java.lang.Number)
+      (:string :long :default) (:default [java.lang.Long 3] [java.lang.String 3]) true true false
+      (:default :long) 2
+      (:default-string :long :default-string :default-string)
+      (:default-string :default-string)
+      true true true false
+      (:text :default)
+      (:default :default)
+  - name: a-class-a-dispatch-function-reads-is-the-class-value
+    # class answers a class value inside a dispatch function wherever the program reads
+    # it: a map's or a set's element, a test, a method call, str, a key, a local, the
+    # function's own recursive call, a helper's answer. Each method is the oracle's (clj
+    # 1.12.6, 2027-01-02).
+    source: |
+      (defmulti dvr-map (fn [x] {:c [(class x)]}))
+      (defmethod dvr-map {:c [String]} [x] :string)
+      (defmethod dvr-map :default [x] :default)
+      (defmulti dvr-set (fn [x] #{(class x) 1}))
+      (defmethod dvr-set #{String 1} [x] :string)
+      (defmethod dvr-set :default [x] :default)
+      (defmulti dvr-equal (fn [x] (if (= String (class x)) :s :o)))
+      (defmethod dvr-equal :s [x] :string)
+      (defmethod dvr-equal :o [x] :other)
+      (defmulti dvr-name (fn [x] (.getName (class x))))
+      (defmethod dvr-name "java.lang.String" [x] :string)
+      (defmethod dvr-name :default [x] :default)
+      (defmulti dvr-str (fn [x] (str (class x))))
+      (defmethod dvr-str "class java.lang.String" [x] :string)
+      (defmethod dvr-str :default [x] :default)
+      (defmulti dvr-get (fn [x] (get {String :s} (class x) :none)))
+      (defmethod dvr-get :s [x] :string)
+      (defmethod dvr-get :none [x] :none)
+      (println (map (juxt dvr-map dvr-set dvr-equal dvr-name dvr-str dvr-get) ["a" 1]))
+      (defmulti dvr-let (fn [x] (let [c (class x)] (cond (= c String) :s (= c Long) [c (str c)] :else c))))
+      (defmethod dvr-let :s [x] :string)
+      (defmethod dvr-let [Long "class java.lang.Long"] [x] :long)
+      (defmethod dvr-let clojure.lang.Keyword [x] :keyword)
+      (defmethod dvr-let :default [x] :default)
+      (println (map dvr-let ["a" 1 :a 1.5]))
+      (defmulti dvr-self (fn f [x] (if (vector? x) (str "v " (f (first x))) (class x))))
+      (defmethod dvr-self "v class java.lang.String" [x] :vector-of-string)
+      (defmethod dvr-self String [x] :string)
+      (defmethod dvr-self :default [x] :default)
+      (println (map dvr-self [["a"] "a" [1] 1]))
+      (defn dvr-kind [x] (class x))
+      (defmulti dvr-helper (fn [x] (if (= String (dvr-kind x)) :s (dvr-kind x))))
+      (defmethod dvr-helper :s [x] :string)
+      (defmethod dvr-helper Long [x] :long)
+      (defmethod dvr-helper nil [x] :nil)
+      (defmethod dvr-helper :default [x] :default)
+      (println (map dvr-helper ["a" 1 :a nil]))
+      (defmulti dvr-classes (fn [& xs] (let [cs (map #(class %) xs)] (if (next cs) cs (set cs)))))
+      (defmethod dvr-classes [String Long] [x y] :string-long)
+      (defmethod dvr-classes #{String} [x] :string)
+      (defmethod dvr-classes :default [& xs] :default)
+      (println (dvr-classes "a" 1) (dvr-classes "a") (dvr-classes 1 "a") (dvr-classes 1))
+    expected: |
+      ([:string :string :string :string :string :string] [:default :default :other :default :default :none])
+      (:string :long :keyword :default)
+      (:vector-of-string :string :default :default)
+      (:string :long :default :nil)
+      :string-long :string :default :default
   - name: a-runtime-exceptions-class-walks-to-the-classes-a-program-asks-about
     # The class of an exception the run-time library throws walks to the classes a
     # program asks about -- isa?, instance?, supers, bases, ancestors, parents and a

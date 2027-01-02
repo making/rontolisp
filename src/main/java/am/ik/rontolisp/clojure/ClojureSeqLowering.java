@@ -359,7 +359,7 @@ final class ClojureSeqLowering {
 		}
 		LispSymbol temp = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("LET"),
-				ClojureLowerUtil.list(ClojureLowerUtil.list(temp, ctx.lower(args.get(0)))),
+				ClojureLowerUtil.list(ClojureLowerUtil.list(temp, ctx.lowerPart(args.get(0)))),
 				ClojureLowerUtil.list(ClojureLowerUtil.sym("IF"), ctx.isFalsey(temp), temp,
 						andOf(ctx, args.subList(1, args.size()))));
 	}
@@ -374,7 +374,7 @@ final class ClojureSeqLowering {
 		}
 		LispSymbol temp = ctx.freshTemp();
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("LET"),
-				ClojureLowerUtil.list(ClojureLowerUtil.list(temp, ctx.lower(args.get(0)))), ClojureLowerUtil.list(
+				ClojureLowerUtil.list(ClojureLowerUtil.list(temp, ctx.lowerPart(args.get(0)))), ClojureLowerUtil.list(
 						ClojureLowerUtil.sym("IF"), ctx.isFalsey(temp), orOf(ctx, args.subList(1, args.size())), temp));
 	}
 

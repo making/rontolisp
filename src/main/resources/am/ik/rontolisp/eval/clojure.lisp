@@ -4902,12 +4902,64 @@
   "Each method table to the (key . class-name) notes of its class-spelled
    rows.")
 
+;; The notes of a table stand latest first; a row whose dispatch value holds a
+;; class otherwise has a (key spelling . value) one (%clojure-value-note-p).
+
 (defun rontolisp::%clojure-note-class-row (table key name)
   "Notes that the row KEY of the method table TABLE was stored for the class
    NAME, which methods keys it by."
   (setf (gethash table rontolisp::%clojure-class-rows)
         (cons (cons key name) (gethash table rontolisp::%clojure-class-rows)))
   nil)
+
+(defun rontolisp::%clojure-note-row (table key spelling value)
+  "Notes what the row KEY the method table TABLE is about to take is stored for:
+   KEY with the classes SPELLING names, or without one VALUE. A row TABLE holds
+   keeps its note, as a map keeps the key it holds."
+  (let ((miss (list nil)))
+    (if (eq (gethash (rontolisp::%clojure-table-key key table) table miss) miss)
+        (setf (gethash table rontolisp::%clojure-class-rows)
+              (cons (cons key (cons spelling value))
+                    (gethash table rontolisp::%clojure-class-rows))))
+    nil))
+
+(defun rontolisp::%clojure-note-vector-row (table key names)
+  "Notes that the vector KEY keys a row of the method table TABLE whose dispatch
+   value spells classes: NAMES is a vector of its shape holding the name of a
+   class where KEY holds its tag, else nil."
+  (rontolisp::%clojure-note-row table key names nil))
+
+(defun rontolisp::%clojure-note-value-row (table key value)
+  "Notes that KEY keys the row of the method table TABLE stored for VALUE, a
+   dispatch value read when the program ran."
+  (rontolisp::%clojure-note-row table key nil value))
+
+(defun rontolisp::%clojure-value-note-p (note)
+  "Whether NOTE is one of the rows a vector or a computed dispatch value keys,
+   the test of the method-value-row family."
+  (consp (cdr note)))
+
+(defun rontolisp::%clojure-spelled-row (key names)
+  "The dispatch value the row KEY spells: KEY with the class value of each name
+   in NAMES in its place."
+  (cond ((null names) key)
+        ((stringp names) (rontolisp::%clojure-class-value names))
+        (t (coerce (mapcar #'rontolisp::%clojure-spelled-row (coerce key 'list)
+                           (coerce names 'list)) 'vector))))
+
+(defun rontolisp::%clojure-noted-row (note out)
+  "Keys the row of the map OUT a value note NOTE is of by the dispatch value its
+   defmethod spelled or computed."
+  (let* ((miss (list nil))
+         (key (rontolisp::%clojure-table-key (car note) out))
+         (row (gethash key out miss)))
+    (if (not (eq row miss))
+        (let ((value
+               (if (car (cdr note))
+                   (rontolisp::%clojure-spelled-row (car note) (car (cdr note)))
+                   (cdr (cdr note)))))
+          (remhash key out)
+          (setf (gethash (rontolisp::%clojure-store-key value out) out) row)))))
 
 (defun rontolisp::%clojure-methods (table)
   "The map (methods f) answers for the method table TABLE: a copy, its nil
@@ -4922,12 +4974,15 @@
             (remhash marker out)
             (setf (gethash nil out) row))))
     (dolist (note (gethash table rontolisp::%clojure-class-rows))
-      (let ((row (gethash (car note) out miss)))
-        (if (not (eq row miss))
-            (progn
-              (remhash (car note) out)
-              (setf (gethash (rontolisp::%clojure-class-value (cdr note)) out)
-                    row)))))
+      (if (rontolisp::%clojure-value-note-p note)
+          (rontolisp::%clojure-noted-row note out)
+          (let ((row (gethash (car note) out miss)))
+            (if (not (eq row miss))
+                (progn
+                  (remhash (car note) out)
+                  (setf
+                   (gethash (rontolisp::%clojure-class-value (cdr note)) out)
+                   row))))))
     out))
 
 (defun rontolisp::%clojure-vector-assoc (v plist)
@@ -8714,7 +8769,45 @@
 (defun rontolisp::%clojure-dispatch-key (dv table)
   "The key TABLE holds DV's row under: the run-time dispatch value through
    the structural-key runtime, like a computed head call's lookup."
-  (rontolisp::%clojure-table-key (rontolisp::%clojure-dispatch-value dv) table))
+  (rontolisp::%clojure-table-key
+   (rontolisp::%clojure-class-tags (rontolisp::%clojure-dispatch-value dv))
+   table))
+
+(defun rontolisp::%clojure-class-tag (v)
+  "The tag class answers in a dispatch function for a value of the class value
+   V's class: its kind's keyword, else its name's. A record's, a deftype's and a
+   protocol interface's class value is its own tag, and so is anything else."
+  (let ((name (rontolisp::%clojure-dispatch-name v)))
+    (if (or (null name) (gethash v rontolisp::%clojure-protocol-type-tags)
+            (rontolisp::%clojure-protocol-interface-p v))
+        v
+        (or (rontolisp::%clojure-kind-of-class v) (list :c%keyword name)))))
+
+(defun rontolisp::%clojure-class-tags (v)
+  "The dispatch value V with each class value in it as its tag
+   (%clojure-class-tag), which a row spelling the class holds: V itself, or the
+   elements of the vector or the sequence it is, at any depth, as a vector. A
+   view of the class-key family, like the two below."
+  (if (or (null v) (stringp v) (not (rontolisp::%clojure-sequential-p v)))
+      (rontolisp::%clojure-class-tag v)
+      (coerce
+       (mapcar #'rontolisp::%clojure-class-tags (rontolisp::%clojure-seq-all v))
+       'vector)))
+
+(defun rontolisp::%clojure-row-key (v table)
+  "The key the method table TABLE stores the row of V under, a dispatch value
+   read when the program runs: a class value in it as the tag a class spelling
+   stores. methods answers V for it."
+  (let ((key (rontolisp::%clojure-class-tags v)))
+    (progn
+      (rontolisp::%clojure-note-value-row table key v)
+      key)))
+
+(defun rontolisp::%clojure-spelled-class (tag name)
+  "The class value of the class NAME spelled beside a computed element of a
+   dispatch vector, whose row holds TAG for it (%clojure-row-key)."
+  (declare (ignore tag))
+  (rontolisp::%clojure-class-value name))
 
 ;;;; Protocol values: the run-time registry behind the three value arms.
 ;;

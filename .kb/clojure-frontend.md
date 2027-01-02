@@ -2380,8 +2380,8 @@ native image would have to define the class.** A core
 kind's dispatch tag stays a keyword; a record's, deftype's or reify site's is its class value
 ("Record and deftype class values"). `class` is `%clojure-class-of` over the tag `classTagForm`
 answers
-(inside a `defmulti` dispatch function the tag itself), and a class value reads back as its tag
-where a table is keyed (`%clojure-dispatch-kind`, `%clojure-kind-of-class`,
+(the tag itself where a `defmulti` dispatches on the answer, "Dispatch"), and a class value reads
+back as its tag where a table is keyed (`%clojure-dispatch-kind`, `%clojure-kind-of-class`,
 `%clojure-class-designator-key`). Why one value per program: a JVM program's reflection answers
 real `Class` objects, so a class value of another shape would be unequal to them; a
 `java:`-free program gets the designator from the `HOST_ARMS_WITHOUT_JAVA` stand-in of
@@ -2430,9 +2430,10 @@ real `Class` objects, so a class value of another shape would be unequal to them
   condition by its chain. A class value in a walk that is not the host's reads as its kind or
   class keyword (`%clojure-class-designator-key`; on the interpreter a `java:`-free program still
   holds host classes); a `class` call sets `classObjects`, so the readers answer class values.
-  `methods` keys a row a class spelling stored by its class value: the defmethod notes it
-  (`%clojure-note-class-row`), a statement of `METHOD_CLASS_ROW`, which only a `methods` call
-  keeps.
+  `methods` answers the class values of a row's key -- a class spelling, one in a vector, a
+  computed value's: the defmethod notes them (`%clojure-note-class-row`, `-vector-row`,
+  `-value-row`), statements of `METHOD_CLASS_ROW` and `METHOD_VALUE_ROW`, which only a `methods`
+  call keeps.
 - **A fn's class** is the class the oracle compiles it to (`%clojure-fn-class` over
   `%clojure-fn-class-name`), what `.getClass` answers too (it lowers to `class`): where the host
   makes class values a stub of that name extending the `AFunction` stub (flags 17, the
@@ -3302,18 +3303,34 @@ function replacement.
   through the class table: such a key sets `usedClassChains` and `allClassRows`
   (`dispatchElementForm`), as `isa?` does. Before, the row was dead in a program naming no other
   class walk (measured 2026-12-24: a list answered `:default` beside an `ISeq` method).
-- **A class in a dispatch value has two spellings**: the tag `class` answers inside the dispatch
-  function, which a row's class spelling is stored under, and the class value any other expression
-  answers. The dispatcher reads a whole class value as its tag; one in a vector, or in a computed
-  method key, meets the other spelling in `isa?`. The class-chain walk reads both sides as keys;
-  where no chain is walked, `C%H-ISA?` does so only if the two can meet
-  (`ClojureLowering.meetsClassValues`: a computed method key, or a kind's class in a row's vector
-  while the dispatch function is no `fn` of `class` calls), for 32 B of wasm. Measured 2027-01-02:
-  before, the vector of a function made outside the `defmulti` answered the default on all four
-  backends and a computed key on wasm alone (naming a class makes the host's walk run elsewhere).
-  Pins: clojure-spec `a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells`,
-  `ClojureLoneProgramE2eTest` (the corpus walks chains),
-  `ClojureLoweringTest#defmultiIsATablePlusADispatcherDefun`.
+- **A class in a dispatch value has two spellings**: the tag, which every row is keyed by, and the
+  class value. `class` answers the tag only where its answer is the dispatch value or an element of
+  it (`ClojureDispatchLowering.Role`: the dispatch function's tail positions, the elements of a
+  `vector`/`list` there, the function of a `map`/`mapv`/`juxt`/`comp` there, a `let` local that
+  reaches nothing else), so a multimethod on `class` makes no class value. Anywhere else in the
+  function it is the class value, as out of it, and the program pays for making one
+  (`%clojure-class-of`): the six one-method programs of `ClojureLoneProgramE2eTest`'s
+  `a-class-a-dispatch-function-reads`, each alone, +2,792 to +3,459 B of wasm, +1,055 to +1,265
+  `gzip -9` (2027-01-02).
+  - Keys are tags whoever spells them: a computed `defmethod`, `remove-method`, `prefer-method` or
+    `:default` value is read as its tags (`%clojure-row-key`, `%clojure-class-tags`), as is
+    `derive`'s child.
+  - Where a class value can meet a tag (`ClojureLowering.meetsClassValues`: a computed key or
+    child, or a kind's class in a row's vector while the dispatch function is no `fn` of `class`
+    calls), `C%H-FIND` first asks for the row of the value's tags -- a sequence is `=` to a
+    vector, which no `isa?` walks -- and `C%H-ISA?` reads each element as its tag: a kind's
+    (`%clojure-dispatch-kind`), or any class's beside a computed key or child (`computesClasses`:
+    `%clojure-class-tag`, since the class table need not hold that class). The class-chain walk
+    reads both sides as keys by itself.
+  - Trap: the views reading a key are `ClojureArms.Family.CLASS_KEY`, not `CLASS_DESIGNATOR`: on
+    the interpreter and the JVM any `java:` member may answer a class object, so every `java:`
+    operator produces the family there, where no designator is made.
+  - Left: the miss message spells the tag (`No method in m for dispatch value: :java.lang.Long`;
+    the class value there is machinery every multimethod would carry).
+  - Pins: clojure-spec `a-class-a-dispatch-function-reads-is-the-class-value`,
+    `a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells`;
+    `ClojureLoneProgramE2eTest` (the corpus walks chains and makes class values);
+    `ClojureLoweringTest#defmultiIsATablePlusADispatcherDefun`.
 - The six introspection verbs (`methods`, `get-method`, `remove-method`, `prefer-method`,
   `prefers`, `remove-all-methods`; answers: `doc/en/clojure/deviations.md`) take a `defmulti`
   name. A computed multimethod and the six as values read the run-time registry
@@ -3346,14 +3363,14 @@ function replacement.
   the same kind (stand-ins in `ClojureLibrary.HOST_ARMS_WITHOUT_JAVA`) and test
   `%clojure-lisp-value-p` first, so a Lisp value in a `java:` program never pays the `getClass`
   refusal.
-- A `class` call in the dispatch function maps nil onto the marker (user doc), also through a
-  named function (the `defmulti` re-lowers its recorded definition) or a call nested inline
-  (inlined at the call site; a name already being inlined keeps its direct call, so recursion
-  terminates). An open lowering records none (`recordClassDispatchFn`): what joins the program
-  later may redefine the function under the dispatch function, which calls it through its var, and
-  the class value that answers dispatches as its tag (above). Inlined in a JVM host, an eval'd
-  `defn` or `def` of it, ahead of the `defmulti` or behind, never reached the dispatch
-  (2027-01-02). Pin: clojure-spec `a-run-time-redefinition-reaches-every-caller`.
+- A `class` call the dispatch value comes from answers nil for nil, which the dispatcher maps onto
+  the marker (user doc), and tags through a named function too (the `defmulti` re-lowers its
+  recorded definition) or a call nested inline (inlined at the call site; a name already being
+  inlined keeps its direct call, so recursion terminates). An open lowering records none
+  (`recordClassDispatchFn`): what joins the program later may redefine the function under the
+  dispatch function, which calls it through its var, and the class value that answers dispatches
+  as its tag (above). Inlined in a JVM host, an eval'd `defn` or `def` of it, ahead of the
+  `defmulti` or behind, never reached the dispatch (2027-01-02). Pin: clojure-spec `a-run-time-redefinition-reaches-every-caller`.
 - **`print-method`** (behavior and deviations: `doc/en/clojure/reference/print-method.md`). A
   `defmethod` of it (`ClojureDispatchLowering.isPrintMethod`) stores into `clojure.lisp`'s
   `%clojure-print-methods` when it runs, keyed by type tag, `:type` keyword or host class binary
@@ -3379,7 +3396,7 @@ function replacement.
   `ClojureInteropTest#aHostDateOrUuidIsEqualToAndComparesBesideOneMadeHere`,
   `ClojureLoweringTest#printMethodStoresUnderTheRowItsDispatchValueNames`.
 - `type` (`ClojureDispatchLowering.typeForm`; `doc/en/clojure/reference/type.md`): the `:type`
-  entry, else what `class` answers (inside a dispatch function the tag); malli's `-lookup` falls
+  entry, else what `class` answers (the tag where `class` answers it); malli's `-lookup` falls
   back to `(type x)` and misses with a class value like the oracle's. Pins: clojure-spec
   `type-reads-the-type-metadata-else-the-class`,
   `type-answers-a-host-class-designator-where-the-oracle-answers-a-class`,

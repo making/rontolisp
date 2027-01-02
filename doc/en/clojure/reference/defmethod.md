@@ -11,8 +11,9 @@ ties, and an unbroken tie signals `Multiple methods ...`.
 Dispatch values compare like map keys, by `=`, so a vector dispatch value hits its method
 directly. A dispatch value
 may name a host class (`String`, `Number`, `java.util.Map`,
-`clojure.lang.IPersistentVector`, ...) and stores under the keyword `class` answers for it,
-so `class` multis dispatch to it. A throwable class (`IllegalArgumentException`,
+`clojure.lang.IPersistentVector`, ...) and stores under the keyword that stands for it in a
+dispatch value, so `class` multis dispatch to it; a computed one (`(class "a")`, a var) stores
+under the same key. A throwable class (`IllegalArgumentException`,
 `clojure.lang.ExceptionInfo`), a stream class (`java.io.StringWriter`, `java.io.Writer`,
 `java.io.Reader`) or the class of a [clojure.java.io](clojure-java-io.md) value
 (`java.io.File`, `java.io.InputStream`) or a number class (`Long`, `Double`,

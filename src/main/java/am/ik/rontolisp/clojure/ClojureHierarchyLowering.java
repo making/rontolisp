@@ -335,28 +335,7 @@ final class ClojureHierarchyLowering {
 				hfn("CONCATENATE", ClojureLowerUtil.quoted("string"), LispString.literal("No method in "), name,
 						LispString.literal(" for dispatch value: "),
 						hfn("RONTOLISP::%CLOJURE-STR-OF", dv, LispString.literal("nil"), ClojureLowering.NIL_CONST)));
-		LispVal ambiguous = hfn(ClojureRefusals.ILLEGAL_ARGUMENT,
-				hfn("CONCATENATE", ClojureLowerUtil.quoted("string"),
-						LispString.literal("Multiple methods in multimethod '"), name,
-						LispString.literal("' match dispatch value: "),
-						hfn("RONTOLISP::%CLOJURE-STR-OF", dv, LispString.literal("nil"), ClojureLowering.NIL_CONST),
-						LispString.literal(", and neither is preferred")));
-		// (defun c%h-find (name methods prefers hier default object dv) ...): the method
-		// past an exact miss, MultiFn.getMethod's search -- the Object slot where no
-		// row's key is an ancestor (never for nil, which isa? no class), the strictly
-		// most specific candidate, a preferred one among ties (an unbroken tie
-		// refused), else the default's row, else nil. The dispatcher and every
-		// get-method read share it.
-		LispVal nilMarker = hfn("AND", hfn("CONSP", dv), hfn("EQ", hfn("CAR", dv), ClojureCollectionLowering.NIL_TAG));
-		runtime.add(hdefun(HIERARCHY_FIND, List.of(name, methods, prefers, hier, def, object, dv), hlet(
-				List.of(ClojureLowerUtil.list(cands, hfn("C%H-CANDIDATES", methods, hier, dv))),
-				hfn("IF", hfn("NULL", cands),
-						hfn("IF", hfn("AND", object, hfn("NOT", nilMarker)), object, hfn("GETHASH", def, methods)),
-						hfn("IF", hfn("NULL", hfn("CDR", cands)), hfn("GETHASH", hfn("CAR", cands), methods), hlet(
-								List.of(ClojureLowerUtil.list(surv, hfn("C%H-SURVIVORS", cands, hier, prefers))),
-								hfn("IF", hfn("NULL", surv), ambiguous, hlet(
-										List.of(ClojureLowerUtil.list(pick, hfn("C%H-PICK", surv, prefers))),
-										hfn("IF", hfn("NULL", pick), ambiguous, hfn("GETHASH", pick, methods))))))))));
+		runtime.add(findDefun(ctx));
 		// (defun c%h-dispatch (name methods prefers hier default object dv args) ...)
 		runtime.add(hdefun(HIERARCHY_DISPATCH, List.of(name, methods, prefers, hier, def, object, dv, args),
 				hlet(List.of(ClojureLowerUtil.list(meth,
@@ -388,6 +367,56 @@ final class ClojureHierarchyLowering {
 		// the global hierarchy value, bound after its builders
 		runtime.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), hierarchyGlobal(), hfn("C%H-EMPTY")));
 		return runtime;
+	}
+
+	/**
+	 * {@code (defun c%h-find (name methods prefers hier default object dv) ...)}: the
+	 * method past an exact miss, {@code MultiFn.getMethod}'s search -- the {@code Object}
+	 * slot where no row's key is an ancestor (never for nil, which {@code isa?} no
+	 * class), the strictly most specific candidate, a preferred one among ties (an
+	 * unbroken tie refused), else the default's row, else nil. The dispatcher and every
+	 * {@code get-method} read share it. Where a dispatch value may hold a class value
+	 * ({@link ClojureLowering#meetsClassValues}) the row of its tags is the first asked:
+	 * a sequence is {@code =} to a vector, which no {@code isa?} reads element by
+	 * element. The default's row is one of an {@code equal} key, but for a default that
+	 * is a vector or computed ({@link ClojureLowering#structuralDefaults}).
+	 */
+	static LispVal findDefun(ClojureLowering ctx) {
+		LispSymbol name = new LispSymbol("name");
+		LispSymbol methods = new LispSymbol("methods");
+		LispSymbol prefers = new LispSymbol("prefers");
+		LispSymbol hier = new LispSymbol("hier");
+		LispSymbol def = new LispSymbol("default");
+		LispSymbol object = new LispSymbol("object");
+		LispSymbol dv = new LispSymbol("dv");
+		LispSymbol cands = new LispSymbol("cands");
+		LispSymbol surv = new LispSymbol("surv");
+		LispSymbol pick = new LispSymbol("pick");
+		LispSymbol miss = new LispSymbol("miss");
+		LispSymbol found = new LispSymbol("found");
+		LispVal ambiguous = hfn(ClojureRefusals.ILLEGAL_ARGUMENT,
+				hfn("CONCATENATE", ClojureLowerUtil.quoted("string"),
+						LispString.literal("Multiple methods in multimethod '"), name,
+						LispString.literal("' match dispatch value: "),
+						hfn("RONTOLISP::%CLOJURE-STR-OF", dv, LispString.literal("nil"), ClojureLowering.NIL_CONST),
+						LispString.literal(", and neither is preferred")));
+		LispVal nilMarker = hfn("AND", hfn("CONSP", dv), hfn("EQ", hfn("CAR", dv), ClojureCollectionLowering.NIL_TAG));
+		LispVal defaultKey = ctx.structuralDefaults ? hfn(TABLE_KEY, def, methods) : def;
+		LispVal preferred = hlet(List.of(ClojureLowerUtil.list(pick, hfn("C%H-PICK", surv, prefers))),
+				hfn("IF", hfn("NULL", pick), ambiguous, hfn("GETHASH", pick, methods)));
+		LispVal specific = hlet(List.of(ClojureLowerUtil.list(surv, hfn("C%H-SURVIVORS", cands, hier, prefers))),
+				hfn("IF", hfn("NULL", surv), ambiguous, preferred));
+		LispVal search = hlet(List.of(ClojureLowerUtil.list(cands, hfn("C%H-CANDIDATES", methods, hier, dv))), hfn("IF",
+				hfn("NULL", cands),
+				hfn("IF", hfn("AND", object, hfn("NOT", nilMarker)), object, hfn("GETHASH", defaultKey, methods)),
+				hfn("IF", hfn("NULL", hfn("CDR", cands)), hfn("GETHASH", hfn("CAR", cands), methods), specific)));
+		if (ctx.meetsClassValues()) {
+			search = hlet(
+					List.of(hmiss(miss), ClojureLowerUtil.list(found, hfn("GETHASH",
+							hfn(TABLE_KEY, hfn(ClojureDispatchLowering.CLASS_TAGS, dv), methods), methods, miss))),
+					hfn("IF", hfn("EQ", found, miss), search, found));
+		}
+		return hdefun(HIERARCHY_FIND, List.of(name, methods, prefers, hier, def, object, dv), search);
 	}
 
 	/**
@@ -423,25 +452,28 @@ final class ClojureHierarchyLowering {
 	 * object's too ({@code %clojure-host-class-isa}).
 	 */
 	static LispVal isaDefun(boolean classes, boolean host) {
-		return isaDefun(classes, host, false);
+		return isaDefun(classes, host, List.of());
 	}
 
 	/**
-	 * {@code c%h-isa?} where no class is walked: a class value, on either side, reads as
-	 * its kind's tag first where the program can hand the search both
-	 * ({@link ClojureLowering#meetsClassValues}).
+	 * {@code c%h-isa?} where no class is walked: a dispatch value that is a class value
+	 * reads as its tag first where the program can hand the search one
+	 * ({@link ClojureLowering#meetsClassValues}), which every row holds -- a kind's alone
+	 * where no row was stored for a class value
+	 * ({@link ClojureLowering#computesClasses}).
 	 */
 	static LispVal basicIsaDefun(ClojureLowering ctx) {
-		return isaDefun(false, false, ctx.meetsClassValues());
+		LispSymbol child = new LispSymbol("child");
+		return isaDefun(false, false,
+				!ctx.meetsClassValues() ? List.of() : List.of(ctx.computesClasses() ? classTagBinding(child)
+						: ClojureLowerUtil.list(child, hfn(ClojureDispatchLowering.DISPATCH_KIND, child))));
 	}
 
 	/**
-	 * {@link #isaDefun(boolean, boolean)}, with {@code values} reading a class value, on
-	 * either side, as its key first: the key the class rows are read by with
-	 * {@code classes} ({@link #classKeyBinding}), else its kind's tag
-	 * ({@link ClojureDispatchLowering#DISPATCH_KIND}).
+	 * {@link #isaDefun(boolean, boolean)}, its arguments rebound first as
+	 * {@code readings} says: a class value to the key the rows are read by.
 	 */
-	private static LispVal isaDefun(boolean classes, boolean host, boolean values) {
+	private static LispVal isaDefun(boolean classes, boolean host, List<LispVal> readings) {
 		LispSymbol h = new LispSymbol("h");
 		LispSymbol child = new LispSymbol("child");
 		LispSymbol parent = new LispSymbol("parent");
@@ -460,16 +492,15 @@ final class ClojureHierarchyLowering {
 						hfn("C%H-MEM?", parent,
 								hfn("C%H-SET-LIST", hfn("C%H-GET-SET", hfn("GETHASH", hkey("ancestors"), h), child))),
 						ClojureLowering.TRUE_CONST, interfaceArm)));
-		if (values) {
-			body = hlet(classes ? List.of(classKeyBinding(child), classKeyBinding(parent))
-					: List.of(kindBinding(child), kindBinding(parent)), body);
-		}
-		return hdefun("C%H-ISA?", List.of(h, child, parent), body);
+		return hdefun("C%H-ISA?", List.of(h, child, parent), readings.isEmpty() ? body : hlet(readings, body));
 	}
 
-	/** The {@code let} pair rebinding an argument to its kind's tag if a class value. */
-	private static LispVal kindBinding(LispSymbol argument) {
-		return ClojureLowerUtil.list(argument, hfn(ClojureDispatchLowering.DISPATCH_KIND, argument));
+	/**
+	 * The {@code let} pair rebinding a class value to the tag {@code class} answers for
+	 * it in a dispatch function.
+	 */
+	private static LispVal classTagBinding(LispSymbol argument) {
+		return ClojureLowerUtil.list(argument, hfn(ClojureDispatchLowering.CLASS_TAG, argument));
 	}
 
 	/**
@@ -482,9 +513,17 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
+	 * {@link #classKeyBinding}, or where the program stores a row or a derived child for
+	 * a class value, whose class the table need not hold, {@link #classTagBinding}.
+	 */
+	private static LispVal classReading(ClojureLowering ctx, LispSymbol argument) {
+		return ctx.computesClasses() ? classTagBinding(argument) : classKeyBinding(argument);
+	}
+
+	/**
 	 * {@code (defun c%h-derive (h child parent) ...)} and {@code c%h-underive}: a new
 	 * hierarchy value with the pair added or taken out. A class value is derived under
-	 * the keyword a spelling of its class lowers to ({@link #classKeyBinding}), which the
+	 * the keyword a spelling of its class lowers to ({@link #classReading}), which the
 	 * host's walk reads beside the class object.
 	 */
 	private static List<LispVal> deriveDefuns(ClojureLowering ctx) {
@@ -501,9 +540,9 @@ final class ClojureHierarchyLowering {
 		LispVal rebuilt = hlet(List.of(ClojureLowerUtil.list(parts, hfn("C%H-REBUILD", parents))), remake);
 		List<LispVal> derive = new ArrayList<>(List.of(copied));
 		List<LispVal> underive = new ArrayList<>(List.of(copied, hmiss(miss)));
-		if (ctx.usedClassChains && ctx.classObjects) {
-			derive.add(classKeyBinding(child));
-			underive.add(classKeyBinding(child));
+		if (ctx.usedClassChains && ctx.classObjects || ctx.computesClasses()) {
+			derive.add(classReading(ctx, child));
+			underive.add(classReading(ctx, child));
 		}
 		return List.of(
 				hdefun("C%H-DERIVE", List.of(h, child, parent),
@@ -604,7 +643,9 @@ final class ClojureHierarchyLowering {
 		// a program naming no java: operator
 		boolean objects = ctx.classObjects;
 		List<LispVal> runtime = new ArrayList<>();
-		runtime.add(isaDefun(true, host, objects && !host));
+		runtime.add(isaDefun(true, host, objects && !host
+				? List.of(classReading(ctx, new LispSymbol("child")), classReading(ctx, new LispSymbol("parent")))
+				: List.of()));
 		runtime.addAll(readerDefuns(true, host, ctx.readsDescendants || ctx.open, objects));
 		return runtime;
 	}
@@ -612,13 +653,28 @@ final class ClojureHierarchyLowering {
 	/**
 	 * What a session's earlier hierarchy runtime takes on when a later buffer first
 	 * spells a class, holds a class value or names the host: {@link #classChainRuntime},
-	 * and the {@code derive} pair, which reads a class value as its key.
+	 * and the {@code derive} pair and the search, which read a class value as its key.
 	 * @param ctx the hub
 	 * @return the forms
 	 */
 	static List<LispVal> joiningClassRuntime(ClojureLowering ctx) {
 		List<LispVal> runtime = new ArrayList<>(deriveDefuns(ctx));
 		runtime.addAll(classChainRuntime(ctx));
+		runtime.add(findDefun(ctx));
+		return runtime;
+	}
+
+	/**
+	 * What a session's earlier hierarchy runtime that walks no class takes on when a
+	 * later buffer changes what it reads a class value as
+	 * ({@link ClojureLowering#meetsClassValues}).
+	 * @param ctx the hub
+	 * @return the forms
+	 */
+	static List<LispVal> joiningClassReadings(ClojureLowering ctx) {
+		List<LispVal> runtime = new ArrayList<>(deriveDefuns(ctx));
+		runtime.add(basicIsaDefun(ctx));
+		runtime.add(findDefun(ctx));
 		return runtime;
 	}
 
@@ -712,27 +768,27 @@ final class ClojureHierarchyLowering {
 		return switch (name) {
 			case "derive" -> {
 				if (n == 2) {
-					yield ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"), ClojureLowerUtil.list(
-							ClojureLowerUtil.sym("setq"), hierarchyGlobal(),
-							ClojureLowerUtil.list(new LispSymbol("C%H-DERIVE"), hierarchyGlobal(),
-									ClojureDispatchLowering.hierarchyArg(ctx, items.get(1)), ctx.lower(items.get(2)))),
+					yield ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
+							ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), hierarchyGlobal(),
+									ClojureLowerUtil.list(new LispSymbol("C%H-DERIVE"), hierarchyGlobal(),
+											derivedChild(ctx, items.get(1)), ctx.lower(items.get(2)))),
 							ClojureLowering.NIL_CONST);
 				}
 				ClojureLowerUtil.isTrue(n == 3, "derive takes a child and a parent, or a hierarchy and both");
 				yield ClojureLowerUtil.list(new LispSymbol("C%H-DERIVE"), ctx.lower(items.get(1)),
-						ClojureDispatchLowering.hierarchyArg(ctx, items.get(2)), ctx.lower(items.get(3)));
+						derivedChild(ctx, items.get(2)), ctx.lower(items.get(3)));
 			}
 			case "underive" -> {
 				if (n == 2) {
-					yield ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"), ClojureLowerUtil.list(
-							ClojureLowerUtil.sym("setq"), hierarchyGlobal(),
-							ClojureLowerUtil.list(new LispSymbol("C%H-UNDERIVE"), hierarchyGlobal(),
-									ClojureDispatchLowering.hierarchyArg(ctx, items.get(1)), ctx.lower(items.get(2)))),
+					yield ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
+							ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), hierarchyGlobal(),
+									ClojureLowerUtil.list(new LispSymbol("C%H-UNDERIVE"), hierarchyGlobal(),
+											derivedChild(ctx, items.get(1)), ctx.lower(items.get(2)))),
 							ClojureLowering.NIL_CONST);
 				}
 				ClojureLowerUtil.isTrue(n == 3, "underive takes a child and a parent, or a hierarchy and both");
 				yield ClojureLowerUtil.list(new LispSymbol("C%H-UNDERIVE"), ctx.lower(items.get(1)),
-						ClojureDispatchLowering.hierarchyArg(ctx, items.get(2)), ctx.lower(items.get(3)));
+						derivedChild(ctx, items.get(2)), ctx.lower(items.get(3)));
 			}
 			case "isa?" -> {
 				ClojureLowerUtil.isTrue(n == 2 || n == 3, "isa? takes a child and a parent, or a hierarchy and both");
@@ -765,6 +821,12 @@ final class ClojureHierarchyLowering {
 		};
 	}
 
+	/** The child of a {@code derive} or {@code underive}, noting a computed one. */
+	private static LispVal derivedChild(ClojureLowering ctx, LispVal datum) {
+		ctx.computedChildren |= ClojureDispatchLowering.isComputedKey(ctx, datum);
+		return ClojureDispatchLowering.hierarchyArg(ctx, datum);
+	}
+
 	/**
 	 * {@code derive}/{@code underive} as a value: over a child and a parent, or a
 	 * hierarchy and both, like the call (qbits.ex swaps one into an atom). Any other
@@ -794,6 +856,7 @@ final class ClojureHierarchyLowering {
 	 * @return the value form
 	 */
 	private static LispVal deriveValue(ClojureLowering ctx, String name) {
+		ctx.computedChildren = true;
 		String op = name.equals("derive") ? "C%H-DERIVE" : "C%H-UNDERIVE";
 		LispSymbol args = new LispSymbol(ClojureLowering.mangle(name + "-args"));
 		LispVal one = ClojureLowerUtil.list(ClojureLowerUtil.sym("car"), args);
@@ -1007,13 +1070,13 @@ final class ClojureHierarchyLowering {
 
 	/**
 	 * The shapes a {@code prefer-method} dispatch value's key may have in a method table:
-	 * the lowered key ({@link ClojureDispatchLowering#dispatchKeyForm}) and, for a class
+	 * the lowered key ({@link ClojureDispatchLowering#storedKeyForm}) and, for a class
 	 * spelling, the class value itself -- a library's {@code defmethod} stores the class
 	 * where a lowered one stores the keyword {@code class} answers. Each is kept under
 	 * its spelling ({@link #preferKeyForm}), so the two meet.
 	 */
 	private static List<LispVal> preferKeys(ClojureLowering ctx, LispVal datum) {
-		LispVal lowered = ClojureDispatchLowering.dispatchKeyForm(ctx, datum);
+		LispVal lowered = ClojureDispatchLowering.storedKeyForm(ctx, datum);
 		List<LispVal> keys = new ArrayList<>();
 		keys.add(lowered);
 		if (datum instanceof LispSymbol s && !s.name().startsWith(":") && !ctx.isLocal(s.name())
