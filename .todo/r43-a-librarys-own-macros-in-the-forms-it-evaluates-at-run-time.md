@@ -23,10 +23,14 @@ the pruner's computed `find-symbol` of a literal package. Result on all four bac
    backend's `compile` of kernels needs `macroexpand` answered for more operators or
    a pruned function). Same probe:
    `(ql:quickload "petalisp") (print (petalisp:compute (petalisp:lazy #'+ #(1 2 3) 1)))`.
-2. Size: the full final-vs-first-lever comparison was in progress at the 3 h limit;
-   re-check the remaining worker/example rows with the final jar. Java rows of the
-   size report (`zlib_java_*`) differ from the pre-merge jar because
-   `origin/integration` 914235b2f3 (o03 `Cold.java`) was merged, not from r43.
+2. Size, measured 2027-01-02 (final jar vs the first-lever jar): all 17 Worker rows of the
+   size report identical (hello-clack, hello-ningle, httpbin included); 34 of 36 wasm-family
+   rows identical; the two `zlib_java_*` rows differ because `origin/integration`
+   914235b2f3 (o03 `Cold.java`) was merged, not from r43; `examples/asdf/clack-hello`,
+   `str-demo`, the cloudflare-worker examples compiled without flags and `db/postgres-*`
+   examples differ (~0.5-1.2% raw and gzip) from the merge's data pack, not the computed
+   lookup (postgres-hello identical with the rule off). The example comparison was still
+   running at the 3 h limit: re-check the remaining example rows with the final jar.
 3. A library macro used only by a library function the program does not keep is not
    carried; a `macroexpand-1` of a macro whose row is not in the table still signals.
    `when`/`unless`/`cond`/`and`/`or`/`lambda`/`setf` rows answer the interpreter's

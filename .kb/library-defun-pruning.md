@@ -124,9 +124,11 @@ enough), or `noPrune(true)`.
   (`def-token-processor` ...) and looked up by a name spelled in run-time data is otherwise dead.
   Names computed (`(symbol-name x)` etc.), the package a literal (`(find-package "P")`, or the
   keyword it resolves to), `intern` excluded, shims/own excluded, and ASDF/UIOP/rontolisp
-  definitions excluded (asdf.lisp looks up its own names that way). Measured: hello-clack,
-  hello-ningle, httpbin, the 101 size-report and example programs keep their bytes; djula runs
-  without `--no-prune`.
+  definitions excluded (asdf.lisp looks up its own names that way). Measured (2027-01-02,
+  final jar against the first r43 jar): all 17 Worker rows of the size report identical, 34
+  of 36 wasm-family rows identical (the two `zlib_java_*` rows differ by the merged o03
+  `Cold.java`, not this rule); a heavy example (`postgres-hello`) identical with the rule
+  disabled; djula runs without `--no-prune`.
 - **The limitation of every system and library** (`doc/*/compiling/jvm.md`): what only a name made at run
   time reaches goes, a shim's too: `(eval (read ...))` of `(bt:semaphore-p 1)`, `find-class` or
   `symbol-value` of an `intern`ed computed string. A third-party system's and `uiop`'s definitions
