@@ -397,6 +397,17 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   methods again where it first asks, and the fold reads that heap. Kept, they were 11,740 B of
   the `spring-boot-webmvc` Worker (5,041,549 -> 5,053,289); emptied, 5,039,833 / 2,456,620.
   Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Heap.LISTED`).
+- **The classes of Java arrays** (2027-01-02). An array keeps its class
+  ([java-frontend.md](java-frontend.md), "The class of an array"), which is no element of it: where kept
+  code names `%array-java-class`, one more value after the globals is a vector of the image's arrays
+  that have one, each before its class, and `%startup-classes` gives them (a `CLASSED` clause of the
+  decoder). The fold answers what the start-up gave an array of the heap, or what reached code gives
+  any; a class a question gives an array of the heap is taken back. The list of the arrays of `short` is
+  the fold's trap: every array widened is asked of it, and joined there one that was handed out hands out
+  them all (`hello-mvcfn-spring`: 12,567 functions reached for 3,706, 939,824 B), so a walk of
+  `%java-array-of-short` is given no array (`StartupFold.ARRAY_OF_SHORT`). Against the table of records
+  (raw / gzip -9): `hello-mvcfn-spring` 407,593 / 280,891 -> 405,708 / 278,853, `rest-controller`
+  1,118,431 / 691,314 -> 1,113,280 / 685,836, `spring-boot-webmvc` 2,462,944 / 1,562,915 -> 2,420,398 / 1,520,463.
 - **The monitors** (2026-12-26). No thread stands in a region where the start-up ended, so the
   list of what is held (`%java-holds`) is nil. That list for a table of records (2027-01-02, raw /
   gzip -9): `hello-mvcfn-spring`'s Worker 407,592 / 280,913 -> 407,593 / 280,891, which enters

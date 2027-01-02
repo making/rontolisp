@@ -106,10 +106,17 @@ final class JvmSimpleArrayPCompiler {
 		ctx.body.dup().instanceOf(objectArrayClass).ifeq(gotoFalse);
 		ctx.body.checkcast(objectArrayClass);
 		// header[1] (the fill pointer) and header[2] (the :adjustable argument): either
-		// one non-null means NOT simple.
+		// one non-null means NOT simple, but for the class of a Java array, a cons in the
+		// second (JvmArrayRuntimeBuilder.JAVA_CLASS).
 		for (int slot = 1; slot <= 2; slot++) {
 			ctx.body.dup().loadConstant(slot).aaload();
 			MethodCode.Label ifNull = ctx.body.newLabel();
+			if (slot == 2 && ctx.keepsJavaArrayClasses) {
+				MethodCode.Label ifFlag = ctx.body.newLabel();
+				ctx.body.dup().instanceOf(objectArrayClass).ifeq(ifFlag);
+				ctx.body.pop().goto_(ifNull);
+				ctx.body.labelBinding(ifFlag);
+			}
 			ctx.body.ifnull(ifNull);
 			ctx.body.goto_(gotoFalse);
 			ctx.body.labelBinding(ifNull);

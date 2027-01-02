@@ -2760,6 +2760,16 @@ public final class LispNames {
 	public static final String ARRAY_JAVA_COMPONENT = "%ARRAY-JAVA-COMPONENT";
 
 	/**
+	 * The {@code %array-java-class} internal built-in function, the place a Java array
+	 * keeps its class in where its vector does not tell it ({@code java.lisp}, "the class
+	 * of an array"). {@code (%array-java-class array)} answers what the array was given,
+	 * nil for none, and {@code (%array-java-class array class)} gives it {@code class}, a
+	 * list, and answers that. A packed vector has no place: both answer nil. Never
+	 * user-facing.
+	 */
+	public static final String ARRAY_JAVA_CLASS = "%ARRAY-JAVA-CLASS";
+
+	/**
 	 * The {@code fill-pointer} built-in function (the fill pointer of a vector). Also a
 	 * {@code setf} place (target {@link #SET_FILL_POINTER}).
 	 */

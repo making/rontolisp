@@ -79,7 +79,8 @@ class StartupImageTest {
 	// it makes, which hands the array out, of the object the array holds, and of a mark
 	// it
 	// keeps to itself, each taking an identity hash, and asks whether that object is a
-	// mark. It asks the class of an array of a mark it makes; it copies another mark with
+	// mark. It asks the class of an array of a mark it makes and of one the start-up
+	// made; it copies another mark with
 	// a helper it also has copy what that object may be. It holds one of more instances
 	// of
 	// a class than a value keeps apart, or what was handed out, then another instance of
@@ -184,6 +185,7 @@ class StartupImageTest {
 			    }
 
 			    static final Object[] LENT = { new Lent() };
+			    static final Object CLASSED = new String[] { "classed" };
 
 			    static final class Seldom implements Mark {
 
@@ -850,7 +852,7 @@ class StartupImageTest {
 			            ArrayList<Object> typedOnes = new ArrayList<>();
 			            typedOnes.add(new Typed());
 			            Object typedArray = typedOnes.toArray();
-			            out.append(typedArray.getClass().getName());
+			            out.append(typedArray.getClass().getName()).append(CLASSED.getClass().getName());
 			            out.append(firstOf(new Object[] { new Pinned() }).length);
 			            try {
 			                out.append(firstOf((Object[]) lone[0]).length);
@@ -1565,6 +1567,8 @@ class StartupImageTest {
 		// the methods Gate's class object listed at the start-up, which the module lists
 		// again
 		assertThat(forgotten).isPositive();
+		// an array whose vector does not tell its class was given it again
+		assertThat(pairs.keySet()).anyMatch(was -> was instanceof LispArray array && array.javaClass() != null);
 		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 		assertThat(leftOut).isNotEmpty().doesNotContain("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
 		// A table over the class objects answering a class's members reads a text where
@@ -2445,6 +2449,9 @@ class StartupImageTest {
 					assertThat(other.data()).as(at).hasSameSizeAs(array.data());
 					for (int i = 0; i < array.data().length; i++) {
 						work.add(new Object[] { at + "[" + i + "]", array.data()[i], other.data()[i] });
+					}
+					if (array.javaClass() != null) {
+						work.add(new Object[] { at + "'s class", array.javaClass(), other.javaClass() });
 					}
 				}
 				case LispIntVector vector -> {

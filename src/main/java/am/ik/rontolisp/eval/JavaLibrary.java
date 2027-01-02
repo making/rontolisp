@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
+import am.ik.rontolisp.LispString;
 import am.ik.rontolisp.LispSymbol;
 import am.ik.rontolisp.LispVal;
 import am.ik.rontolisp.PackageRegistry;
@@ -188,13 +189,20 @@ public final class JavaLibrary {
 		private static final String MONITORS_FEATURE = "rontolisp-java-monitors";
 
 		/**
+		 * The feature a program that may give an array of {@code short} its class reads
+		 * java.lisp with: such an array's vector has no place for it, and the run time
+		 * keeps those arrays beside.
+		 */
+		private static final String SHORTS_FEATURE = "rontolisp-java-shorts";
+
+		/**
 		 * The feature a program that defines {@link #STRUCTURE_NAME} itself reads
 		 * java.lisp with.
 		 */
 		private static final String NAMED_FEATURE = "rontolisp-java-named";
 
 		List<LispVal> forms(boolean groups, boolean served) {
-			return forms(groups, served, false, false, true, false);
+			return forms(groups, served, false, false, true, true, false);
 		}
 
 		/**
@@ -206,11 +214,12 @@ public final class JavaLibrary {
 		 * sleeps or starts threads beside a server or a host wait
 		 * @param alone whether the program signals the raw failures of its module itself
 		 * @param monitors whether the program enters a monitor
+		 * @param shorts whether the program may give an array of {@code short} its class
 		 * @param named whether the program names its structures itself
 		 * @return the forms, read once
 		 */
 		List<LispVal> forms(boolean groups, boolean served, boolean timer, boolean alone, boolean monitors,
-				boolean named) {
+				boolean shorts, boolean named) {
 			List<String> uses = new ArrayList<>();
 			if (monitors || this == HOST || this == HOST_JVM) {
 				uses.add(MONITORS_FEATURE);
@@ -226,6 +235,9 @@ public final class JavaLibrary {
 			}
 			if (alone) {
 				uses.add(ALONE_FEATURE);
+			}
+			if (shorts) {
+				uses.add(SHORTS_FEATURE);
 			}
 			if (named) {
 				uses.add(NAMED_FEATURE);
@@ -295,11 +307,11 @@ public final class JavaLibrary {
 			all.addAll(variant.forms(true, false));
 			all.addAll(variant.forms(false, true));
 			all.addAll(variant.forms(true, true));
-			all.addAll(variant.forms(false, false, false, false, false, false));
+			all.addAll(variant.forms(false, false, false, false, false, false, false));
 		}
 		// The definitions a component of more than one thread reads only with the timer.
-		all.addAll(Variant.COMPONENT.forms(false, false, true, false, true, false));
-		all.addAll(Variant.COMPONENT.forms(true, false, true, false, true, false));
+		all.addAll(Variant.COMPONENT.forms(false, false, true, false, true, true, false));
+		all.addAll(Variant.COMPONENT.forms(true, false, true, false, true, true, false));
 		return all;
 	}
 
@@ -375,7 +387,7 @@ public final class JavaLibrary {
 			if (references(form)) {
 				List<LispVal> out = new ArrayList<>(Variant.of(target)
 					.forms(groups, served, timer, LispMacroExpander.signalsRawFailures(program),
-							entersMonitors(program), named));
+							entersMonitors(program), widensShorts(program), named));
 				out.addAll(program);
 				return out;
 			}
@@ -452,6 +464,39 @@ public final class JavaLibrary {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * What makes an array of a class known where the program runs, and the name of the
+	 * class of an array of {@code short}, which a conversion of one spells.
+	 */
+	private static final Set<String> ARRAY_MAKER = Set.of("RONTOLISP::%JAVA-ARRAY-NEW");
+
+	private static final String SHORTS = "[S";
+
+	/**
+	 * Whether the lowered program may give an array of {@code short} its class: it
+	 * converts one to a wider type, its class among those it names, or makes arrays of a
+	 * class it finds as it runs.
+	 */
+	private static boolean widensShorts(List<LispVal> program) {
+		for (LispVal form : program) {
+			if (names(form, ARRAY_MAKER) || spells(form, SHORTS)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean spells(LispVal form, String text) {
+		LispVal rest = form;
+		while (rest instanceof LispCons cons) {
+			if (spells(cons.car(), text)) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return rest instanceof LispString string && string.value().equals(text);
 	}
 
 	/** What a program that starts a server of {@code com.sun.net.httpserver} names. */

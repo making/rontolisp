@@ -3829,6 +3829,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		// byte-identically to a build that never knew character vectors.
 		// forcedGroups carries the verdict of a previous run whose source scan
 		// under-predicted this gate (see compile(List)); it never turns the gate OFF.
+		boolean keepsJavaArrayClasses = LispMacroExpander.givesJavaArrayClasses(program)
+				|| linksMode(JvmLinkage.Mode.JAVA_ARRAY_CLASSES);
 		boolean usesArrays = programUsesAnyArrayOp(program) || usesFloatArray || usesIntArray
 				|| programAsksJavaForAnArray(program) || forcedGroups.contains(GROUP_ARRAYS);
 		// Whether any make-array in the program asks for an element type narrower than t,
@@ -4179,6 +4181,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			.usesQuantized(usesQuantized)
 			.typedLoops(!this.optimize.prefersSizeOverSpeed())
 			.usesIntArray(usesIntArray)
+			.keepsJavaArrayClasses(keepsJavaArrayClasses)
 			.usesTypedArray(usesTypedArray)
 			.usesBitVectors(usesBitVectors)
 			.usesPackedSequenceIo(usesPackedSequenceIo)
@@ -5057,7 +5060,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		if (usesArrays) {
 			List<JvmArrayRuntimeBuilder.ArrayMethod> built = new ArrayList<>(
 					JvmArrayRuntimeBuilder.build(cp, objectClass, objectArrayClass, thisClass, usesFloatArray,
-							usesQuantized, lispOnOtherThreads, subseqRuntime, consShape));
+							usesQuantized, lispOnOtherThreads, keepsJavaArrayClasses, subseqRuntime, consShape));
 			built.addAll(JvmArrayRuntimeBuilder.buildToStringMethods(cp, lispToStringMethod, lispToDisplayStringMethod,
 					thisClass, renderGuard, PackagePrinter.rawPrin1Asks(functions::containsKey)
 							? JvmTailBounce.Callee.of(functions.get(LispNames.PRINT_ASK_INTERNAL)) : null));
@@ -6935,6 +6938,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			addModeIf(modes, JvmLinkage.Mode.ARRAYS, usesArrays);
 			addModeIf(modes, JvmLinkage.Mode.FLOAT_ARRAYS, usesFloatArray);
 			addModeIf(modes, JvmLinkage.Mode.INT_ARRAYS, usesIntArray);
+			addModeIf(modes, JvmLinkage.Mode.JAVA_ARRAY_CLASSES, keepsJavaArrayClasses);
 			addModeIf(modes, JvmLinkage.Mode.COMPLEX, usesComplex);
 			this.linkTable = ownLinkTable(programDefunNames, wrapperNames, functions, globals, specialVars,
 					dynVarRuntime != null ? boundSpecialVars : Set.of(), checkedGlobals, nestedDefunNames,
@@ -10131,6 +10135,13 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean usesIntArray = false;
 
 		/**
+		 * True when an array of the program can be given the class of the Java array it
+		 * stands for ({@code %array-java-class}), in the header slot of its adjustable
+		 * flag: a {@code make-array} then stores t or nil there.
+		 */
+		boolean keepsJavaArrayClasses = false;
+
+		/**
 		 * True when the program can build a general array that REMEMBERS its declared
 		 * element type -- any {@code make-array} whose {@code :element-type} upgrades to
 		 * something other than {@code t}. Only {@code array-element-type} reads the
@@ -10763,6 +10774,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			this.inlinableDefuns = builder.inlinableDefuns;
 			this.fusedState = builder.fusedState;
 			this.usesIntArray = builder.usesIntArray;
+			this.keepsJavaArrayClasses = builder.keepsJavaArrayClasses;
 			this.usesTypedArray = builder.usesTypedArray;
 			this.usesBitVectors = builder.usesBitVectors;
 			this.usesPackedSequenceIo = builder.usesPackedSequenceIo;
@@ -11354,6 +11366,8 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			private boolean usesIntArray = false;
 
+			private boolean keepsJavaArrayClasses = false;
+
 			private boolean usesTypedArray = false;
 
 			private boolean usesBitVectors = false;
@@ -11889,6 +11903,11 @@ public final class JvmLispCompiler implements LispCompiler {
 
 			Builder fusedState(JvmIntFusionCompiler.@Nullable State fusedState) {
 				this.fusedState = fusedState;
+				return this;
+			}
+
+			Builder keepsJavaArrayClasses(boolean keepsJavaArrayClasses) {
+				this.keepsJavaArrayClasses = keepsJavaArrayClasses;
 				return this;
 			}
 

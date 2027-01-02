@@ -6375,6 +6375,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				: null;
 		int typedArrayCodes = settled.arrayElementTypes.get();
 		this.bitVectorsPossible = (typedArrayCodes & (1 << am.ik.rontolisp.ArrayElementTypes.BIT)) != 0;
+		boolean keepsJavaArrayClasses = LispMacroExpander.givesJavaArrayClasses(program);
 		Ctx.Builder ctxBuilder = Ctx.builder()
 			.stringTable(stringTable)
 			.ehMode(ehMode)
@@ -6493,6 +6494,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			.asksStreamDirection(programUsesSymbol(program, LispNames.INPUT_STREAM_P)
 					|| programUsesSymbol(program, LispNames.OUTPUT_STREAM_P))
 			.usesEqualpHashTables(this.usesEqualpHashTables)
+			.keepsJavaArrayClasses(keepsJavaArrayClasses)
 			.identitySlots(this.identitySlots)
 			.usesStreamValues(usesStreamValues)
 			.resolvesStreamDesignators(resolvesStreamDesignators)
@@ -11507,7 +11509,8 @@ public final class WasmLispCompiler implements LispCompiler {
 						operandOperators.ids().getOrDefault(LispNames.VECTOR_PUSH_EXTEND, 0), rawSentinelGlobalIndex,
 						typedArrayCodes, extensionCompiled[0],
 						ehMode && operandOperators.indexed() ? operandOpGlobalIndex : -1,
-						operandOperators.ids().getOrDefault(OperandTypes.reportedOperator(LispNames.ASET), 0));
+						operandOperators.ids().getOrDefault(OperandTypes.reportedOperator(LispNames.ASET), 0),
+						keepsJavaArrayClasses);
 				// _lit_init and its parts: a literal counted as it is built where speed
 				// is asked for; and where the top level is the start function, it runs
 				// behind them.
@@ -16307,6 +16310,13 @@ public final class WasmLispCompiler implements LispCompiler {
 		boolean usesEqualpHashTables = false;
 
 		/**
+		 * True when a Java array of the module may keep its class in the flag slot of its
+		 * meta cons ({@link WasmArrayCompiler#compileArrayJavaClass}), which
+		 * {@code adjustable-array-p} then tells from a flag.
+		 */
+		boolean keepsJavaArrayClasses = false;
+
+		/**
 		 * Which objects of the module carry the trailing identity-hash slot
 		 * ({@code WasmIdentityHashRuntimeBuilder}): every one when the program writes
 		 * {@code (make-hash-table :test 'eq)} or {@code (make-hash-table :test 'eql)}
@@ -17194,6 +17204,7 @@ public final class WasmLispCompiler implements LispCompiler {
 			this.usesSynonymStreams = builder.usesSynonymStreams;
 			this.asksStreamDirection = builder.asksStreamDirection;
 			this.usesEqualpHashTables = builder.usesEqualpHashTables;
+			this.keepsJavaArrayClasses = builder.keepsJavaArrayClasses;
 			this.identitySlots = builder.identitySlots;
 			this.usesStreamValues = builder.usesStreamValues;
 			this.resolvesStreamDesignators = builder.resolvesStreamDesignators;
@@ -17415,6 +17426,8 @@ public final class WasmLispCompiler implements LispCompiler {
 			private boolean asksStreamDirection = false;
 
 			private boolean usesEqualpHashTables = false;
+
+			private boolean keepsJavaArrayClasses = false;
 
 			private IdentitySlots identitySlots = IdentitySlots.NONE;
 
@@ -17639,6 +17652,7 @@ public final class WasmLispCompiler implements LispCompiler {
 				this.usesSynonymStreams = proto.usesSynonymStreams;
 				this.asksStreamDirection = proto.asksStreamDirection;
 				this.usesEqualpHashTables = proto.usesEqualpHashTables;
+				this.keepsJavaArrayClasses = proto.keepsJavaArrayClasses;
 				this.identitySlots = proto.identitySlots;
 				this.usesStreamValues = proto.usesStreamValues;
 				this.resolvesStreamDesignators = proto.resolvesStreamDesignators;
@@ -18025,6 +18039,11 @@ public final class WasmLispCompiler implements LispCompiler {
 
 			Builder asksStreamDirection(boolean asksStreamDirection) {
 				this.asksStreamDirection = asksStreamDirection;
+				return this;
+			}
+
+			Builder keepsJavaArrayClasses(boolean keepsJavaArrayClasses) {
+				this.keepsJavaArrayClasses = keepsJavaArrayClasses;
 				return this;
 			}
 

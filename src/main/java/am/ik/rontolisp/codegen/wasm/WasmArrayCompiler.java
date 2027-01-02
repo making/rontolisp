@@ -290,7 +290,8 @@ final class WasmArrayCompiler {
 			callFixed(ctx, WasmLispCompiler.FUNC_ARR_FP);
 			fpValSlot = setTemp(ctx);
 		}
-		LispVal adjExpr = findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD);
+		LispVal adjExpr = LispMacroExpander.adjustableFlag(findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD),
+				ctx.keepsJavaArrayClasses);
 		int adjValSlot = -1;
 		if (adjExpr != null) {
 			WasmExprCompiler.compileExpr(adjExpr, ctx);
@@ -510,7 +511,8 @@ final class WasmArrayCompiler {
 			callFixed(ctx, WasmLispCompiler.FUNC_ARR_FP);
 			fpValSlot = setTemp(ctx);
 		}
-		LispVal adjExpr = findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD);
+		LispVal adjExpr = LispMacroExpander.adjustableFlag(findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD),
+				ctx.keepsJavaArrayClasses);
 		int adjValSlot = -1;
 		if (adjExpr != null) {
 			WasmExprCompiler.compileExpr(adjExpr, ctx);
@@ -3635,7 +3637,20 @@ final class WasmArrayCompiler {
 		getMeta(ctx);
 		castConsGet(ctx, 1);
 		castConsGet(ctx, 0);
-		ctx.writer.write(Instruction.REF_IS_NULL);
+		if (ctx.keepsJavaArrayClasses) {
+			// a cons there is the class of a Java array (compileArrayJavaClass): the
+			// module's :adjustable arguments are t or nil (adjustableFlag)
+			int flagSlot = setTemp(ctx);
+			getLocal(ctx, flagSlot);
+			ctx.writer.write(Instruction.REF_IS_NULL);
+			getLocal(ctx, flagSlot);
+			ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+			ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CONS);
+			ctx.writer.write(Instruction.I32_OR);
+		}
+		else {
+			ctx.writer.write(Instruction.REF_IS_NULL);
+		}
 		ctx.writer.write(Instruction.I32_EQZ);
 		ctx.writer.write(Instruction.ELSE);
 		ctx.writer.write(Instruction.I32_CONST);
@@ -3752,6 +3767,55 @@ final class WasmArrayCompiler {
 		WasmExprCompiler.compileExpr(args.get(2), ctx);
 		ctx.writer.write(Instruction.DROP);
 		getLocal(ctx, arraySlot);
+	}
+
+	static void compileArrayJavaClass(LispCons cons, WasmLispCompiler.Ctx ctx) {
+		// (%array-java-class array [class]): the class a Java array was given, in the
+		// flag slot of its own meta cons, which is nil in every vector that is not
+		// adjustable, as no Java array is (compileAdjustableArrayP tells a class there
+		// from a flag). A packed vector has no meta cons, and no place.
+		List<LispVal> args = cons.toList();
+		if (args.size() != 2 && args.size() != 3) {
+			throw new UnsupportedOperationException(
+					"%array-java-class expects 1 or 2 arguments, got " + (args.size() - 1) + " argument(s)");
+		}
+		WasmExprCompiler.compileExpr(args.get(1), ctx);
+		if (!ctx.keepsJavaArrayClasses) {
+			// a module that gives no array a class
+			ctx.writer.write(Instruction.DROP);
+			refNull(ctx);
+			return;
+		}
+		int arraySlot = setTemp(ctx);
+		int classSlot = -1;
+		if (args.size() == 3) {
+			WasmExprCompiler.compileExpr(args.get(2), ctx);
+			classSlot = setTemp(ctx);
+		}
+		getLocal(ctx, arraySlot);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.REF_TEST);
+		ctx.writer.writeHeapType(WasmLispCompiler.TYPE_CELL);
+		emitIfEq(ctx);
+		getLocal(ctx, arraySlot);
+		castCell(ctx);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CELL);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.CELL_META_FIELD);
+		ctx.writer.write(Instruction.GC_PREFIX, Instruction.STRUCT_GET);
+		ctx.writer.writeUnsignedLeb128(WasmLispCompiler.TYPE_CONS);
+		ctx.writer.writeUnsignedLeb128(1);
+		if (classSlot < 0) {
+			castConsGet(ctx, 0);
+		}
+		else {
+			castCons(ctx);
+			getLocal(ctx, classSlot);
+			structSetCons(ctx, 0);
+			getLocal(ctx, classSlot);
+		}
+		ctx.writer.write(Instruction.ELSE);
+		refNull(ctx);
+		ctx.writer.write(Instruction.END);
 	}
 
 	static void compileArrayAdoptElementType(LispCons cons, WasmLispCompiler.Ctx ctx) {

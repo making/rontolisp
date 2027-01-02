@@ -780,7 +780,10 @@ cases:
               Above above = new Under();
               Supplier<Object> suppliers = new Longs();
               Made<?> held = new Held(new String[] { "h" });
-              System.out.println(is(source.get()) + "; " + is(above.rows()) + "; " + is(suppliers.get()) + "; " + is(held.made()));
+              String[] filled = new String[2];
+              Object early = filled;
+              filled[1] = "f";
+              System.out.println(is(source.get()) + "; " + is(above.rows()) + "; " + is(suppliers.get()) + "; " + is(held.made()) + "; " + is(early) + ((Object[]) early)[1]);
           }
       }
     expected: |
@@ -795,7 +798,7 @@ cases:
       -1 -7-2 -2 -56 25531 nono true 0.1-165535
       Index 3 out of bounds for length 3
       java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 8
-      [Ljava.lang.String; true; [Ljava.lang.String; true; [J false; [Ljava.lang.String; true
+      [Ljava.lang.String; true; [Ljava.lang.String; true; [J false; [Ljava.lang.String; true; [Ljava.lang.String; truef
   # while, do, for and the enhanced for; break and continue leave a block only a body
   # with that exit is wrapped in; a local declared with no value is assigned on every
   # path.
@@ -26212,13 +26215,15 @@ standalone:
           }
 
           // three threads store into their own elements of one array at once -- two of
-          // them words, one numbers from the far end -- and the rounds whose array holds
-          // anything else afterwards are counted
+          // them words, one numbers from the far end -- while another hands the array out
+          // as an object, and the rounds whose array holds anything else or is of another
+          // class afterwards are counted
           static int storedApart() throws InterruptedException {
               int wrong = 0;
               for (int round = 0; round < 10; round++) {
-                  Object[] cells = new Object[3000];
-                  CountDownLatch ready = new CountDownLatch(3);
+                  Comparable<?>[] cells = new Comparable<?>[3000];
+                  Object[] handed = new Object[1];
+                  CountDownLatch ready = new CountDownLatch(4);
                   Thread[] storing = { new Thread(() -> {
                       allIn(ready);
                       for (int i = 0; i < cells.length; i += 3) {
@@ -26236,6 +26241,9 @@ standalone:
                               cells[i] = i;
                           }
                       }
+                  }), new Thread(() -> {
+                      allIn(ready);
+                      handed[0] = cells;
                   }) };
                   for (Thread each : storing) {
                       each.start();
@@ -26250,8 +26258,15 @@ standalone:
                           break;
                       }
                   }
+                  if (!handed[0].getClass().getName().equals("[Ljava.lang.Comparable;")) {
+                      wrong++;
+                  }
               }
               return wrong;
+          }
+
+          static String named(Object array) {
+              return array.getClass().getName();
           }
 
           // four threads each make strings and keep them in a map of their own at once,
@@ -26326,7 +26341,8 @@ standalone:
                   kept += key.startsWith("set by ") ? 1 : 0;
               }
               System.out.println("made once: " + kept + " properties "
-                      + apart(200, n -> java.nio.charset.CoderResult.malformedForLength(n + 1)) + " results");
+                      + apart(200, n -> java.nio.charset.CoderResult.malformedForLength(n + 1)) + " results "
+                      + apart(500, n -> named(new short[1]) + named(new String[1])) + " arrays' classes");
               AtomicInteger told = new AtomicInteger();
               Logger log = Logger.getLogger("monitors");
               log.setUseParentHandlers(false);
@@ -26612,7 +26628,7 @@ standalone:
       rounds stored apart wrong: 0
       strings hashed apart found: 8000
       numbers drawn apart: 8000 8000 8000 8000
-      made once: 4 properties 200 results
+      made once: 4 properties 200 results 1 arrays' classes
       records told their own method: 4000
       first 30 0 20 last
       -9223372036854775808 -9223372036854775808 -9223372036854775807 00

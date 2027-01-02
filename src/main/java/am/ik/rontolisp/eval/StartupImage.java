@@ -1656,9 +1656,12 @@ public final class StartupImage {
 			}
 			LispVal[] left = array.data();
 			LispVal[] right = other.data();
-			if (left.length != right.length) {
+			if (left.length != right.length || (array.javaClass() == null) != (other.javaClass() == null)) {
 				differ(array, other);
 				return;
+			}
+			if (array.javaClass() != null && other.javaClass() != null) {
+				step("class", array.javaClass(), other.javaClass(), null);
 			}
 			for (int i = 0; i < left.length && !full(); i++) {
 				step("[" + i + "]", left[i] == null ? LispNil.INSTANCE : left[i],
@@ -2023,6 +2026,9 @@ public final class StartupImage {
 		/** The values of the interpreter's own globals before the program ran. */
 		final Map<String, LispVal> before = new HashMap<>();
 
+		/** The arrays given a class ({@code %array-java-class}), in order. */
+		final List<LispArray> classed = new ArrayList<>();
+
 		/** The functions defined before the program ran, and those its forms define. */
 		private final Set<String> functions = new HashSet<>();
 
@@ -2082,6 +2088,16 @@ public final class StartupImage {
 							new LispFunction(name, args -> this.derivation.compared(args, builtin.body().apply(args)),
 									builtin.passesValues()));
 				}
+			}
+			if (this.global.lookupFunctionOrNull(LispNames.ARRAY_JAVA_CLASS) instanceof LispFunction builtin) {
+				this.global.defineFunction(LispNames.ARRAY_JAVA_CLASS,
+						new LispFunction(LispNames.ARRAY_JAVA_CLASS, args -> {
+							if (args.size() == 2 && args.get(0) instanceof LispArray array
+									&& array.javaClass() == null) {
+								this.classed.add(array);
+							}
+							return builtin.body().apply(args);
+						}, builtin.passesValues()));
 			}
 			this.global.recordProcessError(new PrintStream(recording(true), true, StandardCharsets.UTF_8));
 			this.global.define(LispNames.FEATURES_VAR, Environment.featureKeywordList(features.names()));
@@ -2566,6 +2582,12 @@ public final class StartupImage {
 			 */
 			private final List<LispInstance> classes = new ArrayList<>();
 
+			/** The heap's arrays: a class a question gives one is none of it. */
+			private final Set<LispVal> arrays = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+			/** How many arrays had been given a class before a question. */
+			private int classed;
+
 			/**
 			 * @param globals the program's globals
 			 * @param functions the names of the program's functions
@@ -2613,6 +2635,9 @@ public final class StartupImage {
 								&& StartupFold.CLASS_STRUCTURE.equals(instance.layout().tag())) {
 							this.classes.add(instance);
 						}
+						else if (object instanceof LispArray array) {
+							this.arrays.add(array);
+						}
 					}
 				}
 			}
@@ -2623,6 +2648,7 @@ public final class StartupImage {
 			 * objects the walk knows.
 			 */
 			private void lend() {
+				this.classed = Run.this.classed.size();
 				if (!this.lentFresh) {
 					this.lent.clear();
 					for (int at : this.tables) {
@@ -2673,6 +2699,13 @@ public final class StartupImage {
 				if (this.objects != null && this.kept != null) {
 					System.arraycopy(this.kept, 0, this.objects.data(), 0, this.kept.length);
 				}
+				List<LispArray> given = Run.this.classed.subList(this.classed, Run.this.classed.size());
+				for (LispArray array : given) {
+					if (this.arrays.contains(array)) {
+						array.setJavaClass(null);
+					}
+				}
+				given.clear();
 				for (LispInstance type : this.classes) {
 					for (String cache : StartupFold.CLASS_CACHES) {
 						int slot = type.layout().slotIndex(cache);
@@ -2985,6 +3018,18 @@ public final class StartupImage {
 		/** The globals kept code reads, or {@code null} for every one. */
 		private @Nullable Set<String> keptGlobals;
 
+		/** The names kept code spells, or {@code null} where no fold was run. */
+		private @Nullable Set<String> keptNames;
+
+		/** The class the start-up gave an array, by the array. */
+		private final IdentityHashMap<LispVal, LispVal> arrayClasses = new IdentityHashMap<>();
+
+		/**
+		 * What the decoder's {@code case} over each of these names is, decided here: the
+		 * forms of its clause 1 or 0 ({@link #held}).
+		 */
+		private final Map<String, Boolean> decided = new HashMap<>();
+
 		private @Nullable String foldSummary;
 
 		/**
@@ -3021,6 +3066,12 @@ public final class StartupImage {
 			this.entry = entry;
 			this.restamps = restamps;
 			this.remakes = remakes;
+			for (LispArray array : run.classed) {
+				LispVal given = array.javaClass();
+				if (given != null) {
+					this.arrayClasses.put(array, given);
+				}
+			}
 			for (Restamp restamp : restamps) {
 				Place place = restamp.place();
 				if (place.holder() != null) {
@@ -3236,6 +3287,11 @@ public final class StartupImage {
 			for (LispVal value : values) {
 				reach(value);
 			}
+			LispArray classed = classed();
+			if (classed != null) {
+				values.add(classed);
+				reach(classed);
+			}
 			keepPooled();
 			cutStrings();
 			order();
@@ -3265,13 +3321,15 @@ public final class StartupImage {
 				out.add(folded(closure));
 			}
 			out.addAll(instanceMakers());
+			this.decided.put("FAR", this.far);
+			this.decided.put("CLASSED", classed != null);
 			for (LispVal form : LispReader.readAllFromString(StartupImageSource.TEXT)) {
 				LispVal made = held(form);
 				if (made != null) {
 					out.add(made);
 				}
 			}
-			out.addAll(globalsSet(objectGlobals, stamped));
+			out.addAll(globalsSet(objectGlobals, classed != null, stamped));
 			for (Written written : this.run.written) {
 				out.add(list(new LispSymbol("WRITE-STRING"), LispString.literal(decode(written.bytes())),
 						new LispSymbol(written.error() ? LispNames.ERROR_OUTPUT_VAR : LispNames.STANDARD_OUTPUT_VAR)));
@@ -3925,6 +3983,7 @@ public final class StartupImage {
 				}
 			}
 			candidates.values().forEach(this.deadDefuns::addAll);
+			this.keptNames = named;
 			this.keptGlobals = analysis.readsUnknown() ? null : kept;
 			this.foldSummary = analysis.summary() + ", " + this.deadDefuns.size() + " functions dropped, "
 					+ (this.keptGlobals == null ? "every global" : this.keptGlobals.size() + " globals") + " kept, "
@@ -3965,6 +4024,7 @@ public final class StartupImage {
 						for (LispVal element : array.data()) {
 							parts.add(element);
 						}
+						parts.add(array.javaClass());
 					}
 					case LispCons cons -> {
 						parts.add(cons.car());
@@ -4318,6 +4378,7 @@ public final class StartupImage {
 		 * no more what the start-up left and what it calls is kept.
 		 */
 		private StartupFold startingWith(StartupFold analysis) {
+			analysis.arrayClasses(this.arrayClasses);
 			for (Remake remake : this.remakes) {
 				analysis.startsWith(definitionOf(remake.function()), remake.object(), remake.cell());
 			}
@@ -4598,6 +4659,10 @@ public final class StartupImage {
 							if (element != null) {
 								work.push(element);
 							}
+						}
+						LispVal given = this.arrayClasses.get(array);
+						if (given != null) {
+							work.push(given);
 						}
 					}
 					case LispInstance instance -> {
@@ -6048,12 +6113,12 @@ public final class StartupImage {
 			}
 			List<LispVal> items = cons.toList();
 			if (LispNames.CASE.equals(member(cons)) && items.size() > 1 && items.get(1) instanceof LispSymbol subject
-					&& subject.name().equals("FAR")) {
+					&& this.decided.containsKey(subject.name())) {
 				// what the bytes are written as, decided here: the forms of that clause,
 				// none where it has none
 				for (LispVal item : items.subList(2, items.size())) {
 					LispCons clause = (LispCons) item;
-					if (((LispInteger) clause.car()).value() == (this.far ? 1 : 0)) {
+					if (((LispInteger) clause.car()).value() == (this.decided.get(subject.name()) ? 1 : 0)) {
 						List<LispVal> body = new ArrayList<>(List.of(new LispSymbol(LispNames.PROGN)));
 						for (LispVal each : ((LispCons) clause.cdr()).toList()) {
 							LispVal kept = held(each);
@@ -6111,9 +6176,10 @@ public final class StartupImage {
 		/**
 		 * The decoder's call, which makes the heap from the bytes, the atoms, the
 		 * literals and the makers; one assignment of each global the heap's value of,
-		 * each a top-level form of its own; the decoder's end.
+		 * each a top-level form of its own; the arrays given their classes; the decoder's
+		 * end.
 		 */
-		private List<LispVal> globalsSet(List<LispSymbol> objectGlobals, Set<String> stamped) {
+		private List<LispVal> globalsSet(List<LispSymbol> objectGlobals, boolean classed, Set<String> stamped) {
 			List<LispVal> chunks = new ArrayList<>();
 			chunks.add(new LispSymbol(LispNames.VECTOR));
 			for (int start = 0; start < this.makers.size(); start += MAKER_CHUNK) {
@@ -6148,10 +6214,34 @@ public final class StartupImage {
 				forms.add(list(new LispSymbol(LispNames.SETQ), global,
 						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
 			}
+			if (classed) {
+				forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-CLASSES"),
+						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
+			}
 			forms.addAll(restamped(stamped));
 			forms.addAll(remade());
 			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-END")));
 			return forms;
+		}
+
+		/**
+		 * The arrays of the image the start-up gave a class, each and then the class:
+		 * what the module gives them again. Null for none, or where no kept code asks for
+		 * one.
+		 */
+		private @Nullable LispArray classed() {
+			if (this.keptNames != null && !this.keptNames.contains(LispNames.ARRAY_JAVA_CLASS)) {
+				return null;
+			}
+			List<LispVal> given = new ArrayList<>();
+			for (Made made : this.objects) {
+				LispVal type = this.arrayClasses.get(made.object());
+				if (type != null) {
+					given.add(made.object());
+					given.add(type);
+				}
+			}
+			return given.isEmpty() ? null : new LispArray(new int[] { given.size() }, given.toArray(LispVal[]::new));
 		}
 
 		/**

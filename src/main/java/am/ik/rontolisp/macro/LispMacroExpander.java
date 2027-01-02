@@ -40550,8 +40550,8 @@ public final class LispMacroExpander {
 							LispNames.ARRAY_BECOME, LispNames.ARRAY_DISPLACEMENT, LispNames.ARRAY_DISP_TARGET,
 							LispNames.ARRAY_DISP_OFFSET, LispNames.ARRAY_ALIKE, LispNames.ARRAY_DEFAULT_ELEMENT,
 							LispNames.ARRAY_ADOPT_ELEMENT_TYPE, LispNames.ARRAY_JAVA_COMPONENT,
-							LispNames.ARRAY_BECOME_DISPLACED, LispNames.ARRAY_UNDISPLACE, LispNames.COERCE,
-							LispNames.ARRAY_TYPE_P_INTERNAL,
+							LispNames.ARRAY_JAVA_CLASS, LispNames.ARRAY_BECOME_DISPLACED, LispNames.ARRAY_UNDISPLACE,
+							LispNames.COERCE, LispNames.ARRAY_TYPE_P_INTERNAL,
 							// fill/read-sequence/write-sequence join the list for the
 							// same
 							// reason as make-string: each has an array-typed arm the JVM
@@ -57024,6 +57024,49 @@ public final class LispMacroExpander {
 			resolved = true;
 		}
 		return resolved ? spec : elementType;
+	}
+
+	/**
+	 * Whether the program gives an array the class of the Java array it stands for
+	 * ({@code (%array-java-class array class)}): where none is given, a question of one
+	 * is nil.
+	 * @param program the program's forms
+	 * @return whether an array of the program may have a class
+	 */
+	public static boolean givesJavaArrayClasses(List<LispVal> program) {
+		return program.stream().anyMatch(LispMacroExpander::givesJavaArrayClass);
+	}
+
+	private static boolean givesJavaArrayClass(LispVal form) {
+		LispVal rest = form;
+		if (form instanceof LispCons call && call.car() instanceof LispSymbol operator
+				&& operator.name().equals(LispNames.ARRAY_JAVA_CLASS) && call.cdr() instanceof LispCons array
+				&& array.cdr() instanceof LispCons) {
+			return true;
+		}
+		while (rest instanceof LispCons cons) {
+			if (givesJavaArrayClass(cons.car())) {
+				return true;
+			}
+			rest = cons.cdr();
+		}
+		return false;
+	}
+
+	/**
+	 * A {@code make-array :adjustable} argument as the array's header keeps it: as it is,
+	 * but t or nil in a program whose arrays can be given the class of the Java array
+	 * they stand for ({@code %array-java-class}), which is kept in the flag's place.
+	 * @param argument the argument, or null where none is given
+	 * @param keepsJavaArrayClasses whether the program is such a one
+	 * @return the form to compile, null for null
+	 */
+	@Nullable public static LispVal adjustableFlag(@Nullable LispVal argument, boolean keepsJavaArrayClasses) {
+		if (!keepsJavaArrayClasses || argument == null || argument instanceof LispNil || argument instanceof LispTrue
+				|| argument instanceof LispSymbol symbol && symbol.isKeyword()) {
+			return argument;
+		}
+		return listToCons(List.of(new LispSymbol(LispNames.IF), argument, LispTrue.INSTANCE, LispNil.INSTANCE));
 	}
 
 	/**

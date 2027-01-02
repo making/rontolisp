@@ -142,6 +142,20 @@ An array is a `java.util.ArrayList` whose slot 0 is a header `Object[]{dims, fil
 ### WASM
 The `TYPE_CELL` box holds a header `TYPE_CONS` `(dims . (meta . data))`, `dims`/`data` `TYPE_HASH_BUCKETS` arrays, `meta` = `(fillPointer-i31-or-null . (adjustableRaw . offset-i31))`; an array with storage of its own keeps its element type's marker in the offset's place, 1 for characters. The header's CAR is the dims array, so the array-vs-hash-table discriminator is unchanged. A DISPLACED array stores the target CELL in the data slot; every access (`compileAref` / `compileAset` / `compileRowMajorAref` / `compileRowMajorAset`, `emitPrintArray`) runs `emitResolve`, re-reading each hop's CURRENT header.
 
+### The class of a Java array
+**Invariant: a cons in the place of the `:adjustable` argument is no flag but the class of the Java array
+the vector stands for (`%array-java-class`, [java-frontend.md](java-frontend.md), "The class of an
+array"), and every reader of that place tells the two apart**: on the JVM `_adjustableArrayP`,
+`%simple-array-p` (`JvmSimpleArrayPCompiler`) and `_arrayWiden`, which takes it into the new header; on wasm
+`adjustable-array-p` and `_simple_array_kind` (`WasmArrayKind`). Only a program that gives one
+(`LispMacroExpander.givesJavaArrayClasses`) holds those tests, and there a computed `:adjustable` is stored as
+t or nil (`adjustableFlag`); every other program's bytes are the same.
+- Where threads run, `_arrayWiden` copies the class again behind a full fence after it stored the header, and
+  `_arraySetJavaClass` stores until the header it wrote is the list's: one of the two finds the other's write.
+- Trap: a cast to `long[]` of a value no array type bounds is `(typep x '(simple-array t (*)))`. Without the
+  test in `%simple-array-p`, `class [J cannot be cast to class [J` (java-spec
+  `a-type-argument-is-found-from-the-arguments-the-target-and-the-lambdas`).
+
 ### What an element access costs (wasm-GC)
 Measured on wasmtime 49: **a passing `ref.test` / `ref.cast` / `br_on_cast` is about 1 ns**, a failing one about 1.7 ns; a call 2-5 ns with references live across it (spilled for the collector). Every hop of `cell -> header cons -> (meta . data) -> buckets` is a test: a general `(aref v i)` through `_idx_ref` + `_arr_get` was some 35 tests and two calls, 28 ns. The guest profiler hides this (`.kb/wasm-int-fusion.md`, "Profiling trap"); machine code per instruction: `.kb/wasm-int-fusion.md`, "An integer test compiled twice".
 

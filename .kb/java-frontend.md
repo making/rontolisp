@@ -7767,8 +7767,8 @@ Raw / gzip -9, before and after:
 | `examples/java/http/Server.java`, `--component` | 109,628 / 51,880 | 108,644 / 51,511 |
 
 The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a module that makes no table
-(`Ctx.hashTableMade`). The other programs of `size-report` and the examples hold another `eq` table and keep
-their bytes: the classes of arrays (`%java-array-classes`). A Worker's envelope
+(`Ctx.hashTableMade`). The other programs of `size-report` and the examples held another `eq` table, the
+classes of arrays, and kept their bytes: see "The class of an array". A Worker's envelope
 makes an `equal` one ([json.md](json.md)), so a Worker's objects have their numbers in the slots too.
 Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
 at `size` 1.16 -> 0.83.
@@ -11375,8 +11375,18 @@ once.
 
 **Invariant: an array's vector tells the class of an array of `int`, `byte`, `char`, `float`,
 `double`, `boolean` and `Object`; the class of any other -- of `long`, of `short`, of
-references -- is what the run time recorded where its static type was widened, in a program
+references -- is what the run time gave it where its static type was widened, in a program
 that can ask it; the store into an array is not checked.**
+
+- **The array keeps it** (`%array-java-class`), in the place of its `:adjustable` flag, which no
+  Java array has: a field of the interpreter's `LispArray`, header slot 2 on the JVM, the car of
+  the meta cons's cdr on wasm ([adjustable-arrays.md](adjustable-arrays.md), "The class of a Java
+  array"). No table, so nothing an array is asked keeps it, and the module holds no run time of
+  tables for it.
+- **An array of `short` is a packed vector with no such place on any backend**: a program that may
+  give one its class (`JavaLibrary.widensShorts`: the text `[S`, or `%java-array-new`) keeps those
+  arrays beside, in a list on wasm -- every packed vector has one hash there -- and a table
+  elsewhere, and asks it of every array with no class of its own.
 
 - **Recorded** (`JavaLowering.widened`) also where a DECLARED parameter erases otherwise
   (`List<long[]>.add`); the first record wins (the array met its exact type first).
@@ -11436,10 +11446,18 @@ that can ask it; the store into an array is not checked.**
   `aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`).
 - **Measured** (2026-11-17, Lisp prototypes; JVM / wasm): the store check +9.5 / +31 ns a store,
   its gate never narrow (`Arrays.sort(String[])` passes an `S[]` as an `Object[]`, after which
-  any store through an `Object[]` may be into an `S[]`): not made. A record 0.6 / 2.8 us, kept
-  for the program's life (no backend has a weak table, wasm-GC no weak reference). A header slot
-  of a displaced view 8x / 2.6x slower; one in the backends' own array header
-  (`.kb/array-literals.md`) is the alternative left, unmeasured.
+  any store through an `Object[]` may be into an `S[]`): not made. A header slot of a displaced
+  view for the class: 8x / 2.6x slower.
+- **Against an `eq` table of the classes** (2027-01-02), which kept every array it was given for the
+  program's life. wasm, fuel and CPU a round: an array made, widened and asked 715 -> 264, 2,900 -> 164 ns
+  (at `size` 876 -> 439, 2,830 -> 202); one array asked again 269 -> 193, 120 -> 83 ns. JVM: 1.5 us -> 0.2,
+  the jar 48,289 -> 32,128 B. Modules, raw / gzip -9, where it was the one table: that program
+  21,756 -> 16,722 (`size` 18,558 -> 13,699), `logging` 109,491 / 61,261 -> 104,498 / 58,922, `reflection`
+  143,627 / 84,805 -> 138,448 / 82,710; beside another: `hello-mvcfn` 141,982 / 77,951 -> 141,157 / 77,737,
+  its closed Worker 110,567 / 61,352 -> 109,302 / 60,908, `booking` 189,263 / 112,541 -> 188,250 / 112,228,
+  the components of `guestbook`, `mvcfn`, `uploads`, `jdbc`, `hello-session` about 1,000 / 300 less. Of 63
+  programs five grew by 12 to 46 B: four by the data pack (the modules before it -8 to +6 B), `shiori`'s
+  component, which holds another `eq` table, by the class's own code (855,636 -> 855,682).
 - **A record is one object a content** (`arrayRecordsMade`, `arrayLevelsMade`): every quote of
   it is one constant ([quoted-data.md](quoted-data.md)), where each `widened` built its own
   list. Measured 2026-12-10 (wasm raw / gzip -9): spring-di -10,461 / -3,479 (477 quotes of 68
@@ -13752,8 +13770,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   - **wasm: the memo is `_hash`'s** (`STRING_HASH_FIELD`). A site is a call of `_hash`, and
     a module with one builds `_hash` to fold a string to `String.hashCode()`'s number
     (`WasmStringRuntimeBuilder.emitStringHash`), ahead of its counters at every level; where
-    the module makes no table (`Ctx.hashTableMade`, whatever it asks of one: the run time
-    reads `%java-array-classes`, which few programs make), that fold is the function. What
+    the module makes no table (`Ctx.hashTableMade`, whatever it asks of one), that fold is the function. What
     number an `equal` table places a string by shows nowhere. A module with no site is what
     it was (hello-clack, httpbin's Worker, hello-java: the same bytes). `--no-gc`, whose
     strings keep nothing, reads the characters each time

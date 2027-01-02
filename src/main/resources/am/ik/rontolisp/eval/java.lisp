@@ -702,38 +702,29 @@ Caused by: " (%substring line 27 (length line)))
 ;; An array is a vector, which tells the class of an array of int, byte, char, float,
 ;; double and boolean by its element type and reads as an Object[] otherwise. The class
 ;; of an array of long, of short or of references other than Object is what the run
-;; time recorded where a program that asks an array's class widened its type: a CLASS
+;; time gave it where a program that asks an array's class widened its type: a CLASS
 ;; is the array's simple name, then the names of the array types it is an instance of,
-;; its own first.
+;; its own first. The array keeps it (%array-java-class), but for an array of short,
+;; whose vector has no place for one: those are kept beside, in a program that widens one.
 
-(defvar rontolisp::%java-array-classes nil)
-
-;; An array whose type is widened: its class is recorded, and the classes of the arrays
-;; it holds as deep as LEVELS goes, but where one is recorded already.
+;; An array whose type is widened: it is given its class, and the arrays it holds theirs
+;; as deep as LEVELS goes, but where one has its class already.
 (defun rontolisp::%java-array-widened (array levels)
-  (if array
-      (if rontolisp::%java-shared
-          (funcall rontolisp::%java-shared :array (cons array levels))
-          (rontolisp::%java-record-array array levels)))
-  array)
-
-(defun rontolisp::%java-record-array (array levels)
   (declare (optimize (speed 0)))
-  (if (null rontolisp::%java-array-classes)
-      (setq rontolisp::%java-array-classes (make-hash-table :test 'eq)))
-  (if (null (gethash array rontolisp::%java-array-classes))
+  (if (and array (null (rontolisp::%java-array-recorded array)))
       (progn
-        (setf (gethash array rontolisp::%java-array-classes) (car levels))
+        #-rontolisp-java-shorts (%array-java-class array (car levels))
+        #+rontolisp-java-shorts
+        (if (null (%array-java-class array (car levels)))
+            (rontolisp::%java-array-of-short array t))
         (if (cdr levels)
             (let ((i 0) (n (length array)))
               (while (< i n)
-                (let ((element (aref array i)))
-                  (if element
-                      (rontolisp::%java-record-array element (cdr levels))))
+                (rontolisp::%java-array-widened (aref array i) (cdr levels))
                 (setq i (+ i 1)))))))
-  nil)
+  array)
 
-;; The class of an array: what was recorded, else FALLBACK -- the class of its static
+;; The class of an array: what it was given, else FALLBACK -- the class of its static
 ;; type when that is an array type --, else what its vector tells.
 (defun rontolisp::%java-array-class (array fallback)
   (let ((recorded (rontolisp::%java-array-recorded array)))
@@ -750,12 +741,42 @@ Caused by: " (%substring line 27 (length line)))
                     ((eq type 'bit) '("boolean[]" "[Z"))
                     (t '("Object[]" "[Ljava.lang.Object;"))))))))
 
+;; The class an array was given; NIL for none.
 (defun rontolisp::%java-array-recorded (array)
-  (if rontolisp::%java-array-classes
+  #-rontolisp-java-shorts (%array-java-class array)
+  #+rontolisp-java-shorts
+  (or (%array-java-class array)
+      (if (rontolisp::%java-array-of-short array nil) '("short[]" "[S") nil)))
+
+;; The arrays of short whose type was widened: a list on wasm, where every packed vector
+;; has one hash, a table of their identities elsewhere.
+#+rontolisp-java-shorts (defvar rontolisp::%java-short-arrays nil)
+
+;; Whether an array is one of them, which WIDENED makes it.
+#+(and rontolisp-java-shorts rontolisp-wasm)
+(defun rontolisp::%java-array-of-short (array widened)
+  (let ((rest rontolisp::%java-short-arrays))
+    (while (and rest (not (eq (car rest) array))) (setq rest (cdr rest)))
+    (or rest
+        (if widened
+            (setq rontolisp::%java-short-arrays
+                  (cons array rontolisp::%java-short-arrays))
+            nil))))
+
+#+(and rontolisp-java-shorts (not rontolisp-wasm))
+(defun rontolisp::%java-array-of-short (array widened)
+  (if (or widened rontolisp::%java-short-arrays)
       (if rontolisp::%java-shared
-          (funcall rontolisp::%java-shared :array array)
-          (gethash array rontolisp::%java-array-classes))
+          (funcall rontolisp::%java-shared :array (cons array widened))
+          (rontolisp::%java-short-array array widened))
       nil))
+
+#+(and rontolisp-java-shorts (not rontolisp-wasm))
+(defun rontolisp::%java-short-array (array widened)
+  (if (null rontolisp::%java-short-arrays)
+      (setq rontolisp::%java-short-arrays (make-hash-table :test 'eq)))
+  (or (gethash array rontolisp::%java-short-arrays)
+      (if widened (setf (gethash array rontolisp::%java-short-arrays) t) nil)))
 
 ;; Whether a value is an instance of the array type NAMED, FALLBACK as
 ;; %java-array-class takes it.
@@ -4190,7 +4211,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; What a program that started a thread does of the run time's own state: WHAT is t
 ;; for an object's identity number, nil for the one object a text is and :array for
-;; the class of an array -- KEY the array, or (array . levels) to record it --, each
+;; whether an array is one of short -- KEY the array and whether it is made one --, each
 ;; read one thread at a time, and :exit for the status System.exit was given.
 (defun rontolisp::%java-among-threads (what key)
   (if (eq what :exit)
@@ -4201,10 +4222,9 @@ Caused by: " (%substring line 27 (length line)))
       (progn
         (rontolisp:mutex-acquire rontolisp::%java-guard)
         (let ((found
-               (cond ((eq what :array)
-                      (if (consp key)
-                          (rontolisp::%java-record-array (car key) (cdr key))
-                          (gethash key rontolisp::%java-array-classes)))
+               (cond #+(and rontolisp-java-shorts (not rontolisp-wasm))
+                     ((eq what :array)
+                      (rontolisp::%java-short-array (car key) (cdr key)))
                      (what (rontolisp::%java-identity-number key))
                      (t (rontolisp::%java-interned-of key)))))
           (rontolisp:mutex-release rontolisp::%java-guard)

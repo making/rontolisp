@@ -6980,6 +6980,14 @@ final class StartupFold {
 				// not handed out
 				return Value.ESCAPED;
 			}
+			case "%ARRAY-JAVA-CLASS" -> {
+				if (args.size() == 2) {
+					// of whichever array, a later question finds it
+					write(this.classesGiven, args.get(1));
+					return join(args.get(1), NIL);
+				}
+				return arrayClass(arg(args, 0));
+			}
 			case "RONTOLISP::%JAVA-THROWABLE-DESCRIBE" -> {
 				return read(this.describers);
 			}
@@ -6990,6 +6998,47 @@ final class StartupFold {
 				return unknown(op, args);
 			}
 		}
+	}
+
+	/** The classes reached code gives arrays ({@code %array-java-class}), of any. */
+	private final Cell classesGiven = new Cell();
+
+	/** The class the start-up gave an array of the heap, by the array. */
+	private Map<LispVal, LispVal> arrayClasses = Map.of();
+
+	/**
+	 * Tells the walk the class each array of the heap was given.
+	 * @param classes the classes, by the array's identity
+	 */
+	void arrayClasses(IdentityHashMap<LispVal, LispVal> classes) {
+		this.arrayClasses = classes;
+	}
+
+	/**
+	 * The class an array was given, nil for none: what the start-up gave it, of an array
+	 * of the heap, what a question gave it, of one it made, or what reached code gives
+	 * any array.
+	 */
+	private Value arrayClass(Value array) {
+		if (array.isBottom()) {
+			return Value.BOTTOM;
+		}
+		Value result = join(read(this.classesGiven), NIL);
+		if (array.top) {
+			for (LispVal given : this.arrayClasses.values()) {
+				result = join(result, valueOf(given));
+			}
+			return result;
+		}
+		for (El el : array.els) {
+			if (el instanceof Ref ref && ref.object instanceof LispArray of) {
+				LispVal given = ref.anew ? of.javaClass() : this.arrayClasses.get(of);
+				if (given != null) {
+					result = join(result, valueOf(given));
+				}
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -8285,6 +8334,10 @@ final class StartupFold {
 			seen[0] = Math.max(seen[0], args.size());
 			seen[1] = 0;
 		}
+		if (ARRAY_OF_SHORT.equals(defun.name) && !args.isEmpty() && !args.get(0).isBottom()) {
+			args = new ArrayList<>(args);
+			args.set(0, Value.ESCAPED);
+		}
 		boolean filling = defun == this.filler && !args.isEmpty();
 		Value answer = called(defun, args, site, discarded && !filling);
 		if (site != null && !discarded && defun.constantReader) {
@@ -8318,6 +8371,14 @@ final class StartupFold {
 		// what the vector holds at the place of this call, whichever walk is of it
 		return filling ? filledAt(args.get(0), answer) : answer;
 	}
+
+	/**
+	 * What java.lisp keeps the arrays of {@code short} whose class can be asked with: it
+	 * compares the array it is given with those of its list, may put it there, and hands
+	 * none out. Any array whose type is widened is given to it here, which knows no
+	 * element type: joined in that list, each would be handed out with one that was.
+	 */
+	private static final String ARRAY_OF_SHORT = "RONTOLISP::%JAVA-ARRAY-OF-SHORT";
 
 	private static final String IDENTITY_NUMBER = "RONTOLISP::%JAVA-IDENTITY-NUMBER";
 
@@ -8665,6 +8726,9 @@ final class StartupFold {
 				}
 				case LispArray array when known.put(value, Boolean.TRUE) == null -> {
 					ref(array).anew = true;
+					if (array.javaClass() != null) {
+						write(this.classesGiven, valueOf(array.javaClass()));
+					}
 					for (LispVal element : data(array)) {
 						if (element != null) {
 							work.push(element);

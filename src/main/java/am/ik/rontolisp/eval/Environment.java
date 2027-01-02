@@ -2600,6 +2600,16 @@ public final class Environment implements Scope {
 			}
 			return args.get(0);
 		}));
+		env.defineFunction(LispNames.ARRAY_JAVA_CLASS, new LispFunction(LispNames.ARRAY_JAVA_CLASS, args -> {
+			requireArgCountBetween(LispNames.ARRAY_JAVA_CLASS, args, 1, 2);
+			if (!(args.get(0) instanceof LispArray array)) {
+				return LispNil.INSTANCE;
+			}
+			if (args.size() == 2) {
+				array.setJavaClass(args.get(1));
+			}
+			return array.javaClass() != null ? array.javaClass() : LispNil.INSTANCE;
+		}));
 		env.defineFunction(LispNames.ARRAY_BECOME, new LispFunction(LispNames.ARRAY_BECOME, args -> {
 			requireArgCount(LispNames.ARRAY_BECOME, args, 2);
 			LispArray old = requireGeneralArray(LispNames.ARRAY_BECOME, args.get(0));

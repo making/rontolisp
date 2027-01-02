@@ -230,9 +230,11 @@ final class WasmArrayKind {
 
 	/**
 	 * {@code _simple_array_kind (value) -> i32}: the kind of an array, whole.
+	 * @param javaClasses whether an array's flag can be the class of a Java array, a cons
+	 * ({@link WasmArrayCompiler#compileArrayJavaClass}), which is none
 	 * @return the function body
 	 */
-	static byte[] buildSimpleBody() {
+	static byte[] buildSimpleBody(boolean javaClasses) {
 		Asm a = new Asm(1);
 		int kind = a.local(Kind.I32);
 		int meta = a.local(Kind.CONS);
@@ -245,7 +247,15 @@ final class WasmArrayKind {
 		// (WasmArrayRuntimeBuilder.emitNewStringFormCell)
 		a.get(meta).structGet(CONS, 1).refTest(WasmLispCompiler.TYPE_STRING).op(Instruction.I32_OR);
 		a.get(meta).structGet(CONS, 0).refCast(CONS).tee(meta).structGet(CONS, 0).isNull().op(Instruction.I32_AND);
-		a.get(meta).structGet(CONS, 1).refCast(CONS).structGet(CONS, 0).isNull().op(Instruction.I32_AND);
+		a.get(meta).structGet(CONS, 1).refCast(CONS).structGet(CONS, 0);
+		if (javaClasses) {
+			int flag = a.local(Kind.EQ);
+			a.tee(flag).isNull().get(flag).refTest(CONS).op(Instruction.I32_OR);
+		}
+		else {
+			a.isNull();
+		}
+		a.op(Instruction.I32_AND);
 		a.elseArm().i32(1).end();
 		a.i32(SIMPLE_SHIFT).op(Instruction.I32_SHL).get(kind).op(Instruction.I32_OR);
 		return a.elseArm().i32(0).end().finish();
