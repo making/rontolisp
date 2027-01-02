@@ -4144,6 +4144,7 @@ Caused by: " (%substring line 27 (length line)))
   #+rontolisp-wasm (turn nil)
   #+rontolisp-wasm (queued nil)
   (interrupted nil)
+  #+rontolisp-java-groups (group nil)
   #-rontolisp-wasm (monitor nil)
   #-rontolisp-wasm (blocked nil)
   #-rontolisp-wasm (told nil))
@@ -4166,25 +4167,17 @@ Caused by: " (%substring line 27 (length line)))
 
 #+rontolisp-java-groups
 (progn
-  ;; The group of a thread, by its carrier: a Java ThreadGroup object, an eq table read
-  ;; and written one at a time as %java-monitors is. A program that names no group has
-  ;; none.
-  (defvar rontolisp::%java-thread-groups nil)
-
+  ;; The group of a thread, a Java ThreadGroup object its carrier keeps: read and written
+  ;; one at a time. A program that names no group has none.
   (defun rontolisp::%java-thread-group (carrier)
     (rontolisp:mutex-acquire rontolisp::%java-guard)
-    (let ((group
-           (if rontolisp::%java-thread-groups
-               (gethash carrier rontolisp::%java-thread-groups)
-               nil)))
+    (let ((group (rontolisp::%java-carrier-group carrier)))
       (rontolisp:mutex-release rontolisp::%java-guard)
       group))
 
   (defun rontolisp::%java-thread-group-set (carrier group)
     (rontolisp:mutex-acquire rontolisp::%java-guard)
-    (if (null rontolisp::%java-thread-groups)
-        (setq rontolisp::%java-thread-groups (make-hash-table :test 'eq)))
-    (setf (gethash carrier rontolisp::%java-thread-groups) group)
+    (setf (rontolisp::%java-carrier-group carrier) group)
     (rontolisp:mutex-release rontolisp::%java-guard)
     nil)
 

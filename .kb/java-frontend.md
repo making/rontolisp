@@ -12347,8 +12347,11 @@ all wait is refused by name with the status 1, never gone on from.**
 - **Thread groups** (2026-12-16, probe `Groups` of o29): `java.lang.ThreadGroup` is library Java
   source (constructors of a name or a parent and a name; `getName`, `getParent`,
   `getMaxPriority`, `isDaemon`, `setDaemon`, `parentOf`, `setMaxPriority`, `uncaughtException`,
-  `toString`) over the run time's eq table `%java-thread-groups` keyed by carrier, so no
-  Thread field is added. Roots: `system` (parent null, max 10) <- `main`; `VirtualThreads` under
+  `toString`) over the carrier's slot `group`, so no
+  Thread field is added (against an `eq` table keyed by carrier, 2027-01-02, raw / gzip -9: a program
+  naming a group 37,179 / 19,328 -> 32,323 / 17,274 at `size`, 48,315 / 22,197 -> 43,178 / 20,050 by
+  default; `spring-boot-webmvc`'s Worker, whose last such table it was, 2,414,937 / 1,514,567 ->
+  2,413,175 / 1,514,366). Roots: `system` (parent null, max 10) <- `main`; `VirtualThreads` under
   `system` for virtual threads; a child takes its parent's daemon flag and max priority; a
   terminated thread's group is null (`Thread.toString` then ends `,<priority>,]`). Measured:
   `new ThreadGroup(null, name)` is `NullPointerException: Cannot read field "maxPriority"
