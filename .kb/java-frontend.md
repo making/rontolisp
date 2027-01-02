@@ -8279,7 +8279,8 @@ probe of `.todo/artefacts/k87-java-library-java-text-beyond-messageformat/dates/
   name.
 - **A region's name written** (`regions()`, `Calendar.zoneWritten`) is java.time's
   (`ZoneNames.name`) at the calendar's `DST_OFFSET`, in the spans a JDK names the other time
-  of a region too (`America/Vancouver` from 2026: `PDT` of its standard time). Every
+  of a region too (`America/Vancouver` from 2026: `PDT` of its standard time; a JDK 25.0.4, the one CI runs on,
+  has no such rule, so no case names a date a later tz database moved). Every
   `SimpleDateFormat` made asks the default zone, so its program holds every region, and
   their names with `z`: `yyyy-MM-dd HH:mm:ss z (zzzz)` written is 78,128 / 44,112 B of
   Preview 1 refusing them, 88,931 / 51,346 writing them (2027-01-02). `ServletWebRequest`'s
