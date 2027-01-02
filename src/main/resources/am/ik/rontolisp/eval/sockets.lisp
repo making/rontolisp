@@ -38,7 +38,9 @@
 ;;;;     (stream.cancel-read). Nothing is ever left in flight on a recv stream:
 ;;;;     the same withdrawal is what makes listen a real probe (start a read,
 ;;;;     take it back when the host has nothing) and what lets close drop a stream
-;;;;     another task is still reading.
+;;;;     another task is still reading. The race is read only for a program that
+;;;;     can set a deadline (#+rontolisp-tcp-deadline, SocketsLibrary.DEADLINE):
+;;;;     no other program's read or accept carries it or the clock it waits on.
 ;;;;   - a connected socket BUFFERS its writes and sends them when the program
 ;;;;     waits on any socket (a read that must ask the host, listen, accept,
 ;;;;     connect), at force-output / finish-output, close, a full buffer and the
@@ -421,7 +423,8 @@
   ;; answer at once races a timer, as a read does (%sock-fill): the loser
   ;; withdrawn, a connection that came meanwhile still taken, and an empty
   ;; withdrawal signals `tcp-accept: Accept timed out` -- as a close of the listener
-  ;; meanwhile, which withdraws the accept too, signals its own text.
+  ;; meanwhile, which withdraws the accept too, signals its own text. The race is
+  ;; read only where the program can set a deadline (#+rontolisp-tcp-deadline).
   #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
   #-rontolisp-tls (rontolisp::%sock-flush-all)
   (handler-case (let* ((e
@@ -431,10 +434,12 @@
                        (rd
                         (or #+rontolisp-tcp-pending (rontolisp::%sock-e-buf e)
                             (%sock:accept-stream-read stream)))
+                       #+rontolisp-tcp-deadline
                        (ms (rontolisp::%sock-e-deadline e))
-                       (status nil))
+                       #+rontolisp-tcp-deadline (status nil))
                   #+rontolisp-tcp-pending (rontolisp::%sock-set-buf e nil 0)
                   #+rontolisp-tcp-pending (rontolisp::%sock-set-tx e t)
+                  #+rontolisp-tcp-deadline
                   (when (and ms (not (rontolisp::%future-settled-p rd)))
                     (when (eql (rontolisp:await
                                 (rontolisp::%future-race
@@ -443,9 +448,11 @@
                   (let ((sock (rontolisp:await rd)))
                     #+rontolisp-tcp-pending (rontolisp::%sock-set-tx e nil)
                     (cond (sock (rontolisp::%sock-plumb sock 1))
-                     ((eql status 2) (error "tcp-accept: Accept timed out"))
-                     ((rontolisp::%sock-e-sock e) nil)
-                     (t (error "tcp-accept: Socket closed")))))
+                          #+rontolisp-tcp-deadline
+                          ((eql status 2)
+                           (error "tcp-accept: Accept timed out"))
+                          ((rontolisp::%sock-e-sock e) nil)
+                          (t (error "tcp-accept: Socket closed")))))
     (rontolisp:wit-error (c) (rontolisp::%sock-failed c))))
 
 (defun rontolisp:tcp-accept (listener)
@@ -520,7 +527,8 @@
   ;; FD, a socket %tcp-socket made, connected to HOST:PORT within MILLIS (nil: as
   ;; long as the host's connect waits); nil for a failure, its reason kept --
   ;; :connect-timed-out for the limit, :closed for a close meanwhile. The connect
-  ;; races the limit's timer and the future a close settles.
+  ;; races the limit's timer and the future a close settles; the timer only in a
+  ;; program that can set a deadline (#+rontolisp-tcp-deadline).
   #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
   #-rontolisp-tls (rontolisp::%sock-flush-all)
   (handler-case (let ((addr
@@ -548,10 +556,13 @@
                           (setq winner
                                 (rontolisp:await
                                  (rontolisp::%future-race
+                                  #+rontolisp-tcp-deadline
                                   (if millis
                                       (list connecting closing
                                             (rontolisp:wait-for millis))
-                                      (list connecting closing))))))
+                                      (list connecting closing))
+                                  #-rontolisp-tcp-deadline
+                                  (list connecting closing)))))
                         (rontolisp::%sock-set-streams e nil nil)
                         (if (eql winner 0)
                             (progn
@@ -769,14 +780,17 @@
   ;; of the input: it signals, as on every other backend. Every socket's buffered
   ;; output goes first: this peer, or one this program also talks to, may be waiting
   ;; for it -- and the wait of a TLS entry's lets such a close in before the read.
+  ;; The race is read only where the program can set a deadline
+  ;; (#+rontolisp-tcp-deadline).
   #+rontolisp-tls (rontolisp:await (rontolisp::%sock-flush-all-f))
   #-rontolisp-tls (rontolisp::%sock-flush-all)
   (let* ((recv (rontolisp::%sock-e-recv e))
          (rd
           (and #+rontolisp-tls (rontolisp::%sock-e-sock e)
                (%sock:sock-stream-read recv)))
-         (ms (rontolisp::%sock-e-deadline e))
-         (status nil))
+         #+rontolisp-tcp-deadline (ms (rontolisp::%sock-e-deadline e))
+         #+rontolisp-tcp-deadline (status nil))
+    #+rontolisp-tcp-deadline
     (when (and ms (not (rontolisp::%future-settled-p rd)))
       (let ((winner
              (rontolisp:await
@@ -788,13 +802,20 @@
           (progn
             (rontolisp::%sock-set-buf e chunk 0)
             t)
+          #+rontolisp-tcp-deadline
           (if (and (rontolisp::%sock-e-sock e) (not (eql status 2)))
               (progn
                 (rontolisp::%sock-set-eof e)
                 nil)
               (error
                (concatenate 'string op
-                (if (eql status 2) ": Read timed out" ": Socket closed"))))))))
+                (if (eql status 2) ": Read timed out" ": Socket closed"))))
+          #-rontolisp-tcp-deadline
+          (if (rontolisp::%sock-e-sock e)
+              (progn
+                (rontolisp::%sock-set-eof e)
+                nil)
+              (error (concatenate 'string op ": Socket closed")))))))
 
 (defun rontolisp::%sock-buf-ready (e)
   (let ((buf (rontolisp::%sock-e-buf e)))

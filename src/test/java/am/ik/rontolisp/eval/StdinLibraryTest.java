@@ -10,6 +10,7 @@ import am.ik.rontolisp.compiler.BoundaryType;
 import am.ik.rontolisp.compiler.HostSockets;
 import am.ik.rontolisp.compiler.WasmImportDirective;
 import am.ik.rontolisp.compiler.WitExportDirective;
+import am.ik.rontolisp.reader.Features;
 import am.ik.rontolisp.reader.LispReader;
 import org.junit.jupiter.api.Test;
 
@@ -134,6 +135,50 @@ class StdinLibraryTest {
 		assertThat(dispatchShapes(tlsForms)).isEqualTo(sockets);
 		assertThat(defun(tlsForms, "RONTOLISP::%SOCK-SET-PACE")).isNotNull();
 		assertThat(defun(socketsForms, "RONTOLISP::%SOCK-SET-PACE")).isNull();
+		// The deadline race (a read or an accept raced against a wait-for timer, the
+		// loser withdrawn, "Read timed out") is read only for a program that can set a
+		// deadline: its own forms name a setter, directly or as a function value or a
+		// quoted symbol, the client tls's or the Java subset's, or an operator that
+		// calls by a name built or read at run time. A socket program without one
+		// carries neither the race nor the clock it waits on.
+		String timedOut = "Read timed out";
+		String acceptTimedOut = "Accept timed out";
+		assertThat(String.valueOf(defun(socketsForms, "RONTOLISP::%SOCK-FILL"))).doesNotContain(timedOut);
+		assertThat(String.valueOf(defun(socketsForms, "RONTOLISP::%TCP-ACCEPT-F"))).doesNotContain(acceptTimedOut);
+		assertThat(String.valueOf(defun(tlsForms, "RONTOLISP::%SOCK-FILL"))).contains(timedOut);
+		assertThat(String.valueOf(defun(tlsForms, "RONTOLISP::%TCP-ACCEPT-F"))).contains(acceptTimedOut);
+		for (String source : List.of("(rontolisp:tcp-connect \"127.0.0.1\" 1) (rontolisp:tcp-set-timeout s 100)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (setf (usocket:socket-option s :receive-timeout) 0.5)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (funcall #'rontolisp:tcp-set-timeout s 100)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (apply 'rontolisp:tcp-set-timeout s '(100))",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (rontolisp::%java-socket-deadline s 100)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (rontolisp::%java-socket-connect s \"h\" 1 100)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (rontolisp::%tcp-connect-socket s \"h\" 1 100)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (eval (read-from-string \"x\"))",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (funcall (intern \"F\" \"P\") s)",
+				"(rontolisp:tcp-connect \"127.0.0.1\" 1) (uiop:symbol-call :rontolisp \"f\" s)")) {
+			List<LispVal> spliced = SocketsLibrary.process(LispReader.readAllFromString(source), COMPONENT);
+			assertThat(String.valueOf(defun(spliced, "RONTOLISP::%SOCK-FILL"))).as(source).contains(timedOut);
+		}
+		for (String source : List.of("(rontolisp:tcp-listen 7777)", "(usocket:socket-connect \"h\" 1)",
+				"(usocket:with-client-socket (c s \"h\" 1) (write-line \"x\" s))")) {
+			List<LispVal> spliced = SocketsLibrary.process(LispReader.readAllFromString(source), COMPONENT);
+			assertThat(String.valueOf(defun(spliced, "RONTOLISP::%SOCK-FILL"))).as(source).doesNotContain(timedOut);
+		}
+		// The usocket shim names tcp-set-timeout itself ((setf socket-option)): neither
+		// spliced ahead of this pass nor loading its built-in system makes the program
+		// one that sets a deadline.
+		List<LispVal> usocket = new java.util.ArrayList<>(UsocketLibrary
+			.process(LispReader.readAllFromString("(usocket:socket-connect \"127.0.0.1\" 1)"), Features.INTERPRETER));
+		assertThat(String.valueOf(defun(SocketsLibrary.process(usocket, COMPONENT), "RONTOLISP::%SOCK-FILL")))
+			.doesNotContain(timedOut);
+		List<LispVal> loaded = new java.util.ArrayList<>();
+		loaded.add(LispReader.readAllFromString("(%begin-system \"usocket\")").get(0));
+		loaded.addAll(UsocketLibrary.forms());
+		loaded.add(LispReader.readAllFromString("(%end-system)").get(0));
+		loaded.add(LispReader.readAllFromString("(rontolisp:tcp-connect \"127.0.0.1\" 1)").get(0));
+		assertThat(String.valueOf(defun(SocketsLibrary.process(loaded, COMPONENT), "RONTOLISP::%SOCK-FILL")))
+			.doesNotContain(timedOut);
 		// The peek decoder is each provider's own copy of one text: stdin.lisp's peek
 		// looks with whichever dispatch file was spliced beside it.
 		String decoder = "RONTOLISP::%SOCK-PEEK-OCTETS";
@@ -250,7 +295,8 @@ class StdinLibraryTest {
 
 	private static @org.jspecify.annotations.Nullable LispVal defun(List<LispVal> forms, String name) {
 		for (LispVal form : forms) {
-			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head && "DEFUN".equals(head.name())
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+					&& ("DEFUN".equals(head.name()) || "RONTOLISP:ASYNC-DEFUN".equals(head.name()))
 					&& cons.cdr() instanceof LispCons rest && rest.car() instanceof LispSymbol defunName
 					&& name.equals(defunName.name())) {
 				return form;
