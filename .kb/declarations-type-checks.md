@@ -16,7 +16,8 @@ ignore every other declaration. On wasm-GC a function body head's `(declare (opt
 (speed 0)))` has that function written at the speed levels as the size levels write every
 function (`compiler.DeclaredOptimize`;
 [optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A function written
-for its bytes"); it changes nothing at the size levels.
+for its bytes"). At the size levels every function is so already, and the declaration says only
+that no dispatch of the function grows (`WasmTabledArms`).
 
 ## The false-declaration policy (all backends)
 **A declaration may change EMISSION, never the RESULT of a correctly-declared program -- and where

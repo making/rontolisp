@@ -28,7 +28,8 @@ hello-mvcfn-spring grows with the lists, 410,823 / 282,231 -> 419,738 / 286,675:
    (`.kb/java-frontend.md`, "A monitor lives in a side table keyed by identity"): fuel and CPU of
    `synchronized increment()` under one and four threads, and of a thousand objects locked in turn, before and after.
 2. The classes of arrays: how many an application records decides between a list and a place in the array's own cell
-   (`TYPE_CELL`; an `int[]` and every packed array has none).
+   (`TYPE_CELL`; an `int[]` and every packed array has none). An array once recorded is never let go, and recording one
+   (`Array.newInstance`, an array widened) takes some 5 us (2027-01-02, the default level).
 3. A module whose start-up image holds numbers given keeps `%java-identities` as an `eq` table: with 1 and 2 done it is
    hello-mvcfn-spring's last (the rest-controller and the Boot Worker are not looked at), and the image would write
    the slots instead (`StartupFold.identityNumbers` reads the table). Measure what the fold loses first.
