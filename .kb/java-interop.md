@@ -303,6 +303,15 @@ Package `java` (`LispNames.JAVA_PKG`; does NOT use `cl`): operators in
   copy, not a view: the oracle's identity is not kept. Pins: clojure-spec
   `a-java-array-answers-a-typed-array-and-crosses-back-as-its-component` (host-only),
   `JavaInteropTest`/`JvmJavaInteropCompilerTest` `arrayRoundTripsThroughCopyOf`.
+- Clojure's `make-array` of one dimension and a string's `.split` stamp the same component
+  (`LispNames.ARRAY_JAVA_COMPONENT`), through the `Family.HOST` view
+  `RONTOLISP::%CLOJURE-HOST-ARRAY-COMPONENT` (`%clojure-host-array-component` in
+  `clojure.lisp`): the class's primitive name or FQN (a record or deftype's class name too),
+  or `java.lang.String`; a primitive class fills its zero. A program naming no `java:`
+  operator and every wasm program fold the view to the plain vector (byte-identical);
+  `ClojureInteropLowering.isPlainForm` sees through it, so a `make-array` in a `java:` call or
+  bound by a `let` stays a plain array. A multi-dimensional `make-array` is a rank-n array and
+  is not stamped.
 
 ## Handles and views: `java:handle`, `java:view`
 

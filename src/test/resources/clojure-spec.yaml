@@ -7169,15 +7169,24 @@ cases:
       hi:!
       :ok
   - name: make-array-aget-aset-and-alength-round-trip
-    # The class spells the element type and is ignored -- every array here is
-    # general; an unset slot reads nil. Only the Clojure spellings are new, so
-    # this case runs on all four backends.
+    # A reference class's unset slot reads nil; a primitive class's element is
+    # its zero (clj 1.12.6, 2027-01-02). One dimension is a vector, several a
+    # multi-dimensional array. Only the Clojure spellings are new, so this case
+    # runs on all four backends.
     source: |
       (let [row (make-array String 4)] (aset row 3 "last") (println (aget row 3) (aget row 0) (alength row)))
       (let [grid (make-array String 3 2)] (aset grid 2 1 "corner") (println (aget grid 2 1) (alength grid)))
+      (prn (vec (make-array Long/TYPE 2)) (reduce + (make-array Long/TYPE 2)))
+      (prn (vec (make-array Integer/TYPE 2)) (vec (make-array Short/TYPE 2)) (vec (make-array Double/TYPE 2))
+           (vec (make-array Float/TYPE 2)) (vec (make-array Boolean/TYPE 2))
+           (mapv int (vec (make-array Character/TYPE 2))) (vec (make-array Byte/TYPE 2)))
+      (prn (aget (make-array Long/TYPE 2 3) 1 2) (alength (make-array Long/TYPE 2 3)))
     expected: |
       last nil 4
       corner 3
+      [0 0] 0
+      [0 0] [0 0] [0.0 0.0] [0.0 0.0] [false false] [0 0] [0 0]
+      0 2
   - name: in-is-bound-to-standard-input
     # *in* is *standard-input*: bound on every backend. Reading from a rebound *in*
     # is pinned in ClojureInteropTest instead -- never real stdin in either place.
@@ -16444,6 +16453,14 @@ cases:
       (println (String/format "%s-%s" (to-array [1 2])) (String/format "%s-%s" (into-array ["a" "b"])))
       (println (.size (java.util.Arrays/asList (.toArray (java.util.ArrayList. [1 2 3])))) (vec (java.util.Arrays/copyOf (.toArray (java.util.ArrayList. [1 2])) 3))
                (let [f (fn [x] (.toArray x))] (.size (java.util.Arrays/asList (f (java.util.ArrayList. [1 2 3]))))))
+      (prn (.size (java.util.Arrays/asList (make-array String 2))))
+      (prn (let [a (make-array String 2)] (aset a 0 "x") (aset a 1 "y") (String/format "%s-%s" a)))
+      (def r74-arr (make-array String 2))
+      (aset r74-arr 0 "x")
+      (aset r74-arr 1 "y")
+      (prn (String/format "%s-%s" r74-arr) (.size (java.util.Arrays/asList r74-arr)))
+      (prn (.size (java.util.Arrays/asList (.split "a,b" ","))))
+      (prn (String/format "%s-%s" (.split "a,b" ",")))
     expected: |
       [1 2 :x]
       [1 2 nil]
@@ -16456,6 +16473,11 @@ cases:
       3 2 40 0 1
       1-2 a-b
       3 [1 2 nil] 3
+      2
+      "x-y"
+      "x-y" 2
+      2
+      "a-b"
   - name: to-array-2d-answers-a-vector-of-vectors
     # to-array-2d of a collection of collections is the vector of (to-array
     # row) for each row; alength, aget, aset and aclone take one as they take a

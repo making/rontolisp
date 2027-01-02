@@ -1379,20 +1379,21 @@ public final class ClojureArms {
 		 * A host object, which {@code instance?} asks the host the class of, {@code =}
 		 * compares as a collection with a Clojure one, {@code seq}, {@code count},
 		 * {@code empty?}, {@code get} and {@code contains?} read as one, the map verbs
-		 * read as a map (the views are {@code select-keys}' key list and the map
-		 * {@code merge-with} walks), {@code compare} orders by its {@code compareTo} and
-		 * the printer writes readably as its Clojure kind: only a {@code java:} operator
-		 * hands one to the program. The aliases are {@code instance?} of a class a core
-		 * kind's value is and a host object may be ({@code Number},
-		 * {@code CharSequence}), each to the kind's own test, and {@code future?}'s call
-		 * {@code (host-future-p value false)}, which stands for
-		 * {@code (progn value false)}.
+		 * read as a map (the views are {@code select-keys}' key list, the map
+		 * {@code merge-with} walks and the Java component stamp of a {@code make-array}
+		 * or {@code .split} array, {@link ClojureInteropLowering#HOST_ARRAY_COMPONENT}),
+		 * {@code compare} orders by its {@code compareTo} and the printer writes readably
+		 * as its Clojure kind: only a {@code java:} operator hands one to the program.
+		 * The aliases are {@code instance?} of a class a core kind's value is and a host
+		 * object may be ({@code Number}, {@code CharSequence}), each to the kind's own
+		 * test, and {@code future?}'s call {@code (host-future-p value false)}, which
+		 * stands for {@code (progn value false)}.
 		 */
 		HOST("host-object",
 				Set.of(ClojureDispatchLowering.HOST_OBJECT_P, "RONTOLISP::%CLOJURE-HOST-EQUAL-P",
 						ClojureCollectionLowering.HOST_SEQABLE_P),
 				Set.of(ClojureUpdateLowering.HOST_SELECT_KEYS, ClojureUpdateLowering.HOST_TABLE,
-						ClojureIoLowering.HOST_FILE_PATH),
+						ClojureIoLowering.HOST_FILE_PATH, ClojureInteropLowering.HOST_ARRAY_COMPONENT),
 				Map.of("RONTOLISP::%CLOJURE-HOST-NUMBER-P", "NUMBERP", "RONTOLISP::%CLOJURE-HOST-CHAR-SEQUENCE-P",
 						"STRINGP", ClojurePredicateLowering.HOST_FUTURE_P, "PROGN"),
 				Set.copyOf(LispNames.JAVA_OPERATORS_QUALIFIED), Set.of()),

@@ -342,8 +342,10 @@ final class ClojureStringLowering {
 	}
 
 	/**
-	 * {@code split}: the parts of {@link #splitList} as a vector, like the oracle's (and
-	 * the {@code String[]} of {@code .split}).
+	 * {@code split}: the parts of {@link #splitList} as a vector, like the oracle's
+	 * {@code clojure.string/split}; a receiver's {@code .split} wraps the form in the
+	 * host-object family's view stamping it as a {@code String[]}
+	 * ({@code ClojureInteropLowering.hostArrayComponent}).
 	 */
 	static LispVal splitForm(ClojureLowering ctx, LispVal text, LispVal pattern, LispVal limit) {
 		return ClojureLowerUtil.list(ClojureLowerUtil.sym("coerce"), splitList(ctx, text, pattern, limit),

@@ -250,7 +250,7 @@ another slice). A bare kebab-case pin is a `clojure-spec.yaml` case. Deviations 
 | `println` `print` `pr` `prn` | `%clojure-write-datum` per part to `*standard-output*` | with several parts and any computed one, every part is bound first (the oracle evaluates all arguments before printing). `newline` answers nil, not the `"\n"` `princ` returns (pin `clojure-pprint-cl-format-lays-out-through-the-pretty-printer`) |
 | `printf` `print-simple` `print-dup` `print-ctor` `char-escape-string` `char-name-string` `munge` `namespace-munge` | `printf` the `format` lowering through `princ`; the rest worker | no program `print-method` applies to `print-dup`. Pins `printf-prints-the-format-and-answers-nil`, `char-escape-string-and-char-name-string`, `munge-and-namespace-munge`, `print-simple-print-dup-and-print-ctor` |
 | `rand` `rand-int` `rand-nth` `shuffle` | the program-owned generator (`.kb/random.md`) | `shuffle` pins membership, never order |
-| `make-array` `aget` `aset` `alength` | general arrays; of one index the byte-array family's arms | the element class is ignored but a host `Byte/TYPE` of one dimension, a byte array ("Byte arrays"); a designator names the boxed class |
+| `make-array` `aget` `aset` `alength` | general arrays; of one index the byte-array family's arms | a primitive class fills its zero, a one-dimension array is stamped with its component where the program names a `java:` operator (`%clojure-host-array-component`; "Typed arrays"); a host `Byte/TYPE` of one dimension is a byte array ("Byte arrays"); a designator names the boxed class |
 | `parse-long` `parse-double` `parse-boolean` | worker | regex-free scanners, so every backend runs them ("Portable parsers") |
 | `object-array` `to-array` `into-array`, `int-array` `long-array` `double-array` `float-array` `short-array` `char-array` `boolean-array` | worker; `into-array`'s class spelling resolves at lower time to a `(:C%CLASS name)` designator | vectors ("Typed arrays") |
 | `to-array-2d` | worker | "Typed arrays" |
@@ -2584,6 +2584,21 @@ real `Class` objects, so a class value of another shape would be unequal to them
   element costs would choose, and a Java array comes back stamped. The compiled stamp is a
   quote-framed Lisp string, which separates it from a remembered element type's raw name.
   Write-back: `.kb/java-interop.md`, "Java arrays and Clojure typed arrays". Pin: clojure-spec
+  `a-java-array-answers-a-typed-array-and-crosses-back-as-its-component` (host-only).
+- **`make-array` and `.split`** (`ClojureInteropLowering.makeArrayOf`, the `.split` arm): a
+  primitive class fills its zero (`:initial-element`), a reference class nil; a one-dimension
+  array is stamped with its component (a primitive's name, an FQN, a record or deftype's class;
+  `.split`'s `java.lang.String`). The stamp is the view `%clojure-host-array-component` of
+  `Family.HOST` (`clojure.lisp`), so a program naming no `java:` operator and every wasm
+  program fold it to the plain vector, byte-identical; `isPlainForm` sees through the view so a
+  `make-array` written in a `java:` call or bound by a `let` stays a plain value. A
+  multi-dimensional `make-array` is a rank-n array and is not stamped; `make-array` as a value
+  reads no primitive class (deviations). Size (2027-01-02): the clojure-spec corpus
+  (wasm, same source old and new) P1 raw 7,019,292 -> 7,019,355 (+63), `gzip -9` 1,589,705
+  -> 1,589,587; component raw 7,033,724 -> 7,033,781 (+57), `gzip -9` 1,600,523 ->
+  1,600,430 (the primitive zero; the view folds on wasm); every Clojure example and a
+  no-host `make-array` program byte-identical. Pins: clojure-spec
+  `make-array-aget-aset-and-alength-round-trip` (four backends),
   `a-java-array-answers-a-typed-array-and-crosses-back-as-its-component` (host-only).
 - **Pins**: clojure-spec `object-array-to-array-and-into-array-answer-vectors`,
   `typed-array-constructors-coerce-like-the-oracles`,

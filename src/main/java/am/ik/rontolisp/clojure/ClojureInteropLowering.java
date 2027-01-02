@@ -387,11 +387,19 @@ final class ClojureInteropLowering {
 	 * {@code java:} site resolves on: a literal, a fn ({@code lambda} or
 	 * {@code function}), a {@code java:new} or a {@code proxy} construction -- or an
 	 * array a {@code make-array} makes, which is a vector here and converts where Java
-	 * expects an array, never the read-only {@code List} a Clojure vector crosses as.
+	 * expects an array, never the read-only {@code List} a Clojure vector crosses as --
+	 * behind the {@link #HOST_ARRAY_COMPONENT} view that stamps its Java component, which
+	 * answers the same array.
 	 */
 	static boolean isPlainForm(LispVal form) {
 		if (isLiteral(form) || constructedClass(form) != null) {
 			return true;
+		}
+		if (form instanceof LispCons cell && ClojureLowerUtil.isSymbolNamed(cell.car(), HOST_ARRAY_COMPONENT)
+				&& cell.cdr() instanceof LispCons args && args.cdr() instanceof LispCons component
+				&& component.cdr() instanceof LispNil) {
+			// the view answers its first argument, the array itself
+			return isPlainForm(args.car());
 		}
 		return form instanceof LispCons cell && (ClojureLowerUtil.isSymbolNamed(cell.car(), "LAMBDA")
 				|| ClojureLowerUtil.isSymbolNamed(cell.car(), "FUNCTION")
@@ -2563,13 +2571,16 @@ final class ClojureInteropLowering {
 	}
 
 	/**
-	 * {@code (make-array Class dim...)}: a general array over the dimensions -- the class
-	 * spells the element type and is ignored, every array here is general, but one
-	 * dimension of {@code Byte/TYPE}, a byte array ({@link ClojureBytesLowering}). One
-	 * dimension is the scalar, several the dimension list, like the oracle's
-	 * separate-argument shape; only the Clojure spellings are new, the array itself
-	 * compiles on all four backends. {@code aget}, {@code aset} and {@code alength} are
-	 * {@link ClojureBytesLowering}'s.
+	 * {@code (make-array Class dim...)}: an array over the dimensions -- the class spells
+	 * the element type: one dimension of {@code Byte/TYPE} is a byte array
+	 * ({@link ClojureBytesLowering}), another primitive class's elements are its zero, a
+	 * reference class's nil. Every array here is general, so a reference class's class
+	 * only names the component the vector is stamped with where a host member can read it
+	 * ({@link #hostArrayComponent}: {@code Long/TYPE} crosses as {@code long[]},
+	 * {@code String} as {@code String[]}). One dimension is the scalar, several the
+	 * dimension list, like the oracle's separate-argument shape; only the Clojure
+	 * spellings are new, the array itself compiles on all four backends. {@code aget},
+	 * {@code aset} and {@code alength} are {@link ClojureBytesLowering}'s.
 	 */
 	static LispVal makeArrayOf(ClojureLowering ctx, List<LispVal> items) {
 		ClojureLowerUtil.isTrue(items.size() >= 3, "make-array takes a class and dimensions");
@@ -2581,7 +2592,75 @@ final class ClojureInteropLowering {
 			return ClojureBytesLowering.byteArrayOfSize(dims.get(0));
 		}
 		LispVal shape = dims.size() == 1 ? dims.get(0) : ClojureLowerUtil.cons(ClojureLowerUtil.sym("list"), dims);
-		return ClojureLowerUtil.list(ClojureLowerUtil.sym("make-array"), shape);
+		PrimitiveArray primitive = primitiveArray(ctx, cls.name());
+		LispVal array = primitive == null ? ClojureLowerUtil.list(ClojureLowerUtil.sym("make-array"), shape)
+				: ClojureLowerUtil.list(ClojureLowerUtil.sym("make-array"), shape,
+						ClojureLowerUtil.sym(":initial-element"), primitive.zero());
+		if (dims.size() != 1) {
+			// a multi-dimensional array is a rank-n array here, never a Java array
+			return array;
+		}
+		String component = primitive != null ? primitive.component() : referenceArrayComponent(ctx, cls.name());
+		return component == null ? array : hostArrayComponent(array, component);
+	}
+
+	/** A primitive class's array component and the zero its elements start as. */
+	private record PrimitiveArray(String component, LispVal zero) {
+	}
+
+	/**
+	 * The primitive class a {@code make-array} class spelling names ({@code
+	 * Long/TYPE} through any spelling of {@code java.lang.Long}), or null.
+	 */
+	private static @Nullable PrimitiveArray primitiveArray(ClojureLowering ctx, String spelling) {
+		if (!spelling.endsWith("/TYPE")) {
+			return null;
+		}
+		String cls = ClojureNamespaceLowering.resolveClass(ctx,
+				spelling.substring(0, spelling.length() - "/TYPE".length()));
+		return switch (cls) {
+			case "java.lang.Long" -> new PrimitiveArray("long", new LispInteger(0));
+			case "java.lang.Integer" -> new PrimitiveArray("int", new LispInteger(0));
+			case "java.lang.Short" -> new PrimitiveArray("short", new LispInteger(0));
+			case "java.lang.Byte" -> new PrimitiveArray("byte", new LispInteger(0));
+			case "java.lang.Double" -> new PrimitiveArray("double", new LispDouble(0.0));
+			case "java.lang.Float" -> new PrimitiveArray("float", new LispDouble(0.0));
+			case "java.lang.Character" -> new PrimitiveArray("char", new LispChar(0));
+			case "java.lang.Boolean" -> new PrimitiveArray("boolean", ctx.falseVariable);
+			default -> null;
+		};
+	}
+
+	/**
+	 * The Java array component a reference class spelling names: a dotted class name
+	 * ({@code String} as {@code java.lang.String}) or a record or deftype's class.
+	 */
+	private static @Nullable String referenceArrayComponent(ClojureLowering ctx, String spelling) {
+		String resolved = ClojureNamespaceLowering.resolveClass(ctx, spelling);
+		if (resolved.indexOf('.') >= 0) {
+			return resolved;
+		}
+		ClojureLowering.TypeDef type = ctx.typeDefOf(spelling);
+		return type == null ? null : type.className();
+	}
+
+	/**
+	 * The view of the host-object family stamping an array with its Java array component
+	 * ({@link #HOST_ARRAY_COMPONENT}): where the host is and the program names a
+	 * {@code java:} operator, the vector is stamped; a program naming none keeps the
+	 * plain vector, byte for byte as before the stamp existed.
+	 */
+	static final String HOST_ARRAY_COMPONENT = "RONTOLISP::%CLOJURE-HOST-ARRAY-COMPONENT";
+
+	/**
+	 * {@code array} stamped as the Java array of component {@code component}, through the
+	 * host-object family's view ({@link #HOST_ARRAY_COMPONENT}).
+	 * @param array the lowered array form
+	 * @param component the Java component class name (a primitive's or an FQN)
+	 * @return the view form
+	 */
+	static LispVal hostArrayComponent(LispVal array, String component) {
+		return ClojureLowerUtil.list(new LispSymbol(HOST_ARRAY_COMPONENT), array, LispString.literal(component));
 	}
 
 	/**
@@ -3871,8 +3950,10 @@ final class ClojureInteropLowering {
 			case "replaceFirst" ->
 				args.size() == 2 ? ClojureStringLowering.replaceForm(ctx, recv, args.get(0), args.get(1), true) : null;
 			case "split" -> switch (args.size()) {
-				case 1 -> ClojureStringLowering.splitForm(ctx, recv, args.get(0), ClojureLowering.NIL_CONST);
-				case 2 -> ClojureStringLowering.splitForm(ctx, recv, args.get(0), args.get(1));
+				case 1 -> hostArrayComponent(
+						ClojureStringLowering.splitForm(ctx, recv, args.get(0), ClojureLowering.NIL_CONST), STRING);
+				case 2 ->
+					hostArrayComponent(ClojureStringLowering.splitForm(ctx, recv, args.get(0), args.get(1)), STRING);
 				default -> null;
 			};
 			case "concat" -> args.size() == 1 ? ClojureLowerUtil.list(ClojureLowerUtil.sym("concatenate"),

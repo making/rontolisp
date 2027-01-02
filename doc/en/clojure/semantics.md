@@ -344,9 +344,11 @@ mutated either: `assoc`, `update`, `assoc-in` and `update-in` on one copy it who
 index replaced, the index equal to the count appending. A
 keyword is its spelling wrapped as `(:C%KEYWORD name)`: data compared by `equal`, and in
 call position (`(:k m)`, with an optional default) or as a function value the map lookup.
-Arrays are general: `(make-array Class dim...)` builds a general array ignoring the
-class, read through `aget`, written through `aset`, measured through `alength` (only
-the Clojure spellings are new, so all four backends). A
+Arrays are general: `(make-array Class dim...)` builds an array whose reference-class
+slots are `nil` and whose primitive-class elements start at that class's zero, read
+through `aget`, written through `aset`, measured through `alength` (only the Clojure
+spellings are new, so all four backends); where the program names a `java:` operator it
+crosses into a Java member as the Java array of its class. A
 byte array (`byte-array`, `.getBytes`, `(make-array Byte/TYPE n)`) wraps an
 `(unsigned-byte 8)` vector as `(:C%BYTES octets)`, its elements read back as signed bytes.
 

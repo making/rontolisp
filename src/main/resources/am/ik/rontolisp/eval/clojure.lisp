@@ -28798,6 +28798,13 @@ sun.nio.cs.Unicode java.nio.charset.Charset sun.nio.cs.HistoricallyNamedCharset
    is a no-op."
   (%array-java-component a cname))
 
+(defun rontolisp::%clojure-host-array-component (a cname)
+  "A stamped as the Java array of component CNAME: make-array's class (a
+   primitive's name or an FQN) or .split's java.lang.String. A view of the
+   host-object family (clojure/ClojureArms): a program naming no java: operator
+   answers A, the plain vector, byte for byte as before the stamp existed."
+  (%array-java-component a cname))
+
 (defun rontolisp::%clojure-build-array (members zero cast cname)
   "The vector of the MEMBERS list, each through CAST (nil: as is), over the
    initial element ZERO, stamped as the Java array of component CNAME."

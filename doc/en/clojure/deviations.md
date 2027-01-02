@@ -578,7 +578,15 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `0.33333334`. A `short` two-argument init fills for any integer in the short range,
   where the oracle fills only for a `Short` (a `Short` is an integer here). A small `N`
   literal is a `Long`, so it takes a `Long` component in `into-array` where the oracle's
-  `BigInt` refuses, and a computed `Class` object is refused as no `Class`.
+  `BigInt` refuses, and a computed `Class` object is refused as no `Class`. A `make-array`
+  of a reference class and a string's `.split` make such arrays too, stamping their
+  component where the program names a `java:` operator. What differs there: a
+  multi-dimensional `make-array` is one rank-n array here, not an array of row arrays --
+  one subscript on a 2-D array is an error where the oracle answers the row, and it
+  records no component; `make-array` as a value reads no primitive class (only
+  `Byte/TYPE` of one dimension is a byte array, another class fills `nil`), and its class
+  must be a name, never an expression; `aset` on a `String[]`-stamped array stores any
+  value where the oracle's `ArrayStoreException` refuses.
 - A `java.nio.charset.StandardCharsets` field or `Charset/forName` of a string literal (a
   [charset](reference/byte-array.md)) prints as the oracle's `#object` without the identity
   hash. Only UTF-8, ISO-8859-1 and US-ASCII encode
@@ -1046,10 +1054,11 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   oracle class is no `Comparable` is one here whose `compareTo` throws the oracle's
   `ClassCastException`; Java sees no field of a deftype. A vector converts to an
   array where one is expected and nothing takes the vector whole -- so
-  `(java.util.Arrays/asList [1 2])` is a list holding the vector, where the oracle throws. An
-  array a string's `.split` answers, and a `make-array` one a var or a parameter holds, knows
-  no component and converts the same way: `asList` of it is a list of one, and
-  `String/format` takes it as one argument. A byte array crosses as the
+  `(java.util.Arrays/asList [1 2])` is a list holding the vector, where the oracle throws. A
+  `make-array` array or a string's `.split` result knows its component where the program
+  names a `java:` operator (its class's, or `String`) and crosses as that Java array
+  (`String[]` spreads a varargs member); a program naming no `java:` operator keeps a
+  plain vector. A byte array crosses as the
   `byte[]` of its bytes, its own on the interpreter and the JVM alike, so an array a Java
   object keeps (`ByteBuffer/wrap`'s, a `ByteBuffer`'s `.array`) is the byte array itself. A
   `byte[]` coming back is a new byte array over the same bytes, never `identical?` to one that

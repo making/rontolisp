@@ -338,9 +338,11 @@ lazy なコレクションから先は消費されるにつれて realize され
 テーブルで見つかります。ベクターも変更されません: `assoc`・`update`・`assoc-in`・`update-in`
 はベクター全体をコピーして添字の要素を置き換え、要素数と等しい添字は末尾に追加します。キーワードは綴りを `(:C%KEYWORD name)` と包んだもの:
 `equal` で比較されるデータで、呼び出し位置（`(:k m)`、省略可能なデフォルト付き）や関数値として
-はマップ参照です。配列は general です。`(make-array Class dim...)` はクラスを無視した
-一般配列を作り、`aget` で読み、`aset` で書き、`alength` で測ります（Clojure の綴りだけが
-新しく、どのバックエンドでも動きます）。バイト配列
+はマップ参照です。配列は general です。`(make-array Class dim...)` は参照型クラスの
+要素を `nil`、プリミティブ型クラスの要素をそのクラスのゼロで始まる配列を作り、`aget` で
+読み、`aset` で書き、`alength` で測ります（Clojure の綴りだけが新しく、どのバックエンドでも
+動きます）。プログラムが `java:` 演算子を名指すときは、そのクラスの Java の配列として
+Java メンバーへ渡ります。バイト配列
 （`byte-array`、`.getBytes`、`(make-array Byte/TYPE n)`）は `(unsigned-byte 8)` のベクタを
 `(:C%BYTES octets)` と包んだもので、要素は符号付きのバイトとして読み出されます。
 
