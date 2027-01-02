@@ -8433,7 +8433,8 @@ public final class LispPreludeLibrary {
 				return TEMPLATE_SOURCES.get(key);
 			}
 			String source = this.writesMacros
-					? (this.expandsAtRunTime ? EXPANSION_WRITES_SOURCES.get(key) : MACRO_WRITES_SOURCES.get(key))
+					? (this.expandsAtRunTime ? EXPANSION_WRITES_SOURCES.getOrDefault(key, MACRO_WRITES_SOURCES.get(key))
+							: MACRO_WRITES_SOURCES.get(key))
 					: null;
 			if (source == null && this.expandsAtRunTime) {
 				source = EXPANSION_SOURCES.get(key);

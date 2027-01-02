@@ -14930,16 +14930,25 @@ class WasmLispCompilerIntegrationTest {
 		// A COMPUTED macroexpand-1 argument is the one shape the fold cannot decide: a
 		// macro call the program carries (its own, and a built-in macro's row) expands
 		// from the row table, an unknown form comes back unchanged with expanded-p nil.
+		// A program that writes a macro function when it runs carries the row table and
+		// still answers the written function from macro-function: the prelude's %macro-fn
+		// keeps the written arm.
 		assertThat(compileAndRun("""
 				(defmacro mxc-mac (x) `(list ,x))
 				(defun mxc-steps (form)
 				  (do ((step form (macroexpand-1 step)))
 				      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
+				(defun mxc-install (name value) (setf (macro-function name) value))
+				(defun mxc-listing (form env) (declare (ignore env)) (cons 'list (cdr form)))
+				(mxc-install 'mxc-written #'mxc-listing)
 				(print (mxc-steps (list 'car 'x)))
 				(print (mxc-steps (list 'mxc-mac 9)))
 				(print (mxc-steps (list 'when 'a 'b)))
 				(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
-				""")).isEqualTo("(CAR X)\n(LIST 9)\n(IF A B NIL)\n((+ 1 2) NIL)");
+				(print (list (and (macro-function 'mxc-written) t)
+				             (funcall (macro-function 'mxc-written) '(mxc-written 1 2) nil)
+				             (multiple-value-list (macroexpand-1 (list 'mxc-written 3)))))
+				""")).isEqualTo("(CAR X)\n(LIST 9)\n(IF A B NIL)\n((+ 1 2) NIL)\n(T (LIST 1 2) ((LIST 3) T))");
 	}
 
 	@Test
