@@ -26,7 +26,7 @@ What each comes from (`ClojureHierarchyLowering`, `ClojureDispatchLowering`; `.k
 - `methods` answers class values from notes beside the rows (`%clojure-note-class-row`,
   `%clojure-note-vector-row`); `prefers` has none.
 - A class's row is keyed by its kind's keyword (`:string`), or its name's (`:java.lang.Long`),
-  which a program's own keyword equals. A spelling no keyword literal reads to would part them;
+  which a program's own keyword equals (documented in `deviations.md`). A spelling no keyword literal reads to would part them;
   the kinds' keywords are also the protocol rows' and `class`'s in a dispatch function, so
   measure what moves first.
 - `%clojure-row-key` reads a computed nil as nil, not as the marker the dispatcher maps nil to.
