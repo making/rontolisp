@@ -104,8 +104,11 @@ their characters.
 4. **What no mark says runs seldom.** What the library marks `@Cold`, exceptions' constructors and the generated tables
    are written for their bytes (`.kb/java-frontend.md`, "`@Cold`"). The bound of it all, the whole Java library so, is
    119 KB more of spring-di and twice the time of a loop. Of the program's own 717,928 B (Spring's) 2,299 functions are
-   80,774 B smaller so, and nothing says which of them are hot. A function that only cold ones call, a program's among
-   them, is cold too and is not found: each is marked by hand. Not sized.
+   80,774 B smaller so, and nothing says which of them are hot. A function that only cold ones call is cold in that
+   program and is not found, each being marked by hand: 836 functions of spring-di, 40,837 B (2027-01-02), of which
+   the 250 found under one name at both levels are 8,890 B smaller at size. That is a bound: dispatchers, smaller there
+   by their tables, and functions kept typed (`%java-text-sparse`, 426 B) are among them. The largest:
+   `ZoneChanges.ruled` 890 -> 395 B, `Yearly.at` 650 -> 224, which a loop over a zone's offsets runs in another program.
 5. **The run time's Lisp**: what runs seldom of `java.lisp`, `regex.lisp`, `localtime.lisp`, the paths' and the
    renderer's declares speed 0 (`.kb/declarations-type-checks.md`, "The run time's own Lisp"). By what
    speed 0 gives the others: `DELETE` 1,346 -> 951 B, `COUNT` 921 -> 598, `%CHECK-SEQUENCE-BOUNDS` 771 -> 463,
