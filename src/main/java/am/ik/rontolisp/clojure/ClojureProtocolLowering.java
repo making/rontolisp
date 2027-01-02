@@ -835,10 +835,48 @@ final class ClojureProtocolLowering {
 		String name = ClojureLowerUtil.plainName(items.get(1), "defprotocol");
 		String key = ClojureLowering.varKey(ctx.currentNs, name);
 		ClojureLowering.ProtocolDef def = declareProtocol(ctx, items);
+		boolean redefines = ctx.loweredProtocols.containsKey(def.key());
+		boolean previousInline = redefines && Boolean.TRUE.equals(ctx.loweredProtocols.get(def.key()));
+		ctx.loweredProtocols.put(def.key(), def.inlineVar() != null);
 		List<LispVal> forms = new ArrayList<>();
-		forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.methodsVar(),
-				ClojureCollectionLowering.makeTable()));
-		forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.defaultVar(), ClojureLowering.NIL_CONST));
+		if (!redefines) {
+			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.methodsVar(),
+					ClojureCollectionLowering.makeTable()));
+			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.defaultVar(), ClojureLowering.NIL_CONST));
+		}
+		else {
+			// a re-executed definition keeps the method table, its extension rows and
+			// the Object row, dropping the body implementations: a record's or
+			// deftype's (their type tags forget the protocol, and their rows go) and a
+			// reify's row; a definition with an inline table always starts a fresh one
+			boolean dropRows = def.inlineVar() == null || !previousInline;
+			for (ClojureLowering.TypeDef type : ctx.types.values()) {
+				type.protocols().remove(def.key());
+			}
+			List<LispVal> tags = dropRows ? ctx.reifyTags.getOrDefault(def.key(), List.of()) : List.of();
+			LispVal tagList = tags.isEmpty() ? ClojureLowering.NIL_CONST
+					: ClojureLowerUtil.cons(ClojureLowerUtil.sym("list"), tags);
+			LispVal cleanup = ClojureLowerUtil.list(new LispSymbol(FORGET_PROTOCOL_BODIES), def.methodsVar(),
+					LispString.literal(def.key()), dropRows ? ClojureLowering.TRUE_CONST : ClojureLowering.NIL_CONST,
+					tagList);
+			forms.add(
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.methodsVar(),
+							ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
+									ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"),
+											ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), def.methodsVar())),
+									ClojureLowerUtil.list(ClojureLowerUtil.sym("if"), def.methodsVar(),
+											ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"), cleanup,
+													def.methodsVar()),
+											ClojureCollectionLowering.makeTable()),
+									ClojureCollectionLowering.makeTable())));
+			// the Object row stays where the earlier definition installed one; an
+			// unexecuted earlier form leaves the global unbound
+			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("if"),
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("boundp"),
+							ClojureLowerUtil.list(ClojureLowerUtil.sym("quote"), def.defaultVar())),
+					ClojureLowering.NIL_CONST,
+					ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.defaultVar(), ClojureLowering.NIL_CONST)));
+		}
 		if (def.inlineVar() != null) {
 			forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), def.inlineVar(),
 					ClojureCollectionLowering.makeTable()));
@@ -2449,6 +2487,13 @@ final class ClojureProtocolLowering {
 	static final String REGISTER_PROTOCOL = "RONTOLISP::%CLOJURE-REGISTER-PROTOCOL";
 
 	/**
+	 * The re-executed {@code defprotocol}'s cleanup ({@code clojure.lisp}): forgets the
+	 * protocol in the type tags of the body implementations it drops, and, where the
+	 * bodies live in the method table, removes their rows and the reify tags given.
+	 */
+	static final String FORGET_PROTOCOL_BODIES = "RONTOLISP::%CLOJURE-FORGET-PROTOCOL-BODIES";
+
+	/**
 	 * The run-time set of record and deftype dispatch tags ({@code clojure.lisp}): an
 	 * {@code equal} table from the tag keyword to {@code T}. A run-time type value reads
 	 * back as a typed key through it.
@@ -3050,7 +3095,7 @@ final class ClojureProtocolLowering {
 	 * @return whether it is a literal name
 	 */
 	private static boolean staticTypeOperand(ClojureLowering ctx, LispVal operand) {
-		return operand instanceof LispSymbol s && !ctx.isLocal(s.name());
+		return operand instanceof LispSymbol s && !ctx.isLocal(s.name()) && ctx.resolveVar(s.name()) == null;
 	}
 
 	/**
@@ -3693,6 +3738,7 @@ final class ClojureProtocolLowering {
 			if (def == null) {
 				throw new LispReadException("No such protocol: " + group.protocol());
 			}
+			ctx.reifyTags.computeIfAbsent(def.key(), ignored -> new ArrayList<>()).add(tag);
 			if (group.methods().isEmpty()) {
 				rows.add(emptyRowForm(def.inlineTable(), tag));
 			}

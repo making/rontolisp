@@ -1910,6 +1910,22 @@ public final class ClojureLowering {
 	final Map<String, ProtocolDef> protocols = new HashMap<>();
 
 	/**
+	 * The protocols whose {@code defprotocol} forms this lowering has lowered already, by
+	 * var key, to whether the last of them declared {@code :extend-via-metadata} (body
+	 * rows in an inline table): a second form of one name re-executes the definition and
+	 * keeps the method table, its extensions and the {@code Object} row, while dropping
+	 * the body implementations. Kept across a session's buffers.
+	 */
+	final Map<String, Boolean> loweredProtocols = new LinkedHashMap<>();
+
+	/**
+	 * The reify site tags lowered so far for each protocol var key, in lowering order:
+	 * the rows a re-executed {@code defprotocol} drops from its method table (a reify has
+	 * no type-tags entry to find them by).
+	 */
+	final Map<String, List<LispVal>> reifyTags = new LinkedHashMap<>();
+
+	/**
 	 * The records/deftypes defined so far, by the var key their name would take in the
 	 * defining namespace (the whole-file pre-scan fills it first); {@link #typeKeyOf}
 	 * resolves a class spelling to one.

@@ -25,6 +25,16 @@ extend したもの（throwable、`IRef` など。[extend-protocol](extend-proto
 実装が受け取らない引数の数の呼び出しは `ArityException` をシグナルします（インライン本体が
 実装していないアリティについて、オラクルは `AbstractMethodError` を投げます）。
 
+同じプロトコルを定義し直すと（同じプログラムでも、セッションの後のバッファでも、フォームが2回目に
+実行されるとき）、メソッド表、`extend`/`extend-protocol`/`extend-type` の行、`Object` の行は
+保たれ、`defrecord`/`deftype`/`reify` 本体の実装は落ちます。それ以前のインスタンスは
+`satisfies?` と `instance?` に false を答え、再び extend できます。定義し直した record や deftype は
+再びプロトコルを実装します。プロトコルのマップの `:sigs` とメソッドマップは新しい定義のものです。
+新しい定義が落としたメソッドは var と格納済みの行を保ちます。再定義より前にコンパイルされたコードと
+var の値はそれを答え続け、メソッドを宣言し直せばその行に届きます。再定義より後に書かれた
+落としたメソッドの直接呼び出しはオラクルのコンパイラが拒否しますが、ここでは前のディスパッチャが
+呼び出し可能なままです（[deviations](../deviations.md)）。
+
 メソッドを1つも宣言しないプロトコル（マーカープロトコル）も書けます。`extend-type`・
 `extend-protocol`・`extend`・`defrecord`・`deftype`・`reify` は実装なしでそれを名指しでき、
 `satisfies?`/`extends?` は他のプロトコルと同じように答えます。

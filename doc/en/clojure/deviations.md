@@ -325,6 +325,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   oracle's (`class X already directly implements interface I for protocol:#'ns/P`),
   at lowering for the head forms and when it runs for a value's. An
   interface-walk second row needs a literal `extend`.
+- A protocol defined again (`defprotocol` run a second time) keeps its method table, its
+  extension rows and the `Object` row, and drops its record, deftype and reify body
+  implementations, like the oracle. A method the new definition drops keeps its var and
+  rows; the oracle's compiler refuses a direct call written after the redefinition, while
+  here the earlier dispatcher stays callable (code compiled before and the var value
+  answer it like the oracle's).
 - A record prints as its literal (`#user.R{:a 7}`, like the oracle), but `str` of one
   spells that literal too, where the oracle answers `user.R@<hash>`. A deftype prints
   as its wrapper list (`(:C%TYPE ...)`), a reify as `(:C%REIFY ...)`; only the entry

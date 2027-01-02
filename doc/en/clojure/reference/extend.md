@@ -12,7 +12,8 @@ the oracle; a non-map replaces the row as-is, satisfying and extending but
 dispatching nothing, like the oracle. `Object` as the type installs the miss default,
 like `extend-protocol`. Extending a record or deftype to a protocol its own body
 already implements refuses like the oracle's. The type may be any expression yielding a
-class value (`(class x)`, `(Class/forName "[D")`, the class of a core fn), and the
+class value (`(class x)`, `(Class/forName "[D")`, the class of a core fn), a var holding
+one, and the
 protocol may be a value a var or local holds; the rows are stored when the form runs.
 As
 a value (`(def e extend)` applied, or higher-order) the run-time type and its protocol

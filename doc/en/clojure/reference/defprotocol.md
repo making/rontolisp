@@ -25,6 +25,17 @@ one an arity the protocol declares; [extend-protocol](extend-protocol.md),
 of a `fn`. A count the implementation does not take signals an `ArityException` (the
 oracle throws an `AbstractMethodError` for an arity an inline body leaves out).
 
+Defining a protocol again (the form runs a second time, in the same program or a later
+session buffer) keeps its method table, the `extend`/`extend-protocol`/`extend-type`
+rows and the `Object` row, while its `defrecord`/`deftype`/`reify` body implementations
+are dropped: an earlier instance answers `satisfies?` and `instance?` false and can be
+extended again, and a record or deftype defined again implements the protocol again.
+The new definition's `:sigs` and method map are the map's. A method the new definition
+drops keeps its var and its stored rows: code compiled before the redefinition and the
+var value still answer them, and declaring the method again reaches those rows. The
+oracle's compiler refuses a direct call of a dropped method written after the
+redefinition; here the earlier dispatcher stays callable ([deviations](../deviations.md)).
+
 A protocol may declare no methods (a marker protocol): `extend-type`, `extend-protocol`,
 `extend`, `defrecord`, `deftype` and `reify` name it with no implementations, and
 `satisfies?`/`extends?` answer as for any other protocol.

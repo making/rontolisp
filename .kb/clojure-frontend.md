@@ -3458,9 +3458,28 @@ function replacement.
   that is a local or a var) lowers to the run-time `%clojure-extend`, keyed exactly
   (`%clojure-extends-key`): a computed concrete class or kind reaches its row, a computed interface
   or superclass row does not, since only a literal name registers the walk (`noteWalk`; a
-  deviation). An all-literal program carries no `%clojure-extend` (`ClojureLoweringTest`).
+  deviation). A type operand that is a symbol naming a var is computed too (`staticTypeOperand`),
+  since the var holds a class value (`(def cls (class "a"))`). An all-literal program carries no
+  `%clojure-extend` (`ClojureLoweringTest`).
   `Class/forName` of a literal name is a designator where no host is, so wasm can extend an array
   class. Pin: clojure-spec `extend-takes-a-computed-protocol-and-a-computed-type`.
+- **A protocol defined again** (`ClojureLowering.loweredProtocols`, per var key across a session's
+  buffers): the method table, the extension rows and the `Object` row stay, while the record,
+  deftype and reify body implementations go. `%clojure-forget-protocol-bodies` drops the protocol
+  from every type-tags entry naming it (and its row from the table when bodies live there, beside
+  the reify tags `ClojureLowering.reifyTags`), and `TypeDef.protocols` loses it, so an earlier
+  record answers `satisfies?`/`instance?`/`extends?` false and can be extended again; redefining
+  the record implements it again. The globals are read behind `(boundp '...)`, since the earlier
+  form may not have run; a program defining each protocol once emits the same forms as before
+  (clojure-spec corpus without the new cases and 10 Clojure examples byte-identical, 2027-01-02).
+  A dropped method keeps its var and rows: old code and the var still answer it and declaring it
+  again reaches its rows; a direct call written after the redefinition stays callable here where
+  the oracle's compiler refuses (deviation). Size: the two new clojure-spec cases alone, wasm P1
+  raw / `gzip -9`: corpus +38,596 / +8,073 (before 6,900,986 / 1,568,207); a program with three
+  `defprotocol` forms of one name +2,742 / +912 (2027-01-02). Pins: clojure-spec
+  `a-protocol-defined-again-keeps-its-extensions-and-drops-its-body-implementations`,
+  `a-protocol-defined-again-over-another-namespaces-record-row-and-a-dropped-method`;
+  `ClojureSessionTest#aProtocolDefinedInALaterBufferKeepsItsExtensionsAndDropsItsBodies`.
 - **`extenders` reads notes, not the rows** (`%clojure-note-extender`, a statement beside each
   extension, `ClojureArms.Family.EXTENDER`): a row's key is a tag two classes may share, and the
   oracle answers every class ever extended, one whose method map was nil included. So does

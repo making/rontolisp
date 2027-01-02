@@ -8915,6 +8915,30 @@
         (cons class protocols))
   tag)
 
+(defun rontolisp::%clojure-forget-protocol-bodies (methods pkey rows tags)
+  "What a re-executed defprotocol does to the tables it keeps: forget PKEY in
+   every type-tags entry that names it (a record or deftype's body no longer
+   implements the definition's interface, like the oracle's new interface),
+   and, when ROWS is non-nil, drop those tags' rows and the reify site tags
+   TAGS from METHODS. Extension rows stay. Answers METHODS."
+  (let ((drop nil) (updates nil))
+    (maphash (lambda (tag entry)
+               (if (member pkey (cdr entry) :test #'equal)
+                   (let ((kept nil))
+                     (dolist (p (cdr entry))
+                       (if (not (equal p pkey)) (setq kept (cons p kept))))
+                     (setq updates
+                           (cons (cons tag (cons (car entry) (reverse kept)))
+                                 updates))
+                     (if rows (setq drop (cons tag drop))))))
+             rontolisp::%clojure-protocol-type-tags)
+    (dolist (update updates)
+      (setf (gethash (car update) rontolisp::%clojure-protocol-type-tags)
+            (cdr update)))
+    (if rows (dolist (tag drop) (remhash tag methods)))
+    (if rows (dolist (tag tags) (remhash tag methods))))
+  methods)
+
 ;; Whether X is a reify, or a record or deftype whose body names the
 ;; protocol of var key PKEY: read off the tag registry every definition fills
 ;; when it runs, so a type defined after the asking site (a later file, a

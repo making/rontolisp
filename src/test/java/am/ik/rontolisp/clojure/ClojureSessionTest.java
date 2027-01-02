@@ -511,6 +511,21 @@ class ClojureSessionTest {
 	}
 
 	@Test
+	void aProtocolDefinedInALaterBufferKeepsItsExtensionsAndDropsItsBodies() {
+		// the second defprotocol of a name keeps the extension rows and the Object row,
+		// loses an earlier record's body implementation, and a method the definition
+		// drops keeps its row for the definition that declares it again
+		assertThat(runSession("(defprotocol RP (rp [x]) (rq [x])) (extend-protocol RP String (rp [x] 1) (rq [x] 2))",
+				"(defprotocol RP (rp [x]))", "(println (rp \"a\") (satisfies? RP \"a\"))",
+				"(defprotocol RP (rp [x]) (rq [x]))", "(println (rq \"a\"))"))
+			.isEqualTo("1 true\n2\n");
+		assertThat(
+				runSession("(defprotocol SP (sp [x])) (defrecord SR [] SP (sp [_] :sr))", "(defprotocol SP (sp [x]))",
+						"(println (satisfies? SP (->SR)) (try (sp (->SR)) (catch Throwable e :refused)))"))
+			.isEqualTo("false :refused\n");
+	}
+
+	@Test
 	void theTestRuntimeStartsOnceAheadOfTheFirstTestBuffer() {
 		// clojure.test in a session: the runtime start travels ahead of the
 		// buffer that first uses it, the test registers under the session's

@@ -18276,6 +18276,65 @@ cases:
       nil
       (java.lang.String clojure.lang.PersistentArrayMap clojure.lang.PersistentHashMap nil java.lang.Object user.f75-PR java.lang.Double) ((java.lang.String))
       (true true true true true false)
+  - name: a-protocol-defined-again-keeps-its-extensions-and-drops-its-body-implementations
+    # A re-executed defprotocol keeps its extension rows (extend-protocol, extend, the
+    # Object row) with new :sigs and functions, while a record, deftype or reify body
+    # implementation is lost (no instance of the new interface), can be redefined or
+    # extended afterwards; extend takes a var holding a class value (clj 1.12.6,
+    # 2027-01-02, all lines oracle-checked).
+    source: |
+      (defprotocol r73-P (r73-pm [x]))
+      (extend-protocol r73-P String (r73-pm [x] 1))
+      (defprotocol r73-P (r73-pm [x]))
+      (println (r73-pm "a") (extenders r73-P) (satisfies? r73-P "a"))
+      (defprotocol r73-Q (r73-qm [x]))
+      (defrecord r73-R [] r73-Q (r73-qm [x] :rec))
+      (def r73-r (->r73-R))
+      (defprotocol r73-Q (r73-qm [x]))
+      (println (satisfies? r73-Q r73-r) (instance? user.r73_Q r73-r) (extends? r73-Q r73-R))
+      (println (try (r73-qm r73-r) (catch Throwable e :refused)))
+      (extend-protocol r73-Q r73-R (r73-qm [x] :ext))
+      (println (r73-qm r73-r) (satisfies? r73-Q r73-r))
+      (defrecord r73-R [] r73-Q (r73-qm [x] :rec2))
+      (println (r73-qm (->r73-R)))
+      (def r73-cls (class "a"))
+      (defprotocol r73-S (r73-sm [x]))
+      (extend r73-cls r73-S {:r73-sm (fn [x] :s)})
+      (println (r73-sm "a"))
+    expected: |
+      1 (java.lang.String) true
+      false false false
+      :refused
+      :ext true
+      :rec2
+      :s
+  - name: a-protocol-defined-again-over-another-namespaces-record-row-and-a-dropped-method
+    # A record of another namespace extended to a protocol keeps its row and extenders
+    # entry when the protocol is defined again with a method more; a method the second
+    # definition drops keeps its extension row (its old var and compiled calls still
+    # answer it, and defining the method again reaches it); the protocol's map has the
+    # new signatures (clj 1.12.6, 2027-01-02, all lines oracle-checked). A direct call
+    # of the dropped method in code compiled after the redefinition is a compile error
+    # in the oracle; here the old dispatcher stays callable (deviations.md).
+    source: |
+      (ns r73a)
+      (defrecord R73Rec [])
+      (ns r73b)
+      (defprotocol P73 (pm73 [x]) (qn73 [x]))
+      (extend-protocol P73 r73a.R73Rec (pm73 [x] :ext) (qn73 [x] :extq))
+      (defn old73-qn [] (qn73 (r73a/->R73Rec)))
+      (println (pm73 (r73a/->R73Rec)) (qn73 (r73a/->R73Rec)) (satisfies? P73 (r73a/->R73Rec)))
+      (defprotocol P73 (pm73 [x]))
+      (println (pm73 (r73a/->R73Rec)) (satisfies? P73 (r73a/->R73Rec)) (extenders P73))
+      (println (old73-qn))
+      (defprotocol P73 (pm73 [x]) (qn73 [x]))
+      (println (qn73 (r73a/->R73Rec)))
+      (in-ns 'user)
+    expected: |
+      :ext :extq true
+      :ext true (r73a.R73Rec)
+      :extq
+      :extq
   - name: a-definterface-defines-methods-a-deftype-implements-and-calls-dispatch
     # definterface (.kb/clojure-frontend.md "Defined interfaces"): no host class, the
     # name bound to the binary name; a deftype body naming it stores its methods in the
