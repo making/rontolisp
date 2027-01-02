@@ -532,6 +532,15 @@ class ClojureArmsTest {
 		assertThat(ClojureArms
 			.scan(read("(list :c%class (rontolisp::%clojure-fn-class-name x))"), ClojureArms.Family.FN_CLASS)
 			.builds()).isTrue();
+		// so go the notes of the classes a protocol is extended to and a hierarchy holds
+		// the tags of, a statement and a view, where no extenders and no descendants read
+		// them
+		List<LispVal> notes = read("(progn (rontolisp::%clojure-note-extender p \"a.C\") (setq p 1) nil)"
+				+ " (c%h-derive h (rontolisp::%clojure-derived-key k \"a.C\") q)");
+		assertThat(ClojureArms.strip(notes, ClojureArms.Family.EXTENDER).get(0).print())
+			.isEqualTo("(PROGN (SETQ P 1) NIL)");
+		assertThat(ClojureArms.strip(notes, ClojureArms.Family.DERIVED_CLASS).get(1).print())
+			.isEqualTo("(C%H-DERIVE H K Q)");
 	}
 
 	@Test

@@ -1232,15 +1232,15 @@ final class ClojureCoreLowering {
 	}
 
 	/**
-	 * {@code (extenders protocol)}: the extended tags as a seq, like the oracle's
-	 * classes. Of a protocol name the method and default tables; of anything else the
-	 * value itself, which no table answers nil for, like the oracle's nil of a
-	 * non-protocol.
+	 * {@code (extenders protocol)}: the classes the protocol was extended to, as a seq,
+	 * read by its methods table ({@link ClojureProtocolLowering#NOTE_EXTENDER}). Of a
+	 * protocol name the table; of anything else the value itself, which no table answers
+	 * nil for, like the oracle's nil of a non-protocol.
 	 */
 	private static LispVal extendersOf(ClojureLowering ctx, List<LispVal> items) {
 		ClojureLowering.ProtocolDef def = protocolDefOf(ctx, items.get(1));
 		if (def != null) {
-			return worker("extenders", def.methodsVar(), def.defaultVar());
+			return worker("extenders", def.methodsVar());
 		}
 		return worker("extenders-of", ctx.lower(items.get(1)));
 	}

@@ -236,15 +236,24 @@ public final class ClojureArms {
 	/**
 	 * What makes a class designator: a construction spelling its tag, {@code class}'s
 	 * run-time answer, a class value of a name, a protocol interface's, a fn's class,
-	 * {@code supers} and {@code bases}, and the notes of a method's row {@code methods}
-	 * reads ({@link Family#METHOD_CLASS_ROW}).
+	 * {@code supers} and {@code bases}, the notes of a method's row {@code methods} reads
+	 * ({@link Family#METHOD_CLASS_ROW}), {@code extenders}, and {@code descendants} where
+	 * a class was derived ({@link Family#DERIVED_CLASS}).
 	 */
 	private static Set<String> classValueProducers() {
-		return Set.of(":C%CLASS", ClojureDispatchLowering.CLASS_OF, ClojureInteropLowering.CLASS_VALUE,
+		Set<String> out = new HashSet<>(extendersReads());
+		out.addAll(List.of(":C%CLASS", ClojureDispatchLowering.CLASS_OF, ClojureInteropLowering.CLASS_VALUE,
 				ClojureProtocolLowering.INTERFACE_CLASS, ClojureValueMethodLowering.FN_CLASS,
 				ClojureCoreLowering.SUPERS, ClojureCoreLowering.SUPERS_V, ClojureCoreLowering.BASES,
 				ClojureCoreLowering.BASES_V, ClojureDispatchLowering.NOTE_CLASS_ROW,
-				ClojureDispatchLowering.NOTE_VECTOR_ROW);
+				ClojureDispatchLowering.NOTE_VECTOR_ROW, ClojureHierarchyLowering.DERIVED_VALUES));
+		return Set.copyOf(out);
+	}
+
+	/** {@code extenders} of a protocol's name, of a value and as one. */
+	private static Set<String> extendersReads() {
+		return Set.of("RONTOLISP::%CLOJURE-EXTENDERS", "RONTOLISP::%CLOJURE-EXTENDERS-OF",
+				"RONTOLISP::%CLOJURE-EXTENDERS-V");
 	}
 
 	private static Set<String> streamProducers() {
@@ -1109,6 +1118,22 @@ public final class ClojureArms {
 				Set.of(ClojureDispatchLowering.NOTE_CLASS_ROW, ClojureDispatchLowering.NOTE_VECTOR_ROW,
 						ClojureDispatchLowering.NOTE_VALUE_ROW),
 				null, null, Set.of()),
+
+		/**
+		 * The class a protocol is extended to, noted beside the rows
+		 * ({@link ClojureProtocolLowering#NOTE_EXTENDER}): only {@code extenders} reads
+		 * it. Ahead of {@link #CLASS_DESIGNATOR}, as the next is.
+		 */
+		EXTENDER("extender", Set.of(), Set.of(), Map.of(), extendersReads(), Set.of(), false, Set.of(), Set.of(),
+				Set.of(), Map.of(), Map.of(), Set.of(ClojureProtocolLowering.NOTE_EXTENDER), null, null, Set.of()),
+
+		/**
+		 * The class a {@code derive} takes as its child, whose tag the hierarchy holds:
+		 * the view notes the two ({@link ClojureHierarchyLowering#DERIVED_KEY}), and only
+		 * {@code descendants} reads them.
+		 */
+		DERIVED_CLASS("derived-class", Set.of(), Set.of(ClojureHierarchyLowering.DERIVED_KEY), Map.of(),
+				Set.of(ClojureHierarchyLowering.DERIVED_VALUES), Set.of()),
 
 		/**
 		 * A class designator {@code (:C%CLASS name)}: a record's or deftype's class (its

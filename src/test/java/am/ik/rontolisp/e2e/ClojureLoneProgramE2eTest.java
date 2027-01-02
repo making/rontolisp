@@ -38,6 +38,8 @@ import static org.junit.jupiter.api.Assumptions.abort;
  * there, so its alias of {@code subseq} is plain {@code subseq}).</li>
  * <li>A multimethod finds the method a class value in a dispatch value spells where no
  * class chain is walked, and its dispatch function reads a class as one.</li>
+ * <li>{@code extenders} and {@code descendants} answer class values, the only ones the
+ * program makes.</li>
  * </ul>
  */
 class ClojureLoneProgramE2eTest {
@@ -140,7 +142,14 @@ class ClojureLoneProgramE2eTest {
 						:long true true
 						:default ((java.lang.Long 3) :default [clojure.lang.Keyword 3])
 						:word :string :string
-						"""));
+						"""), new Program("the-classes-a-protocol-is-extended-to", """
+						(defprotocol P (pm [x]))
+						(extend-protocol P String (pm [x] 1) nil (pm [x] 2) Object (pm [x] 3))
+						(println (extenders P))
+						""", "(java.lang.String nil java.lang.Object)\n"),
+				new Program("a-class-a-hierarchy-derives", """
+						(println (descendants (derive (make-hierarchy) String ::text) ::text))
+						""", "#{java.lang.String}\n"));
 	}
 
 	@ParameterizedTest(name = "{0}")

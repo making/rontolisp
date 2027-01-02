@@ -238,9 +238,11 @@
  `ancestors`・`descendants` はクラス名を同じキーワードとして読むので
  `(isa? (class "a") String)` は `true` で、クラスの `parents`/`ancestors` はオラクルと同じく
  Java のスーパータイプを加えます。クラス値（クラスリテラルか `Class/forName`）を書くプログラムでは、
- `parents`・`ancestors`・`descendants` はそのスーパータイプを、名前が値の位置で読まれる値で答えます。そのため
+ `parents`・`ancestors` はそのスーパータイプを、名前が値の位置で読まれる値で答えます。そのため
  `(contains? (ancestors Long) Number)` は `true` で、集合は `java.lang.Number` と印字します。
- それ以外のプログラムではキーワード（`:java.lang.Number`）です。コアの種類（`:string`、`:map` など）はそれが表す値の
+ それ以外のプログラムではキーワード（`:java.lang.Number`）です。`descendants` は `derive` が受け取ったクラスを、
+ どのプログラムでもクラス値で答えます。同じ種類の 2 つのクラス（`PersistentArrayMap` と `PersistentHashMap`）は、
+ プログラムのどこかで両方とも派生していれば、両方を答えます。コアの種類（`:string`、`:map` など）はそれが表す値の
  スーパータイプを加えます。関数は `clojure.lang.IFn` に `isa?` で、その `ancestors` は
  それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。それ以外の値のクラス
  （`clojure.lang.Var`、`clojure.lang.Delay`、`java.util.Date`）もオラクルのスーパータイプをたどるので、

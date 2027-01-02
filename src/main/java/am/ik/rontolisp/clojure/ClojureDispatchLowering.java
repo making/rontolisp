@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import am.ik.rontolisp.LispChar;
 import am.ik.rontolisp.LispCons;
@@ -1119,6 +1120,14 @@ final class ClojureDispatchLowering {
 	 * maps to no keyword included.
 	 */
 	static LispVal hierarchyArg(ClojureLowering ctx, LispVal datum) {
+		return hierarchyArg(ctx, datum, (key, name) -> key);
+	}
+
+	/**
+	 * {@link #hierarchyArg(ClojureLowering, LispVal)}, with the key of a class that is no
+	 * program type's read by {@code spelled} beside the class's name.
+	 */
+	static LispVal hierarchyArg(ClojureLowering ctx, LispVal datum, BiFunction<LispVal, String, LispVal> spelled) {
 		if (datum instanceof LispSymbol s && !s.name().startsWith(":") && !ctx.isLocal(s.name())
 				&& ctx.lookupVar(s.name()) == null
 				&& (ClojureNamespaceLowering.isClasslike(ctx, s.name()) || ctx.typeDefOf(s.name()) != null)) {
@@ -1126,7 +1135,8 @@ final class ClojureDispatchLowering {
 					: classKey(ctx, s.name());
 			if (key != null) {
 				ctx.usedClassChains = true;
-				return key;
+				return ctx.typeDefOf(s.name()) != null ? key
+						: spelled.apply(key, ClojureNamespaceLowering.resolveClass(ctx, s.name()));
 			}
 		}
 		return ctx.lower(datum);

@@ -3010,6 +3010,24 @@ final class ClojureProtocolLowering {
 	}
 
 	/**
+	 * The statement noting a class a protocol is extended to ({@code clojure.lisp}), a
+	 * statement of {@link ClojureArms.Family#EXTENDER}: {@code extenders} reads it, since
+	 * a row's key is a tag, which several classes may share.
+	 */
+	static final String NOTE_EXTENDER = "RONTOLISP::%CLOJURE-NOTE-EXTENDER";
+
+	/**
+	 * The {@link #NOTE_EXTENDER} of an extension target: nil for {@code nil}, a record's
+	 * or deftype's tag, which is its class value, else the class's name.
+	 */
+	private static LispVal extenderNote(ClojureLowering ctx, ClojureLowering.ProtocolDef def, String target) {
+		ClojureLowering.TypeDef type = ctx.typeDefOf(target);
+		LispVal cls = target.equals("nil") ? ClojureLowering.NIL_CONST
+				: type != null ? typeTagForm(ctx, type) : LispString.literal(walkedName(ctx, target));
+		return ClojureLowerUtil.list(new LispSymbol(NOTE_EXTENDER), def.methodsVar(), cls);
+	}
+
+	/**
 	 * The rows of an {@code extend-protocol}, {@code extend-type} or {@code extend},
 	 * answering nil like the oracle rather than the last row's stored lambda.
 	 */
@@ -3213,6 +3231,7 @@ final class ClojureProtocolLowering {
 			}
 			// a later extend replaces the type's whole row, like the oracle (g43):
 			// the clear answers the group's rows, even a bare type's
+			rows.add(extenderNote(ctx, def, target));
 			rows.add(clearRowForm(ctx, def, key, walkKey));
 			while (at < items.size() && !(items.get(at) instanceof LispSymbol)) {
 				List<LispVal> impl = ClojureLowerUtil.items(items.get(at));
@@ -3314,6 +3333,7 @@ final class ClojureProtocolLowering {
 			refuseBodyImpl(ctx, group.protocol(), target);
 			ClojureLowering.ProtocolDef groupDef = protocolOf(ctx, group.protocol());
 			if (groupDef != null) {
+				rows.add(extenderNote(ctx, groupDef, target));
 				rows.add(clearRowForm(ctx, groupDef, key, walkKey));
 			}
 			for (ClojureLowering.TypeMethod impl : group.methods()) {
@@ -3379,6 +3399,7 @@ final class ClojureProtocolLowering {
 			ClojureLowering.ProtocolDef def = defs.get(p / 2 - 1);
 			String protocol = ((LispSymbol) items.get(p)).name();
 			refuseBodyImpl(ctx, protocol, target);
+			rows.add(extenderNote(ctx, def, target));
 			List<LispVal> entries = ClojureLowerUtil.items(items.get(p + 1));
 			if (entries == null || entries.isEmpty() || !ClojureLowerUtil.isSymbolNamed(entries.get(0), "%hash-map")) {
 				noteWalk(ctx, def, target);

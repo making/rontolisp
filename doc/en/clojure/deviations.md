@@ -247,9 +247,11 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `ancestors` and `descendants` read a class spelling as the same keyword, so
   `(isa? (class "a") String)` is `true` and `parents`/`ancestors` of a class add its Java
   supers like the oracle. In a program spelling a class value (a class literal or
-  `Class/forName`), `parents`, `ancestors` and `descendants` answer each such super as the value its name reads as,
+  `Class/forName`), `parents` and `ancestors` answer each such super as the value its name reads as,
   so `(contains? (ancestors Long) Number)` is `true` and the set prints `java.lang.Number`;
-  elsewhere it is the keyword (`:java.lang.Number`). A core kind (`:string`, `:map`, ...) adds the supers of the
+  elsewhere it is the keyword (`:java.lang.Number`). `descendants` answers a class a
+  `derive` took as its class value in any program; of two classes of one kind
+  (`PersistentArrayMap`, `PersistentHashMap`) derived anywhere in the program, both. A core kind (`:string`, `:map`, ...) adds the supers of the
   values it stands for: a function `isa?` `clojure.lang.IFn` and its `ancestors` hold it,
   interfaces and `Object` included, like the oracle's inheritance. The class of any other
   value here (`clojure.lang.Var`, `clojure.lang.Delay`, `java.util.Date`) follows the

@@ -4061,7 +4061,7 @@ class ClojureLoweringTest {
 
 	@Test
 	void protocolIntrospectionReadsTheMethodTables() {
-		// f75: extenders answers the tags, find-protocol-impl their rows and
+		// f75: extenders answers the classes, find-protocol-impl their rows and
 		// find-protocol-method the functions, each with a -v value
 		assertThat(lowered("(defprotocol f75-P (f75-m [x])) (extenders f75-P)"))
 			.contains("(RONTOLISP::%CLOJURE-EXTENDERS ");
