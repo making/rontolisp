@@ -3179,7 +3179,9 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   651 B of 3,751) stay. **None in a function that declares speed 0** (2027-01-02, `sized`), whose
   first call nothing hurries: `%jdk-methods`, 1,024 arms a function, was let grow by 1,992 of
   20,551 B and spring-di at size was 852,782 B for 843,975, the passes behind shortening a
-  ladder by more than the functions its arms became.
+  ladder by more than the functions its arms became. The first request of a fresh instance
+  under node 24 is as it was: rest-controller's Worker 28.5 -> 28.6 ms, spring-boot-webmvc's
+  59.5 -> 61.5, the least 21.9 -> 21.9 and 43.6 -> 43.0 (eight runs of 25 instances in turn).
 - **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts`
   (below), `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams`, `WasmLocalCoalesce`,
   `WasmLocalOrder`, `WasmFrameParams` and `WasmIndexOrder`, so these alone run behind this
