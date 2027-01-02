@@ -398,7 +398,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   the `spring-boot-webmvc` Worker (5,041,549 -> 5,053,289); emptied, 5,039,833 / 2,456,620.
   Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Heap.LISTED`).
 - **The monitors** (2026-12-26). No thread stands in a region where the start-up ended, so the
-  list of what is held (`%java-holds`) is nil. `JavaMonitors.unwaiting` asks again, by
+  list of what is held (`%java-holds`) is nil. That list for a table of records (2027-01-02, raw /
+  gzip -9): `hello-mvcfn-spring`'s Worker 407,592 / 280,913 -> 407,593 / 280,891, which enters
+  none, `rest-controller`'s 1,119,589 / 691,705 -> 1,118,431 / 691,314, `spring-boot-webmvc`'s
+  2,464,779 / 1,563,060 -> 2,462,944 / 1,562,915. `JavaMonitors.unwaiting` asks again, by
   the names its body spells, what each region reaches: what runs a thread above another
   (`%java-thread-run-above`) and, where a region around it does not answer every one, a question
   of who holds a monitor. **A region reaching neither passes its monitor** (`%java-monitor-pass`,
