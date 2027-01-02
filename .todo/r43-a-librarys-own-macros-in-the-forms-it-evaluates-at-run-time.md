@@ -28,9 +28,11 @@ the pruner's computed `find-symbol` of a literal package. Result on all four bac
    rows identical; the two `zlib_java_*` rows differ because `origin/integration`
    914235b2f3 (o03 `Cold.java`) was merged, not from r43; `examples/asdf/clack-hello`,
    `str-demo`, the cloudflare-worker examples compiled without flags and `db/postgres-*`
-   examples differ (~0.5-1.2% raw and gzip) from the merge's data pack, not the computed
-   lookup (postgres-hello identical with the rule off). The example comparison was still
-   running at the 3 h limit: re-check the remaining example rows with the final jar.
+   examples differ (~0.5-1.2% raw and gzip, or 5-7% raw smaller with gzip slightly
+   larger) from the merged o03 data pack, not the computed lookup (postgres-hello
+   identical with the rule off; the v1 jar predates the merge, so the example rows need a
+   re-compare against a jar built at 914235b2f3/abe70c848d alone). cmp2 finished: 48
+   SAME, 24 DIFF (2 zlib_java + 22 library examples), 29 SKIP (no artifact in v1).
 3. A library macro used only by a library function the program does not keep is not
    carried; a `macroexpand-1` of a macro whose row is not in the table still signals.
    `when`/`unless`/`cond`/`and`/`or`/`lambda`/`setf` rows answer the interpreter's

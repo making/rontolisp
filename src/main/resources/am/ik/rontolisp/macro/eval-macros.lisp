@@ -3672,12 +3672,9 @@
   `(if ,(car args) nil ,(%eval-mx-body (cdr args))))
 
 (defun %eval-mx-body (forms)
-  (if forms
-      (if (cdr forms) `(progn ,@forms) (car forms))
-      '(progn)))
+  (if forms (if (cdr forms) `(progn ,@forms) (car forms)) '(progn)))
 
-(defun %eval-mx-row-cond (args env)
-  (%eval-mx-cond-clauses args))
+(defun %eval-mx-row-cond (args env) (%eval-mx-cond-clauses args))
 
 (defun %eval-mx-cond-clauses (clauses)
   (if (null clauses)
@@ -3686,11 +3683,9 @@
              (test (car clause))
              (body (cdr clause))
              (rest (%eval-mx-cond-clauses (cdr clauses))))
-        (cond ((eq test t)
-               (if body (%eval-mx-body body) t))
-              ((null body)
-               `(let ((|__cond| ,test)) (if |__cond| |__cond| ,rest)))
-              (t `(if ,test ,(%eval-mx-body body) ,rest))))))
+        (cond ((eq test t) (if body (%eval-mx-body body) t))
+         ((null body) `(let ((|__cond| ,test)) (if |__cond| |__cond| ,rest)))
+         (t `(if ,test ,(%eval-mx-body body) ,rest))))))
 
 (defun %eval-mx-row-and (args env)
   (cond ((null args) t)
@@ -3703,8 +3698,7 @@
         (t `(let ((|__cond| ,(car args)))
               (if |__cond| |__cond| ,(%eval-mx-row-or (cdr args) env))))))
 
-(defun %eval-mx-row-lambda (args env)
-  `(function (lambda ,@args)))
+(defun %eval-mx-row-lambda (args env) `(function (lambda ,@args)))
 
 (defun %eval-mx-row-setf (args env)
   (let ((pairs (%eval-mx-setf-pairs args)))
@@ -3720,8 +3714,7 @@
       (cons (list (car args) (cadr args)) (%eval-mx-setf-pairs (cddr args)))))
 
 (defun %eval-mx-setf-pair (pair)
-  (let ((place (car pair))
-        (value (cadr pair)))
+  (let ((place (car pair)) (value (cadr pair)))
     (cond ((symbolp place) `(setq ,place ,value))
           ((and (consp place) (symbolp (car place)))
            (if (member (car place) '(car cdr))
@@ -3735,4 +3728,6 @@
   (let ((target (car place-args)))
     `(let ((|__setf_tgt| ,target))
        (let ((|__setf| ,value))
-         (progn (,(if (eq accessor 'car) 'rplaca 'rplacd) |__setf_tgt| |__setf|) |__setf|)))))
+         (progn
+           (,(if (eq accessor 'car) 'rplaca 'rplacd) |__setf_tgt| |__setf|)
+           |__setf|)))))
