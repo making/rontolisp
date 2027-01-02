@@ -16369,9 +16369,12 @@ cases:
     # stamped with its component: aset mutates it, and a later java: call passes the
     # array type the value really is -- object-array crosses as Object[], so Arrays.copyOf
     # pads nil rather than the 0 a long[] would, and a returned int[]/long[]/double[]
-    # crosses back as that array. A method's writes into a passed array are written back
-    # (fill then the array). Host-only: where no host is no array records its
-    # component, so java.util.Arrays' copies pad an int-array with nil there.
+    # crosses back as that array. A varargs member takes an array, one a member answered
+    # too, as its arguments, of any length, and a vector as one (the oracle refuses the
+    # vector, the only value not its own; clj 1.12.6, 2027-01-02). A method's writes into
+    # a passed array are written back (fill then the array). Host-only: where no host is
+    # no array records its component, so java.util.Arrays' copies pad an int-array with nil
+    # there.
     skip:
       wasm: no array records its component where no host is, so a copy pads a primitive array with nil
       wasm_component: no array records its component where no host is, so a copy pads a primitive array with nil
@@ -16384,6 +16387,11 @@ cases:
       (prn (let [a (double-array [1.5 2.5])] (vec (java.util.Arrays/copyOf a 3))))
       (prn (let [a (java.util.Arrays/copyOf (object-array ["a" :b]) 2)] (vec (java.util.Arrays/copyOf a 2))))
       (prn (let [a (aclone (object-array [1 2]))] (aset a 0 9) (vec a)))
+      (println (.size (java.util.Arrays/asList (to-array [1 2 3]))) (.size (java.util.Arrays/asList (into-array String ["a" "b"])))
+               (.size (java.util.Arrays/asList (to-array (range 40)))) (.size (java.util.Arrays/asList (object-array 0))) (.size (java.util.Arrays/asList [1 2 3])))
+      (println (String/format "%s-%s" (to-array [1 2])) (String/format "%s-%s" (into-array ["a" "b"])))
+      (println (.size (java.util.Arrays/asList (.toArray (java.util.ArrayList. [1 2 3])))) (vec (java.util.Arrays/copyOf (.toArray (java.util.ArrayList. [1 2])) 3))
+               (let [f (fn [x] (.toArray x))] (.size (java.util.Arrays/asList (f (java.util.ArrayList. [1 2 3]))))))
     expected: |
       [1 2 :x]
       [1 2 nil]
@@ -16393,6 +16401,9 @@ cases:
       [1.5 2.5 0.0]
       ["a" :b]
       [9 2]
+      3 2 40 0 1
+      1-2 a-b
+      3 [1 2 nil] 3
   - name: to-array-2d-answers-a-vector-of-vectors
     # to-array-2d of a collection of collections is the vector of (to-array
     # row) for each row; alength, aget, aset and aclone take one as they take a

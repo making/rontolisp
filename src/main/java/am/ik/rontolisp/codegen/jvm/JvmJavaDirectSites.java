@@ -6121,12 +6121,10 @@ final class JvmJavaDirectSites {
 
 	// _jarr(Object)Object: a Java array as the Lisp value it answers -- a byte[] without
 	// :octets the list of signed bytes a java: call has always answered, every other
-	// array
-	// the Clojure typed array it stands for: a rank-1 general array (an ArrayList with
-	// its
-	// header) of the elements unmarshalled as Array.get boxes them, header slot 4
-	// stamping
-	// the component type so a later java: call passes the array type it really is.
+	// array the Clojure typed array it stands for: a rank-1 general array (an ArrayList
+	// with its header) of the elements unmarshalled as Array.get boxes them, header slot
+	// 4 stamping the component type, quote-framed as _jcomp reads it, so a later java:
+	// call passes the array type it really is.
 	// _jarf with javaFalse; with octets (_jaro, _jafo) a byte[] -- the value, or as an
 	// Object[] element through UNMARSHAL -- an (unsigned-byte 8) vector: the very array,
 	// which is the vector. Anything that is no array stays itself.
@@ -6141,6 +6139,7 @@ final class JvmJavaDirectSites {
 		MethodRefEntry getClass = method("java/lang/Object", "getClass", "()Ljava/lang/Class;");
 		MethodRefEntry getComponentType = method("java/lang/Class", "getComponentType", "()Ljava/lang/Class;");
 		MethodRefEntry getName = method("java/lang/Class", "getName", "()Ljava/lang/String;");
+		MethodRefEntry concat = method("java/lang/String", "concat", "(Ljava/lang/String;)Ljava/lang/String;");
 		ClassEntry arrayListClass = cls("java/util/ArrayList");
 		MethodRefEntry alInit = method("java/util/ArrayList", "<init>", "(I)V");
 		MethodRefEntry alAdd = method("java/util/ArrayList", "add", "(Ljava/lang/Object;)Z");
@@ -6209,7 +6208,7 @@ final class JvmJavaDirectSites {
 		a.invokespecial(alInit);
 		a.astore(1);
 		// header = new Object[]{ new Object[]{Long.valueOf(n)}, null, null, null,
-		// value.getClass().getComponentType().getName() }; list.add(header)
+		// "\"" + value.getClass().getComponentType().getName() + "\"" }; list.add(header)
 		a.loadConstant(5);
 		a.anewarray(objectClass);
 		a.astore(2);
@@ -6226,10 +6225,14 @@ final class JvmJavaDirectSites {
 		a.aastore();
 		a.aload(2);
 		a.loadConstant(4);
+		a.ldc(cp.stringEntry("\""));
 		a.aload(0);
 		a.invokevirtual(getClass);
 		a.invokevirtual(getComponentType);
 		a.invokevirtual(getName);
+		a.invokevirtual(concat);
+		a.ldc(cp.stringEntry("\""));
+		a.invokevirtual(concat);
 		a.aastore();
 		a.aload(1);
 		a.aload(2);
