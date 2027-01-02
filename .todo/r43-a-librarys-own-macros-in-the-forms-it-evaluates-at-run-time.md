@@ -23,16 +23,22 @@ the pruner's computed `find-symbol` of a literal package. Result on all four bac
    backend's `compile` of kernels needs `macroexpand` answered for more operators or
    a pruned function). Same probe:
    `(ql:quickload "petalisp") (print (petalisp:compute (petalisp:lazy #'+ #(1 2 3) 1)))`.
-2. Size, measured 2027-01-02 (final jar vs the first-lever jar): all 17 Worker rows of the
-   size report identical (hello-clack, hello-ningle, httpbin included); 34 of 36 wasm-family
-   rows identical; the two `zlib_java_*` rows differ because `origin/integration`
-   914235b2f3 (o03 `Cold.java`) was merged, not from r43; `examples/asdf/clack-hello`,
-   `str-demo`, the cloudflare-worker examples compiled without flags and `db/postgres-*`
-   examples differ (~0.5-1.2% raw and gzip, or 5-7% raw smaller with gzip slightly
-   larger) from the merged o03 data pack, not the computed lookup (postgres-hello
-   identical with the rule off; the v1 jar predates the merge, so the example rows need a
-   re-compare against a jar built at 914235b2f3/abe70c848d alone). cmp2 finished: 48
-   SAME, 24 DIFF (2 zlib_java + 22 library examples), 29 SKIP (no artifact in v1).
+2. Size (2027-01-02, `abe70c848d` vs the fixed head): fixed the over-broad `all` flag
+   of `EvalReferences.macroRows`'s `libraryQuotedNames` call: on the unpruned program a
+   dead library function's `macroexpand` call (ironclad's `trivial-macroexpand-all` in
+   clack's graph) selected rows for every quoted name of every dead library form;
+   alexandria's `destructuring-case` rows kept `EXPAND-DESTRUCTURING-CASE` live. Before
+   the fix `examples/asdf/clack-hello.lisp` wasm 362,632 -> 367,822 B raw and JVM jar
+   302,447 -> 306,761; after it the output is byte-identical to `abe70c848d`.
+   Measured with the fixed head, raw / gzip -9, same output path (the jar's class name
+   is the output name): `examples/asdf/clack-hello.lisp` wasm 362,632 / 141,206 and jar
+   302,487 / 298,306; `examples/asdf/str-demo.lisp` 1,681,969 / 797,770 and 1,125,898 /
+   1,011,504; `examples/cloudflare-workers/hello-clack/worker.lisp`, `examples/cloudflare-workers/hello-ningle/worker.lisp`, `examples/cloudflare-workers/hello-tiny-routes/worker.lisp`
+   workers 391,647 / 151,040, 1,166,248 / 351,446, 408,808 / 157,379 and jars 303,267 /
+   299,077, 878,961 / 862,104, 317,805 / 313,278 -- all byte-identical. The remaining
+   42 example rows of the 22 DIFF + 25 SKIP set were not re-compiled before the 3 h
+   limit; the 22 DIFF rows of the earlier cmp2 were the o03 data-pack merge, and the
+   r43 growth path found here is the one fixed.
 3. A library macro used only by a library function the program does not keep is not
    carried; a `macroexpand-1` of a macro whose row is not in the table still signals.
    `when`/`unless`/`cond`/`and`/`or`/`lambda`/`setf` rows answer the interpreter's

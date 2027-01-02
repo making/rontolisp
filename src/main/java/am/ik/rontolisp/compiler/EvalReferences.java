@@ -493,8 +493,12 @@ public final class EvalReferences {
 		List<LispVal> userForms = new ArrayList<>();
 		List<LispVal> forms = places.others();
 		scan(forms, user, library, userForms);
-		boolean runtimeMacroexpand = user.runtimeMacroexpand || library.runtimeMacroexpand;
-		Set<String> libraryEvaluated = libraryQuotedNames(forms, runtimeMacroexpand);
+		// This helper runs on the unpruned program ahead of the tree-shaker, where a
+		// dead library function's macroexpand call is still present: it must not make
+		// every quoted name of every dead library form a row the pruner keeps live.
+		// The program's own call does carry them (EvalReferences#process, on the live
+		// program, asks with the library's flag too).
+		Set<String> libraryEvaluated = libraryQuotedNames(forms, user.runtimeMacroexpand);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
 		Set<String> stringNamed = stringNamed(user, spelledByUser);
 		if (stringNamed.contains(LispNames.EVAL)) {

@@ -186,7 +186,14 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   (`EXPANSION_SOURCES`, `EXPANSION_WRITES_SOURCES`): a row's expansion is `(values form t)`, one
   that returns the form unchanged still signals. Pinned by `LibraryMacroEvalE2eTest`;
   `compileAndRunMacroexpandOfAComputedArgument` / `compileMacroexpandOfAComputedArgument` pin the
-  row answers.
+  row answers. **Trap: `macroRows(program, macros, places)` runs on the unpruned program ahead of
+  the tree-shaker**, where a dead library function's `macroexpand` call (ironclad's
+  `trivial-macroexpand-all` in a clack graph) or a dead macro body's `eval` is still present; it
+  asks `libraryQuotedNames` with the program's own flag alone, or every quoted name of every dead
+  library form becomes a row whose references the pruner keeps live (alexandria's
+  `destructuring-case` rows kept `EXPAND-DESTRUCTURING-CASE`, +5,190 B wasm / +4,314 B JVM for
+  clack-hello, 2027-01-02). The live program's `process` still takes the library's flag for
+  djula's arnesi walker.
 - **Not carried** (calling one signals `undefined-function`): what a top-level
   `(setf (macro-function 'm) ...)` wrote, which the macro pass consumes, and a library macro no
   live library form's quoted data spells. `&environment` is nil.

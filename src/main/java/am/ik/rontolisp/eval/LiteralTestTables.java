@@ -74,9 +74,25 @@ final class LiteralTestTables {
 	 * @return the program with its calls sent, or null where they stay
 	 */
 	static @Nullable Sent send(List<LispVal> program, List<LispVal> resolved, SymbolCensus census) {
+		boolean shaped = ShapedTestTables.any(resolved);
+		if (shaped) {
+			ShapedTestTables.Applied applied = ShapedTestTables.send(program, resolved, census);
+			if (applied == null) {
+				return null;
+			}
+			program = applied.program();
+			resolved = applied.resolved();
+			census = applied.census();
+		}
+		if (!census.holdsAny(name -> makerNamed(name) != null)) {
+			return shaped ? new Sent(program, resolved, census) : null;
+		}
 		BitSet places = census.placesHolding(MAKERS.toArray(String[]::new));
-		if (places.isEmpty() || census.anyHolding(
-				form -> LispMacroExpander.mayMakeHashTableWithComputedTest(List.of(form)), LispNames.MAKE_HASH_TABLE)) {
+		if (places.isEmpty()) {
+			return shaped ? new Sent(program, resolved, census) : null;
+		}
+		if (census.anyHolding(form -> LispMacroExpander.mayMakeHashTableWithComputedTest(List.of(form)),
+				LispNames.MAKE_HASH_TABLE)) {
 			return null;
 		}
 		// The tests are read off the resolved forms, where they are spelled as the
@@ -100,6 +116,16 @@ final class LiteralTestTables {
 			return null;
 		}
 		return new Sent(programOut, resolvedOut, left);
+	}
+
+	/**
+	 * The code of the test a literal {@code make-hash-table} initarg tail writes, -1
+	 * where a value is computed or the operator refuses them.
+	 * @param arguments the initargs as a proper list
+	 * @return the test code, or -1
+	 */
+	static int literalTailTest(LispVal arguments) {
+		return Calls.literalTest(arguments);
 	}
 
 	/**
