@@ -1192,6 +1192,15 @@ public final class PackageResolver {
 	}
 
 	/**
+	 * The registered name a package designator names, nickname or own name.
+	 * @param designator the package designator
+	 * @return its canonical name
+	 */
+	public synchronized String canonicalPackageName(String designator) {
+		return this.registry.canonicalName(designator);
+	}
+
+	/**
 	 * The name a package's value keyword carries: the registered name as written, and
 	 * {@code KEYWORD} for the pseudo-package.
 	 */

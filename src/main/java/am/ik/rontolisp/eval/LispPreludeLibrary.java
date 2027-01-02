@@ -7453,8 +7453,58 @@ public final class LispPreludeLibrary {
 			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
 			    (cond (written (values (funcall written form environment) t))
 			          ((and (consp form) (macro-function (car form)))
-			           (error "macroexpand-1: a compiled program cannot expand a macro at run time"))
+			           (error "macroexpand-1: a compiled program cannot expand a macro at run time")))
 			          (t (values form nil)))))
+			""");
+
+	/**
+	 * {@link #MACRO_WRITES_SOURCES} of a program that carries the compiled eval's row
+	 * table ({@code %eval-expansion}): a macro it carries expands at run time, another
+	 * still signals.
+	 */
+	private static final Map<String, String> EXPANSION_WRITES_SOURCES = Map.of(LispNames.MACROEXPAND, """
+			(defun macroexpand (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (macroexpand (funcall written form environment) environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (let ((expansion (%eval-expansion (car form) form environment)))
+			             (if (eq expansion form)
+			                 (error "macroexpand: a compiled program cannot expand a macro at run time")
+			                 (values (macroexpand expansion environment) t))))
+			          (t (values form nil)))))
+			""", LispNames.MACROEXPAND_1, """
+			(defun macroexpand-1 (form &optional environment)
+			  (let ((written (if (consp form) (%written-macro (car form) environment) nil)))
+			    (cond (written (values (funcall written form environment) t))
+			          ((and (consp form) (macro-function (car form)))
+			           (let ((expansion (%eval-expansion (car form) form environment)))
+			             (if (eq expansion form)
+			                 (error "macroexpand-1: a compiled program cannot expand a macro at run time")
+			                 (values expansion t))))
+			          (t (values form nil)))))
+			""");
+
+	/**
+	 * {@link #SOURCES} of {@code macroexpand} and {@code macroexpand-1} for a program
+	 * that carries the compiled eval's row table ({@code %eval-expansion}): a macro it
+	 * carries expands at run time, another still signals.
+	 */
+	private static final Map<String, String> EXPANSION_SOURCES = Map.of(LispNames.MACROEXPAND, """
+			(defun macroexpand (form &optional environment)
+			  (if (and (consp form) (macro-function (car form)))
+			      (let ((expansion (%eval-expansion (car form) form environment)))
+			        (if (eq expansion form)
+			            (error "macroexpand: a compiled program cannot expand a macro at run time")
+			            (values (macroexpand expansion environment) t)))
+			      (values form nil)))
+			""", LispNames.MACROEXPAND_1, """
+			(defun macroexpand-1 (form &optional environment)
+			  (if (and (consp form) (macro-function (car form)))
+			      (let ((expansion (%eval-expansion (car form) form environment)))
+			        (if (eq expansion form)
+			            (error "macroexpand-1: a compiled program cannot expand a macro at run time")
+			            (values expansion t)))
+			      (values form nil)))
 			""");
 
 	/**
@@ -8313,15 +8363,18 @@ public final class LispPreludeLibrary {
 	 * @param copiesRandomStates whether it can make a random-state of another
 	 * @param mergesPaths whether its file operators merge their path with
 	 * {@code *default-pathname-defaults*} ({@link PathnameDefaults})
+	 * @param expandsAtRunTime whether the program carries the compiled eval's row table
+	 * ({@code %eval-expansion}), which {@code macroexpand} and {@code macroexpand-1}
+	 * answer from at run time
 	 */
 	private record Variant(boolean readtables, boolean templates, boolean builds, boolean writesMacros,
 			boolean writesCompilerMacros, java.util.Set<String> wide, boolean logicalPathnames, boolean wildPathnames,
 			boolean checksPathnameKeywords, boolean makesPackages, String typeName, LispLayout.Keys slotKeys,
 			boolean namesSavedSlots, boolean runsSavingForms, boolean expandsPlaces, boolean copiesRandomStates,
-			boolean mergesPaths) {
+			boolean mergesPaths, boolean expandsAtRunTime) {
 
 		static final Variant INTERPRETER = new Variant(true, false, false, false, false, VALUES_SOURCES.keySet(), true,
-				true, true, true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true);
+				true, true, true, ANY_TYPE_NAME_SOURCE, LispLayout.Keys.BOTH, true, false, false, true, true, false);
 
 		/** The forms of a source {@link #ownSource} answers, by the source. */
 		private static final Map<String, List<LispVal>> FORMS = new ConcurrentHashMap<>();
@@ -8341,7 +8394,7 @@ public final class LispPreludeLibrary {
 					mutatesPackages(spelled), printedTypeNameSource(spelled), spelled.slotKeys(),
 					spelled.spells(":SLOT-NAMES"), spelled.spells(EvalMacroRows.EVAL_SAVED_LAYOUT),
 					spelled.spells(EvalMacroRows.EVAL_SETF_EXPANSION), makesCopiesOfRandomStates(spelled),
-					spelled.rebindsPathnameDefaults());
+					spelled.rebindsPathnameDefaults(), spelled.spells(LispNames.EVAL_EXPANSION));
 		}
 
 		private static boolean selectedBy(String entry, Spellings spelled) {
@@ -8379,7 +8432,12 @@ public final class LispPreludeLibrary {
 			if (this.templates && TEMPLATE_SOURCES.containsKey(key)) {
 				return TEMPLATE_SOURCES.get(key);
 			}
-			String source = this.writesMacros ? MACRO_WRITES_SOURCES.get(key) : null;
+			String source = this.writesMacros
+					? (this.expandsAtRunTime ? EXPANSION_WRITES_SOURCES.get(key) : MACRO_WRITES_SOURCES.get(key))
+					: null;
+			if (source == null && this.expandsAtRunTime) {
+				source = EXPANSION_SOURCES.get(key);
+			}
 			if (source == null && this.writesCompilerMacros) {
 				source = COMPILER_MACRO_WRITES_SOURCES.get(key);
 			}

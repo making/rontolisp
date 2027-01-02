@@ -2771,12 +2771,11 @@ class JvmLispCompilerTest {
 				  (do ((step form (macroexpand-1 step)))
 				      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
 				(print (mxc-steps (list 'car 'x)))
-				(print (handler-case (mxc-steps (list 'mxc-mac 9)) (error (e) :no-runtime-macro-table)))
-				(print (handler-case (mxc-steps (list 'when 'a 'b)) (error (e) :no-runtime-macro-table)))
+				(print (mxc-steps (list 'mxc-mac 9)))
+				(print (mxc-steps (list 'when 'a 'b)))
 				(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
 				""";
-		assertThat(compileAndRun(program))
-			.isEqualTo("(CAR X)\n" + ":NO-RUNTIME-MACRO-TABLE\n" + ":NO-RUNTIME-MACRO-TABLE\n" + "((+ 1 2) NIL)");
+		assertThat(compileAndRun(program)).isEqualTo("(CAR X)\n" + "(LIST 9)\n" + "(IF A B NIL)\n" + "((+ 1 2) NIL)");
 	}
 
 	// (setf (macro-function 'new) (macro-function 'existing)) is a macro-TABLE write, so

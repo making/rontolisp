@@ -14927,21 +14927,19 @@ class WasmLispCompilerIntegrationTest {
 
 	@Test
 	void compileMacroexpandOfAComputedArgument() throws Exception {
-		// A COMPUTED macroexpand-1 argument is the one shape the fold cannot decide, and
-		// the answer must agree with macro-function's on every backend: a macro call
-		// signals (no macro table survives compilation), anything else comes back
-		// unchanged with expanded-p nil. Answering a macro call with ITSELF would spin
-		// the standard "expand until it stops expanding" loop forever.
+		// A COMPUTED macroexpand-1 argument is the one shape the fold cannot decide: a
+		// macro call the program carries (its own, and a built-in macro's row) expands
+		// from the row table, an unknown form comes back unchanged with expanded-p nil.
 		assertThat(compileAndRun("""
 				(defmacro mxc-mac (x) `(list ,x))
 				(defun mxc-steps (form)
 				  (do ((step form (macroexpand-1 step)))
 				      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
 				(print (mxc-steps (list 'car 'x)))
-				(print (handler-case (mxc-steps (list 'mxc-mac 9)) (error (e) :no-runtime-macro-table)))
-				(print (handler-case (mxc-steps (list 'when 'a 'b)) (error (e) :no-runtime-macro-table)))
+				(print (mxc-steps (list 'mxc-mac 9)))
+				(print (mxc-steps (list 'when 'a 'b)))
 				(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
-				""")).isEqualTo("(CAR X)\n:NO-RUNTIME-MACRO-TABLE\n:NO-RUNTIME-MACRO-TABLE\n((+ 1 2) NIL)");
+				""")).isEqualTo("(CAR X)\n(LIST 9)\n(IF A B NIL)\n((+ 1 2) NIL)");
 	}
 
 	@Test

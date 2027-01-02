@@ -3657,3 +3657,82 @@
                   (null (cddr name)) (%eval-symbol-p (cadr name)))
              (%eval-local-setf (cadr name) env))))
     (if local (list 'quote local) (%eval-function-named name))))
+
+;; ---- the expansions macroexpand-1 answers for the core macros _eval has arms for ----
+;; The rows a program calling macroexpand at run time needs for the standard macros
+;; whose evaluation is one of _eval's own arms (when, unless, cond, and, or, lambda,
+;; setf): their expansions are the interpreter's. The MX prefix keeps them out of
+;; ROW_OPERATORS (EvalMacroRows.macroexpandOperators): a program that only evaluates
+;; forms never carries them.
+
+(defun %eval-mx-row-when (args env)
+  `(if ,(car args) ,(%eval-mx-body (cdr args)) nil))
+
+(defun %eval-mx-row-unless (args env)
+  `(if ,(car args) nil ,(%eval-mx-body (cdr args))))
+
+(defun %eval-mx-body (forms)
+  (if forms
+      (if (cdr forms) `(progn ,@forms) (car forms))
+      '(progn)))
+
+(defun %eval-mx-row-cond (args env)
+  (%eval-mx-cond-clauses args))
+
+(defun %eval-mx-cond-clauses (clauses)
+  (if (null clauses)
+      nil
+      (let* ((clause (car clauses))
+             (test (car clause))
+             (body (cdr clause))
+             (rest (%eval-mx-cond-clauses (cdr clauses))))
+        (cond ((eq test t)
+               (if body (%eval-mx-body body) t))
+              ((null body)
+               `(let ((|__cond| ,test)) (if |__cond| |__cond| ,rest)))
+              (t `(if ,test ,(%eval-mx-body body) ,rest))))))
+
+(defun %eval-mx-row-and (args env)
+  (cond ((null args) t)
+        ((null (cdr args)) (car args))
+        (t `(if ,(car args) ,(%eval-mx-row-and (cdr args) env) nil))))
+
+(defun %eval-mx-row-or (args env)
+  (cond ((null args) nil)
+        ((null (cdr args)) (car args))
+        (t `(let ((|__cond| ,(car args)))
+              (if |__cond| |__cond| ,(%eval-mx-row-or (cdr args) env))))))
+
+(defun %eval-mx-row-lambda (args env)
+  `(function (lambda ,@args)))
+
+(defun %eval-mx-row-setf (args env)
+  (let ((pairs (%eval-mx-setf-pairs args)))
+    (if (null pairs)
+        `(setf ,@args)
+        (if (null (cdr pairs))
+            (%eval-mx-setf-pair (car pairs))
+            `(progn ,@(mapcar #'%eval-mx-setf-pair pairs))))))
+
+(defun %eval-mx-setf-pairs (args)
+  (if (or (null args) (null (cdr args)))
+      nil
+      (cons (list (car args) (cadr args)) (%eval-mx-setf-pairs (cddr args)))))
+
+(defun %eval-mx-setf-pair (pair)
+  (let ((place (car pair))
+        (value (cadr pair)))
+    (cond ((symbolp place) `(setq ,place ,value))
+          ((and (consp place) (symbolp (car place)))
+           (if (member (car place) '(car cdr))
+               (%eval-mx-setf-cons-place (car place) (cdr place) value)
+               `(%setf ',(car place) ,@(cdr place) ,value)))
+          (t `(setf ,place ,value)))))
+
+;; The interpreter's single-step expansion of a car/cdr place: a target bound once, the
+;; value bound once, and the store.
+(defun %eval-mx-setf-cons-place (accessor place-args value)
+  (let ((target (car place-args)))
+    `(let ((|__setf_tgt| ,target))
+       (let ((|__setf| ,value))
+         (progn (,(if (eq accessor 'car) 'rplaca 'rplacd) |__setf_tgt| |__setf|) |__setf|)))))

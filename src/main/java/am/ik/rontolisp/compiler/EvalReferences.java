@@ -319,6 +319,8 @@ public final class EvalReferences {
 		Scan user = new Scan(false);
 		List<LispVal> userForms = new ArrayList<>();
 		scan(program, user, library, userForms);
+		boolean runtimeMacroexpand = user.runtimeMacroexpand || library.runtimeMacroexpand;
+		Set<String> libraryEvaluated = libraryQuotedNames(program, runtimeMacroexpand);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
 		Set<String> stringNamed = stringNamed(user, spelledByUser);
 		if (stringNamed.contains(LispNames.EVAL)) {
@@ -327,15 +329,19 @@ public final class EvalReferences {
 			user.evaluates = true;
 		}
 		boolean readForms = readForms(user, spelledByUser, program);
-		if (!readForms && !runsForms(user, library) && stringNamed.isEmpty()) {
+		if (!readForms && !runsForms(user, library) && stringNamed.isEmpty() && !runtimeMacroexpand) {
 			return program;
 		}
 		Set<String> spelled = new TreeSet<>(user.spelled);
 		spelled.addAll(library.spelled);
 		List<LispVal> macroRows = new ArrayList<>();
 		Map<String, EvalMacroRows.UserRow> macroRowNames = macroRows(macros, places, readForms, userForms, user,
-				macroRows);
-		Set<String> rowOperators = new TreeSet<>(readForms ? EvalMacroRows.operators() : spelled);
+				libraryEvaluated, macroRows);
+		boolean expandsAtRunTime = readForms || runtimeMacroexpand;
+		Set<String> rowOperators = new TreeSet<>(expandsAtRunTime ? EvalMacroRows.operators() : spelled);
+		if (runtimeMacroexpand) {
+			rowOperators.addAll(EvalMacroRows.macroexpandOperators());
+		}
 		rowOperators.addAll(user.spelled);
 		if (user.symbols.contains(LispNames.DEFUN) || library.symbols.contains(LispNames.DEFUN)) {
 			rowOperators.add(LispNames.DEFUN);
@@ -376,22 +382,22 @@ public final class EvalReferences {
 		removeWritten(program, stores.operators(), user.definesSetf || library.definesSetf);
 		List<LispCons> definedPlaces = Stream.concat(user.places.stream(), library.places.stream()).toList();
 		EvalMacroRows.Needs needs = new EvalMacroRows.Needs(
-				readForms || user.bindsSpecial(library) || library.bindsSpecial(user),
-				readForms || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
-				readForms || user.malformed, readForms || user.holdsDotted(library, macros.names()),
-				readForms || user.ordersStores || symbolMacros, declaredPlaces, writesMacroFunctions(program), restarts,
-				stores.operators(), readForms || stores.anywhere(), readForms || user.definesSetf,
-				readForms || user.namesFunctions, readForms || user.localSetf,
-				readForms || LispMacroExpander.indexesStringInput(program), savesObjects(spelledByUser, program),
-				definedPlaces, innerPlaces,
-				readForms || user.symbols.contains(LispNames.GET_SETF_EXPANSION)
+				expandsAtRunTime || user.bindsSpecial(library) || library.bindsSpecial(user),
+				expandsAtRunTime || user.bindsSpecialParameter(library) || library.bindsSpecialParameter(user),
+				expandsAtRunTime || user.malformed, expandsAtRunTime || user.holdsDotted(library, macros.names()),
+				expandsAtRunTime || user.ordersStores || symbolMacros, declaredPlaces, writesMacroFunctions(program),
+				restarts, stores.operators(), expandsAtRunTime || stores.anywhere(),
+				expandsAtRunTime || user.definesSetf, expandsAtRunTime || user.namesFunctions,
+				expandsAtRunTime || user.localSetf, expandsAtRunTime || LispMacroExpander.indexesStringInput(program),
+				savesObjects(spelledByUser, program), definedPlaces, innerPlaces,
+				expandsAtRunTime || user.symbols.contains(LispNames.GET_SETF_EXPANSION)
 						|| spelledByUser.holds(LispNames.GET_SETF_EXPANSION)
 						|| SymbolCensus.of(List.copyOf(definedPlaces)).holds(LispNames.GET_SETF_EXPANSION));
 		EvalMacroRows.Selection rows = EvalMacroRows.select(rowOperators, needs, macroRowNames);
-		Set<String> operators = new TreeSet<>(readForms ? GATED_OPERATORS : spelled);
+		Set<String> operators = new TreeSet<>(expandsAtRunTime ? GATED_OPERATORS : spelled);
 		operators.addAll(rows.quoted());
 		operators.retainAll(GATED_OPERATORS);
-		if (readForms) {
+		if (expandsAtRunTime) {
 			operators.removeAll(NOT_REFERENCED_FOR_READ_FORMS);
 			if (user.namesLoad) {
 				operators.add(LispNames.LOAD);
@@ -399,7 +405,7 @@ public final class EvalReferences {
 		}
 		operators.addAll(stringNamed);
 		Set<String> named = new TreeSet<>();
-		if (readForms) {
+		if (expandsAtRunTime) {
 			operators.addAll(BuiltinFunctionWrappers.WIDENED_BY_REFERENCE);
 			operators.addAll(INJECTED_BY_REFERENCE);
 			named.addAll(libraryFunctions);
@@ -485,7 +491,10 @@ public final class EvalReferences {
 		Scan library = new Scan(true);
 		Scan user = new Scan(false);
 		List<LispVal> userForms = new ArrayList<>();
-		scan(places.others(), user, library, userForms);
+		List<LispVal> forms = places.others();
+		scan(forms, user, library, userForms);
+		boolean runtimeMacroexpand = user.runtimeMacroexpand || library.runtimeMacroexpand;
+		Set<String> libraryEvaluated = libraryQuotedNames(forms, runtimeMacroexpand);
 		SymbolCensus spelledByUser = SymbolCensus.of(userForms);
 		Set<String> stringNamed = stringNamed(user, spelledByUser);
 		if (stringNamed.contains(LispNames.EVAL)) {
@@ -493,7 +502,7 @@ public final class EvalReferences {
 		}
 		boolean readForms = readForms(user, spelledByUser, program);
 		if (readForms || runsForms(user, library) || !stringNamed.isEmpty()) {
-			macroRows(macros, places, readForms, userForms, user, rows);
+			macroRows(macros, places, readForms, userForms, user, libraryEvaluated, rows);
 		}
 		return rows;
 	}
@@ -758,13 +767,15 @@ public final class EvalReferences {
 	 * added to {@code user}
 	 */
 	private static Map<String, EvalMacroRows.UserRow> macroRows(UserMacroRows macros, PlaceDefinitions places,
-			boolean readForms, List<LispVal> userForms, Scan user, List<LispVal> rowDefinitions) {
+			boolean readForms, List<LispVal> userForms, Scan user, Set<String> libraryEvaluated,
+			List<LispVal> rowDefinitions) {
 		Map<String, EvalMacroRows.UserRow> byName = new LinkedHashMap<>();
 		if (macros.names().isEmpty() && places.isEmpty()) {
 			return byName;
 		}
 		Set<String> candidates = new TreeSet<>(macros.names());
 		Set<String> wanted = quotedNames(userForms);
+		wanted.addAll(libraryEvaluated);
 		if (readForms) {
 			wanted.addAll(macros.programNames());
 			wanted.addAll(places.programNames());
@@ -944,6 +955,37 @@ public final class EvalReferences {
 			scan.code(form);
 			scan.symbols.forEach(symbol -> names.add(packages.readSpelling(symbol)));
 			scan.variables.forEach(symbol -> names.add(packages.readSpelling(symbol)));
+		}
+		return names;
+	}
+
+	/**
+	 * The symbols quoted data spells of the spliced systems' live top-level forms, each
+	 * as the package its form stands in reads it: with {@code all} every form's, else
+	 * only a form's that evaluates or compiles forms ({@code eval}/{@code compile}),
+	 * where a library macro its own live function builds or reads at run time is carried
+	 * as a row like the program's own ({@link #macroRows}). A program that calls
+	 * {@code macroexpand-1} on a form it computes carries every library macro its quoted
+	 * data spells: the walker hands it any of them.
+	 */
+	private static Set<String> libraryQuotedNames(List<LispVal> program, boolean all) {
+		PackageResolver packages = new PackageResolver();
+		Set<String> names = new TreeSet<>();
+		int systems = 0;
+		for (LispVal form : program) {
+			if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head) {
+				systems += LispNames.BEGIN_SYSTEM.equals(head.name()) ? 1
+						: LispNames.END_SYSTEM.equals(head.name()) ? -1 : 0;
+			}
+			packages.followReadPackageDirective(form);
+			if (systems <= 0) {
+				continue;
+			}
+			Scan scan = new Scan(true);
+			scan.code(form);
+			if (all || scan.evaluates || scan.compiles) {
+				scan.symbols.forEach(symbol -> names.add(packages.readSpelling(symbol)));
+			}
 		}
 		return names;
 	}
@@ -1165,6 +1207,14 @@ public final class EvalReferences {
 
 		boolean compiles;
 
+		/**
+		 * Whether the code calls {@code macroexpand} or {@code macroexpand-1} on a form
+		 * whose operator it computes: the compiled runtime answers those from its row
+		 * table, so the rows of every built-in macro and of the library macros quoted
+		 * data spells are carried.
+		 */
+		boolean runtimeMacroexpand;
+
 		/** Whether a {@code read} or a {@code read-from-string} takes unseen text. */
 		boolean reads;
 
@@ -1300,6 +1350,8 @@ public final class EvalReferences {
 						return;
 					}
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(name);
+					this.runtimeMacroexpand = this.runtimeMacroexpand || LispNames.MACROEXPAND.equals(name)
+							|| LispNames.MACROEXPAND_1.equals(name);
 					this.compiles = this.compiles || name != null && COMPILING_OPERATORS.contains(name)
 							&& !(LispNames.COERCE.equals(name) && coercesToData(cons.cdr()));
 					this.reads = this.reads || name != null && READERS.contains(name);

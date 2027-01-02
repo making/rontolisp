@@ -172,8 +172,24 @@ signalling). ci-spec `eval-and-compile-run-the-macros-of-the-program`.
   whole. One a macro built with nothing around it is a row (`CompiledAheadForms.topLevelMacro`). **Trap: the written
   function comes ahead of a row**, so a top-level definition behind one the program writes is written as well
   (`CompiledAheadForms.writesMacro`). Two rows of one name are the last one from the start.
-- **Not carried** (calling one signals `undefined-function`): a library's, and what a top-level
-  `(setf (macro-function 'm) ...)` wrote, which the macro pass consumes. `&environment` is nil.
+- **A spliced library's macro** (2027-01-02) is carried when a library top-level form the peephole
+  prune leaves (`LibraryDefunPruner.pruneAhead`) evaluates or compiles quoted data that spells its
+  name (`EvalReferences.libraryQuotedNames`, `Scan(true)` symbols), as fiveam's `register-test`
+  builds `(named-lambda ...)` and cl-markup's `markup*` builds a `markup` call. A program whose
+  code calls `macroexpand`/`macroexpand-1` on a computed form (`Scan.runtimeMacroexpand`) carries
+  every built-in macro row, the core operators `_eval` has arms for (`%EVAL-MX-ROW-*` in
+  `eval-macros.lisp` via `EvalMacroRows.macroexpandOperators`, out of `ROW_OPERATORS`), and every
+  library macro any remaining system form's quoted data spells; a pruner
+  `find-symbol`/`intern` of a computed name and a literal package keeps the third-party
+  definitions of that package (`PackageWalks.computedLookup`, not ASDF/UIOP/rontolisp). The
+  prelude's `macroexpand`/`macroexpand-1` answer from `%EVAL-EXPANSION` when the program carries it
+  (`EXPANSION_SOURCES`, `EXPANSION_WRITES_SOURCES`): a row's expansion is `(values form t)`, one
+  that returns the form unchanged still signals. Pinned by `LibraryMacroEvalE2eTest`;
+  `compileAndRunMacroexpandOfAComputedArgument` / `compileMacroexpandOfAComputedArgument` pin the
+  row answers.
+- **Not carried** (calling one signals `undefined-function`): what a top-level
+  `(setf (macro-function 'm) ...)` wrote, which the macro pass consumes, and a library macro no
+  live library form's quoted data spells. `&environment` is nil.
 
 ## A macro defined when the program runs (`%eval-run-time-macro`, 2026-12-24)
 
