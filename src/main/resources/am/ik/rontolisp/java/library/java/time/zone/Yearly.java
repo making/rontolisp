@@ -4,6 +4,7 @@
 package java.time.zone;
 
 import java.time.LocalDate;
+import rontolisp.internal.Cold;
 
 // A change of offset that comes every year, in numbers: what a ZoneOffsetTransitionRule
 // states, and what the rules of a zone compute with. The month, a day of it counted from
@@ -30,6 +31,7 @@ final class Yearly {
     int after;
 
     /** A rule whose offsets are not known yet: it reads its time as UTC's. */
+    @Cold
     Yearly(int month, int day, int dayOfWeek, int time, int clock) {
         this.month = month;
         this.day = day;
@@ -38,6 +40,7 @@ final class Yearly {
         this.clock = clock;
     }
 
+    @Cold
     Yearly(int month, int day, int dayOfWeek, int time, int clock, int standard, int before, int after) {
         this(month, day, dayOfWeek, time, clock);
         this.standard = standard;
@@ -58,15 +61,18 @@ final class Yearly {
     }
 
     /** The change it makes at a second it changes the offset at. */
+    @Cold
     ZoneOffsetTransition made(long second) {
         return ZoneOffsetTransition.at(second, before, after);
     }
 
+    @Cold
     boolean same(Yearly that) {
         return that.month == month && that.day == day && that.dayOfWeek == dayOfWeek && that.time == time
                 && that.clock == clock && that.standard == standard && that.before == before && that.after == after;
     }
 
+    @Cold
     int hash() {
         return ((((month * 64 + day) * 8 + dayOfWeek) * 4 + clock) * 86401 + time) ^ standard
                 ^ Integer.rotateLeft(before, 8) ^ Integer.rotateLeft(after, 16);

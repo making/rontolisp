@@ -9,6 +9,8 @@
 // its rules compared from 1900-01-01T00:00Z on, its daylight saving none.
 package java.util;
 
+import rontolisp.internal.Cold;
+
 class NamedZone extends TimeZone {
 
     private int raw;
@@ -23,6 +25,7 @@ class NamedZone extends TimeZone {
      * two of minutes, or minutes after a colon and seconds after another), its id written
      * with two digits each; null where the text is none or past 23:59:59.
      */
+    @Cold
     static NamedZone custom(String id) {
         if (id.length() < 5 || !id.startsWith("GMT") || id.charAt(3) != '+' && id.charAt(3) != '-') {
             return null;
@@ -66,12 +69,14 @@ class NamedZone extends TimeZone {
     }
 
     /** The zone of a custom id of an offset, a sign (kept at 0) and the seconds of it. */
+    @Cold
     static NamedZone custom(boolean minus, int seconds) {
         String id = "GMT" + (minus ? "-" : "+") + two(seconds / 3600) + ":" + two(seconds / 60 % 60)
                 + (seconds % 60 == 0 ? "" : ":" + two(seconds % 60));
         return new NamedZone(id, minus ? -seconds * 1000 : seconds * 1000);
     }
 
+    @Cold
     private static String two(int value) {
         return value < 10 ? "0" + value : String.valueOf(value);
     }
@@ -112,10 +117,12 @@ class NamedZone extends TimeZone {
     }
 
     /** Whether the offset changes from 1900-01-01T00:00Z on as another's does. */
+    @Cold
     boolean sameChanges(NamedZone other) {
         return other.quiet();
     }
 
+    @Cold
     public boolean hasSameRules(TimeZone other) {
         if (other instanceof NamedZone that) {
             return getRawOffset() == that.getRawOffset() && first() == that.first() && sameChanges(that);
@@ -126,10 +133,12 @@ class NamedZone extends TimeZone {
                 && !other.useDaylightTime();
     }
 
+    @Cold
     public boolean equals(Object other) {
         return other instanceof NamedZone that && getID().equals(that.getID()) && hasSameRules(that);
     }
 
+    @Cold
     public int hashCode() {
         return getID().hashCode() * 31 + getRawOffset();
     }

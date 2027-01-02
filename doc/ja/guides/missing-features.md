@@ -16,7 +16,7 @@ rontolisp の Common Lisp フロントエンドは意図的に小さくした Co
 | `loop`（拡張版） | 一部対応（後述） |
 | CLOS | 一部対応（静的サブセット + 定義時 MOP サブセット） |
 | `defstruct` の `:include` | 単一継承のみ。スロットのデフォルトを上書きする `(:include parent (slot default) ...)` は利用可能 |
-| `declare` / `declaim` / `proclaim` / `the` | 結果は変えない。WASM では配列の `type` 宣言が要素アクセサのエミットを誘導（モジュールが小さく速くなる）し、wasm-GC バックエンドでは関数先頭の `(optimize (speed 0))` が 2 つの速度と大きさのトレードを断つ。それ以外では解析されるだけの no-op |
+| `declare` / `declaim` / `proclaim` / `the` | 結果は変えない。WASM では配列の `type` 宣言が要素アクセサのエミットを誘導（モジュールが小さく速くなる）し、wasm-GC バックエンドでは関数先頭の `(optimize (speed 0))` がその関数を `--optimize=size` と同じくバイト数優先でコンパイルする。それ以外では解析されるだけの no-op |
 | `typep` / `subtypep` / `coerce` | 引数ありの `deftype` の `(name args...)` を実行時に組み立てた場合、コンパイルしたプログラムでは、プログラムがその指定子を綴っているときだけ解決される |
 | `concatenate` | `'list` / `'vector` / `'string` のシーケンス系統を構築 |
 | `make-package` / `rename-package` / `delete-package` / `unintern` / `shadow`（ランタイム） | `make-package`、`rename-package`、`delete-package`、`packagep`、`package-nicknames`、`find-all-symbols`、`do-all-symbols`、`apropos`/`apropos-list` は利用可能（後述の二層）。`shadow` / `shadowing-import` / `unintern` はパッケージのメンバーテーブルを変更する。コンパイル済みバックエンドでメンバーテーブルを持つのはプログラム自身が作ったパッケージだけ（リテラルなトップレベル呼び出しはコンパイル時に効果を持つ） |

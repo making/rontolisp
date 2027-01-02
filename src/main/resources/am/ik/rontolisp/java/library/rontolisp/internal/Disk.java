@@ -10,6 +10,7 @@ import java.util.Random;
 // directory (a .wasm: the directory its first preopen names), and a file opened is an
 // Object no class looks into. What fails answers null or false; the classes above say
 // why, as a JDK words it.
+@Cold
 public final class Disk {
 
     // the modes of open: reading; writing from the start, the file made or emptied;

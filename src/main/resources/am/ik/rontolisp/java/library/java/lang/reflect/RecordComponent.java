@@ -4,11 +4,13 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // A component of a record, as Class.getRecordComponents() answers it: its name, its type
 // and the generic one, the signature a class file holds of a generic one, its accessor and
 // the annotations written on it that a record component may carry. Each is a new object,
 // equal to itself alone.
+@Cold
 public final class RecordComponent implements AnnotatedElement {
 
     private final Class<?> declaring;

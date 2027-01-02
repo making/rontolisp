@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 import rontolisp.internal.Disk;
 import rontolisp.internal.LocalPath;
 
@@ -60,6 +61,7 @@ public class File implements Serializable, Comparable<File> {
     }
 
     // A normal child below a normal parent.
+    @Cold
     private static String resolved(String parent, String child) {
         if (child.isEmpty()) {
             return parent;
@@ -71,6 +73,7 @@ public class File implements Serializable, Comparable<File> {
     }
 
     // Whether the host may be asked of the path at all.
+    @Cold
     private boolean valid() {
         return path.indexOf('\u0000') < 0;
     }
@@ -160,6 +163,7 @@ public class File implements Serializable, Comparable<File> {
         return valid() ? Disk.stat(host(), true) : new long[] { Disk.NONE, Disk.NOT_THERE };
     }
 
+    @Cold
     private int kind() {
         return (int) stat()[Disk.KIND];
     }

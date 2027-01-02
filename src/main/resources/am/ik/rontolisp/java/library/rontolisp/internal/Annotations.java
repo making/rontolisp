@@ -12,6 +12,7 @@ import java.util.Arrays;
 // specifies, and the texts a JDK writes -- a value as Java source writes it, a string's and a
 // character's escapes, a byte in hexadecimal, NaN and the infinities as divisions --, read off
 // a JDK's answers to probes.
+@Cold
 public final class Annotations {
 
     private Annotations() {

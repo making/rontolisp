@@ -15,6 +15,7 @@
 package java.util;
 
 import java.io.Serializable;
+import rontolisp.internal.Cold;
 
 public final class Locale implements Cloneable, Serializable {
 
@@ -87,12 +88,14 @@ public final class Locale implements Cloneable, Serializable {
      */
     private final String country;
 
+    @Cold
     private Locale(String[] fields) {
         this.language = fields[0];
         this.country = held(fields);
     }
 
     /** The country of a locale's fields, with what follows it. */
+    @Cold
     private static String held(String[] fields) {
         String country = fields[2];
         if (fields[1].isEmpty() && fields[3].isEmpty() && fields[4].isEmpty()
@@ -120,6 +123,7 @@ public final class Locale implements Cloneable, Serializable {
         return part(3);
     }
 
+    @Cold
     @Deprecated
     public Locale(String language, String country, String variant) {
         this(made(language, country, variant));
@@ -130,6 +134,7 @@ public final class Locale implements Cloneable, Serializable {
      * compiler answers foreign() where code outside the library constructs a locale,
      * which only the five are inside it.
      */
+    @Cold
     @Deprecated
     public Locale(String language, String country) {
         if (rontolisp.internal.Locales.foreign()) {
@@ -143,23 +148,28 @@ public final class Locale implements Cloneable, Serializable {
         }
     }
 
+    @Cold
     @Deprecated
     public Locale(String language) {
         this(language, "");
     }
 
+    @Cold
     public static Locale of(String language, String country, String variant) {
         return made(made(language, country, variant));
     }
 
+    @Cold
     public static Locale of(String language, String country) {
         return of(language, country, "");
     }
 
+    @Cold
     public static Locale of(String language) {
         return of(language, "", "");
     }
 
+    @Cold
     public static Locale forLanguageTag(String languageTag) {
         if (languageTag == null) {
             throw new NullPointerException("Cannot invoke \"String.length()\" because \"s\" is null");
@@ -177,6 +187,7 @@ public final class Locale implements Cloneable, Serializable {
 
     // the locales whose texts the library writes (DecimalFormatSymbols.getAvailableLocales),
     // a new array each time
+    @Cold
     public static Locale[] getAvailableLocales() {
         return new Locale[] {ROOT, ENGLISH, US, UK, CANADA};
     }
@@ -202,6 +213,7 @@ public final class Locale implements Cloneable, Serializable {
 
     public static native void setDefault(Category category, Locale newLocale);
 
+    @Cold
     static void choose(Locale locale) {
         if (locale == null) {
             throw new NullPointerException("Can't set default locale to NULL");
@@ -211,6 +223,7 @@ public final class Locale implements Cloneable, Serializable {
         }
     }
 
+    @Cold
     static void choose(Category category, Locale locale) {
         if (category == null) {
             throw new NullPointerException("Category cannot be NULL");
@@ -232,11 +245,13 @@ public final class Locale implements Cloneable, Serializable {
         static final Locale[] DEFAULTS = {US, US, US};
     }
 
+    @Cold
     private static Locale made(String language, String country) {
         return made(new String[] {language, "", country, "", ""});
     }
 
     /** The locale of these parts and no extension but the one its variant names. */
+    @Cold
     static Locale made(String language, String script, String country, String variant) {
         String[] fields = {language, script, country, variant, ""};
         special(fields);
@@ -248,6 +263,7 @@ public final class Locale implements Cloneable, Serializable {
      * code, the country in upper case, the variant as it is; the two variants that name
      * a calendar and digits get their extension.
      */
+    @Cold
     private static String[] made(String language, String country, String variant) {
         if (language == null || country == null || variant == null) {
             throw new NullPointerException();
@@ -261,6 +277,7 @@ public final class Locale implements Cloneable, Serializable {
     }
 
     /** The one locale of these fields: one of the five, or the one made first. */
+    @Cold
     private static synchronized Locale made(String[] fields) {
         if (fields[1].isEmpty() && fields[3].isEmpty() && fields[4].isEmpty()) {
             String language = fields[0];
@@ -316,10 +333,12 @@ public final class Locale implements Cloneable, Serializable {
         return !extensions().isEmpty();
     }
 
+    @Cold
     public Locale stripExtensions() {
         return extensions().isEmpty() ? this : made(new String[] {language, part(1), part(0), part(2), ""});
     }
 
+    @Cold
     public String getExtension(char key) {
         if (!alpha(key)) {
             throw new IllegalArgumentException("Ill-formed extension key: " + key);
@@ -327,6 +346,7 @@ public final class Locale implements Cloneable, Serializable {
         return extension(extensions(), lower(key));
     }
 
+    @Cold
     public Set<Character> getExtensionKeys() {
         String extensions = extensions();
         if (extensions.isEmpty()) {
@@ -344,6 +364,7 @@ public final class Locale implements Cloneable, Serializable {
         return Collections.unmodifiableSet(keys);
     }
 
+    @Cold
     public Set<String> getUnicodeLocaleAttributes() {
         Set<String> attributes = new TreeSet<>();
         String u = extension(extensions(), 'u');
@@ -353,6 +374,7 @@ public final class Locale implements Cloneable, Serializable {
         return Collections.unmodifiableSet(attributes);
     }
 
+    @Cold
     public Set<String> getUnicodeLocaleKeys() {
         Set<String> keys = new TreeSet<>();
         String u = extension(extensions(), 'u');
@@ -364,6 +386,7 @@ public final class Locale implements Cloneable, Serializable {
         return Collections.unmodifiableSet(keys);
     }
 
+    @Cold
     public String getUnicodeLocaleType(String key) {
         if (key == null) {
             throw new NullPointerException("Cannot invoke \"String.length()\" because \"s\" is null");
@@ -389,6 +412,7 @@ public final class Locale implements Cloneable, Serializable {
         return null;
     }
 
+    @Cold
     public String toLanguageTag() {
         if (!rontolisp.internal.Locales.foreign()) {
             return language.isEmpty() ? "und" : country.isEmpty() ? language : language + "-" + country;
@@ -445,6 +469,7 @@ public final class Locale implements Cloneable, Serializable {
         return (head.isEmpty() ? "und" : head) + tag + (last.isEmpty() ? "" : "-" + last);
     }
 
+    @Cold
     public Object clone() {
         return rontolisp.internal.Support.copy(this);
     }
@@ -489,14 +514,17 @@ public final class Locale implements Cloneable, Serializable {
 
     // -- the subtags of a tag
 
+    @Cold
     private static boolean alpha(char c) {
         return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
     }
 
+    @Cold
     private static boolean digit(char c) {
         return c >= '0' && c <= '9';
     }
 
+    @Cold
     private static boolean alphabetic(String s) {
         for (int i = 0; i < s.length(); i++) {
             if (!alpha(s.charAt(i))) {
@@ -506,6 +534,7 @@ public final class Locale implements Cloneable, Serializable {
         return true;
     }
 
+    @Cold
     private static boolean alphanumeric(String s) {
         for (int i = 0; i < s.length(); i++) {
             if (!alpha(s.charAt(i)) && !digit(s.charAt(i))) {
@@ -515,6 +544,7 @@ public final class Locale implements Cloneable, Serializable {
         return true;
     }
 
+    @Cold
     private static boolean numeric(String s) {
         for (int i = 0; i < s.length(); i++) {
             if (!digit(s.charAt(i))) {
@@ -524,11 +554,13 @@ public final class Locale implements Cloneable, Serializable {
         return true;
     }
 
+    @Cold
     private static char lower(char c) {
         return c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
     }
 
     /** A text with its ASCII letters in lower case: no other letter changes. */
+    @Cold
     private static String lower(String s) {
         StringBuilder text = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -537,6 +569,7 @@ public final class Locale implements Cloneable, Serializable {
         return text.toString();
     }
 
+    @Cold
     private static String upper(String s) {
         StringBuilder text = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
@@ -546,34 +579,41 @@ public final class Locale implements Cloneable, Serializable {
         return text.toString();
     }
 
+    @Cold
     private static boolean wellFormedLanguage(String s) {
         return s.length() >= 2 && s.length() <= 8 && alphabetic(s);
     }
 
+    @Cold
     private static boolean region(String s) {
         return s.length() == 2 && alphabetic(s) || s.length() == 3 && numeric(s);
     }
 
+    @Cold
     private static boolean privateSubtag(String s) {
         return !s.isEmpty() && s.length() <= 8 && alphanumeric(s);
     }
 
+    @Cold
     private static boolean variantSubtag(String s) {
         return (s.length() >= 5 && s.length() <= 8 || s.length() == 4 && digit(s.charAt(0))) && alphanumeric(s);
     }
 
     /** Where the subtag starting at at ends. */
+    @Cold
     private static int end(String s, int at) {
         int stop = s.indexOf('-', at);
         return stop < 0 ? s.length() : stop;
     }
 
     /** Where the subtag after the one at at starts, or past the end. */
+    @Cold
     private static int next(String s, int at) {
         return end(s, at) + 1;
     }
 
     /** The subtags after a singleton in a locale's extensions, or null. */
+    @Cold
     private static String extension(String extensions, char singleton) {
         for (int at = 0; at < extensions.length(); at = next(extensions, at)) {
             if (end(extensions, at) == at + 1 && extensions.charAt(at) != singleton && extensions.charAt(at) == 'x') {
@@ -599,6 +639,7 @@ public final class Locale implements Cloneable, Serializable {
     // -- a tag read
 
     /** The preferred value of a grandfathered tag, or null. */
+    @Cold
     private static String grandfathered(String tag) {
         String tags = " art-lojban=jbo cel-gaulish=xtg-x-cel-gaulish en-gb-oed=en-GB-x-oed i-ami=ami i-bnn=bnn"
                 + " i-default=en-x-i-default i-enochian=und-x-i-enochian i-hak=hak i-klingon=tlh i-lux=lb"
@@ -614,6 +655,7 @@ public final class Locale implements Cloneable, Serializable {
     }
 
     /** The subtag starting at at. */
+    @Cold
     private static String subtag(String tag, int at) {
         return tag.substring(at, end(tag, at));
     }
@@ -622,6 +664,7 @@ public final class Locale implements Cloneable, Serializable {
      * The fields of a tag: as far as it is well-formed, or, strict, all of it or the
      * refusal of the first subtag that is not. A singleton a tag names again is left out.
      */
+    @Cold
     private static String[] parsed(String tag, boolean strict) {
         String preferred = grandfathered(tag);
         if (preferred != null) {
@@ -739,6 +782,7 @@ public final class Locale implements Cloneable, Serializable {
     }
 
     /** The extension a variant names: a calendar of ja_JP_JP, digits of th_TH_TH. */
+    @Cold
     private static void special(String[] fields) {
         if (fields[4].isEmpty() && fields[1].isEmpty()) {
             String parts = fields[0] + "_" + fields[2] + "_" + fields[3];
@@ -747,6 +791,7 @@ public final class Locale implements Cloneable, Serializable {
     }
 
     /** The extensions of their singletons, in order, the private use last. */
+    @Cold
     private static String joined(String[] slots) {
         StringBuilder text = new StringBuilder();
         for (char c = '0'; c <= 'z'; c++) {
@@ -764,6 +809,7 @@ public final class Locale implements Cloneable, Serializable {
      * A Unicode extension as a locale holds it: its attributes in order, then its
      * keywords by key, the first of a key kept.
      */
+    @Cold
     private static String unicode(String content) {
         int n = content.length();
         String[] attributes = new String[n];
@@ -794,6 +840,7 @@ public final class Locale implements Cloneable, Serializable {
      * Puts a text among the first count of an array in order, unless one is there whose
      * first length characters (all of it where length is 0) are its own: the new count.
      */
+    @Cold
     private static int sorted(String[] texts, int count, String text, int length) {
         String key = length == 0 ? text : text.substring(0, length);
         int at = count;

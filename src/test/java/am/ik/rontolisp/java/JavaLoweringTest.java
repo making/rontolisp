@@ -3,6 +3,7 @@ package am.ik.rontolisp.java;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -46,6 +47,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code JavaSpecE2eTest}'s, on four backends against the JDK.
  */
 class JavaLoweringTest {
+
+	/** What a function written for its bytes declares. */
+	private static final String COLD = "(DECLARE (OPTIMIZE (SPEED 0))) ";
 
 	private static String runtimeLibrary() {
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/am/ik/rontolisp/eval/java.lisp")) {
@@ -235,11 +239,11 @@ class JavaLoweringTest {
 		// (16,002 nodes) a few, of small ones as many as a segment holds
 		LispVal large = JavaForms.list(java.util.Collections.nCopies(4_000, (LispVal) new LispSymbol("x")));
 		LispVal small = JavaForms.list(new LispSymbol("x"));
-		assertThat(JavaLowering.segments(java.util.Collections.nCopies(60, JavaForms.list(large, large))))
+		assertThat(JavaLowering.segments(java.util.Collections.nCopies(60, JavaForms.list(large, large)), 256))
 			.extracting(List::size)
 			.containsOnly(6)
 			.hasSize(10);
-		assertThat(JavaLowering.segments(java.util.Collections.nCopies(600, JavaForms.list(small, small))))
+		assertThat(JavaLowering.segments(java.util.Collections.nCopies(600, JavaForms.list(small, small)), 256))
 			.extracting(List::size)
 			.containsExactly(256, 256, 88);
 		// Class.forName's arms of eight classes or more are one text of each name and the
@@ -308,7 +312,7 @@ class JavaLoweringTest {
 					"(DEFUN |t%placed%a2| (|%k|) " + vector.print() + ")");
 		assertThat(forms).anyMatch(form -> form.startsWith("(DEFUN |%class-constructor%placed%make%2| "))
 			.anyMatch(form -> form
-				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) (LET ((|%line| "
+				.startsWith("(DEFUN |%class-constructor%placed| (|%o| |%kind|) " + COLD + "(LET ((|%line| "
 						+ "(RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("(|java.lang.reflect.Constructor.lined(Class,String,Object)| |%o| |%line| "
 							+ "(LAMBDA NIL (|%class-constructor%placed%make| (ASH |%kind| -8))))")
@@ -316,11 +320,11 @@ class JavaLoweringTest {
 					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |Main.C0%class| ") && form.matches(
 					".* \"Main\\$C0\" \"C0\" \"Main\\.C0\" \\d+ \\|Object%class\\| \\(VECTOR\\) NIL NIL NIL\\)\\)"))
-			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) (LET ((|%line| "
-					+ "(RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
+			.anyMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed| (|%o| |%kind|) " + COLD
+					+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"") && !form.contains("(EQL |%kind| "))
 			.noneMatch(form -> form.startsWith("(DEFUN |%declared-methods%placed%2| "))
-			.anyMatch(form -> form
-				.startsWith("(DEFUN |%array-of%placed| (|%o| |%kind|) (OR " + "(RONTOLISP::%JAVA-ARRAY-RECORD \"")
+			.anyMatch(form -> form.startsWith(
+					"(DEFUN |%array-of%placed| (|%o| |%kind|) " + COLD + "(OR (RONTOLISP::%JAVA-ARRAY-RECORD \"")
 					&& !form.contains("(EQL |%kind| "))
 			.anyMatch(form -> form.startsWith("(SETQ |%class-objects| (VECTOR NIL |"))
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) "
@@ -331,7 +335,8 @@ class JavaLoweringTest {
 					+ "((RONTOLISP::%JAVA-CLASS-OF-TAG (%OBJ-TAG |%o|) |%classes-by-tag|)) "))
 			.anyMatch(form -> form.startsWith("(SETQ |%classes-by-tag| (RONTOLISP::%JAVA-CLASSES-BY-TAG (VECTOR |")
 					&& form.contains(" |Main.C599%class|") && form.endsWith(") #'|Class.name| NIL))"))
-			.anyMatch(form -> form.startsWith("(DEFUN |%class-annotations%placed| (|%o| |%m| |%w| |%kind|) (COND ")
+			.anyMatch(form -> form
+				.startsWith("(DEFUN |%class-annotations%placed| (|%o| |%m| |%w| |%kind|) " + COLD + "(COND ")
 					&& form.contains("(RONTOLISP::%JAVA-JDK-ANNOTATIONS \";_=0;-1=1;")
 					&& form.endsWith(" (|java.lang.reflect.Types.unknownAnnotations(Class)| |%o|)) (T NIL)))")
 					&& form.split("\\(EQL \\|%kind\\| ", -1).length - 1 < 64)
@@ -353,12 +358,20 @@ class JavaLoweringTest {
 			.startsWith("(LET ((|%arm| (RONTOLISP::%JAVA-TEXT-SPARSE \"");
 		assertThat(many.bytes).isPositive();
 		LispVal numbered = JavaLowering.dispatched(JavaForms.list(longArms), 4_000, new JavaLowering.Saved());
-		List<LispVal> split = JavaLowering.segmented(List
-			.of(JavaForms.list(JavaForms.cl("defun"), new LispSymbol("t%placed"), JavaForms.list(kind), numbered)));
-		assertThat(split).hasSize(2);
-		assertThat(split.get(0).print()).startsWith("(DEFUN |t%placed| (|%kind|) (LET ((|%arm| ")
-			.contains("(|t%placed%2| |%kind|)");
-		assertThat(split.get(1).print()).startsWith("(DEFUN |t%placed%2| (|%kind|) (LET ((|%arm| ");
+		List<LispVal> whole = new ArrayList<>(
+				List.of(JavaForms.cl("defun"), new LispSymbol("t%placed"), JavaForms.list(kind), numbered));
+		for (String declared : List.of("", COLD)) {
+			if (!declared.isEmpty()) {
+				whole.add(3, JavaForms.call("declare",
+						JavaForms.call("optimize", JavaForms.call("speed", JavaForms.integer(0)))));
+			}
+			assertThat(JavaLowering.segmented(List.of(JavaForms.list(whole)), 301)).hasSize(1);
+			List<LispVal> split = JavaLowering.segmented(List.of(JavaForms.list(whole)), 256);
+			assertThat(split).hasSize(2);
+			assertThat(split.get(0).print()).startsWith("(DEFUN |t%placed| (|%kind|) " + declared + "(LET ((|%arm| ")
+				.contains("(|t%placed%2| |%kind|)");
+			assertThat(split.get(1).print()).startsWith("(DEFUN |t%placed%2| (|%kind|) " + declared + "(LET ((|%arm| ");
+		}
 		// a method's defaults of 64 classes or more test the class's kind once and the
 		// element's name in the arm
 		StringBuilder defaults = new StringBuilder();
@@ -397,8 +410,8 @@ class JavaLoweringTest {
 			.contains("(DEFUN |Object%class-of%instance| (|%o|) (|%structure-class| |%o|))",
 					"(DEFUN |%structure-class| (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
 							+ "(IF |%p| (|%class-object| |%p|) NIL)))",
-					"(DEFUN RONTOLISP::%JAVA-STRUCTURE-NAME (|%o|) (LET ((|%p| (|%structure-place| |%o|))) "
-							+ "(SVREF |%class-names| |%p|)))")
+					"(DEFUN RONTOLISP::%JAVA-STRUCTURE-NAME (|%o|) " + COLD
+							+ "(LET ((|%p| (|%structure-place| |%o|))) (SVREF |%class-names| |%p|)))")
 			.anyMatch(form -> form.startsWith("(DEFUN |%structure-place| (|%o|) (%OBJ-WHICH |%o| 'NIL '(|%struct-")
 					&& form.contains(" '(|%struct-Main$C1|) '(|%struct-Main$C2|) '(|%struct-Main$C3|) "))
 			.noneMatch(form -> form.contains("(%OBJ-TAG "))
@@ -2442,12 +2455,11 @@ class JavaLoweringTest {
 		List<String> lines = List.of(text.split("\n", -1));
 		int stream = placed.indexOf("|java.util.stream.Stream%class|");
 		assertThat(stream >= lines.size() || lines.get(stream).isEmpty()).isTrue();
-		assertThat(reflecting)
-			.contains(
-					"(DEFUN |%jdk-methods| (|%k| |%v| |%a|) (COND ((EQL |%k| 0) (IF (= (LENGTH |%v|) 0) T :FALSE)) "
-							+ "((EQL |%k| 1) (LENGTH |%v|))))",
-					"(DEFUN |%jdk-tests| (|%k| |%v|) (DECLARE (OPTIMIZE (SPEED 0)) (TYPE (SIGNED-BYTE 31) |%k|)) "
-							+ "(COND ((EQL |%k| 0) (SIMPLE-STRING-P |%v|))))")
+		assertThat(reflecting).contains(
+				"(DEFUN |%jdk-methods| (|%k| |%v| |%a|) (DECLARE (OPTIMIZE (SPEED 0)) (TYPE (SIGNED-BYTE 31) |%k|)) "
+						+ "(COND ((EQL |%k| 0) (IF (= (LENGTH |%v|) 0) T :FALSE)) ((EQL |%k| 1) (LENGTH |%v|))))",
+				"(DEFUN |%jdk-tests| (|%k| |%v|) (DECLARE (OPTIMIZE (SPEED 0)) (TYPE (SIGNED-BYTE 31) |%k|)) "
+						+ "(COND ((EQL |%k| 0) (SIMPLE-STRING-P |%v|))))")
 			.noneMatch(form -> form.startsWith("(SETQ |%jdk-named-fields| "));
 		// What reflection answers in full is made of what the program can ask alone: a
 		// constructor looked up by its types makes the tables of constructors, not of the
@@ -2456,16 +2468,41 @@ class JavaLoweringTest {
 		// class's own, which nothing asks (StringBuilder's interfaces). A class of the
 		// JDK answers them from its line of a text, where a class is the place of its
 		// object among those the texts name: no arm a class
-		List<String> partly = lower("""
+		String asking = """
 				import java.util.Optional;
 
 				class L15 {
+				    static class Absent extends Exception { Absent(String what) { super(what); } }
+				    static class Found { Found(String what) { System.out.println(what); } }
 				    public static void main(String[] args) throws Exception {
+				        new Found(args[0]);
+				        if (args.length > 1) throw new Absent(args[1]);
 				        System.out.println(StringBuilder.class.getConstructor(CharSequence.class) + " "
 				                + Optional.class.getMethod(args[0]).toGenericString());
 				    }
 				}
-				""", "L15.java");
+				""";
+		List<String> partly = lower(asking, "L15.java");
+		// What runs once a class -- the library says which, @Cold -- and what makes an
+		// exception, the program's own too, is written for its bytes at every level, and
+		// says so but where the level writes every function so
+		JavaBoundary sized = (JavaBoundary) Proxy.newProxyInstance(JavaBoundary.class.getClassLoader(),
+				new Class<?>[] { JavaBoundary.class },
+				(proxy, asked, arguments) -> asked.getName().equals("prefersSizeOverSpeed")
+						|| (boolean) asked.invoke(JavaBoundary.NONE, arguments));
+		List<String> small = Java.read(asking, "L15.java", JavaFiles.NONE, null, false, sized)
+			.stream()
+			.map(LispVal::print)
+			.toList();
+		for (String cold : List.of("|Class.getConstructor(Class[])| (|this| |parameterTypes|) ",
+				"|L15.Absent.<init>(String)| (|this| |what|) ", "|L15.Absent.new(String)| (|what|) ")) {
+			assertThat(partly).anyMatch(form -> form.startsWith("(DEFUN " + cold + COLD));
+			assertThat(small).anyMatch(form -> form.startsWith("(DEFUN " + cold + "("))
+				.noneMatch(form -> form.startsWith("(DEFUN " + cold + COLD));
+		}
+		assertThat(partly).anyMatch(form -> form.startsWith("(DEFUN |L15.Found.<init>(String)| (|this| |what|) ("))
+			.noneMatch(form -> form.startsWith("(DEFUN |L15.Found.") && form.contains(COLD))
+			.noneMatch(form -> form.contains("rontolisp.internal.Cold"));
 		assertThat(partly.stream().filter(form -> form.startsWith("(DEFUN |%class-members%placed| ")).findFirst())
 			.hasValueSatisfying(members -> assertThat(members).contains("|java.lang.reflect.Constructor.found(")
 				.doesNotContain("|java.lang.reflect.Method.jdkAll(", "|java.lang.reflect.Field.jdkAll("));
@@ -2652,7 +2689,7 @@ class JavaLoweringTest {
 		List<String> lined = Java.read(many.toString(), "L17.java", shelved).stream().map(LispVal::print).toList();
 		assertThat(lined)
 			.anyMatch(form -> form
-				.startsWith("(DEFUN |%class-members%placed| (|%o| |%k| |%kind|) "
+				.startsWith("(DEFUN |%class-members%placed| (|%o| |%k| |%kind|) " + COLD
 						+ "(LET ((|%line| (RONTOLISP::%JAVA-TEXT-LINE \"")
 					&& form.contains("|charAt 1") && form.contains("(|%class-members%placed%rest| |%o| |%k| |%kind|)")
 					&& form.contains("(2 (|java.lang.reflect.Constructor.linedAll(Class,String,Object[],String,int)| "

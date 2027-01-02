@@ -5,10 +5,12 @@ package java.beans;
 
 import java.util.ArrayList;
 import java.util.List;
+import rontolisp.internal.Cold;
 
 // As a JDK 25 answers (probed): a listener added twice is told twice and removed once a
 // call, null among them; each change tells the listeners there were when it began, one event
 // for all of them, made only where one listens (so a null source throws only then).
+@Cold
 public class PropertyEditorSupport implements PropertyEditor {
 
     private Object value;

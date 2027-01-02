@@ -43,7 +43,7 @@ final class WasmCharacterSet {
 	 * @return whether {@link #emitTest} is to take their codes
 	 */
 	static boolean replacesWalk(String string, WasmLispCompiler.Ctx ctx) {
-		boolean size = ctx.optimize.prefersSizeOverSpeed();
+		boolean size = ctx.prefersSize();
 		List<int[]> windows = windows(string.codePoints().toArray(), size);
 		if (!size) {
 			return windows.size() <= MAX_TESTS;
@@ -78,7 +78,7 @@ final class WasmCharacterSet {
 			ctx.writer.write(Instruction.I32_CONST);
 			ctx.writer.writeSignedLeb128(0);
 		}
-		else if (ctx.optimize.prefersSizeOverSpeed()) {
+		else if (ctx.prefersSize()) {
 			emitCalls(item, windows(codes, true), ctx);
 		}
 		else {

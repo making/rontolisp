@@ -159,6 +159,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The exception the text of an error of the run time is, as (class . message): the
 ;; cause the run time's text of an ExceptionInInitializerError names.
 (defun rontolisp::%java-text-exception (text)
+  (declare (optimize (speed 0)))
   (let ((colon (rontolisp::%java-text-at ": " text)))
     (if (< colon 0)
         (cons text nil)
@@ -190,6 +191,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The text of an exception the run time raised, else nil.
 (defun rontolisp::%java-raised-text (condition)
+  (declare (optimize (speed 0)))
   (if (typep condition 'simple-error)
       (let ((text (simple-condition-format-control condition)))
         (if (and (stringp text) (rontolisp::%java-raised-p text)) text nil))
@@ -205,6 +207,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; is a symbol, is of an undefined function; one of a function that takes another number
 ;; of arguments, a lambda of another interface, is a program error by its text.
 (defun rontolisp::%java-host-text (condition)
+  (declare (optimize (speed 0)))
   (cond ((typep condition 'division-by-zero)
          "java.lang.ArithmeticException: / by zero")
         ((typep condition 'type-error)
@@ -254,6 +257,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; FORMAT_RAISED list the classes this answers; JavaLoweringTest holds them together.
 #-rontolisp-interpreter
 (defun rontolisp::%java-exception-of (condition)
+  (declare (optimize (speed 0)))
   (let ((text (rontolisp::%java-raised-text condition)))
     (if (null text) (setq text (rontolisp::%java-host-text condition)))
     (if text
@@ -267,6 +271,7 @@ Caused by: " (%substring line 27 (length line)))
 
 #+rontolisp-interpreter
 (defun rontolisp::%java-exception-of (condition)
+  (declare (optimize (speed 0)))
   (if (rontolisp::%overflow-condition-p condition)
       (cons "java.lang.StackOverflowError" nil)
       (let ((text (rontolisp::%java-raised-text condition)))
@@ -713,6 +718,7 @@ Caused by: " (%substring line 27 (length line)))
   array)
 
 (defun rontolisp::%java-record-array (array levels)
+  (declare (optimize (speed 0)))
   (if (null rontolisp::%java-array-classes)
       (setq rontolisp::%java-array-classes (make-hash-table :test 'eq)))
   (if (null (gethash array rontolisp::%java-array-classes))
@@ -812,6 +818,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The class of an array of the arrays of the class CLASS: what an array of the elements'
 ;; supertypes is, and an Object[].
 (defun rontolisp::%java-array-nest (class)
+  (declare (optimize (speed 0)))
   (let ((names (list "[Ljava.lang.Object;")) (rest (reverse (cdr class))))
     (while rest
       (setq names (cons (%string-concat "[" (car rest)) names))
@@ -829,6 +836,7 @@ Caused by: " (%substring line 27 (length line)))
 (defvar rontolisp::%java-array-records nil)
 
 (defun rontolisp::%java-array-record (text place count simple name names)
+  (declare (optimize (speed 0)))
   (declare (type (signed-byte 31) place count))
   (let ((records rontolisp::%java-array-records))
     (if (null records)
@@ -1016,6 +1024,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The objects at the places a text of numbers lists, each what OBJECT answers of its
 ;; place: the class objects a table holds, where each is made where first asked for.
 (defun rontolisp::%java-placed-objects (text object)
+  (declare (optimize (speed 0)))
   (let ((width (- (char-code (char text 0)) 48)) (i 0))
     (declare (type (signed-byte 31) width i))
     (let ((count (truncate (- (length text) 1) width)))
@@ -1095,6 +1104,7 @@ Caused by: " (%substring line 27 (length line)))
 
 ;; The index of the first character of CODE in LINE from START, or its length.
 (defun rontolisp::%java-jdk-stop (line start code)
+  (declare (optimize (speed 0)))
   (declare (type (signed-byte 31) start code))
   (let ((at start) (end (length line)))
     (declare (type (signed-byte 31) at end))
@@ -1182,6 +1192,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; the vector of an element type that has one, recorded where it does not tell the class
 ;; (of long, of short, of references but Object).
 (defun rontolisp::%java-array-new (class length)
+  (declare (optimize (speed 0)))
   (let ((name (car (cdr class))))
     (let ((kind (if (= (length name) 2) (char name 1) #\L)))
       (let ((made
@@ -1220,6 +1231,7 @@ Caused by: " (%substring line 27 (length line)))
 (defvar rontolisp::%java-array-types nil)
 
 (defun rontolisp::%java-array-type (name make)
+  (declare (optimize (speed 0)))
   (if rontolisp::%java-shared (rontolisp:mutex-acquire rontolisp::%java-guard))
   (if (null rontolisp::%java-array-types)
       (setq rontolisp::%java-array-types (make-hash-table :test 'equal)))
@@ -2658,6 +2670,7 @@ Caused by: " (%substring line 27 (length line)))
 (defun rontolisp::%java-standard-octet (error b)
   (write-byte (logand b 255) (if error *error-output* *standard-output*)))
 (defun rontolisp::%java-standard-octets (error bytes start end)
+  (declare (optimize (speed 0)))
   (write-sequence (the (simple-array (unsigned-byte 8) (*)) bytes)
                   (if error *error-output* *standard-output*)
                   :start start
@@ -2693,6 +2706,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; #(0 why), why 1 nothing is there, 2 the host refused, 3 too many links, 4 another
 ;; reason.
 (defun rontolisp::%java-file-stat (path follow)
+  (declare (optimize (speed 0)))
   (let ((stat (%file-stat path follow)))
     (if (consp stat)
         (let ((modified (third stat)) (rest (nthcdr 6 stat)))
@@ -2771,6 +2785,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; append or made, 3 read and write over what is there, 4 write over what is there),
 ;; nil where the host refused.
 (defun rontolisp::%java-file-open (path mode)
+  (declare (optimize (speed 0)))
   (handler-case (let ((*default-pathname-defaults* #P""))
                   (cond ((= mode 0)
                          (open path
@@ -3594,6 +3609,7 @@ Caused by: " (%substring line 27 (length line)))
                                            " != ") class)))
 
 (defun rontolisp::%java-class-name-or (x)
+  (declare (optimize (speed 0)))
   (cond ((stringp x) "java.lang.String")
         ((integerp x) "java.lang.Integer")
         ((consp x) (%string-concat "java.lang." (rontolisp::%java-box-name x)))
@@ -4390,13 +4406,17 @@ Caused by: " (%substring line 27 (length line)))
 ;; it is among the threads the monitor's last exit lets go on.
 #-rontolisp-wasm
 (defun rontolisp::%java-thread-blocked (carrier)
+  (declare (optimize (speed 0)))
   (if (rontolisp::%java-carrier-blocked carrier) t nil))
 
 #+(and rontolisp-wasm (not rontolisp-java-monitors))
-(defun rontolisp::%java-thread-blocked (carrier) nil)
+(defun rontolisp::%java-thread-blocked (carrier)
+  (declare (optimize (speed 0)))
+  nil)
 
 #+(and rontolisp-wasm rontolisp-java-monitors)
 (defun rontolisp::%java-thread-blocked (carrier)
+  (declare (optimize (speed 0)))
   (let ((monitor (rontolisp::%java-carrier-monitor carrier)))
     (if (and monitor
              (member carrier (rontolisp::%java-monitor-entering monitor)))
@@ -5724,6 +5744,7 @@ Caused by: " (%substring line 27 (length line)))
 ;; The wait of ENTRY is over: whether an interrupt ended it, which is spent.
 #+rontolisp-wasm
 (defun rontolisp::%java-waited (entry carrier)
+  (declare (optimize (speed 0)))
   (if (cdr (cdr entry))
       nil
       (progn

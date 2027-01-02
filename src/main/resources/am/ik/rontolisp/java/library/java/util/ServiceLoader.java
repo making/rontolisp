@@ -6,6 +6,7 @@ package java.util;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
+import rontolisp.internal.Cold;
 
 // The providers of a service the files META-INF/services/<the service's binary name>
 // name, which the lowering reads where a program calls load with a class literal: the
@@ -16,6 +17,7 @@ import java.util.stream.StreamSupport;
 // provider's get for one that cannot be made. The iterator's instances and the stream's
 // providers are kept apart, each in the order they were found, and each goes on from
 // where its lookup stopped.
+@Cold
 public final class ServiceLoader<S> implements Iterable<S> {
 
     public interface Provider<S> extends Supplier<S> {

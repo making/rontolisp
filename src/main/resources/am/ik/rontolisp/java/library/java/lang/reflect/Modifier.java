@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
+import rontolisp.internal.Cold;
+
 // The bits of a class's or a member's modifiers, their values the specification's
 // constants, the words in the order a JDK writes them.
 public final class Modifier {
@@ -82,6 +84,7 @@ public final class Modifier {
         return (mod & STRICT) != 0;
     }
 
+    @Cold
     public static String toString(int mod) {
         // the words in the order the specification writes them, each after a character
         // whose value is its bit's place: one string where two arrays would cost each

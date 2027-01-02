@@ -88,13 +88,13 @@ final class WasmSizeChoice {
 	}
 
 	/**
-	 * Whether this body chooses per site: the size level, outside the cold copy of a leaf
-	 * ({@code Ctx.declinesSpeedTrades}) and outside a located frame.
+	 * Whether this body chooses per site: one written for its bytes
+	 * ({@code Ctx.prefersSize}), outside a located frame.
 	 * @param ctx the compile context
 	 * @return {@code true} when a site is measured
 	 */
 	static boolean applies(WasmLispCompiler.Ctx ctx) {
-		return ctx.optimize.prefersSizeOverSpeed() && !ctx.declinesSpeedTrades && ctx.ucFrame == null
+		return ctx.prefersSize() && ctx.ucFrame == null
 				&& ctx.bodyStream instanceof UnsynchronizedByteArrayOutputStream;
 	}
 

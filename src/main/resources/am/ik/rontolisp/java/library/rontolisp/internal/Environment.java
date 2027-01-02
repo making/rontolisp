@@ -16,6 +16,7 @@ import java.util.Set;
 // variables, of which a query of null is a NullPointerException, of another type than
 // String a ClassCastException, as the API documentation of System.getenv() states. A host
 // with no environment (a --no-wasi module) answers an empty one.
+@Cold
 public final class Environment extends AbstractMap<String, String> {
 
     private static Map<String, String> variables;

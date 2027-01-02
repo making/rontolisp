@@ -6,11 +6,13 @@ package java.beans;
 import java.util.Enumeration;
 import java.util.Hashtable;
 import java.util.Map;
+import rontolisp.internal.Cold;
 
 // The named values are a Hashtable's, whose order attributeNames and toString answer in
 // (that of a JDK 25, probed) and whose null key or value throws. toString writes the
 // display name and the short description only where set, then what a subclass adds
 // (descriptorText), in the order and words a JDK 25 writes them.
+@Cold
 public class FeatureDescriptor {
 
     private String name;

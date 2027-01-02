@@ -3,7 +3,10 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.beans;
 
+import rontolisp.internal.Cold;
+
 // The name is the class's binary name past its package (a JDK 25's, probed: Outer$Inner).
+@Cold
 public class BeanDescriptor extends FeatureDescriptor {
 
     private final Class<?> beanClass;

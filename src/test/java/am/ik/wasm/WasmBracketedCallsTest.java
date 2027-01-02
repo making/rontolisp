@@ -121,29 +121,30 @@ class WasmBracketedCallsTest {
 	@Test
 	void theSitesOfOneCalleeAndConstantsCallOneFunctionDoingAllOfIt() {
 		byte[] callee = body(w -> op(w, Instruction.GET_LOCAL, 0));
-		// Three sites under the register's 7 and four under its 9 with no clear, as
-		// before
-		// a callee that never returns; one site under 8, which pays for no function.
+		// Three sites under the register's 7 and four under its 9 with no clear, as in
+		// front of a callee that never returns; one site under 8, which pays for no
+		// function, and one under 7 in a function not named.
 		List<byte[]> bodies = List.of(callee, site(7, true), site(7, true), site(7, true), site(9, false),
-				site(9, false), site(9, false), site(9, false), site(8, true));
+				site(9, false), site(9, false), site(9, false), site(8, true), site(7, true));
 		byte[] module = module(bodies);
 
-		byte[] outlined = WasmBracketedCalls.outline(module);
+		byte[] outlined = WasmBracketedCalls.outline(module, f -> f != 9);
 
 		validate(outlined);
 		assertThat(outlined.length).isLessThan(module.length);
-		assertThat(code(outlined, 1)).containsExactly("20 0", "10 9", "end");
+		assertThat(code(outlined, 1)).containsExactly("20 0", "10 10", "end");
 		assertThat(code(outlined, 3)).isEqualTo(code(outlined, 1));
-		assertThat(code(outlined, 4)).containsExactly("20 0", "10 10", "end");
+		assertThat(code(outlined, 4)).containsExactly("20 0", "10 11", "end");
 		assertThat(code(outlined, 7)).isEqualTo(code(outlined, 4));
 		assertThat(code(outlined, 8)).isEqualTo(code(module, 8));
+		assertThat(code(outlined, 9)).isEqualTo(code(module, 9));
 		// Each function has the callee's type and does what the sites did.
-		assertThat(code(outlined, 9)).containsExactly("41 7", "24 0", "20 0", "10 0", "41 0", "24 0", "end");
-		assertThat(code(outlined, 10)).containsExactly("41 9", "24 0", "20 0", "10 0", "end");
-		assertThat(WasmBracketedCalls.outline(outlined)).isEqualTo(outlined);
+		assertThat(code(outlined, 10)).containsExactly("41 7", "24 0", "20 0", "10 0", "41 0", "24 0", "end");
+		assertThat(code(outlined, 11)).containsExactly("41 9", "24 0", "20 0", "10 0", "end");
+		assertThat(WasmBracketedCalls.outline(outlined, f -> f != 9)).isEqualTo(outlined);
 		// A site of each alone pays for nothing.
 		byte[] alone = module(List.of(callee, site(7, true), site(9, false)));
-		assertThat(WasmBracketedCalls.outline(alone)).isEqualTo(alone);
+		assertThat(WasmBracketedCalls.outline(alone, f -> true)).isEqualTo(alone);
 	}
 
 }

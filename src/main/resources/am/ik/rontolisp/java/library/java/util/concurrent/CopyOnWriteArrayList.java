@@ -20,6 +20,7 @@ import java.util.Spliterator;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import rontolisp.internal.Cold;
 import rontolisp.internal.Splits;
 
 // A list whose array is never changed: every change, made under the list's monitor,
@@ -77,6 +78,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return find(this.items, o) >= 0;
     }
 
+    @Cold
     @SuppressWarnings("unchecked")
     public synchronized E set(int index, E element) {
         Object[] held = this.items;
@@ -89,6 +91,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return (E) old;
     }
 
+    @Cold
     public synchronized boolean add(E e) {
         Object[] held = this.items;
         Object[] longer = new Object[held.length + 1];
@@ -98,6 +101,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return true;
     }
 
+    @Cold
     public synchronized void add(int index, E element) {
         Object[] held = this.items;
         if (index < 0 || index > held.length) {
@@ -124,6 +128,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return added;
     }
 
+    @Cold
     public synchronized boolean addAll(Collection<? extends E> c) {
         Object[] more = c.toArray();
         if (more.length == 0) {
@@ -137,6 +142,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return true;
     }
 
+    @Cold
     public synchronized boolean addAll(int index, Collection<? extends E> c) {
         Object[] held = this.items;
         if (index < 0 || index > held.length) {
@@ -150,6 +156,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return true;
     }
 
+    @Cold
     private synchronized void insertAt(int index, Object[] more) {
         Object[] held = this.items;
         Object[] longer = new Object[held.length + more.length];
@@ -160,6 +167,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
     }
 
     // the elements from..to closed over, in a new array whether or not there are any
+    @Cold
     private synchronized void dropRange(int from, int to) {
         Object[] held = this.items;
         Object[] shorter = new Object[held.length - (to - from)];
@@ -168,6 +176,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         this.items = shorter;
     }
 
+    @Cold
     @SuppressWarnings("unchecked")
     public synchronized E remove(int index) {
         Object[] held = this.items;
@@ -179,6 +188,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return (E) old;
     }
 
+    @Cold
     public synchronized boolean remove(Object o) {
         int index = find(this.items, o);
         if (index < 0) {
@@ -188,6 +198,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         return true;
     }
 
+    @Cold
     @SuppressWarnings("unchecked")
     public synchronized boolean removeIf(Predicate<? super E> filter) {
         Object[] held = this.items;
@@ -239,6 +250,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
         this.items = sorted;
     }
 
+    @Cold
     public synchronized void clear() {
         if (this.items.length > 0) {
             this.items = new Object[0];
@@ -321,19 +333,23 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return base.get(base.size() - 1 - index);
         }
 
+        @Cold
         public E set(int index, E element) {
             return base.set(base.size() - 1 - index, element);
         }
 
+        @Cold
         public boolean add(E e) {
             base.add(0, e);
             return true;
         }
 
+        @Cold
         public void add(int index, E element) {
             base.add(base.size() - index, element);
         }
 
+        @Cold
         public boolean addAll(Collection<? extends E> c) {
             Object[] added = c.toArray();
             for (Object e : added) {
@@ -342,6 +358,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return added.length > 0;
         }
 
+        @Cold
         public boolean addAll(int index, Collection<? extends E> c) {
             Object[] added = c.toArray();
             int at = index;
@@ -352,10 +369,12 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return added.length > 0;
         }
 
+        @Cold
         public E remove(int index) {
             return base.remove(base.size() - 1 - index);
         }
 
+        @Cold
         public boolean remove(Object o) {
             int index = base.lastIndexOf(o);
             if (index < 0) {
@@ -399,26 +418,32 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return base.removeFirst();
         }
 
+        @Cold
         public void clear() {
             base.clear();
         }
 
+        @Cold
         public boolean removeIf(Predicate<? super E> filter) {
             return base.removeIf(filter);
         }
 
+        @Cold
         public boolean removeAll(Collection<?> c) {
             return base.removeAll(c);
         }
 
+        @Cold
         public boolean retainAll(Collection<?> c) {
             return base.retainAll(c);
         }
 
+        @Cold
         public void replaceAll(UnaryOperator<E> operator) {
             base.replaceAll(operator);
         }
 
+        @Cold
         public void sort(Comparator<? super E> c) {
             base.sort(Collections.reverseOrder(c));
         }
@@ -476,14 +501,17 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return base.size() - each.nextIndex() - 1;
         }
 
+        @Cold
         public void remove() {
             throw new UnsupportedOperationException();
         }
 
+        @Cold
         public void set(E e) {
             throw new UnsupportedOperationException();
         }
 
+        @Cold
         public void add(E e) {
             throw new UnsupportedOperationException();
         }
@@ -532,14 +560,17 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             return this.cursor - 1;
         }
 
+        @Cold
         public void remove() {
             throw new UnsupportedOperationException();
         }
 
+        @Cold
         public void set(E e) {
             throw new UnsupportedOperationException();
         }
 
+        @Cold
         public void add(E e) {
             throw new UnsupportedOperationException();
         }
@@ -578,6 +609,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         private void insideOrEnd(int index) {
             if (index < 0 || index > size) {
                 throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
@@ -599,6 +631,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public E set(int index, E element) {
             synchronized (list) {
                 inside(index);
@@ -609,6 +642,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public void add(int index, E element) {
             synchronized (list) {
                 fresh();
@@ -619,10 +653,12 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public boolean addAll(Collection<? extends E> c) {
             return addAll(size(), c);
         }
 
+        @Cold
         public boolean addAll(int index, Collection<? extends E> c) {
             synchronized (list) {
                 insideOrEnd(index);
@@ -638,6 +674,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public E remove(int index) {
             synchronized (list) {
                 inside(index);
@@ -649,6 +686,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public boolean remove(Object o) {
             synchronized (list) {
                 int index = indexOf(o);
@@ -660,6 +698,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public void clear() {
             synchronized (list) {
                 fresh();
@@ -669,6 +708,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         @SuppressWarnings("unchecked")
         public boolean removeIf(Predicate<? super E> filter) {
             Objects.requireNonNull(filter);
@@ -697,16 +737,19 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public boolean removeAll(Collection<?> c) {
             Objects.requireNonNull(c);
             return removeIf(e -> c.contains(e));
         }
 
+        @Cold
         public boolean retainAll(Collection<?> c) {
             Objects.requireNonNull(c);
             return removeIf(e -> !c.contains(e));
         }
 
+        @Cold
         @SuppressWarnings("unchecked")
         public void replaceAll(UnaryOperator<E> operator) {
             Objects.requireNonNull(operator);
@@ -721,6 +764,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         @SuppressWarnings("unchecked")
         public void sort(Comparator<? super E> c) {
             synchronized (list) {
@@ -732,6 +776,7 @@ public class CopyOnWriteArrayList<E> extends AbstractList<E> implements RandomAc
             }
         }
 
+        @Cold
         public List<E> subList(int from, int to) {
             synchronized (list) {
                 fresh();

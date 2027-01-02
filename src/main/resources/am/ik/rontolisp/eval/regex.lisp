@@ -794,6 +794,7 @@
                          (rontolisp::%regex-fold-equal-p x code)))))))
 
 (defun rontolisp::%regex-class-range (ps low high)
+  (declare (optimize (speed 0)))
   "The set of a range under the flags."
   (declare (type (signed-byte 31) low high))
   (let ((mode (rontolisp::%regex-char-mode ps)))
@@ -847,6 +848,7 @@
         (if (< c 97) (list :not members) members))))
 
 (defun rontolisp::%regex-dot-test (dotall unix)
+  (declare (optimize (speed 0)))
   (cond (dotall (lambda (x)
                   (declare (ignore x))
                   t))
@@ -1040,6 +1042,7 @@
         (list :single low (rontolisp::%regex-class-char ps low)))))
 
 (defun rontolisp::%regex-set-test (members)
+  (declare (optimize (speed 0)))
   "The test of a set: a function of a code."
   (let ((kind (car members)))
     (cond ((eq kind :c)
@@ -1207,6 +1210,7 @@
       found)))
 
 (defun rontolisp::%regex-char-test (code mode)
+  (declare (optimize (speed 0)))
   "The test of one literal character."
   (declare (type (signed-byte 31) code mode))
   (cond ((= mode 0)
@@ -1326,6 +1330,7 @@
      (t (error "regex: unknown node ~A" kind)))))
 
 (defun rontolisp::%regex-emit-char (c next)
+  (declare (optimize (speed 0)))
   (lambda (st i)
     (declare (type (signed-byte 31) i))
     (if (< i (the (signed-byte 31) (svref st 1)))
@@ -1333,6 +1338,7 @@
         (rontolisp::%regex-hit st))))
 
 (defun rontolisp::%regex-emit-set (test next)
+  (declare (optimize (speed 0)))
   (lambda (st i)
     (declare (type (signed-byte 31) i))
     (if (< i (the (signed-byte 31) (svref st 1)))
@@ -1351,6 +1357,7 @@
         (t (rontolisp::%regex-fold-equal-p a b))))
 
 (defun rontolisp::%regex-emit-str (text mode next)
+  (declare (optimize (speed 0)))
   "A run of literal characters, compared one after another: the end is read
    only where every character before it was the text's (measured)."
   (declare (type (signed-byte 31) mode))
@@ -1380,6 +1387,7 @@
               (t nil))))))
 
 (defun rontolisp::%regex-emit-alt (branches)
+  (declare (optimize (speed 0)))
   (if (and (cdr branches) (null (cdr (cdr branches))))
       (let ((a (car branches)) (b (car (cdr branches))))
         (lambda (st i)
@@ -1423,6 +1431,7 @@
               nil))))))
 
 (defun rontolisp::%regex-emit-ref (index mode next cx)
+  (declare (optimize (speed 0)))
   (declare (type (signed-byte 31) index mode))
   (if (> index (svref cx 4))
       (lambda (st i)
@@ -1454,6 +1463,7 @@
 ;;; Anchors.
 
 (defun rontolisp::%regex-emit-line-start (unix next)
+  (declare (optimize (speed 0)))
   "^ under MULTILINE: the start, or after a line terminator but not between a
    carriage return and its newline; never at the end, the start of an empty
    input included (measured: the oracle finds no line there)."
@@ -1474,6 +1484,7 @@
          (funcall next st i))))
 
 (defun rontolisp::%regex-emit-end (unix next)
+  (declare (optimize (speed 0)))
   "$ without MULTILINE and \\Z: the end, or before the line terminator that
    ends the input."
   (lambda (st i)
@@ -1496,6 +1507,7 @@
            (rontolisp::%regex-need-end st) (funcall next st i)))))
 
 (defun rontolisp::%regex-emit-line-end (unix next)
+  (declare (optimize (speed 0)))
   "$ under MULTILINE: the end, or before a line terminator but not between a
    carriage return and its newline."
   (lambda (st i)
@@ -1518,6 +1530,7 @@
       (and (>= c 48) (<= c 57)) (= c 95)))
 
 (defun rontolisp::%regex-emit-word (positive unicode cat next)
+  (declare (optimize (speed 0)))
   "\\b and \\B: whether exactly one of the characters around I is a word
    character. Past ASCII the category provider's test answers, where a
    provider was given."
@@ -1552,6 +1565,7 @@
   (or (and (>= c 10) (<= c 13)) (= c 133) (= c 8232) (= c 8233)))
 
 (defun rontolisp::%regex-emit-linebreak (next)
+  (declare (optimize (speed 0)))
   "\\R on its own: a carriage return and its newline, else the return alone
    or any other line break character. The end is read where nothing is left,
    and by a carriage return that ends the input (measured)."
@@ -1572,6 +1586,7 @@
                   (t nil)))))))
 
 (defun rontolisp::%regex-emit-grapheme (provider next)
+  (declare (optimize (speed 0)))
   "\\X: one grapheme cluster."
   (lambda (st i)
     (declare (type (signed-byte 31) i))
@@ -1588,6 +1603,7 @@
             (funcall next st (if (> end len) len end)))))))
 
 (defun rontolisp::%regex-emit-grapheme-boundary (provider next cx)
+  (declare (optimize (speed 0)))
   "\\b{g}: the start, the end, or a position the cluster that starts at the
    state's last end does not reach past. That is the oracle's test, measured:
    it asks about the one cluster from where the last match (or the last
@@ -2593,6 +2609,7 @@
 ;;; order) was measured against a JDK.
 
 (defun rontolisp::%regex-uni-numbers (text count)
+  (declare (optimize (speed 0)))
   "The COUNT numbers of TEXT: base-32 digits, the most significant first and
    each but the last offset by 32; a digit d is the character 48 + d, skipping
    the backslash."
@@ -2644,6 +2661,7 @@
   (logand (the (signed-byte 31) (rontolisp::%regex-uni-combo code)) 31))
 
 (defun rontolisp::%regex-uni-category-set (mask)
+  (declare (optimize (speed 0)))
   "The set of the general categories whose bits MASK holds."
   (list :fn (lambda (x)
               (declare (type (signed-byte 31) x))
@@ -2652,6 +2670,7 @@
                         31) mask))))
 
 (defun rontolisp::%regex-uni-bits-set (mask)
+  (declare (optimize (speed 0)))
   "The set of the code points one of whose predicates MASK names holds."
   (list :fn (lambda (x)
               (declare (type (signed-byte 31) x))

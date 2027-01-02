@@ -4,6 +4,7 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // A field a class declares, found by its name or listed (Class.getDeclaredField,
 // getField, getDeclaredFields, getFields): its type, its modifiers and the function reading
@@ -31,6 +32,7 @@ public final class Field extends AccessibleObject implements Member {
     // field can be used on, 1 the value read, 2 the field written
     private final Object reader;
 
+    @Cold
     private Field(Class<?> declaring, String name, Class<?> type, int flags, String packageName, String topLevel,
             Object reader) {
         this.declaring = declaring;
@@ -43,6 +45,7 @@ public final class Field extends AccessibleObject implements Member {
     }
 
     // what Class.getDeclaredField finds
+    @Cold
     static Field found(Class<?> declaring, String name, Class<?> type, int flags, String packageName,
             String topLevel, Object reader) {
         return new Field(declaring, name, type, flags, packageName, topLevel, reader);
@@ -51,6 +54,7 @@ public final class Field extends AccessibleObject implements Member {
     // the fields of a class of the JDK the lowering writes as a text, an entry each: "name
     // flags type" (AccessibleObject.types); each read and written through the
     // lowering's functions of its use and its class's test
+    @Cold
     static Object[] jdkAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         String[] entries = text.isEmpty() ? new String[0] : text.split(";");
@@ -65,6 +69,7 @@ public final class Field extends AccessibleObject implements Member {
     // of the fields (AccessibleObject.described); null where it declares none of the name.
     // A line headed "?" names them alone: of a class whose members are not kept, refused
     // at a name it declares
+    @Cold
     static Field jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
@@ -84,6 +89,7 @@ public final class Field extends AccessibleObject implements Member {
 
     // the field of a name a class declares, from the fields it lists (Class's members0); null
     // where it declares none
+    @Cold
     static Field named(String name, Object[] declared) {
         for (Object each : declared) {
             Field field = (Field) each;
@@ -94,6 +100,7 @@ public final class Field extends AccessibleObject implements Member {
         return null;
     }
 
+    @Cold
     private static Field jdk(Class<?> declaring, String[] words, Object[] types, String module, int classFlags,
             int test) {
         return new Field(declaring, words[0], type(types, words[2]), flags(words[1], classFlags), "", module,
@@ -104,6 +111,7 @@ public final class Field extends AccessibleObject implements Member {
     // class of the JDK as jdkAll reads them; of a library's class (AccessibleObject.owned),
     // none of which the compiled program reads by reflection, each with the package and the
     // top-level class its line tells and no function reading it
+    @Cold
     static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         if (!owned(module)) {
@@ -126,6 +134,7 @@ public final class Field extends AccessibleObject implements Member {
     // flags tell a use ('u', then its number among its class's) is read and written through
     // the lowering's function of its class's uses (AccessibleObject.uses0); any other is
     // absent
+    @Cold
     static Object[] ranAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         // the test of owned, written here: what analyzes the program for each class a line is
@@ -151,6 +160,7 @@ public final class Field extends AccessibleObject implements Member {
 
     // a field the lowering can tell a class declares, of a class whose members are not
     // kept: a JDK finds it, so the lookup is refused where any other name finds none
+    @Cold
     static Field unknown(Class<?> declaring, String name) {
         throw new UnsupportedOperationException("getDeclaredField(\"" + name + "\") of " + declaring.getName()
                 + ", whose members the program does not keep, is not supported by the experimental Java subset yet");
@@ -169,23 +179,27 @@ public final class Field extends AccessibleObject implements Member {
     }
 
     // its type as the declaration names it
+    @Cold
     public Type getGenericType() {
         Object made = Types.generic0(declaring, name, 1, declaring);
         return made != null ? (Type) made : type;
     }
 
     // its type as the declaration names it, with the type annotations written in it
+    @Cold
     public AnnotatedType getAnnotatedType() {
         return rontolisp.internal.AnnotatedTypes.of(getGenericType(),
                 rontolisp.internal.AnnotatedTypes.annotated0(declaring, name, 1));
     }
 
+    @Cold
     public String toGenericString() {
         String written = Modifier.toString(flags & Modifier.fieldModifiers());
         return (written.isEmpty() ? "" : written + " ") + getGenericType().getTypeName() + " "
                 + declaring.getTypeName() + "." + name;
     }
 
+    @Cold
     public Annotation[] getDeclaredAnnotations() {
         return annotations(annotations0(declaring, name, 0));
     }
@@ -296,6 +310,7 @@ public final class Field extends AccessibleObject implements Member {
         }
     }
 
+    @Cold
     String closed() {
         return closed(flags, declaring, topLevel, "field " + toString());
     }
@@ -308,6 +323,7 @@ public final class Field extends AccessibleObject implements Member {
     }
 
     // the field as a refusal names it
+    @Cold
     private String described() {
         String written = Modifier.toString(flags & (Modifier.STATIC | Modifier.FINAL));
         return (written.isEmpty() ? "" : written + " ") + type.getName() + " field " + declaring.getName() + "." + name;
@@ -389,6 +405,7 @@ public final class Field extends AccessibleObject implements Member {
         return declaring.getName().hashCode() ^ name.hashCode();
     }
 
+    @Cold
     public String toString() {
         String written = Modifier.toString(flags & Modifier.fieldModifiers());
         return (written.isEmpty() ? "" : written + " ") + type.getTypeName() + " " + declaring.getTypeName() + "."

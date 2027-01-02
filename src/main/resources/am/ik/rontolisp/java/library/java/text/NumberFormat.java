@@ -17,6 +17,7 @@ import java.math.RoundingMode;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import rontolisp.internal.Cold;
 
 public abstract class NumberFormat extends Format {
 
@@ -155,10 +156,12 @@ public abstract class NumberFormat extends Format {
         return new DecimalFormatSymbols(locale);
     }
 
+    @Cold
     public int hashCode() {
         return maximumIntegerDigits * 37 + 3;
     }
 
+    @Cold
     public boolean equals(Object obj) {
         if (obj == null) {
             return false;

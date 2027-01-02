@@ -4,7 +4,9 @@
 package java.beans;
 
 import java.util.EventObject;
+import rontolisp.internal.Cold;
 
+@Cold
 public class PropertyChangeEvent extends EventObject {
 
     private final String propertyName;

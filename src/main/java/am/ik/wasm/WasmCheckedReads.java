@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.Body;
 import am.ik.wasm.WasmCodeModel.FuncType;
@@ -23,8 +24,9 @@ import org.jspecify.annotations.Nullable;
  * all of it over the callee's parameters, made where its sites pay for it. Both forms
  * leave the integer in {@code T} and nothing on the stack, and trap where the other does.
  * <p>
- * rontolisp's size level reads a trusted 32-bit integer this way ({@code _fx_val}, then
- * the field's range): a frame more on the read, so the size level's alone.
+ * rontolisp reads a trusted 32-bit integer this way where the bytes count
+ * ({@code _fx_val}, then the field's range): a frame more on the read, so the caller
+ * names the functions written for their bytes.
  */
 public final class WasmCheckedReads {
 
@@ -52,10 +54,11 @@ public final class WasmCheckedReads {
 	/**
 	 * Replaces the sites that pay for a function.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param sized whether a function, by its index, is one whose sites are replaced
 	 * @return the module with those sites calling the functions appended; the input
 	 * itself when none pays
 	 */
-	public static byte[] outline(byte[] module) {
+	public static byte[] outline(byte[] module, IntPredicate sized) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
 		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
@@ -78,7 +81,7 @@ public final class WasmCheckedReads {
 		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
 			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
-			@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			@Nullable Body body = sized.test(imported + d) ? WasmCodeModel.tryDecode(entry, types) : null;
 			if (body == null) {
 				scanned[d] = own;
 				return;

@@ -3,9 +3,12 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang;
 
+import rontolisp.internal.Cold;
+
 // A module as a source launcher's program sees one: the unnamed module of each of its
 // loaders, which a class of the program or of a library on the source path is in, and
 // java.base, which every class of the JDK is in. It reflects on nothing.
+@Cold
 public final class Module {
 
     static final Module BASE = new Module("java.base", null);

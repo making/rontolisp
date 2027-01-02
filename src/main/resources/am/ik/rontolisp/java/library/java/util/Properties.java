@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import rontolisp.internal.Cold;
 
 // A table of texts by text, with a table of defaults below it. The order a program sees
 // is what a JDK 25 answers (.kb/java-frontend.md, "Resources"): the table's own keys are
@@ -70,12 +71,14 @@ public class Properties extends Hashtable<Object, Object> {
         return value == null ? defaultValue : value;
     }
 
+    @Cold
     public Enumeration<?> propertyNames() {
         Hashtable<String, Object> names = new Hashtable<>();
         enumerate(names);
         return names.keys();
     }
 
+    @Cold
     public Set<String> stringPropertyNames() {
         HashMap<String, String> texts = new HashMap<>();
         enumerateTexts(texts);
@@ -83,6 +86,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // every key from the deepest defaults up, each a String
+    @Cold
     private void enumerate(Map<String, Object> into) {
         Properties below = defaults;
         if (below != null) {
@@ -93,6 +97,7 @@ public class Properties extends Hashtable<Object, Object> {
         }
     }
 
+    @Cold
     private void enumerateTexts(Map<String, String> into) {
         Properties below = defaults;
         if (below != null) {
@@ -105,6 +110,7 @@ public class Properties extends Hashtable<Object, Object> {
         }
     }
 
+    @Cold
     public void list(PrintStream out) {
         out.println("-- listing properties --");
         for (String line : listed()) {
@@ -112,6 +118,7 @@ public class Properties extends Hashtable<Object, Object> {
         }
     }
 
+    @Cold
     public void list(PrintWriter out) {
         out.println("-- listing properties --");
         for (String line : listed()) {
@@ -120,6 +127,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // a value longer than forty characters shows its first thirty-seven and three dots
+    @Cold
     private List<String> listed() {
         HashMap<String, Object> all = new HashMap<>();
         enumerate(all);
@@ -133,6 +141,7 @@ public class Properties extends Hashtable<Object, Object> {
 
     // ---- load: the lines of the API documentation
 
+    @Cold
     public synchronized void load(Reader reader) throws IOException {
         Objects.requireNonNull(reader, "reader parameter is null");
         StringBuilder text = new StringBuilder();
@@ -145,6 +154,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // a stream's octets are the characters of ISO 8859-1
+    @Cold
     public synchronized void load(InputStream inStream) throws IOException {
         Objects.requireNonNull(inStream, "inStream parameter is null");
         byte[] octets = inStream.readAllBytes();
@@ -155,10 +165,12 @@ public class Properties extends Hashtable<Object, Object> {
         read(new String(text));
     }
 
+    @Cold
     private static boolean blank(char c) {
         return c == ' ' || c == '\t' || c == '\f';
     }
 
+    @Cold
     private static boolean ending(char c) {
         return c == '\n' || c == '\r';
     }
@@ -167,6 +179,7 @@ public class Properties extends Hashtable<Object, Object> {
     // ending in an odd number of backslashes goes on in the next, whose leading blanks
     // are dropped; a backslash at the end of the text is dropped. PropertyResourceBundle
     // reads a table no other thread has
+    @Cold
     void read(String text) {
         int length = text.length();
         int at = 0;
@@ -217,6 +230,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // past a line's end: "\n", "\r" or "\r\n"
+    @Cold
     private static int pastEnding(String text, int at) {
         if (at < text.length() && text.charAt(at) == '\r') {
             at++;
@@ -232,6 +246,7 @@ public class Properties extends Hashtable<Object, Object> {
 
     // a key ends at its first '=', ':' or blank that no backslash escapes; blanks after
     // it and one '=' or ':' among them are dropped, and the rest is the value
+    @Cold
     private void entry(String line) {
         int length = line.length();
         int end = 0;
@@ -279,6 +294,7 @@ public class Properties extends Hashtable<Object, Object> {
 
     // a high surrogate's \\uxxxx and a low one's after it are one character: a string's
     // element here is a code point
+    @Cold
     private static String unescaped(String line, int from, int to) {
         StringBuilder text = new StringBuilder();
         int at = from;
@@ -320,6 +336,7 @@ public class Properties extends Hashtable<Object, Object> {
         return text.toString();
     }
 
+    @Cold
     private static int hexDigit(char c) {
         return c >= '0' && c <= '9' ? c - '0'
                 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
@@ -327,17 +344,20 @@ public class Properties extends Hashtable<Object, Object> {
 
     // ---- store: the lines of the API documentation
 
+    @Cold
     public void store(Writer writer, String comments) throws IOException {
         Objects.requireNonNull(writer);
         write(writer, comments, false);
     }
 
     // in ISO 8859-1, a character outside 0x20 to 0x7e of a key or a value as \\uxxxx
+    @Cold
     public void store(OutputStream out, String comments) throws IOException {
         Objects.requireNonNull(out);
         write(new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.ISO_8859_1)), comments, true);
     }
 
+    @Cold
     private void write(Writer writer, String comments, boolean latin) throws IOException {
         if (comments != null) {
             writer.write(commented(comments));
@@ -358,6 +378,7 @@ public class Properties extends Hashtable<Object, Object> {
 
     // a line's end begins a line, with a '#' unless one or a '!' starts it; a character
     // above 0xff as \\uxxxx
+    @Cold
     private static String commented(String comments) {
         StringBuilder text = new StringBuilder("#");
         int at = 0;
@@ -384,6 +405,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // \\uxxxx of each UTF-16 unit of a character: a string's element here is a code point
+    @Cold
     private static String hex(char c) {
         if (c > 0xffff) {
             int above = c - 0x10000;
@@ -394,6 +416,7 @@ public class Properties extends Hashtable<Object, Object> {
     }
 
     // every space of a key, a value's leading ones, and '#', '!', '=', ':' and '\\'
+    @Cold
     private static String escaped(String text, boolean key, boolean latin) {
         StringBuilder written = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
@@ -420,15 +443,18 @@ public class Properties extends Hashtable<Object, Object> {
 
     // ---- XML: a document of the properties DTD
 
+    @Cold
     public synchronized void loadFromXML(InputStream in) throws IOException, InvalidPropertiesFormatException {
         Objects.requireNonNull(in);
         rontolisp.internal.PropertiesXml.load(this, in);
     }
 
+    @Cold
     public void storeToXML(OutputStream os, String comment) throws IOException {
         storeToXML(os, comment, StandardCharsets.UTF_8);
     }
 
+    @Cold
     public void storeToXML(OutputStream os, String comment, String encoding) throws IOException {
         Objects.requireNonNull(os, "OutputStream");
         Objects.requireNonNull(encoding, "Encoding");
@@ -438,6 +464,7 @@ public class Properties extends Hashtable<Object, Object> {
     // the declaration, the DOCTYPE, a comment unless there is none or it is empty, then
     // the table's own entries in its order, each line ended by '\n'; a character the
     // charset has no byte for, or one past the first 65536, written as &#x..;
+    @Cold
     public void storeToXML(OutputStream os, String comment, Charset charset) throws IOException {
         Objects.requireNonNull(os, "OutputStream");
         Objects.requireNonNull(charset, "Charset");
@@ -466,6 +493,7 @@ public class Properties extends Hashtable<Object, Object> {
         writer.flush();
     }
 
+    @Cold
     private static String xml(String text, boolean attribute, int last) {
         StringBuilder written = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {

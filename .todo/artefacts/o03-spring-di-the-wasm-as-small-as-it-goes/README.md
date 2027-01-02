@@ -29,6 +29,8 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `tools/tcmp.py ROUNDS A.wasm B.wasm` | two modules of `bench/store-times.lisp`, `library.lisp` or `formats.lisp` run in turn: each row's least CPU and the ratio, and whether an answer differs |
 | `tools/fn.py DUMP INDEX [FROM] [TO]` | one function's instructions, indented by frame |
 | `tools/bcompile.sh`, `tools/btime.py` | the programs of `bench/` compiled and precompiled under a tag, then their CPU (user + sys) over N rounds with the tags taken in turn: the least and the median |
+| `tools/sections.py ROUNDS N DIR BENCH TAG... -- SECTION...` | the sections of `bench/ColdBench.java`, each in a process of its own, the tags in turn: the least and the median |
+| `tools/profile.sh MODULE NAMES OUT ARGS...` | a guest profile of a command module, its functions by samples under the names of the `[func-size]` lines |
 | `bench/FieldBench.java` | slot reads through `this` and through another reference |
 | `bench/IntBench.java`, `bench/IntSmall.java`, `bench/IntBig.java` | trusted 32-bit reads, small and past the i31 range, and their boxes; each kind's loop alone |
 | `bench/NullBench.java`, `bench/NullBench2.java` | dereferences no test proved: a method on a ring's node, a string's length and character; `cold` holds the sites that make a shared test pay |
@@ -47,6 +49,7 @@ level", was measured with, 2026-12-24 at `5405e370a` (wasmtime 51.0.0, wasm-tool
 | `bench/JavaMoves.java ROUNDS WHICH` | what `java.lisp` moves and searches (`rotate`, `regions`, `repeats`, `builder`, copies, sorts, `all`): a JDK's lines |
 | `bench/UniProbe.java` | 41 properties and classes over the code points, a count and a hash each: a JDK 25's lines |
 | `bench/RegexBench.java ROUNDS`, `bench/RegexCompileBench.java ROUNDS`, `bench/JavaCold.java ROUNDS WHICH` | twelve patterns searched, replaced and split; the twelve compiled; what `java.lisp` converts and scans (`parse`, `bits`, `radix`, `format`, `builder`, `text`, `all`) |
+| `bench/ColdBench.java HUNDREDS [SECTION]` | what the library marks `@Cold` and what runs beside it, a section a line: reflective calls, lookups, members and annotations, a `Locale`, formats, exceptions, zones, a `Path`, `Map.of` of ten; a JDK's hashes but for `forName`, a computed name nothing registers |
 | `bench/Misses.java` | the misses a landing takes: a null read, stored and called through, alone and several in a body, under a `try` with a `finally`, in two `try`s of one body with a `synchronized` block, in a loop, and one nothing catches; a JDK 25's lines are the expectation on every backend |
 
 The five calls were switched on by system properties in a build of its own (a reader's call

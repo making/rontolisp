@@ -15,6 +15,7 @@ import java.time.temporal.TemporalQueries;
 import java.time.temporal.UnsupportedTemporalTypeException;
 import java.time.zone.ZoneRules;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 public final class ZoneOffset extends ZoneId implements TemporalAccessor, TemporalAdjuster, Comparable<ZoneOffset> {
 
@@ -47,6 +48,7 @@ public final class ZoneOffset extends ZoneId implements TemporalAccessor, Tempor
         return ofHoursMinutesSeconds(hours, minutes, 0);
     }
 
+    @Cold
     private static void part(String what, int value, int most) {
         if (value < -most || value > most) {
             throw new DateTimeException("Zone offset " + what + " not in valid range: value " + value
@@ -90,6 +92,7 @@ public final class ZoneOffset extends ZoneId implements TemporalAccessor, Tempor
         return (tens - '0') * 10 + (ones - '0');
     }
 
+    @Cold
     public static ZoneOffset of(String offsetId) {
         if (offsetId.equals("Z")) {
             return UTC;

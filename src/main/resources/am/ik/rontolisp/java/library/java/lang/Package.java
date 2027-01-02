@@ -5,11 +5,13 @@ package java.lang;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
+import rontolisp.internal.Cold;
 
 // A package as a class answers it (Class.getPackage()): its name and the annotations its
 // package-info.java carries, which the lowering made where the program asks. One object for
 // each name, the first a program asks for. No manifest says more of it here: its titles,
 // versions and vendors are none, as a JDK answers them of a source launcher's program.
+@Cold
 public class Package implements AnnotatedElement {
 
     // the packages asked for so far: a program asks for few

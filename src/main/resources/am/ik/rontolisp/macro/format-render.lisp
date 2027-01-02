@@ -73,6 +73,7 @@
     (list x (if (or c (< n 8)) nil (coerce x 'vector)) (if c (+ n 1) n))))
 
 (defun %fmt-arg (all i d)
+  (declare (optimize (speed 1)))
   (let ((v (nth 1 all)))
     (cond ((or (< i 0) (>= i (nth 2 all))) (%fmt-no-arg d))
           (v (aref v i))
@@ -133,6 +134,7 @@
 
 ;;; (list params pos i)
 (defun %fmt-params (ctrl pos end all i)
+  (declare (optimize (speed 1)))
   (if (or (>= pos end) (not (%fmt-param-start-p (char ctrl pos))))
       (list nil pos i)
       (%fmt-params-loop ctrl pos end all i nil)))
@@ -172,6 +174,7 @@
 ;;; a nil `all`, so a `v` parameter reads nothing while a scanner walks.
 
 (defun %fmt-token (ctrl pos end all i)
+  (declare (optimize (speed 1)))
   (let* ((st (%fmt-params ctrl pos end all i))
          (p (nth 1 st))
          (colon nil)
@@ -394,6 +397,7 @@
 ;;; handed and answers the arguments it left.
 ;;; Returns (list out i escaped).
 (defun %fmt-run (ctrl start end all i out)
+  (declare (optimize (speed 1)))
   (if (functionp ctrl)
       (let* ((s (make-string-output-stream))
              (left
@@ -407,12 +411,14 @@
 
 ;;; One literal character or one directive. State is (out pos i escaped).
 (defun %fmt-step (ctrl end all st)
+  (declare (optimize (speed 1)))
   (let ((out (nth 0 st)) (pos (nth 1 st)) (i (nth 2 st)))
     (if (char= (char ctrl pos) #\~)
         (%fmt-directive ctrl end all out (+ pos 1) i)
         (list (%fmt-cat out (%string (char ctrl pos))) (+ pos 1) i nil))))
 
 (defun %fmt-directive (ctrl end all out pos i)
+  (declare (optimize (speed 1)))
   (let* ((tk (%fmt-token ctrl pos end all i))
          (np (nth 0 tk))
          (params (nth 1 tk))
@@ -541,6 +547,7 @@
 ;;; ---------------------------------------------------------- value directives
 
 (defun %fmt-value (ctrl end all out pos i params colon at d)
+  (declare (optimize (speed 1)))
   (cond ((char= d #\?) (%fmt-recursive ctrl end all out pos i at))
         ((char= d #\p) (%fmt-plural out pos all i colon at))
         (t

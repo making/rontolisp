@@ -18,6 +18,7 @@
 package java.util;
 
 import java.time.zone.ZoneRules;
+import rontolisp.internal.Cold;
 
 final class RegionZone extends NamedZone {
 
@@ -48,6 +49,7 @@ final class RegionZone extends NamedZone {
 
     private final int savings;
 
+    @Cold
     RegionZone(String id, ZoneRules rules, boolean week) {
         super(id, 1000 * standard0(rules, Math.floorDiv(System.currentTimeMillis(), 1000L)));
         this.rules = rules;
@@ -58,6 +60,7 @@ final class RegionZone extends NamedZone {
     }
 
     /** Whether a region's yearly changes on a Saturday the 24th come a week later from 2100. */
+    @Cold
     static boolean week(String name) {
         return name.equals("Asia/Gaza") || name.equals("Asia/Hebron");
     }
@@ -124,14 +127,17 @@ final class RegionZone extends NamedZone {
         return getOffset(instant) != standard(instant);
     }
 
+    @Cold
     int first() {
         return 1000 * wall0(rules, Y1900 / 1000);
     }
 
+    @Cold
     boolean quiet() {
         return quiet0(rules, Y1900 / 1000);
     }
 
+    @Cold
     boolean sameChanges(NamedZone other) {
         return other instanceof RegionZone that ? same0(rules, that.rules, Y1900 / 1000) : quiet();
     }

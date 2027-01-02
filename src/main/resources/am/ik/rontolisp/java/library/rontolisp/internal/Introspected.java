@@ -15,6 +15,7 @@ import org.assertj.core.util.introspection.IntrospectionError;
 // its 3.27 answers under a JDK): a getter of the name (getName, else isName) first, then
 // a field of the class or of a class above it, static and synthetic ones aside; a dotted
 // name is a walk, a null on the way its value.
+@Cold
 public final class Introspected {
 
     private Introspected() {

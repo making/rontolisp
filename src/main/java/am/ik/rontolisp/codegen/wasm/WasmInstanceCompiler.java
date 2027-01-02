@@ -255,12 +255,13 @@ final class WasmInstanceCompiler {
 	 * that failure ({@code WasmQuoteCompiler.sharedFunction}):
 	 * {@code (object, value) -> value}, the store or the failure inside it. Only for a
 	 * value that is an atom, as a place's is: one that runs code could set the variable
-	 * the failure form reads. A frame more on the store, so the size levels' alone.
+	 * the failure form reads. A frame more on the store, so only in a body written for
+	 * its bytes.
 	 * @return whether the store was compiled
 	 */
 	private static boolean compileSharedSet(List<LispVal> args, LispVal failure, WasmLispCompiler.Ctx ctx) {
-		if (!ctx.optimize.prefersSizeOverSpeed() || !(args.get(1) instanceof LispSymbol object)
-				|| !(args.get(2) instanceof LispInteger) || args.get(3) instanceof LispCons) {
+		if (!ctx.prefersSize() || !(args.get(1) instanceof LispSymbol object) || !(args.get(2) instanceof LispInteger)
+				|| args.get(3) instanceof LispCons) {
 			return false;
 		}
 		LispVal shared = overSharedObject(failure, object);
@@ -581,7 +582,7 @@ final class WasmInstanceCompiler {
 			return;
 		}
 		List<Run> runs = runsOf(ctx.layoutRecords, addresses);
-		if (ctx.optimize.prefersSizeOverSpeed()) {
+		if (ctx.prefersSize()) {
 			emitInRuns(ctx, objSlot, runs);
 			return;
 		}
@@ -849,7 +850,7 @@ final class WasmInstanceCompiler {
 			emitClausesInTurn(ctx, objSlot, args.subList(2, args.size()), 0, asI32);
 			return;
 		}
-		if (asI32 && ctx.optimize.prefersSizeOverSpeed()) {
+		if (asI32 && ctx.prefersSize()) {
 			emitInRuns(ctx, objSlot, runsOf(ctx.layoutRecords, clauseOf.keySet()));
 			return;
 		}
@@ -941,7 +942,7 @@ final class WasmInstanceCompiler {
 	private static final int FOLLOWING = 0x8000;
 
 	private static boolean searchesATable(WasmLispCompiler.Ctx ctx, List<Clauses> runs) {
-		return ctx.optimize.prefersSizeOverSpeed() && runs.size() >= RUN_TABLE_MIN
+		return ctx.prefersSize() && runs.size() >= RUN_TABLE_MIN
 				&& runs.stream()
 					.allMatch(run -> run.start() >= -START_LIMIT && run.start() < START_LIMIT
 							&& run.clause() < NO_CLAUSE - FOLLOWING);

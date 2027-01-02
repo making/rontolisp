@@ -1245,9 +1245,9 @@ class WasmLispCompilerTest {
 				          (+ s (the (signed-byte 64) (mixed (%mask-signed-field 64 (* s 7)) 5)))))""";
 		assertThat(compile(called.formatted(call.repeat(4))).length - compile(called.formatted(call.repeat(3))).length)
 			.isLessThanOrEqualTo(14);
-		// A function whose head declares (optimize (speed 0)) declines the speed trades
-		// at the speed levels, as CLHS asks of speed 0; the size levels already decline
-		// them, where the declaration changes nothing. The head is the function's own
+		// A function whose head declares (optimize (speed 0)) is written for its bytes at
+		// the speed levels, as CLHS asks of speed 0; at the size levels every function
+		// is, and the declaration changes nothing. The head is the function's own
 		// whatever its parameters: a keyword's stands behind the let* that binds it.
 		String hot = """
 				(defun rol32d (x s) (logand (logior (ash x s) (ash x (- s 32))) 4294967295))
@@ -1269,6 +1269,18 @@ class WasmLispCompilerTest {
 			}
 			assertThat(compile(speedZero, OptimizeLevel.SIZE)).isEqualTo(compile(noDeclaration, OptimizeLevel.SIZE));
 		}
+		// A run of instructions it repeats is a function, as at the size levels, and a
+		// place of it a call.
+		String nested = """
+				(defun nested (s x)
+				  (declare (optimize (speed 0)))%s
+				  s)
+				(dotimes (i 3) (print (nested (list i) 1)) (print (nested (list i 2) 3)))
+				""";
+		String again = "\n  (setq s (list s (* 31 (length s)) x))";
+		assertThat(
+				compile(nested.formatted(again.repeat(5))).length - compile(nested.formatted(again.repeat(4))).length)
+			.isLessThanOrEqualTo(16);
 		// A declared variable is read as a number in a do's end test too: the loop is the
 		// while it stands for, where it had a second copy for a limit of any type.
 		String counted = """

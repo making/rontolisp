@@ -16,6 +16,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
+import rontolisp.internal.Cold;
 
 // The object standing for a class, an interface, an array type or a primitive type. The
 // lowering makes one of each type a program has as a value -- a class literal or
@@ -65,6 +66,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     private Object[] declaredMethods;
 
+    @Cold
     Class(String name, String simpleName, String canonical, int kind, Class<?> superclass, Class<?>[] interfaces,
             Class<?> component, Object test, Object constants) {
         this.name = name;
@@ -100,6 +102,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // makes each object before its walk of the program (StartupImage's classObjects) and
     // takes it for the one a run makes: so this writes MADE alone, each call at its PLACE,
     // reads nothing else a run changes and hands the object to nothing but its caller.
+    @Cold
     static Class<?> made(int place, Class<?>[] made, String records, String[] names, Object[][] tests,
             Object[] constants) {
         Class<?> known = made[place];
@@ -165,6 +168,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the number of WIDTH digits of a base of 64 from '0' at AT
+    @Cold
     private static int number(String text, int at, int width) {
         int value = 0;
         for (int digit = 0; digit < width; digit++) {
@@ -193,6 +197,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return component != null ? component.getTypeName() + "[]" : name;
     }
 
+    @Cold
     public String getPackageName() {
         Class<?> element = this;
         while (element.component != null) {
@@ -240,6 +245,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the class of a lambda's values is the one synthetic class a program holds: the
     // lowering sets a bit above every place in its kind, and a Java source declares none
+    @Cold
     public boolean isSynthetic() {
         return (kind & (1 << 29)) != 0;
     }
@@ -264,6 +270,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the class object of the array type of this one, the same each time: one made before
     // the program runs, else the first made where it runs. void has none, nor an array
     // type of 255 dimensions
+    @Cold
     public Class<?> arrayType() {
         if ((kind & 4) != 0 && name.equals("void") || name.startsWith("[") && name.lastIndexOf('[') >= 254) {
             throw new UnsupportedOperationException(new IllegalArgumentException());
@@ -323,6 +330,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // none of its own, here and in every list below, as a native image lists none of a
     // type no reachability metadata registers: its public methods are those of the
     // classes above it, its public fields those of the classes and the interfaces above
+    @Cold
     public Method[] getDeclaredMethods() {
         Object[] full = (kind & 6) != 0 ? null : members0(this, 0);
         if (full != null) {
@@ -352,6 +360,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the interfaces the class or interface declares, in their order; an array type's
     // two. A class of the JDK has those of this library's class that the program has
+    @Cold
     public Class<?>[] getInterfaces() {
         Class<?>[] declared = new Class<?>[interfaces.length];
         for (int index = 0; index < declared.length; index++) {
@@ -365,6 +374,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // does not keep has none, but one the lowering can tell it declares, which is refused
     // where the program runs. A call naming no type finds a method of no parameter by its
     // name alone
+    @Cold
     public Method getDeclaredMethod(String name, Class<?>... parameterTypes) throws NoSuchMethodException {
         if (name == null) {
             throw new NullPointerException();
@@ -381,6 +391,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return found;
     }
 
+    @Cold
     private Method declaredTyped(String name, Class<?>[] parameterTypes) throws NoSuchMethodException {
         Object[] declared = (kind & 6) != 0 ? null : members0(this, 0);
         for (Object each : declared == null ? new Object[0] : declared) {
@@ -396,6 +407,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // above it's, else one an interface it implements declares that is not static. A call
     // naming no type finds a method of no parameter by its name alone, through the classes
     // above and then the interfaces
+    @Cold
     public Method getMethod(String name, Class<?>... parameterTypes) throws NoSuchMethodException {
         if (name == null) {
             throw new NullPointerException();
@@ -412,6 +424,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return found;
     }
 
+    @Cold
     private Method publicTyped(String name, Class<?>[] parameterTypes) throws NoSuchMethodException {
         Object[] listed = publicListed();
         for (int index = 0; index < listed.length - 1; index++) {
@@ -433,6 +446,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // primitive type, Object's of an array type. One whose class the library does not have
     // (a class of the JDK above, which only the JDK's classes reach) is refused where the
     // program runs
+    @Cold
     public Method[] getMethods() {
         unregistered(this, name, 3, 0, null);
         Object[] listed = publicListed();
@@ -452,6 +466,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // own, as a native image lists a type no reachability metadata registers: it has those
     // of the class above it, read off the object -- the walk is the library's, no question
     // of the program's that has the classes above answer their members
+    @Cold
     private Object[] publicListed() {
         Object[] listed = publicMethods;
         if (listed == null) {
@@ -467,6 +482,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the methods a class declares, in full (members0's kind 0), made once: what a
     // library's class's lookup by a name (the lowering's Method.named) and the public lists
     // gathered over the classes above read
+    @Cold
     static Object[] declaredListed(Class<?> type) {
         Object[] listed = type.declaredMethods;
         if (listed == null) {
@@ -477,6 +493,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // whether a member takes the types looked for
+    @Cold
     private static boolean takes(Class<?>[] own, Class<?>[] types) {
         int given = types == null ? 0 : types.length;
         if (own.length != given) {
@@ -492,6 +509,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the name of a member with the types it was looked for by, as NoSuchMethodException
     // tells it
+    @Cold
     private static String signature(String type, String name, Class<?>[] types) {
         StringBuilder written = new StringBuilder(type).append('.').append(name).append('(');
         if (types != null) {
@@ -505,6 +523,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return written.append(')').toString();
     }
 
+    @Cold
     private static Method[] methods(Object[] members, int count) {
         Method[] taken = new Method[count];
         for (int index = 0; index < count; index++) {
@@ -513,6 +532,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return taken;
     }
 
+    @Cold
     private Method publicMethod(String name) {
         for (Class<?> type = this; type != null; type = type.getSuperclass()) {
             // an array type declares none
@@ -530,6 +550,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return null;
     }
 
+    @Cold
     private static Method interfaceMethod(Class<?> type, String name) {
         for (Class<?> implemented : type.getInterfaces()) {
             Method own = declaredMethod0(implemented, name);
@@ -548,6 +569,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // JDK, a public or a protected one); a class whose members the program does not keep
     // has none, but one of a class of the JDK it declares, which is refused where the
     // program runs
+    @Cold
     public Field getDeclaredField(String name) throws NoSuchFieldException {
         if (name == null) {
             throw new NullPointerException();
@@ -562,6 +584,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the public field the class has by that name: its own, else an interface's it
     // implements (each before those it extends), else a class above it's
+    @Cold
     public Field getField(String name) throws NoSuchFieldException {
         if (name == null) {
             throw new NullPointerException();
@@ -574,6 +597,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return found;
     }
 
+    @Cold
     private Field publicField(String name) {
         Field own = declaredField0(this, name);
         if (own != null && (own.getModifiers() & 1) != 0) {
@@ -591,6 +615,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the fields the class declares, whatever their access (of a class of the JDK, the
     // public and protected ones); none of an array or a primitive type
+    @Cold
     public Field[] getDeclaredFields() {
         unregistered(this, name, 6, 0, null);
         Object[] declared = (kind & 6) != 0 ? null : members0(this, 1);
@@ -603,11 +628,13 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the public fields of the class, of the interfaces above it and of the classes above
     // it
+    @Cold
     public Field[] getFields() {
         unregistered(this, name, 7, 0, null);
         return publicFields(new Field[0]);
     }
 
+    @Cold
     private Field[] publicFields(Field[] found) {
         // a class whose members the program does not keep adds none of its own
         Object[] declared = (kind & 6) != 0 ? null : members0(this, 1);
@@ -637,10 +664,12 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the class of a binary name: one the lowering listed in an index of annotated
     // classes the program asks for, the only classes a name computed where the program
     // runs can find
+    @Cold
     public static Class<?> forName(String name) throws ClassNotFoundException {
         return forName(name, true, null);
     }
 
+    @Cold
     public static Class<?> forName(String name, boolean initialize, ClassLoader loader)
             throws ClassNotFoundException {
         if (name == null) {
@@ -716,6 +745,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the type parameters the class declares, in their order; none of an array or a
     // primitive type
+    @Cold
     @SuppressWarnings("unchecked")
     public TypeVariable<Class<T>>[] getTypeParameters() {
         unregistered(this, name, 8, 1, null);
@@ -729,6 +759,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the class it extends as its declaration writes it: a parameterized type where it gives
     // type arguments, else the class; none of an interface, a primitive type or Object
+    @Cold
     public Type getGenericSuperclass() {
         if ((kind & 5) != 0) {
             return null;
@@ -739,6 +770,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the interfaces it implements or extends as its declaration writes them
+    @Cold
     public Type[] getGenericInterfaces() {
         unregistered(this, name, 10, 1, null);
         Object made = (kind & 6) != 0 ? null : generic0(this, null, 2, this);
@@ -752,6 +784,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the use of the class it extends, with the type annotations written in it; none of an
     // interface, an array or a primitive type or Object
+    @Cold
     public AnnotatedType getAnnotatedSuperclass() {
         Type above = (kind & 2) != 0 ? null : getGenericSuperclass();
         return above == null ? null
@@ -760,6 +793,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the uses of the interfaces it implements or extends; none of an array or a primitive
     // type
+    @Cold
     public AnnotatedType[] getAnnotatedInterfaces() {
         Type[] implemented = (kind & 6) != 0 ? new Type[0] : getGenericInterfaces();
         return rontolisp.internal.AnnotatedTypes.all(implemented,
@@ -767,6 +801,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // its modifiers, its kind, its name and its type parameters with their bounds
+    @Cold
     public String toGenericString() {
         if ((kind & 6) != 0) {
             return getTypeName();
@@ -799,6 +834,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the class the class's declaration stands in -- of a local or an anonymous class the
     // class whose code declares it --; none of a top-level class, an array or a primitive
     // type
+    @Cold
     public Class<?> getEnclosingClass() {
         return (kind & 6) != 0 ? null : (Class<?>) enclosing0(this);
     }
@@ -814,6 +850,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the method whose code declares a local or an anonymous class, which the subset does
     // not know; none of any other class
+    @Cold
     public Method getEnclosingMethod() {
         if (canonical != null && canonical.isEmpty() && !isSynthetic()) {
             throw new UnsupportedOperationException("getEnclosingMethod() of " + name
@@ -826,6 +863,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the member classes the class declares -- not its local or anonymous ones --, a new
     // array each time; none of an array or a primitive type
+    @Cold
     public Class<?>[] getDeclaredClasses() {
         unregistered(this, name, 11, 0, null);
         if ((kind & 6) != 0) {
@@ -843,6 +881,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the components of a record, in their order, new ones each time; null of any other
     // class
+    @Cold
     public RecordComponent[] getRecordComponents() {
         Object[] made = (kind & 16) == 0 ? null : (Object[]) components0(this);
         if (made == null) {
@@ -857,6 +896,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the package of the class -- of an array's element class --, none of a primitive type
     // or an array of one: one object for each package's name
+    @Cold
     public Package getPackage() {
         Class<?> element = this;
         while (element.component != null) {
@@ -868,6 +908,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // the constructor the class declares taking those types: one of no parameter of a class
     // of the program or of a library it uses, any of a class of the program or a public or
     // protected one of a class of the JDK
+    @Cold
     @SuppressWarnings("unchecked")
     public Constructor<T> getDeclaredConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
@@ -884,6 +925,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the public constructor the class declares taking those types
+    @Cold
     @SuppressWarnings("unchecked")
     public Constructor<T> getConstructor(Class<?>... parameterTypes) throws NoSuchMethodException {
         if (parameterTypes != null && parameterTypes.length != 0) {
@@ -898,6 +940,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
         return (Constructor<T>) found;
     }
 
+    @Cold
     private Object constructorTyped(Class<?>[] parameterTypes, boolean publicOnly) throws NoSuchMethodException {
         Object[] declared = (kind & 7) != 0 ? null : members0(this, 2);
         for (Object each : declared == null ? new Object[0] : declared) {
@@ -912,6 +955,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the constructors the class declares: of a class of the program's; none of an
     // interface, an array or a primitive type
+    @Cold
     public Constructor<?>[] getDeclaredConstructors() {
         unregistered(this, name, 14, 0, null);
         Object[] declared = (kind & 7) != 0 ? null : members0(this, 2);
@@ -923,6 +967,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // the public ones of them
+    @Cold
     public Constructor<?>[] getConstructors() {
         java.util.ArrayList<Constructor<?>> found = new java.util.ArrayList<>();
         for (Constructor<?> each : getDeclaredConstructors()) {
@@ -946,6 +991,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // the modifiers of a class none of those is: no declaration the lowering reads, no row
     // of the JDK's table
+    @Cold
     static int unknownModifiers(Class<?> type) {
         throw new UnsupportedOperationException("getModifiers() of " + type.name
                 + ", no class of the program or of the JDK, is not supported by the experimental Java subset yet");
@@ -969,12 +1015,14 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // one domain for every class, with no code source: a JDK's answer for a class of its
     // own, where a class of the program has the directory or the archive it was loaded
     // from, which no target has
+    @Cold
     public java.security.ProtectionDomain getProtectionDomain() {
         return ClassLoader.domain();
     }
 
     // the binary name of the class a resource is found beside -- an array's element
     // class --, or null for a primitive type
+    @Cold
     static String located(Class<?> type) {
         Class<?> element = type;
         while (element.component != null) {
@@ -987,6 +1035,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     // lowering keeps in the kind's bits 6 and 7 where a call tells many classes apart by
     // it: 2 the program's (its source tree, then the source path), 1 the system's (the
     // source path), 0 none (a class of the JDK, a primitive type)
+    @Cold
     private static int reach(Class<?> type) {
         Class<?> element = type;
         while (element.component != null) {
@@ -996,6 +1045,7 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
     }
 
     // getClassLoader() told by the reach
+    @Cold
     static ClassLoader loaderOf(Class<?> type) {
         int reach = reach(type);
         return reach == 2 ? ClassLoader.program() : reach == 1 ? ClassLoader.getSystemClassLoader() : null;
@@ -1003,22 +1053,26 @@ public final class Class<T> implements GenericDeclaration, Type, AnnotatedElemen
 
     // getResourceAsStream and getResource of a name computed where the program runs, told
     // by the reach: the name looked up beside the class's package
+    @Cold
     static InputStream beside(Class<?> type, String name) {
         int reach = reach(type);
         return reach == 0 ? null : rontolisp.internal.ResourceTable.beside(reach, directory(type), name);
     }
 
+    @Cold
     static java.net.URL besideUrl(Class<?> type, String name) {
         int reach = reach(type);
         return reach == 0 ? null : rontolisp.internal.ResourceTable.besideUrl(reach, directory(type), name);
     }
 
     // the directory of the package of the class a resource is found beside, "" for none
+    @Cold
     private static String directory(Class<?> type) {
         String found = located(type);
         return found.substring(0, found.lastIndexOf('.') + 1).replace('.', '/');
     }
 
+    @Cold
     public String toString() {
         return ((kind & 1) != 0 ? "interface " : (kind & 4) != 0 ? "" : "class ") + name;
     }

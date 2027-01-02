@@ -11,7 +11,9 @@
 package java.text;
 
 import java.util.Locale;
+import rontolisp.internal.Cold;
 
+@Cold
 final class LocaleNames {
 
     private LocaleNames() {

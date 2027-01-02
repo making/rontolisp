@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
+import rontolisp.internal.Cold;
+
 // Arrays made of a class object and used as objects. An array is a vector of the host's,
 // whose element type tells an array of int, byte, char, float, double, boolean and Object,
 // and the run time records the class of any other -- an array of long, of short, of other
@@ -29,6 +31,7 @@ public final class Array {
         return make0(record0(componentType), length);
     }
 
+    @Cold
     public static Object newInstance(Class<?> componentType, int... dimensions)
             throws IllegalArgumentException, NegativeArraySizeException {
         if (componentType == null) {
@@ -59,6 +62,7 @@ public final class Array {
         return rows(records, dimensions, 0);
     }
 
+    @Cold
     private static Object rows(Object[] records, int[] dimensions, int level) {
         Object made = make0(records[level], dimensions[level]);
         if (level + 1 < dimensions.length) {

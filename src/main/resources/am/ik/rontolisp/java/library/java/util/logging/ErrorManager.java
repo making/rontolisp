@@ -3,8 +3,11 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.util.logging;
 
+import rontolisp.internal.Cold;
+
 // The first error alone is written to the standard error: its code, the message after
 // it, then the exception's trace. The words are a JDK 25's.
+@Cold
 public class ErrorManager {
 
     public static final int GENERIC_FAILURE = 0;

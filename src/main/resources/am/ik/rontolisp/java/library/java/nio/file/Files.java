@@ -43,6 +43,7 @@ import java.util.Spliterator;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
 import java.util.stream.Stream;
+import rontolisp.internal.Cold;
 import rontolisp.internal.Disk;
 import rontolisp.internal.Glob;
 import rontolisp.internal.LocalPath;
@@ -59,6 +60,7 @@ import rontolisp.internal.StrictWriter;
 // host, read off its answers. What a path is, its size and its times are the host's stat
 // (lstat where a link is not followed); an operation that makes, moves, copies over or
 // deletes a path sees a link as itself.
+@Cold
 public final class Files {
 
     private Files() {

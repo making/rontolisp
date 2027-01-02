@@ -28,6 +28,7 @@ import java.math.RoundingMode;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import rontolisp.internal.Cold;
 
 public class DecimalFormat extends NumberFormat {
 
@@ -503,6 +504,7 @@ public class DecimalFormat extends NumberFormat {
         return false;
     }
 
+    @Cold
     public String toPattern() {
         return written(false);
     }
@@ -512,6 +514,7 @@ public class DecimalFormat extends NumberFormat {
     }
 
     /** The pattern of the settings, in the pattern's own characters or in the symbols'. */
+    @Cold
     private String written(boolean localized) {
         StringBuilder number = new StringBuilder();
         boolean currency = currencyFormat();
@@ -829,6 +832,7 @@ public class DecimalFormat extends NumberFormat {
         return copy;
     }
 
+    @Cold
     public boolean equals(Object obj) {
         if (!super.equals(obj)) {
             return false;
@@ -851,6 +855,7 @@ public class DecimalFormat extends NumberFormat {
                 && minimumFractionDigits == other.minimumFractionDigits && symbols.equals(other.symbols);
     }
 
+    @Cold
     public int hashCode() {
         return super.hashCode() * 37 + positivePrefix.hashCode();
     }

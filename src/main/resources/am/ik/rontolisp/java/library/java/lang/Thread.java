@@ -10,6 +10,7 @@ package java.lang;
 
 import java.time.Duration;
 import java.util.concurrent.ThreadFactory;
+import rontolisp.internal.Cold;
 
 public class Thread implements Runnable {
 
@@ -563,6 +564,7 @@ public class Thread implements Runnable {
         return this.identifier;
     }
 
+    @Cold
     public String toString() {
         if (groups()) {
             if (this.virtual) {

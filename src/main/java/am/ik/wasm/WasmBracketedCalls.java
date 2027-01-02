@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.Instr;
 import am.ik.wasm.WasmCodeModel.TypeSection;
@@ -24,7 +25,8 @@ import org.jspecify.annotations.Nullable;
  * {@code local.get} reads nothing a store could change, so the order of what runs is the
  * same. The rontolisp backend's operator register is such a global: a helper that may
  * reject an operand runs with the operator's row in it, so its type error names the
- * operator. A whole-module pass that appends functions and renumbers none.
+ * operator. A frame more on the call, so the caller names the functions written for their
+ * bytes. It appends functions and renumbers none.
  */
 public final class WasmBracketedCalls {
 
@@ -52,10 +54,11 @@ public final class WasmBracketedCalls {
 	/**
 	 * Replaces the sites the rules above pay for.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param sized whether a function, by its index, is one whose sites are replaced
 	 * @return the module with those sites calling the functions appended; the input
 	 * itself when none pays
 	 */
-	public static byte[] outline(byte[] module) {
+	public static byte[] outline(byte[] module, IntPredicate sized) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
 		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
@@ -76,7 +79,8 @@ public final class WasmBracketedCalls {
 		Object[] found = new Object[bodies];
 		WasmParallel.forEach(bodies, WasmParallel.threads(), d -> {
 			List<Site> own = new ArrayList<>();
-			List<Instr> code = WasmCodeModel.decode(entries.get(d), types).code();
+			List<Instr> code = sized.test(imported + d) ? WasmCodeModel.decode(entries.get(d), types).code()
+					: List.of();
 			for (int j = 0; j + 2 < code.size(); j++) {
 				Instr set = code.get(j);
 				Instr store = code.get(j + 1);

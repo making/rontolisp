@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
+import rontolisp.internal.Cold;
+
 // A method a class declares. Class.getDeclaredMethods() answers each by its name and the
 // class declaring it alone -- no types, no modifiers, no call -- in a program asking no
 // more of one. A method found otherwise, or listed where the program asks more, has the
@@ -22,6 +24,7 @@ public final class Method extends Executable {
     // by name, so that a program listing names holds none of it
     private final Found found;
 
+    @Cold
     private Method(Class<?> declaring, String name, int index, Found found) {
         this.declaring = declaring;
         this.name = name;
@@ -72,11 +75,13 @@ public final class Method extends Executable {
     static final int DEFAULT = 1 << 20;
 
     // what Class.getDeclaredMethods() makes each of, by name
+    @Cold
     static Method declared(Class<?> declaring, String name, int index) {
         return new Method(declaring, name, index, null);
     }
 
     // a method of no parameter found or listed in full that throws nothing the program asks
+    @Cold
     static Method plain(Class<?> declaring, String name, int index, Class<?> returnType, int flags,
             String packageName, String topLevel, Object invoker) {
         return found(declaring, name, index, returnType, null, null, flags, packageName, topLevel, invoker);
@@ -84,11 +89,13 @@ public final class Method extends Executable {
 
     // a new object of the same method, not accessible: what Class hands out of the methods
     // it keeps
+    @Cold
     static Method copied(Method method) {
         return new Method(method.declaring, method.name, method.index, method.found);
     }
 
     // a method found or listed in full
+    @Cold
     static Method found(Class<?> declaring, String name, int index, Class<?> returnType, Class<?>[] parameterTypes,
             Class<?>[] exceptionTypes, int flags, String packageName, String topLevel, Object invoker) {
         return new Method(declaring, name, index,
@@ -98,6 +105,7 @@ public final class Method extends Executable {
     // the methods of a class of the JDK the lowering writes as a text, an entry each: "name
     // flags returned parameters [exceptions]" (AccessibleObject.types); each called through
     // the lowering's functions of its use and its class's test (AccessibleObject.calls0)
+    @Cold
     static Object[] jdkAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         String[] entries = text.isEmpty() ? new String[0] : text.split(";");
@@ -115,6 +123,7 @@ public final class Method extends Executable {
     // a class of the JDK as jdkAll reads them; of a library's class (AccessibleObject.owned),
     // none of which the compiled program calls by reflection, each with the package and the
     // top-level class its line tells and no function calling it
+    @Cold
     static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         if (!owned(module)) {
@@ -137,6 +146,7 @@ public final class Method extends Executable {
     // flags tell a use ('u', then its number among its class's, or -1 of one no call of the
     // program reaches) is called through the lowering's function of its class's uses
     // (AccessibleObject.uses0); any other is absent
+    @Cold
     static Object[] ranAll(Class<?> declaring, String text, Object[] types, String module, int classFlags,
             int test) {
         // the test of owned, written here: what analyzes the program for each class a line is
@@ -165,6 +175,7 @@ public final class Method extends Executable {
     // "name flags returned place [exceptions]"; null where it declares none of the name. A
     // line headed "?" names them alone: of a class whose members are not kept, refused at
     // a name it declares
+    @Cold
     static Method jdkNamed(Class<?> declaring, String name, String text, Object[] types) {
         String line = described(text, types, declaring);
         if (line == null) {
@@ -187,6 +198,7 @@ public final class Method extends Executable {
     // the method of no parameter of a name a class declares, from the methods it keeps
     // (Class.declaredListed): a copy of the first of the name, as the lowering's arms of a
     // class's names find it; null where it declares none
+    @Cold
     static Method named(String name, Object[] declared) {
         for (Object each : declared) {
             Method method = (Method) each;
@@ -200,16 +212,19 @@ public final class Method extends Executable {
     // of a class whose members are not kept that declares some of the names the program
     // looks up by a constant in classes it computes (';' between two): refused for those,
     // which a JDK finds; none of any other name
+    @Cold
     static Method declares(Class<?> declaring, String name, String declared) {
         return listed(declared, name) ? unknown(declaring, name) : null;
     }
 
+    @Cold
     private static boolean listed(String names, String name) {
         return (";" + names + ";").contains(";" + name + ";");
     }
 
     // a method the lowering can tell a class declares, of a class whose members are not
     // kept: a JDK finds it, so the lookup is refused where any other name finds none
+    @Cold
     static Method unknown(Class<?> declaring, String name) {
         throw new UnsupportedOperationException("getDeclaredMethod(\"" + name + "\") of " + declaring.getName()
                 + ", whose members the program does not keep, is not supported by the experimental Java subset yet");
@@ -232,12 +247,14 @@ public final class Method extends Executable {
     }
 
     // what it returns as its declaration names it
+    @Cold
     public Type getGenericReturnType() {
         Object made = Types.generic0(declaring, index, 1, this);
         return made != null ? (Type) made : getReturnType();
     }
 
     // what it returns as its declaration names it, with the type annotations written in it
+    @Cold
     public AnnotatedType getAnnotatedReturnType() {
         return rontolisp.internal.AnnotatedTypes.of(getGenericReturnType(),
                 rontolisp.internal.AnnotatedTypes.annotated0(declaring, index, 1));
@@ -245,6 +262,7 @@ public final class Method extends Executable {
 
     // the type of this in it, with the annotations of its receiver parameter; none of a
     // static method
+    @Cold
     public AnnotatedType getAnnotatedReceiverType() {
         if (Modifier.isStatic(getModifiers())) {
             return null;
@@ -253,12 +271,14 @@ public final class Method extends Executable {
                 rontolisp.internal.AnnotatedTypes.annotated0(declaring, index, 4));
     }
 
+    @Cold
     public TypeVariable<Method>[] getTypeParameters() {
         return Types.variables(Types.generic0(declaring, index, 0, this));
     }
 
     // its text as the declaration writes its types: type parameters, type arguments, type
     // variables, a variable arity's ...
+    @Cold
     public String toGenericString() {
         Found found = known("toGenericString()");
         return Types.text(found.flags & Modifier.methodModifiers(), (found.flags & DEFAULT) != 0, getTypeParameters(),
@@ -285,6 +305,7 @@ public final class Method extends Executable {
 
     // an annotation interface's element's default, a new array each time; null of an
     // element with none and of any other method
+    @Cold
     public Object getDefaultValue() {
         return defaultValue0(declaring, name);
     }
@@ -305,6 +326,7 @@ public final class Method extends Executable {
         return found != null && (found.flags & 0x1000) != 0;
     }
 
+    @Cold
     static Class<?>[] copy(Class<?>[] types) {
         Class<?>[] copied = new Class<?>[types.length];
         for (int index = 0; index < types.length; index++) {
@@ -399,10 +421,12 @@ public final class Method extends Executable {
         return declaring.getName().hashCode() ^ name.hashCode();
     }
 
+    @Cold
     String closed() {
         return found == null ? null : closed(found.flags, declaring, found.topLevel, toString());
     }
 
+    @Cold
     public String toString() {
         Found found = known("toString()");
         // full0(): whether the program makes any method in full; where it makes none

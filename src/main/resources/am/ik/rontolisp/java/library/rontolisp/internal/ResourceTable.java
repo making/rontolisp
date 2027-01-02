@@ -22,6 +22,7 @@ import java.util.Enumeration;
 // octets what it answers as a resource. A lookup walks the text: what a program carries
 // is read where it is asked, and no table is made of it. A loader's reach is how far it
 // looks: 0 nowhere, 1 the roots, 2 the tree and then the roots.
+@Cold
 public final class ResourceTable {
 
     private static final String TABLE = table0();

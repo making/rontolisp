@@ -35,6 +35,7 @@ public final class LocalPath implements Path {
         this.text = text;
     }
 
+    @Cold
     public static Path of(String first, String... more) {
         StringBuilder joined = new StringBuilder(Objects.requireNonNull(first));
         for (String part : more) {
@@ -54,6 +55,7 @@ public final class LocalPath implements Path {
 
     // The path a file: URI names, its escapes read as UTF-8; what it refuses is a JDK's,
     // in its order.
+    @Cold
     public static Path of(URI uri) {
         String scheme = uri.getScheme();
         if (scheme == null) {
@@ -93,6 +95,7 @@ public final class LocalPath implements Path {
     // A path as a URI's path: what a URI's path may hold as it is, the rest as % and two
     // hexadecimal digits of each of its UTF-8 bytes; a character past ASCII is kept
     // where OTHERS is, and it is no control or space character.
+    @Cold
     public static String quoted(String path, boolean others) {
         StringBuilder out = new StringBuilder(path.length());
         int i = 0;
@@ -113,6 +116,7 @@ public final class LocalPath implements Path {
         return out.toString();
     }
 
+    @Cold
     private static boolean literal(char c, boolean others) {
         return c < 128 ? (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
                 || "-_.!~*'();:@&=+$,/".indexOf(c) >= 0 : others && !Character.isISOControl(c) && !Character.isSpaceChar(c);
@@ -136,6 +140,7 @@ public final class LocalPath implements Path {
         return names;
     }
 
+    @Cold
     private static Path joined(boolean absolute, String[] names, int from, int to) {
         StringBuilder text = new StringBuilder(absolute ? "/" : "");
         for (int i = from; i < to; i++) {
@@ -246,6 +251,7 @@ public final class LocalPath implements Path {
 
     // The names with each . dropped and each .. dropped with the name before it; a ..
     // at the root is the root.
+    @Cold
     private List<String> kept() {
         List<String> kept = new ArrayList<>();
         for (String name : names()) {
@@ -310,6 +316,7 @@ public final class LocalPath implements Path {
         return new LocalPath(relative.toString());
     }
 
+    @Cold
     public Path toAbsolutePath() {
         if (isAbsolute()) {
             return this;
@@ -324,6 +331,7 @@ public final class LocalPath implements Path {
     // Its links followed, the absolute path with every link resolved and its . and ..
     // taken out; with NOFOLLOW_LINKS, the absolute path with its . taken out, a link and a
     // .. kept, and a refusal naming it.
+    @Cold
     public Path toRealPath(LinkOption... options) throws IOException {
         boolean follow = true;
         for (LinkOption option : options) {

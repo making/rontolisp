@@ -4,7 +4,9 @@
 package java.nio.file;
 
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
+@Cold
 public class InvalidPathException extends IllegalArgumentException {
 
     private final String input;

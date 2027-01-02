@@ -4,9 +4,11 @@
 package java.nio.file;
 
 import java.io.IOException;
+import rontolisp.internal.Cold;
 
 // The file an operation failed on, the other file of an operation on two and the reason,
 // a message made of the ones there are: "file -> other: reason".
+@Cold
 public class FileSystemException extends IOException {
 
     private final String file;

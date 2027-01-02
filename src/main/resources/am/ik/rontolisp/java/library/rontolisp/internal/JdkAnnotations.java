@@ -16,6 +16,7 @@ import java.util.Arrays;
 // JDK's members has them (read off a running JDK): an instance of the annotation type where
 // the library has the type, else one answering its type alone, each with the text a JDK
 // writes of it. Equal and hashed as java.lang.annotation.Annotation specifies.
+@Cold
 public final class JdkAnnotations {
 
     private JdkAnnotations() {

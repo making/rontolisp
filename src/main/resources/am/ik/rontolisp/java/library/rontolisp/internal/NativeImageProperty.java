@@ -7,6 +7,7 @@ package rontolisp.internal;
 // an image holds it from its start, as GraalVM's native-image does (probe ImageCode), and
 // a program that sets or clears it reads what it gave from then on. The store is
 // SystemProperties' object, so a key the program sets by a name it computes is there too.
+@Cold
 public final class NativeImageProperty {
 
     private static final String KEY = "org.graalvm.nativeimage.imagecode";

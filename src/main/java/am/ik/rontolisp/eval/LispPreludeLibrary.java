@@ -1456,6 +1456,7 @@ public final class LispPreludeLibrary {
 		// prescribes. directory keeps %physical-namestring, which takes a wild pattern.
 		SOURCES.put(LispNames.FILE_PATH_NAMESTRING_INTERNAL, """
 				(defun %file-path-namestring (%fpn-path)
+				  (declare (optimize (speed 0)))
 				  (let ((%fpn-p (%physical-namestring %fpn-path)))
 				    (labels ((%fpn-wild (%fpn-c)
 				               (if (or (string= %fpn-c "*") (string= %fpn-c "**"))
@@ -3359,6 +3360,7 @@ public final class LispPreludeLibrary {
 		// :resolve-symlinks modes.
 		SOURCES.put(LispNames.REAL_PATH_INTERNAL, """
 				(defun %real-path (%rp-path &optional %rp-lexical)
+				  (declare (optimize (speed 0)))
 				  (flet ((%rp-join (%rp-a %rp-rev)
 				           (let ((%rp-s nil))
 				             (dolist (%rp-p %rp-rev)
@@ -3406,6 +3408,7 @@ public final class LispPreludeLibrary {
 		// can open, which an invented absolute one under a preopen need not be.
 		SOURCES.put(LispNames.ABSOLUTE_PATH_INTERNAL, """
 				(defun %absolute-path (%ap-ns)
+				  (declare (optimize (speed 0)))
 				  (let ((%ap-m (namestring (merge-pathnames %ap-ns))))
 				    (if (and (> (length %ap-m) 0) (char= (char %ap-m 0) #\\/))
 				        %ap-m
@@ -3425,6 +3428,7 @@ public final class LispPreludeLibrary {
 		// realpath fails, and what makes directory list a dangling link.
 		SOURCES.put(LispNames.PROBE_TRUENAME_INTERNAL, """
 				(defun %probe-truename (%pt-ns)
+				  (declare (optimize (speed 0)))
 				  (flet ((%pt-bare (%pt-s)
 				           (let ((%pt-n (length %pt-s)))
 				             (if (and (> %pt-n 1) (char= (char %pt-s (- %pt-n 1)) #\\/))
@@ -3534,6 +3538,7 @@ public final class LispPreludeLibrary {
 		// given), so "a directory the host refuses is a file-error" has one definition.
 		SOURCES.put(LispNames.ENSURE_DIRECTORIES_EXIST, """
 				(defun ensure-directories-exist (%ede-path)
+				  (declare (optimize (speed 0)))
 				  (let* ((%ede-p (namestring %ede-path))
 				         (%ede-s (position #\\/ %ede-p :from-end t))
 				         (%ede-d (if %ede-s (subseq %ede-p 0 (+ %ede-s 1)) "")))
@@ -3560,6 +3565,7 @@ public final class LispPreludeLibrary {
 		// does.
 		SOURCES.put(LispNames.DIRECTORY_IN, """
 				(defun %directory-in (%din-d %din-n %din-rs)
+				  (declare (optimize (speed 0)))
 				  (if (or (position #\\* %din-n) (position #\\? %din-n))
 				      (let* ((%din-e (%list-directory (if (string= %din-d "") "." %din-d)))
 				             (%din-r (if (and %din-e %din-rs (string/= %din-d ""))
@@ -3599,6 +3605,7 @@ public final class LispPreludeLibrary {
 		// listed without a slash that is a link is asked where it leads.
 		SOURCES.put(LispNames.DIRECTORY_SUBDIRS, """
 				(defun %directory-subdirs (%dsd-base)
+				  (declare (optimize (speed 0)))
 				  (let ((%dsd-e (%list-directory (if (string= %dsd-base "") "." %dsd-base)))
 				        (%dsd-acc nil))
 				    (dolist (%dsd-x (cdr %dsd-e))
@@ -3613,6 +3620,7 @@ public final class LispPreludeLibrary {
 				""");
 		SOURCES.put(LispNames.PATH_DIR_PARTS, """
 				(defun %path-dir-parts (%pdp-d)
+				  (declare (optimize (speed 0)))
 				  (let ((%pdp-acc nil) (%pdp-start 0))
 				    (dotimes (%pdp-i (length %pdp-d))
 				      (when (char= (char %pdp-d %pdp-i) #\\/)
@@ -3630,6 +3638,7 @@ public final class LispPreludeLibrary {
 		// reports below the base.
 		SOURCES.put(LispNames.WILD_DIRS, """
 				(defun %wild-dirs (%wd-base %wd-comps)
+				  (declare (optimize (speed 0)))
 				  (if (null %wd-comps)
 				      (list %wd-base)
 				      (let ((%wd-c (car %wd-comps)) (%wd-rest (cdr %wd-comps)))
@@ -7716,6 +7725,7 @@ public final class LispPreludeLibrary {
 				""");
 		LOGICAL_SOURCES.put(LispNames.ENSURE_DIRECTORIES_EXIST, """
 				(defun ensure-directories-exist (%ede-path &key verbose)
+				  (declare (optimize (speed 0)))
 				  (let* ((%ede-p (%file-path-namestring %ede-path))
 				         (%ede-s (or (position #\\/ %ede-p :from-end t) 0)))
 				    (if (= %ede-s 0)
@@ -7857,6 +7867,7 @@ public final class LispPreludeLibrary {
 		// refuse to look up a missing name that ends in one.
 		VALUES_SOURCES.put(LispNames.ENSURE_DIRECTORIES_EXIST, """
 				(defun ensure-directories-exist (%ede-path &key verbose)
+				  (declare (optimize (speed 0)))
 				  (let* ((%ede-p (namestring %ede-path))
 				         (%ede-s (or (position #\\/ %ede-p :from-end t) 0)))
 				    (if (= %ede-s 0)

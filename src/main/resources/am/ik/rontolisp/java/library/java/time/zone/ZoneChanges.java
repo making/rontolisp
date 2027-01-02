@@ -38,6 +38,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import rontolisp.internal.Cold;
 
 final class ZoneChanges extends ZoneRules {
 
@@ -68,6 +69,7 @@ final class ZoneChanges extends ZoneRules {
     /** How many changes there are up to the last one of the clock. */
     private final int clocked;
 
+    @Cold
     private ZoneChanges(long[] at, long[] walls, long[] standards, Yearly[] yearly) {
         super(null);
         this.at = at;
@@ -85,6 +87,7 @@ final class ZoneChanges extends ZoneRules {
      * The rules a program states (ZoneRules.of): the changes of the clock and of the
      * standard offset come as two lists, and are one here.
      */
+    @Cold
     static ZoneChanges stated(ZoneOffset baseStandard, ZoneOffset baseWall, List<ZoneOffsetTransition> standards,
             List<ZoneOffsetTransition> transitions, List<ZoneOffsetTransitionRule> rules) {
         Yearly[] yearly = new Yearly[rules.size()];
@@ -150,6 +153,7 @@ final class ZoneChanges extends ZoneRules {
     private static native String table0();
 
     /** A name as the table writes it: its area as the character the head gives it. */
+    @Cold
     private static String written(String table, String id) {
         int slash = id.lastIndexOf('/') + 1;
         int head = table.indexOf(' ');
@@ -165,6 +169,7 @@ final class ZoneChanges extends ZoneRules {
     }
 
     /** The rules of a region by its name, or null where the program holds none of it. */
+    @Cold
     static synchronized ZoneRules find(String id) {
         for (Region known = read; known != null; known = known.before) {
             if (known.name.equals(id)) {
@@ -192,6 +197,7 @@ final class ZoneChanges extends ZoneRules {
      * The place of a region among the names of the program's table, or -1 where it holds
      * none of it; next is how many sets of rules are before the region's then.
      */
+    @Cold
     static synchronized int place(String id) {
         String table = table0();
         String name = written(table, id);
@@ -217,6 +223,7 @@ final class ZoneChanges extends ZoneRules {
      * The names of the regions the program holds, read once of a table (a session's
      * grows): the head's areas, then each name up to its '!', which no set of rules has.
      */
+    @Cold
     static synchronized String[] held() {
         String table = table0();
         if (length != table.length()) {
@@ -250,12 +257,14 @@ final class ZoneChanges extends ZoneRules {
     }
 
     /** The names of the regions the program holds, added to a collection. */
+    @Cold
     static void names(Collection<String> names) {
         for (String name : held()) {
             names.add(name);
         }
     }
 
+    @Cold
     private static int number() {
         int value = 0;
         for (int shift = 0;; shift += 5) {
@@ -269,6 +278,7 @@ final class ZoneChanges extends ZoneRules {
     }
 
     /** The rules that are written up to a place of the text being read. */
+    @Cold
     private static ZoneRules region(int end) {
         long[] offsets = new long[number()];
         for (int i = 0; i < offsets.length; i++) {
@@ -394,6 +404,21 @@ final class ZoneChanges extends ZoneRules {
      */
     private volatile long[] near;
 
+    /** What near keeps of the five years about one. */
+    @Cold
+    private static long[] years(Yearly[] yearly, long about) {
+        long[] near = new long[1 + 5 * yearly.length];
+        near[0] = about;
+        int place = 1;
+        for (int of = (int) about + 1968; of <= (int) about + 1972; of++) {
+            for (int i = 0; i < yearly.length; i++) {
+                // past the last year a date has, a change before any the rules count
+                near[place++] = of > 999999999 ? Long.MIN_VALUE : yearly[i].at(of) * 16 + i;
+            }
+        }
+        return near;
+    }
+
     /**
      * The change a yearly rule makes that is the last at or before a second, or with
      * next the first after it: its second sixteen times, and which rule; Long.MIN_VALUE
@@ -414,15 +439,7 @@ final class ZoneChanges extends ZoneRules {
         long about = Math.floorDiv(second > edge ? second : edge, 31556952L);
         long[] near = this.near;
         if (near == null || near[0] != about) {
-            near = new long[1 + 5 * yearly.length];
-            near[0] = about;
-            int place = 1;
-            for (int of = (int) about + 1968; of <= (int) about + 1972; of++) {
-                for (int i = 0; i < yearly.length; i++) {
-                    // past the last year a date has, a change before any the rules count
-                    near[place++] = of > 999999999 ? Long.MIN_VALUE : yearly[i].at(of) * 16 + i;
-                }
-            }
+            near = years(yearly, about);
             this.near = near;
         }
         long found = Long.MIN_VALUE;
@@ -511,6 +528,7 @@ final class ZoneChanges extends ZoneRules {
     }
 
     /** Whether no change of the clock is listed at or after a second, and no yearly rule goes on. */
+    @Cold
     static boolean quiet(ZoneChanges zone, long second) {
         for (int i = zone.clocked - 1; i >= 0 && zone.at[i] >= second; i--) {
             if (zone.walls[i] != zone.walls[i + 1]) {
@@ -524,6 +542,7 @@ final class ZoneChanges extends ZoneRules {
      * Whether two regions' rules list the same changes of the clock from a second on, each
      * at the same second to the same offset, and go on by the same yearly rules.
      */
+    @Cold
     static boolean same(ZoneChanges one, ZoneChanges other, long second) {
         int i = one.last(second - 1) + 1;
         int j = other.last(second - 1) + 1;
@@ -558,11 +577,13 @@ final class ZoneChanges extends ZoneRules {
     }
 
     /** How many yearly rules a region's rules go on by. */
+    @Cold
     static int yearly(ZoneChanges zone) {
         return zone.yearly.length;
     }
 
     /** The most a region's yearly rules put the clock ahead of standard time, in seconds; 0 for none. */
+    @Cold
     static int savings(ZoneChanges zone) {
         int most = 0;
         for (Yearly rule : zone.yearly) {
@@ -665,6 +686,7 @@ final class ZoneChanges extends ZoneRules {
         return List.copyOf(rules);
     }
 
+    @Cold
     private static boolean same(long[] a, long[] b) {
         boolean same = a.length == b.length;
         for (int i = 0; same && i < a.length; i++) {
@@ -673,6 +695,7 @@ final class ZoneChanges extends ZoneRules {
         return same;
     }
 
+    @Cold
     public boolean equals(Object other) {
         if (!(other instanceof ZoneChanges that) || !same(that.at, at) || !same(that.walls, walls)
                 || !same(that.standards, standards) || that.yearly.length != yearly.length) {
@@ -686,6 +709,7 @@ final class ZoneChanges extends ZoneRules {
         return true;
     }
 
+    @Cold
     public int hashCode() {
         int hash = at.length * 31 + yearly.length;
         for (int i = 0; i < at.length; i++) {
@@ -694,6 +718,7 @@ final class ZoneChanges extends ZoneRules {
         return hash * 31 + Long.hashCode(walls[0] ^ standards[at.length] << 20);
     }
 
+    @Cold
     public String toString() {
         return "ZoneRules[currentStandardOffset=" + ZoneOffset.ofTotalSeconds((int) standards[at.length]).getId()
                 + "]";

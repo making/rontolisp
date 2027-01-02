@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 // against the whole text of a path. Its views are the basic one, and the owner, posix and
 // unix ones where the host keeps permission bits (a JDK on a Unix host has dos and user
 // too).
+@Cold
 public final class LocalFileSystem extends FileSystem {
 
     public static final LocalFileSystem HOST = new LocalFileSystem();

@@ -77,7 +77,8 @@ import org.jspecify.annotations.Nullable;
  * None of that is asked of a window of cold code itself, whose frame is paid once, or
  * with a throw. A level that prefers speed ({@link #outlineAside}) has such windows, as
  * the functions that keep their bodies do, and the longer ones of a miss, whose frame no
- * value of the type its test expects pays. A miss that asks for another type in turn is a
+ * value of the type its test expects pays; of a function the caller names as one written
+ * for its bytes it has every window. A miss that asks for another type in turn is a
  * dispatch, each arm of which some value is expected at, and stays.
  * <p>
  * The runs are taken greedily, the one saving the most bytes first, each place once; the
@@ -225,16 +226,20 @@ public final class WasmOutliner {
 	}
 
 	/**
-	 * Makes a function of every run of a module's cold code and of its misses that pays
-	 * for one, and leaves the rest as it is.
+	 * Makes a function of every run of a module's cold code, of its misses and of the
+	 * functions named that pays for one, and leaves the rest as it is.
 	 * @param module a core WASM module (the 8-byte header followed by sections), its
 	 * indices ordered by use
-	 * @param single whether a function, by its index, runs once, whatever calls it
+	 * @param sized whether a function, by its index, is written for its bytes, whatever
+	 * the module is
+	 * @param single whether a function runs once, whatever calls it
 	 * @return the module, as {@link #outline(byte[], IntPredicate, IntPredicate)} answers
 	 * it
 	 */
-	public static Outlined outlineAside(byte[] module, IntPredicate single) {
-		return outline(module, Scope.of(module, f -> Windows.ASIDE, Windows.ASIDE, single), WasmParallel.threads());
+	public static Outlined outlineAside(byte[] module, IntPredicate sized, IntPredicate single) {
+		return outline(module,
+				Scope.of(module, f -> sized.test(f) ? Windows.ALL : Windows.ASIDE, Windows.ASIDE, single),
+				WasmParallel.threads());
 	}
 
 	private static Outlined outline(byte[] module, Scope scope, int threads) {

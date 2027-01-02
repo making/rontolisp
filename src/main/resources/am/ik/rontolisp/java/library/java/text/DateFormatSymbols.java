@@ -16,7 +16,9 @@ package java.text;
 import java.io.Serializable;
 import java.util.Arrays;
 import java.util.Locale;
+import rontolisp.internal.Cold;
 
+@Cold
 public class DateFormatSymbols implements Serializable, Cloneable {
 
     private static final String MONTHS =

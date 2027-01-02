@@ -5,6 +5,7 @@ package java.beans;
 
 import java.lang.reflect.Method;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 // As a JDK 25 answers (probed): the indexed type is the wider of the indexed read method's
 // type and the indexed write method's value (else a mismatch), and the property's type, where
@@ -12,6 +13,7 @@ import java.util.Objects;
 // its name, else by "get" and the capitalized name, and the indexed write method by its name
 // and the indexed type asked then; it keeps no indexed type unless asked for the write
 // method, as toString shows until getIndexedPropertyType is asked.
+@Cold
 public class IndexedPropertyDescriptor extends PropertyDescriptor {
 
     private Method indexedReadMethod;

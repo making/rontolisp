@@ -13,9 +13,10 @@ cast with no bail and an array type makes a fused read or store take its represe
 every backend but `--no-gc`, scoped as CLHS 3.3.4 scopes it
 ([dynamic-special-variables.md](dynamic-special-variables.md)); the interpreter and `--no-gc`
 ignore every other declaration. On wasm-GC a function body head's `(declare (optimize
-(speed 0)))` declines the two speed-for-size trades for that function at the speed levels
-(`compiler.DeclaredOptimize`, [java-frontend.md](java-frontend.md), "The level picks the
-smaller form"); the size levels already decline them, so it changes nothing there.
+(speed 0)))` has that function written at the speed levels as the size levels write every
+function (`compiler.DeclaredOptimize`;
+[optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A function written
+for its bytes"); it changes nothing at the size levels.
 
 ## The false-declaration policy (all backends)
 **A declaration may change EMISSION, never the RESULT of a correctly-declared program -- and where
@@ -310,13 +311,16 @@ box.
   here). A parameter's declaration holds from the entry: what a check settles is bound again behind it.
 - **A loop is a `do`**: a `dotimes` keeps the declaration of its variable in the body, not where it is
   bound, and its count is compiled for twice.
-- **Typed or speed 0.** Typed code stays in line and is no slower than the undeclared; speed 0 calls the
-  generic operations. An input's every position is typed, what runs once a pattern, a class, a zone or a
-  conversion is speed 0. Both: speed 0 for the maker of a closure, the closure typed (a lambda keeps its
-  own speed). A function of two or three reads can be larger at speed 0 (`%regex-matcher-group` 378 ->
-  743 B): `-Drontolisp.wasm.debug-func-sizes=true` tells. Where the generic operation is the loop,
-  speed 0 is slower and was not kept: `equalp` 1.21 to 1.33, `search` 1.31 to 1.36, `%java-digits` 1.26,
-  `%java-rotate` 1.19, `%java-replace-text` 1.13, `format`'s `~r` 1.46 and `~x` 1.28.
+- **Typed or speed 0.** Typed code stays in line and is no slower than the undeclared; speed 0 is the
+  size level's code, about half the bytes and up to twice the time. An input's every position is typed, what
+  runs once a pattern, a class, a zone or a file is speed 0, and so is what a host's call outweighs. Both:
+  speed 0 for the maker of a closure, the closure typed (a lambda keeps its own speed). Where the generic
+  operation is the loop, speed 0 is slower and was not kept: `equalp` 1.21 to 1.33, `search` 1.31 to 1.36,
+  `%java-digits` 1.26, `%java-rotate` 1.19, `%java-replace-text` 1.13, `format`'s `~r` 1.46 and `~x` 1.28
+  (with the two trades alone declined); with the whole of the size level's form, what `getClass()` and an
+  annotation's read run (`%java-text-number`, `%java-text-placed`, `%java-text-sparse`) 1.3 and 2.3, and the
+  seven functions every directive of a computed control runs (`%fmt-run`, `%fmt-step`, `%fmt-directive`,
+  `%fmt-token`, `%fmt-params`, `%fmt-arg`, `%fmt-value`) 1.12 to 1.36: those declare `(speed 1)`.
 - **At the size levels speed 0 changes nothing and a type can cost**: a declared number is computed with in
   line where an undeclared one is a call (`%http-percent-decode` and what it takes in 363 -> 481 B, the
   decoder of a body 1,393 -> 1,561), so what no loop needs typed is at speed 0 and not typed. The last store
@@ -342,6 +346,14 @@ box.
   `formats.lisp`, `JavaMoves` among the artefacts of spring-di): `parse-integer` 0.61 to 0.66, `subseq`
   0.88, the movers and searches of `java.lisp` 0.84 to 0.98, the rest 0.9 to 1.0; a compound type `typep`
   computes 1.09 (1,920 B for 2,196).
+- **Measured, speed 0 as the whole of the size level's form** (2027-01-02, the same functions and some 60
+  more: what makes a class's or a file's answer in `java.lisp`, the makers of `regex.lisp`'s closures, the
+  paths of `LispPreludeLibrary`): hello-clack 203,818 / 89,341 -> 192,572 / 89,072, Booking 354,535 / 146,498
+  -> 334,879 / 145,983 (with the library's `@Cold`), `formats.lisp` 60,352 -> 56,374, `RegexBench` 125,922 ->
+  112,132; at size the same bytes. CPU, least / median in turn: twelve patterns searched, replaced and split
+  1.00 / 1.00, compiled 1.05 / 1.06, `UniProbe` 0.97, computed controls 0.86 to 1.09, the movers of `java.lisp` 0.92 to
+  1.03, its conversions 0.94 to 1.06. **Kept though slower**: a *compound* type specifier `typep` computes,
+  90 -> 140 ns (`%typep-compound-runtime` 2,950 -> 1,804 B; with no declaration 3,864 B and the old time).
 - **Not declared though true: the state of a search as a `simple-vector`.** In spring-di it was 7.4 KB less
   where the engine stores while an untyped store had an arm a representation (some 300 B; one call since,
   [adjustable-arrays.md](adjustable-arrays.md)); in a program of the engine alone 0.9 KB more, and 0.2 KB

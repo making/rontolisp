@@ -376,7 +376,7 @@ class WasmOutlinerTest {
 		}
 		byte[] module = module(all(0, 8), bodies);
 
-		byte[] cold = WasmOutliner.outlineAside(module, f -> false).module();
+		byte[] cold = WasmOutliner.outlineAside(module, f -> false, f -> false).module();
 
 		validate(cold);
 		List<byte[]> entries = entries(cold);
@@ -386,14 +386,21 @@ class WasmOutlinerTest {
 		}
 		assertThat(entries.get(8)).isEqualTo(body(trap));
 		// All of a function that runs once is cold.
-		assertThat(entries(WasmOutliner.outlineAside(module, f -> true).module())).hasSize(10);
+		assertThat(entries(WasmOutliner.outlineAside(module, f -> false, f -> true).module())).hasSize(10);
+		// Of a function written for its bytes every run is made one, in the others none.
+		byte[] some = WasmOutliner.outlineAside(module, f -> f < 4, f -> false).module();
+		validate(some);
+		assertThat(entries(some)).hasSize(10);
+		for (int k = 0; k < 8; k++) {
+			assertThat(entries(some).get(k).length < entries.get(k).length).isEqualTo(k < 4);
+		}
 	}
 
 	@Test
 	void aMissIsOutlinedWhereSpeedCountsAndTheWayItsCastHoldsOnIsNot() {
 		// Eight functions hold one run where a cast holds and one where it fails.
 		int[] run = joined(bytes(GET, 0), SCALED, bytes(GET, 0, 0x6C), SCALED, bytes(GET, 0, 0x6C), SCALED);
-		List<byte[]> entries = entries(WasmOutliner.outlineAside(misses(run), f -> false).module());
+		List<byte[]> entries = entries(WasmOutliner.outlineAside(misses(run), f -> false, f -> false).module());
 		assertThat(entries).hasSize(9);
 		for (int k = 0; k < 8; k++) {
 			assertThat(entries.get(k)).isEqualTo(body(cast(run, k), bytes(0x1A, GET, 0, CALL, 8, 0x41, 16 + k, 0x6A)));
@@ -402,7 +409,7 @@ class WasmOutlinerTest {
 		// A miss that asks for another type is a dispatch.
 		int[] asks = bytes(GET, 0, 0xFB, 0x1C, 0xFB, 0x14, 0x6C, 0x6A);
 		int[] dispatch = joined(bytes(GET, 0), SCALED, bytes(GET, 0, 0x6C), SCALED, asks, SCALED);
-		assertThat(entries(WasmOutliner.outlineAside(misses(dispatch), f -> false).module())).hasSize(8);
+		assertThat(entries(WasmOutliner.outlineAside(misses(dispatch), f -> false, f -> false).module())).hasSize(8);
 	}
 
 	// Leaves with the run's value and the constant where the cast holds.

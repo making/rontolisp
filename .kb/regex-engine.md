@@ -233,7 +233,9 @@ Default level, wasm P1, before -> after, raw / gzip -9 (the engine's own functio
 31,698 (49,290). CPU, the least of 4 in turn: twelve patterns searched, replaced and split 0.80 ->
 0.74 s, compiled 1.00 -> 0.92, one matcher a code point 4.65 -> 3.86. With the parser's cursor and the
 state of a search at speed 0 too the last two were 1.02 -> 1.37 and 4.68 -> 5.61 for 1.8 KB less: they
-run at every character of a pattern and once a matcher, and are typed. `(type simple-vector st)` is
+run at every character of a pattern and once a matcher, and are typed. Since 2027-01-02 speed 0 is the
+size level's whole form and the makers of the closures declare it too: `RegexBench` 125,922 -> 112,132,
+the twelve patterns compiled 1.05, searched, replaced and split 1.00. `(type simple-vector st)` is
 not declared: an access of a pinned vector is its cast and its arm at every level, 1.6 KB more here
 at the default level and 190 B at size.
 

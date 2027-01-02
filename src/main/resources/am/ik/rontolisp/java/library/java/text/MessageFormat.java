@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import rontolisp.internal.Cold;
 import rontolisp.internal.Exact;
 
 public class MessageFormat extends Format {
@@ -247,6 +248,7 @@ public class MessageFormat extends Format {
      * The pattern read back: a brace of the text quoted, a run of them in one quote, a
      * quote doubled.
      */
+    @Cold
     public String toPattern() {
         StringBuilder pattern = new StringBuilder();
         for (int i = 0; i < this.texts.length; i++) {
@@ -498,6 +500,7 @@ public class MessageFormat extends Format {
                 "parseObject of MessageFormat is not supported by the experimental Java subset yet");
     }
 
+    @Cold
     public boolean equals(Object obj) {
         if (this == obj) {
             return true;
@@ -512,6 +515,7 @@ public class MessageFormat extends Format {
     }
 
     /** The hash code of the pattern's text, its arguments taken out. */
+    @Cold
     public int hashCode() {
         StringBuilder text = new StringBuilder();
         for (String piece : this.texts) {

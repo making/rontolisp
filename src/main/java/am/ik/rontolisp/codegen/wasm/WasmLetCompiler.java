@@ -197,12 +197,12 @@ final class WasmLetCompiler {
 		Set<String> initOnly = new HashSet<>();
 		Set<String> boxedByCall = new HashSet<>();
 		boolean exactSpeed = WasmIntFusionCompiler.speedTradesEnabled(ctx);
-		// At the size level only a declared fixnum binding whose every use is a
-		// comparison operand is kept raw: each of its sites then compares the i64
+		// In a body written for its bytes only a declared fixnum binding whose every use
+		// is a comparison operand is kept raw: each of its sites then compares the i64
 		// directly instead of calling the generic comparison wrapper, and the gate's
 		// use count pays the binding's unbox (SIZE_DECLARED_COMPARISON_USES).
-		boolean exactSize = !exactSpeed && ctx.optimize.prefersSizeOverSpeed() && !ctx.declinesSpeedTrades;
-		if ((exactSpeed || exactSize) && !ctx.dynamic && !async && ctx.asyncResume == null && !ctx.topLevel
+		boolean exactSize = !exactSpeed;
+		if (!ctx.dynamic && !async && ctx.asyncResume == null && !ctx.topLevel
 				&& !Boolean.getBoolean("rontolisp.debug.norawlocals") && bindings instanceof LispCons exactScan) {
 			Map<String, am.ik.rontolisp.compiler.DeclaredIntegerTypes.Interval> declaredIntervals = am.ik.rontolisp.compiler.DeclaredIntegerTypes
 				.declared(bodyExprs, ctx.closRegistry);

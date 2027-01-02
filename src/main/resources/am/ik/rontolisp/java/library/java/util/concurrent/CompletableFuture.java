@@ -20,6 +20,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import rontolisp.internal.Cold;
 
 public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
 
@@ -208,6 +209,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
     }
 
     /** Done when every one is: failed as the first of them, in the order given, that failed. */
+    @Cold
     public static CompletableFuture<Void> allOf(CompletableFuture<?>... cfs) {
         CompletableFuture<Void> all = new CompletableFuture<>();
         int[] left = { cfs.length };
@@ -235,6 +237,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
     }
 
     /** Done as the first of them to be done. */
+    @Cold
     public static CompletableFuture<Object> anyOf(CompletableFuture<?>... cfs) {
         CompletableFuture<Object> any = new CompletableFuture<>();
         for (CompletableFuture<?> each : cfs) {
@@ -389,6 +392,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
                 ? this.failure.getCause() : this.failure;
     }
 
+    @Cold
     public synchronized String toString() {
         String state;
         if (!this.done) {

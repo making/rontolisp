@@ -115,24 +115,26 @@ class WasmNullTestsTest {
 			w.write(Instruction.REF_NULL);
 			w.write(Type.EQ.code());
 		});
-		byte[] module = module(List.of(answer, site(), site(), site()));
+		byte[] module = module(List.of(answer, site(), site(), site(), site()));
 
-		byte[] outlined = WasmNullTests.outline(module);
+		byte[] outlined = WasmNullTests.outline(module, f -> f != 4);
 
 		validate(outlined);
 		assertThat(outlined.length).isLessThan(module.length);
 		for (int f = 1; f <= 3; f++) {
-			assertThat(code(outlined, f)).containsExactly("20 0", "10 4", "0b");
+			assertThat(code(outlined, f)).containsExactly("20 0", "10 5", "0b");
 		}
+		// The one not named stays as it is.
+		assertThat(code(outlined, 4)).isEqualTo(code(module, 4));
 		// The function has the sites' type, (eqref) -> eqref, and does what they did.
 		assertThat(WasmSections.parseFunctionSection(
 				Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(outlined), 3)).payload()))
-			.containsExactly(1, 0, 0, 0, 0);
-		assertThat(code(outlined, 4)).isEqualTo(code(module, 1));
-		assertThat(WasmNullTests.outline(outlined)).isEqualTo(outlined);
+			.containsExactly(1, 0, 0, 0, 0, 0);
+		assertThat(code(outlined, 5)).isEqualTo(code(module, 1));
+		assertThat(WasmNullTests.outline(outlined, f -> f != 4)).isEqualTo(outlined);
 		// One site pays for no function.
 		byte[] alone = module(List.of(answer, site()));
-		assertThat(WasmNullTests.outline(alone)).isEqualTo(alone);
+		assertThat(WasmNullTests.outline(alone, f -> true)).isEqualTo(alone);
 	}
 
 }

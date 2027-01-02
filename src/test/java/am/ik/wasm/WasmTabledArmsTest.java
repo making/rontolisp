@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,9 @@ class WasmTabledArmsTest {
 		.addFunc(new Type[] { Type.I32 }, new Type[] { Type.I32 });
 
 	private static final int[] LABELS = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3 };
+
+	/** No function asks for its bytes alone. */
+	private static final IntPredicate NONE = f -> false;
 
 	@Test
 	void aDispatchWhoseArmsLeaveGoesThroughATable() throws Exception {
@@ -160,7 +164,7 @@ class WasmTabledArmsTest {
 				Map.of("d", 6, "h", 7, "p", 8, "q", 9, "o", 10, "r", 11));
 		validate(module);
 
-		byte[] tabled = WasmTabledArms.table(module);
+		byte[] tabled = WasmTabledArms.table(module, NONE);
 
 		assertThat(tabled.length).isLessThan(module.length);
 		validate(tabled);
@@ -234,10 +238,10 @@ class WasmTabledArmsTest {
 			}
 		}
 		// a module whose dispatches are taken is left as it is
-		assertThat(WasmTabledArms.table(tabled)).isSameAs(tabled);
+		assertThat(WasmTabledArms.table(tabled, NONE)).isSameAs(tabled);
 		// A table the module holds already is the one the arms go on in, behind its
 		// slots: the segment's offset and each dispatch's index past them.
-		byte[] behind = WasmTabledArms.table(withTable(module, 5));
+		byte[] behind = WasmTabledArms.table(withTable(module, 5), NONE);
 		validate(behind);
 		List<WasmSections.Section> behindSections = WasmSections.parseSections(behind);
 		assertThat(Objects.requireNonNull(WasmSections.find(behindSections, 4)).payload()).containsExactly(1, 0x70, 1,
@@ -262,10 +266,10 @@ class WasmTabledArmsTest {
 		}
 		// a table may hold 20,000 slots: a dispatch that would pass them stays as it is
 		byte[] full = withTable(module, WasmTabledArms.MAX_SLOTS - 5);
-		assertThat(WasmTabledArms.table(full)).isSameAs(full);
+		assertThat(WasmTabledArms.table(full, NONE)).isSameAs(full);
 		// and so does one whose functions an instance has no room for beside its globals
 		byte[] crowded = WasmOperandParamsTest.withGlobals(module, 65_024);
-		assertThat(WasmTabledArms.table(crowded)).isSameAs(crowded);
+		assertThat(WasmTabledArms.table(crowded, NONE)).isSameAs(crowded);
 	}
 
 	@Test
@@ -303,19 +307,22 @@ class WasmTabledArmsTest {
 		bodies.add(body(0, w -> dispatch(w, shrinking, labels(8), 8, 0x40, -1)));
 		bodies.add(body(0, w -> dispatch(w, own, labels(25), 25, 0x40, -1)));
 
-		assertThat(tabled(bodies)).containsExactly(1, 2);
+		assertThat(tabled(bodies, NONE)).containsExactly(1, 2);
 
 		bodies.add(body(0, w -> dispatch(w, shrinking.subList(0, 1), new int[400], 0, 0x40, -1)));
 
-		assertThat(tabled(bodies)).containsExactly(1, 3);
+		assertThat(tabled(bodies, NONE)).containsExactly(1, 3);
+		// one in a function that asks for its bytes alone does not grow, one that shrinks
+		// is taken there too
+		assertThat(tabled(bodies, f -> f == 1 || f == 3)).containsExactly(1, 2);
 	}
 
 	// The functions of a module of these bodies whose dispatch goes through a table.
-	private static List<Integer> tabled(List<byte[]> bodies) {
+	private static List<Integer> tabled(List<byte[]> bodies, IntPredicate sized) {
 		byte[] module = module(new int[bodies.size()], bodies, Map.of("d", 1));
-		List<byte[]> entries = WasmSections.parseCodeEntries(
-				Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(WasmTabledArms.table(module)), 10))
-					.payload());
+		List<byte[]> entries = WasmSections.parseCodeEntries(Objects
+			.requireNonNull(WasmSections.find(WasmSections.parseSections(WasmTabledArms.table(module, sized)), 10))
+			.payload());
 		List<Integer> tabled = new ArrayList<>();
 		for (int f = 0; f < bodies.size(); f++) {
 			if (!java.util.Arrays.equals(entries.get(f), bodies.get(f))) {
@@ -422,7 +429,7 @@ class WasmTabledArmsTest {
 				Map.of("a", 8, "b", 9, "c", 10, "p", 11, "m", 12));
 		validate(module);
 
-		assertThat(WasmTabledArms.table(module)).isSameAs(module);
+		assertThat(WasmTabledArms.table(module, NONE)).isSameAs(module);
 	}
 
 	// The blocks of the arms, each of the block type, the index (the second parameter)

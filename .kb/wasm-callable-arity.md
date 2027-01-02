@@ -11,8 +11,10 @@ dispatchers are `FUNC_DISPATCH_BASE + 0..10`. Rewrites happen at AST level in
 
 - DEFUN >10 params, the rest list counted (so ten required ones and an `&optional`, `&rest`
   or `&key` are past it; refused until 2026-12-28, rove's `%okng-record` with 11 + 3): rewritten
-  to `(&rest %arity-bundle)`, its parameters bound by `nth` (the rest list by `nthcdr`) in a
-  `let*` whose first init checks `(length %arity-bundle)` and signals the interpreter's
+  to `(&rest %arity-bundle)`, its parameters bound in turn -- at the size levels by `nth` (the
+  rest list by `nthcdr`), at the speed levels by a walk of the list, `(progn (setq b (cdr b))
+  (car b))`, where each `nth` was a loop of its own in line (a `Map.of` of 18 1,276 B -> 869,
+  CPU 0.85 / 0.90, 2027-01-02) -- in a `let*` whose first init checks `(length %arity-bundle)` and signals the interpreter's
   `program-error` (`Function expects 11 arguments, got 12`, `at least 11` with a rest list; the
   check form carries `-n - 1` for "at least n") -- concatenated,
   not formatted: a `:format-arguments` list needs the format runtime, which a program that

@@ -3662,8 +3662,8 @@ final class WasmExprCompiler {
 	 * (.kb/getf-runtime.md).
 	 */
 	private static boolean callsSharedGetf(WasmLispCompiler.Ctx ctx) {
-		return ctx.functions.containsKey(LispNames.GETF_RUNTIME) && (ctx.optimize.prefersSizeOverSpeed()
-				|| ctx.declinesSpeedTrades || ctx.writtenIn != null && ctx.getfCallers.contains(ctx.writtenIn));
+		return ctx.functions.containsKey(LispNames.GETF_RUNTIME)
+				&& (ctx.prefersSize() || ctx.writtenIn != null && ctx.getfCallers.contains(ctx.writtenIn));
 	}
 
 }

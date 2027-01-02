@@ -852,7 +852,7 @@ final class WasmSymbolApiCompiler {
 	 * @param negated whether to answer the complement
 	 */
 	static void emitIdTest(LispVal operand, int type, int id, WasmLispCompiler.Ctx ctx, boolean negated) {
-		if (ctx.optimize.prefersSizeOverSpeed()) {
+		if (ctx.prefersSize()) {
 			WasmExprCompiler.compileExpr(operand, ctx);
 			emitIdTestCall(type, id, ctx);
 			if (negated) {
@@ -902,7 +902,7 @@ final class WasmSymbolApiCompiler {
 	 * @param negated whether to answer the complement
 	 */
 	static void emitStringIdAmongTest(LispVal operand, int[] offsets, WasmLispCompiler.Ctx ctx, boolean negated) {
-		if (ctx.optimize.prefersSizeOverSpeed()) {
+		if (ctx.prefersSize()) {
 			int item = WasmExprCompiler.plainLocalSlot(operand, ctx);
 			if (item < 0) {
 				item = ctx.allocTemp();

@@ -4,6 +4,7 @@
 package java.lang;
 
 import java.io.Serializable;
+import rontolisp.internal.Cold;
 
 // The cause is unset until a constructor or initCause sets it, and then fixed; a trace
 // is the exception with its causes (what getCause answers, which a subclass may
@@ -68,6 +69,7 @@ public class Throwable implements Serializable {
         return this;
     }
 
+    @Cold
     public final void addSuppressed(Throwable exception) {
         if (exception == this) {
             throw new IllegalArgumentException("Self-suppression not permitted", exception);
@@ -124,14 +126,17 @@ public class Throwable implements Serializable {
         return text == null ? name : name + ": " + text;
     }
 
+    @Cold
     public void printStackTrace() {
         System.err.println(trace(this));
     }
 
+    @Cold
     public void printStackTrace(java.io.PrintStream s) {
         s.println(trace(this));
     }
 
+    @Cold
     public void printStackTrace(java.io.PrintWriter s) {
         s.println(trace(this));
     }
@@ -145,12 +150,14 @@ public class Throwable implements Serializable {
     // an array of the exceptions seen and a StringBuilder cost each program that
     // reports an exception more than the trace itself (.kb/java-frontend.md,
     // "Exceptions"). Two traces of one exception at once can take each other's marks.
+    @Cold
     private static String trace(Throwable thrown) {
         int number = ++traces;
         thrown.traced = number;
         return thrown.enclosed(number, "", thrown.toString());
     }
 
+    @Cold
     private String enclosed(int number, String prefix, String lines) {
         for (int i = 0; i < suppressedCount; i++) {
             lines = suppressed[i].under(number, "Suppressed: ", prefix + "\t", lines);
@@ -159,6 +166,7 @@ public class Throwable implements Serializable {
         return next == null ? lines : next.under(number, "Caused by: ", prefix, lines);
     }
 
+    @Cold
     private String under(int number, String caption, String prefix, String lines) {
         String line = lines + "\n" + prefix + caption;
         if (traced == number) {

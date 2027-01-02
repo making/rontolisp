@@ -3,6 +3,9 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.net;
 
+import rontolisp.internal.Cold;
+
+@Cold
 public class URISyntaxException extends Exception {
 
     private final String input;

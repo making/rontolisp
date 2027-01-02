@@ -4,12 +4,14 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // A parameter of a method or a constructor, at its place among the executable's (an inner
 // class's instance around it and an enum's name and ordinal included, as getParameterTypes()
 // lists them). Its name is the one written where a compiler keeps it -- a record's canonical
 // constructor's -- else arg and its place, as javac with no -parameters leaves a class file;
 // its modifiers what the compiler records of it (an implicit or a synthetic one's).
+@Cold
 public final class Parameter implements AnnotatedElement {
 
     // the lowering's bits of a parameter's modifiers

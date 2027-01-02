@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.Properties;
+import rontolisp.internal.Cold;
 
 // The configuration a program gave the log manager to read
 // (LogManager.readConfiguration(InputStream)), and what is done with it: what a JDK 25 did
@@ -15,6 +16,7 @@ import java.util.Properties;
 // API documentation names the keys and leaves when and how each is applied. A JDK has no
 // such class, and no program names it: the library writes its name only behind
 // LogManager.reads(), so a program giving no configuration reads nothing of this file.
+@Cold
 final class Configuration {
 
     // what the stream gave, or null: none was read, or the manager was reset

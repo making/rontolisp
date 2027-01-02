@@ -3,6 +3,9 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.annotation;
 
+import rontolisp.internal.Cold;
+
+@Cold
 public enum ElementType {
 
     TYPE, FIELD, METHOD, PARAMETER, CONSTRUCTOR, LOCAL_VARIABLE, ANNOTATION_TYPE, PACKAGE, TYPE_PARAMETER, TYPE_USE,

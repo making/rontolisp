@@ -17,7 +17,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.Month;
 import java.time.ZoneOffset;
+import rontolisp.internal.Cold;
 
+@Cold
 public final class ZoneOffsetTransitionRule implements Serializable {
 
     /** The clock a rule's time is read from. */

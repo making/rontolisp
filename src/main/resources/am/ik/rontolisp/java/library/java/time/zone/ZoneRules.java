@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import rontolisp.internal.Cold;
 
 // The offsets of a zone over time. This class is the rules of a zone that keeps one
 // offset for good; a zone whose offset changes has ZoneChanges, the class under it, which
@@ -21,6 +22,7 @@ public class ZoneRules implements Serializable {
         this.offset = offset;
     }
 
+    @Cold
     public static ZoneRules of(ZoneOffset offset) {
         if (offset == null) {
             throw new NullPointerException("offset");
@@ -28,12 +30,14 @@ public class ZoneRules implements Serializable {
         return new ZoneRules(offset);
     }
 
+    @Cold
     private static void given(Object value, String name) {
         if (value == null) {
             throw new NullPointerException(name);
         }
     }
 
+    @Cold
     public static ZoneRules of(ZoneOffset baseStandardOffset, ZoneOffset baseWallOffset,
             List<ZoneOffsetTransition> standardOffsetTransitionList, List<ZoneOffsetTransition> transitionList,
             List<ZoneOffsetTransitionRule> lastRules) {
@@ -105,15 +109,18 @@ public class ZoneRules implements Serializable {
         return List.of();
     }
 
+    @Cold
     public boolean equals(Object other) {
         // the rules of a zone whose offset changes hold no offset here
         return other instanceof ZoneRules that && offset.equals(that.offset);
     }
 
+    @Cold
     public int hashCode() {
         return offset.hashCode();
     }
 
+    @Cold
     public String toString() {
         return "ZoneRules[currentStandardOffset=" + offset.getId() + "]";
     }

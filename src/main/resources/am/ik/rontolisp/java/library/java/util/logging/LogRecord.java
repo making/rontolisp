@@ -8,11 +8,13 @@ import java.text.MessageFormat;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.ResourceBundle;
+import rontolisp.internal.Cold;
 
 // What a record holds of where it was made is the class and the method of the call of a
 // logger handing it on, as that call told the logger (Logger.calledFrom); a record no
 // logger was handed, or one asked for its source first, has none, as a JDK's has none
 // found on the stack. The sequence numbers count every record made, from 0.
+@Cold
 public class LogRecord implements Serializable {
 
     private static long sequence;

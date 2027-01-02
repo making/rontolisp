@@ -4,10 +4,12 @@
 package java.beans;
 
 import java.lang.reflect.Method;
+import rontolisp.internal.Cold;
 
 // getParameterDescriptors answers a copy of the array each call; toString writes the
 // descriptors as a JDK 25 does (probed), "={" before the first and ", " between them, so an
 // empty array is "parameterDescriptors}".
+@Cold
 public class MethodDescriptor extends FeatureDescriptor {
 
     private final Method method;

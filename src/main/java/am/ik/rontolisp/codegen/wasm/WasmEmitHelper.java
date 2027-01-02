@@ -300,8 +300,8 @@ final class WasmEmitHelper {
 	 * cons its field, anything else traps on the cast -- or, in EH mode
 	 * ({@link #checksConsFields}), is {@code CAR}'s / {@code CDR}'s type-error. The
 	 * spellings of the one shape, chosen by what is being optimized for
-	 * ({@code .kb/cons-access-runtime.md}): under {@code --optimize=size} the site is the
-	 * operand plus one {@code call} of the shared {@code _car}/{@code _cdr} body;
+	 * ({@code .kb/cons-access-runtime.md}): in a body written for its bytes the site is
+	 * the operand plus one {@code call} of the shared {@code _car}/{@code _cdr} body;
 	 * otherwise the shape is inline -- in EH mode over the operand on the stack, outside
 	 * it reading a plain local operand twice where it already lives and spilling any
 	 * other operand into a fresh temp first.
@@ -310,7 +310,7 @@ final class WasmEmitHelper {
 	 * @param ctx the compile context
 	 */
 	static void compileConsField(am.ik.rontolisp.LispVal operand, int field, WasmLispCompiler.Ctx ctx) {
-		if (ctx.optimize.prefersSizeOverSpeed() || checksConsFields(ctx)) {
+		if (ctx.prefersSize() || checksConsFields(ctx)) {
 			WasmExprCompiler.compileExpr(operand, ctx);
 			emitConsField(ctx, field);
 			return;
@@ -330,7 +330,7 @@ final class WasmEmitHelper {
 	 * @param field the cons field
 	 */
 	static void emitConsField(WasmLispCompiler.Ctx ctx, int field) {
-		if (ctx.optimize.prefersSizeOverSpeed()) {
+		if (ctx.prefersSize()) {
 			WasmConsRuntimeBuilder.emitCall(ctx.writer, field);
 			return;
 		}

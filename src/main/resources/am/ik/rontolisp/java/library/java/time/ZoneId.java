@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
+import rontolisp.internal.Cold;
 
 public abstract class ZoneId implements Serializable {
 
@@ -112,6 +113,7 @@ public abstract class ZoneId implements Serializable {
     }
 
     /** The seconds a name of the tz database is from UTC for good, or one no offset has. */
+    @Cold
     private static int named(String id) {
         boolean etc = id.startsWith("Etc/");
         String name = etc ? id.substring(4) : id;
@@ -154,6 +156,7 @@ public abstract class ZoneId implements Serializable {
      * A zone by its name alone, or null where the text is none the library knows: the
      * table, which holds none of the names computed here, is read for the others alone.
      */
+    @Cold
     static ZoneId region(String id) {
         if (id.equals("UT")) {
             return new ZoneRegion(id, ZoneOffset.UTC);
@@ -226,6 +229,7 @@ public abstract class ZoneId implements Serializable {
         return ids;
     }
 
+    @Cold
     static ZoneId ofId(String zoneId) {
         if (zoneId.length() <= 1 || zoneId.charAt(0) == '+' || zoneId.charAt(0) == '-') {
             return ZoneOffset.of(zoneId);

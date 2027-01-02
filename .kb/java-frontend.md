@@ -2897,10 +2897,20 @@ bytecode" ("A library from the source path") stands: a class with a source is re
   `PackageResolver.resolveForm` and others. Measured: a 5,000-arm `if` chain overflows a 1 MiB
   stack in `usesSymbol` before it reaches the two passes the first measurement named, so making
   two of them loop would not bound the depth.
-- `JavaLowering.segmented` cuts every `defun` whose body is one `cond` of more than 256 clauses
-  into functions `name`, `name%2`, .. of 256 clauses, each ending in `(t (name%k+1 args))`; run
-  after `jdkSuspending` where threads are resumable, so that analysis still sees one
-  `%jdk-methods`. Only plain parameter lists are cut.
+- `JavaLowering.segmented` cuts every `defun` whose body is one `cond` of more than 256 clauses,
+  on wasm 1,024, into functions `name`, `name%2`, .. of so many, each ending in
+  `(t (name%k+1 args))`; run after `jdkSuspending` where threads are resumable, so that analysis
+  still sees one `%jdk-methods`. Only plain parameter lists are cut.
+- **1,024 on wasm** (2027-01-02, `WASM_SEGMENT`; 256 before): a part more is a function, a call
+  and a table of labels of its own. raw / gzip -9: spring-di at size 844,953 / 500,694 ->
+  843,975 / 500,155, by default 1,617,062 / 706,451 -> 1,616,083 / 707,589; the Workers
+  rest-controller 1,125,064 / 694,497 -> 1,120,991 / 692,454, spring-boot-webmvc 2,467,363 /
+  1,566,186 -> 2,464,779 / 1,563,050. Stack: the wasm compile of a chain of 1,024 arms and
+  spring-di's stay in 1 MiB (`--stack 1`), one of 4,096 takes 3; the JVM backend's take 2 and
+  16, so 256 stands there. **Trap**: as one function `%jdk-methods` was a dispatch
+  `WasmTabledArms` lets grow, and spring-di 852,782: in a function that declares speed 0 none
+  grows ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "The arms of a
+  dispatch, a table of functions").
 - **An arm asks the class object's kind, not the object** (`JavaLowering.placed`, after every
   table is made): `(eq %o X%class)` is `eql` of two values no backend knows are no numbers --
   on wasm some 55 B and, a miss, a call of `_eql_tail` where the program runs. Each class
@@ -3978,40 +3988,46 @@ and the annotations of members" above.
   Boot Worker 59 functions more (every refusal's error made at one place: the likely cause,
   not traced). `%class-initialize`'s arms are calls of
   each class's initialization: no text holds them.
-- **The level picks the smaller form, and a speed-0 function is compiled cold** (2026-12-23).
-  `compiler.DeclaredOptimize` reads a defun body head's leading `(declare (optimize
-  (speed 0)))` (docstring skipped, last `(speed n)` wins, exact integer 0 only); the
-  wasm-GC compiler sets `Ctx.declinesSpeedTrades` from it at the speed levels (off and
-  default), declining the two trades `speedTradesEnabled` gates -- integer
-  expression-tree fusion and unboxed dual-representation locals, as a leaf's cold copy
-  does -- and leaves the size levels untouched (byte-identical). `%java-text-named`
-  declares it: default-level components mvcfn -Pspring -208 raw / -35 gzip,
-  spring-proxies -207 / -53, spring-boot-runtime-hints -207 / +129; size levels the same
-  bytes. `Options.prefersSize` (from the wasm compilers' `prefersSizeOverSpeed`, never
-  on the JVM) adds `Features.PREFERS_SIZE` beside `ONE_THREAD` through
-  `CompileFrontend` to `JavaHostBoundary.prefersSizeOverSpeed`, which `classNamedText`
-  reads: the text is emitted only where the level prefers size, the default level
-  keeping the arms (the JVM never reaches `lazyObjects`, so its output is unchanged).
-  Merged tree (171e2b5d2), base -> final, raw / gzip -9: mvcfn -Pspring component
-  9,865,315 / 2,151,363 -> 9,864,761 / 2,151,050 (-554 / -313); spring-proxies
-  component 13,750,727 / 2,881,685 -> 13,750,080 / 2,881,516 (-647 / -169);
-  spring-boot-runtime-hints component 25,959,271 / 5,178,278 -> 25,958,146 / 5,179,821
-  (-1,125 / +1,543: arms grow code +9,851 and globals +1,390 where data falls -12,367,
-  and the code is less gzip-compressible than the text; Workers, which are the
-  gzip-limited output, are closed and unchanged). Every listed Worker (hello-servlet,
-  hello-mvcfn-spring, mvcfn-spring, rest-controller, `rest-controller -Pwebmvc`,
-  spring-boot-rest-client, spring-boot-webmvc, spring-proxies) and closed component,
-  and the default hello-servlet and mvcfn components, are the base's bytes, plus 1 B
-  raw on spring-proxies' Worker: that example's build varies by itself (one spring-proxies
-  Worker and component rebuilt twice from one jar differ 1 and 41 B raw), so its deltas
-  carry that noise. The size levels are byte-identical (the speed-0 program compiles to
-  the same bytes with or without the declaration). Probes:
-  a 70-class computed `Class.forName` program default 57,210 / 20,817 -> 52,964 /
-  19,175, size 42,048 / 19,100 the same bytes as base, all four backends print the same
-  answer; cl-colors2's real sources (the one corpus defun head with speed 0 whose cost
-  moves) wasm P1 1,377,758 -> 1,376,157, component 1,380,921 -> 1,379,320, the same
-  answer on four backends; iterate and ironclad's speed-0 defuns compile to the same
-  bytes there (no trade site reached).
+- **The level picks the smaller form** (2026-12-23). `Options.prefersSize` (from the wasm
+  compilers' `prefersSizeOverSpeed`, never on the JVM) adds `Features.PREFERS_SIZE` beside
+  `ONE_THREAD` through `CompileFrontend` to `JavaHostBoundary.prefersSizeOverSpeed`, which
+  `classNamedText` reads: the text is emitted only where the level prefers size, the
+  default level keeping the arms (the JVM never reaches `lazyObjects`, so its output is
+  unchanged). Against the text at every level: spring-boot-runtime-hints' default component
+  -1,125 / +1,543, mvcfn -Pspring's -554 / -313; a 70-class computed `Class.forName` program
+  57,210 / 20,817 -> 52,964 / 19,175.
+- **`@Cold`: what runs seldom is written for its bytes at every level** (2027-01-02).
+  `rontolisp.internal.Cold`, the library's alone, marks a method or a constructor, or a
+  class for every method and constructor in it and in the classes inside it;
+  `JavaLowering.isCold` reads it as a modifier and the function declares speed 0
+  ([optimize-dead-code-elimination.md](optimize-dead-code-elimination.md), "A function
+  written for its bytes"), as a constructor's creator does.
+  - **Without a mark**: every constructor of a class under `Throwable`, a program's too;
+    the tables a class or a member is asked through (`%...%placed`,
+    `%java-structure-name`, `%jdk-methods`) and `%lisp-exception`.
+  - **Marked** (83 files): the members of a class and their lookup, annotations, generic
+    types, the makers of a `Locale`, a format, a zone and its rules, `Properties`,
+    `java.beans`, `java.util.logging` but what a record not logged runs, resources, a
+    `Path`'s making and its file's reads, a list's `COWSubList` mutators, `Map.of` of
+    eight pairs and more.
+  - **Not marked, a program's loop runs it**: collections, strings and numbers and their
+    parsing, `BigDecimal`, streams, `Method.invoke`, a `Field`'s and a `Constructor`'s use,
+    `isAssignableFrom`, `getName`, a format's own run and `applyPattern`, a zone's offset
+    of an instant, a `Locale`'s `equals` / `hashCode` / parts, a URI's parts, I/O, a
+    `ReentrantLock`, a throwable's `getMessage` / `toString`.
+  - **No file is read for a mark** (`JavaClasses.MARKS`, `@Uncollected` too), neither at
+    its import nor where it stands: a program's tables and the interfaces of a `String` are
+    in the order its classes were read, and the annotation's own file moved them (20 B of
+    hello-mvcfn-spring's Worker, whose level the marks change nothing of). Where the level
+    prefers size no method is cold: a declaration would only keep two methods of one body
+    apart (`objectSearch`).
+  - **A resumable function keeps the declaration** (`(rontolisp:async-defun name (..)
+    (declare ..) ..)`): an exception that sleeps where it is made answers a JDK's lines on
+    four backends and the component (java-spec
+    `threads-wait-for-one-another-again-and-again`, `Passing`). `segmented` and
+    `jdkSuspending` read a `defun` with a declaration.
+  - **Sizes and times**: the same section; the probe is `bench/ColdBench.java` of
+    `.todo/artefacts/o03-spring-di-the-wasm-as-small-as-it-goes/`, a section a line.
 - **`getDeclaredConstructor()`** (`%class-constructor`): **`newInstance` is a native told the
   class calling** (the unit's package and top-level class as constants), a caller-sensitive
   check with no stack, as a JDK answers (corpus). **Static initialization**: these functions are

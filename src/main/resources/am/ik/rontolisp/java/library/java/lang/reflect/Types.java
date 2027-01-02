@@ -7,6 +7,7 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 // The types a declaration's generic signature names, as the lowering makes them where the
 // program asks (Class.getGenericSuperclass, Method.getGenericReturnType ..): what each
@@ -14,6 +15,7 @@ import java.util.Objects;
 // hash codes a JDK's answers to probes show. The lowering knows every declared type, so a
 // signature's types are made of the class objects of the classes it names; a type variable
 // asks for its bounds where they are asked, since a bound may name the variable itself.
+@Cold
 final class Types {
 
     private Types() {

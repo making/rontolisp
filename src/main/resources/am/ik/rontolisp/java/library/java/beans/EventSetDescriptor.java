@@ -4,11 +4,13 @@
 package java.beans;
 
 import java.lang.reflect.Method;
+import rontolisp.internal.Cold;
 
 // The constructors of the methods themselves. Those finding the methods by their names
 // on a class are not here. As a JDK 25 answers (probed): in the default event set, not
 // unicast; getListenerMethods the same array each call, getListenerMethodDescriptors a new
 // array of the same descriptors.
+@Cold
 public class EventSetDescriptor extends FeatureDescriptor {
 
     private final Class<?> listenerType;

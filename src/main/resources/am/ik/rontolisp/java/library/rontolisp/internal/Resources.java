@@ -8,6 +8,7 @@ import java.io.InputStream;
 
 // A resource the lowering found: its octets travel with the program as a text of one
 // character an octet, made a stream of its own at every read.
+@Cold
 public final class Resources {
 
     private Resources() {

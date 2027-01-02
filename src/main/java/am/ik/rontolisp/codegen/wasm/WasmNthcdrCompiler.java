@@ -34,7 +34,7 @@ final class WasmNthcdrCompiler {
 
 	static void compile(LispCons cons, WasmLispCompiler.Ctx ctx) {
 		List<LispVal> args = cons.toList();
-		boolean called = ctx.optimize.prefersSizeOverSpeed();
+		boolean called = ctx.prefersSize();
 		if (args.get(1) instanceof LispInteger count && count.value() >= 0
 				&& count.value() <= (called ? MAX_CALLED_STEPS : MAX_INLINE_STEPS)) {
 			WasmExprCompiler.compileExpr(args.get(2), ctx);

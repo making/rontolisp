@@ -137,24 +137,26 @@ class WasmCheckedReadsTest {
 			w.write(Instruction.I32_CONST);
 			w.writeSignedLeb128(1);
 		});
-		byte[] module = module(List.of(reading, site(), site(), site()));
+		byte[] module = module(List.of(reading, site(), site(), site(), site()));
 
-		byte[] outlined = WasmCheckedReads.outline(module);
+		byte[] outlined = WasmCheckedReads.outline(module, f -> f != 4);
 
 		validate(outlined);
 		assertThat(outlined.length).isLessThan(module.length);
 		for (int f = 1; f <= 3; f++) {
-			assertThat(code(outlined, f)).containsExactly("20 0", "10 4", "21 1", "20 1", "0b");
+			assertThat(code(outlined, f)).containsExactly("20 0", "10 5", "21 1", "20 1", "0b");
 		}
+		// The one not named stays as it is.
+		assertThat(code(outlined, 4)).isEqualTo(code(module, 4));
 		// The function has the sites' type, (i32) -> i64, and does what they did.
 		assertThat(WasmSections.parseFunctionSection(
 				Objects.requireNonNull(WasmSections.find(WasmSections.parseSections(outlined), 3)).payload()))
-			.containsExactly(0, 1, 1, 1, 1);
-		assertThat(code(outlined, 4)).isEqualTo(code(module, 1));
-		assertThat(WasmCheckedReads.outline(outlined)).isEqualTo(outlined);
+			.containsExactly(0, 1, 1, 1, 1, 1);
+		assertThat(code(outlined, 5)).isEqualTo(code(module, 1));
+		assertThat(WasmCheckedReads.outline(outlined, f -> f != 4)).isEqualTo(outlined);
 		// One site pays for no function.
 		byte[] alone = module(List.of(reading, site()));
-		assertThat(WasmCheckedReads.outline(alone)).isEqualTo(alone);
+		assertThat(WasmCheckedReads.outline(alone, f -> true)).isEqualTo(alone);
 	}
 
 }

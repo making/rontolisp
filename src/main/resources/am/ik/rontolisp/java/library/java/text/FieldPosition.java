@@ -8,6 +8,7 @@
 package java.text;
 
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 public class FieldPosition {
 
@@ -56,15 +57,18 @@ public class FieldPosition {
         endIndex = ei;
     }
 
+    @Cold
     public boolean equals(Object other) {
         return other instanceof FieldPosition that && that.field == field && that.beginIndex == beginIndex
                 && that.endIndex == endIndex && Objects.equals(that.attribute, attribute);
     }
 
+    @Cold
     public int hashCode() {
         return (field << 24) | (beginIndex << 16) | endIndex;
     }
 
+    @Cold
     public String toString() {
         return getClass().getName() + "[field=" + field + ",attribute=" + attribute + ",beginIndex=" + beginIndex
                 + ",endIndex=" + endIndex + "]";

@@ -424,11 +424,11 @@ final class WasmQuoteCompiler {
 	 * ({@link #builderFunction}, which the single-call-site move puts back where one site
 	 * alone names the constant): a function named by many sites -- the one a Java
 	 * {@code throw} hands the run time -- was that code at each. A frame more on the
-	 * read, so the size levels' alone.
+	 * read, so only in a body written for its bytes.
 	 */
 	private static void emitSlot(LispVal key, WasmLispCompiler.Ctx ctx,
 			java.util.function.Consumer<WasmLispCompiler.Ctx> build) {
-		if (ctx.optimize.prefersSizeOverSpeed() && ctx.quotedGraph == null) {
+		if (ctx.prefersSize() && ctx.quotedGraph == null) {
 			callBuilder(builderFunction(ctx.quoteGlobals.readerKey(key), ctx, 0,
 					reader -> emitSlotHere(key, reader, build)), ctx);
 			return;

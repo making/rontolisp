@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.FuncType;
@@ -27,7 +28,8 @@ import org.jspecify.annotations.Nullable;
  * {@link WasmLocalSink}.
  * <p>
  * rontolisp's Java subset dereferences a reference this way, {@code (or x (%java-npe))}:
- * a frame more on every dereference, so the size level's alone.
+ * a frame more on every dereference, so the caller names the functions written for their
+ * bytes: all at the size level.
  */
 public final class WasmNullTests {
 
@@ -55,10 +57,11 @@ public final class WasmNullTests {
 	/**
 	 * Replaces the sites that pay for a function.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param sized whether a function, by its index, is one whose sites are replaced
 	 * @return the module with those sites calling the functions appended; the input
 	 * itself when none pays
 	 */
-	public static byte[] outline(byte[] module) {
+	public static byte[] outline(byte[] module, IntPredicate sized) {
 		List<Section> sections = WasmSections.parseSections(module);
 		@Nullable Section typeSec = WasmSections.find(sections, SEC_TYPE);
 		@Nullable Section functionSec = WasmSections.find(sections, SEC_FUNCTION);
@@ -80,7 +83,7 @@ public final class WasmNullTests {
 		WasmParallel.forEach(bodyCount, WasmParallel.threads(), d -> {
 			List<Scan> own = new ArrayList<>();
 			byte[] entry = entries.get(d);
-			WasmCodeModel.@Nullable Body body = WasmCodeModel.tryDecode(entry, types);
+			WasmCodeModel.@Nullable Body body = sized.test(imported + d) ? WasmCodeModel.tryDecode(entry, types) : null;
 			if (body == null) {
 				scanned[d] = own;
 				return;

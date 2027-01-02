@@ -27362,11 +27362,19 @@ standalone:
               return 30;
           }
 
+          // an exception that waits where it is made
+          static final class Passing extends IllegalArgumentException {
+              Passing(String message) throws InterruptedException {
+                  super(message);
+                  Thread.sleep(1);
+              }
+          }
+
           static void cleanups() throws InterruptedException {
               System.out.println(cleanup(0) + " " + cleanup(1) + " " + cleanup(2));
               try {
                   try {
-                      throw new IllegalArgumentException("passing");
+                      throw new Passing("passing");
                   }
                   finally {
                       Thread.sleep(1);

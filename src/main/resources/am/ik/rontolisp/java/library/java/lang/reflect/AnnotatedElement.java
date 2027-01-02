@@ -4,10 +4,12 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // What carries annotations a program reads where it runs: a class, a member, a parameter, a
 // record's component, a package. Its own are the ones written on it; a class's are with
 // those of an inherited type a class above it carries.
+@Cold
 public interface AnnotatedElement {
 
     <T extends Annotation> T getAnnotation(Class<T> annotationClass);

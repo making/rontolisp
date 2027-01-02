@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
+import rontolisp.internal.Cold;
+
 // A constructor a class declares: the types it takes (an inner class's instance around it
 // first, an enum's name and ordinal ahead of the declared ones, as a JDK's reflection
 // lists them) and throws, its modifiers, what decides who may call it, and the function
@@ -41,6 +43,7 @@ public final class Constructor<T> extends Executable {
     // taking arguments where the program gives none
     private final Object maker;
 
+    @Cold
     private Constructor(Class<T> declaring, int index, Class<?>[] parameterTypes, Class<?>[] exceptionTypes,
             int flags, String packageName, String topLevel, Object maker) {
         this.declaring = declaring;
@@ -55,6 +58,7 @@ public final class Constructor<T> extends Executable {
     }
 
     // what a class object answers of a constructor
+    @Cold
     static <T> Constructor<T> found(Class<T> declaring, int index, Class<?>[] parameterTypes,
             Class<?>[] exceptionTypes, int flags, String packageName, String topLevel, Object maker) {
         return new Constructor<>(declaring, index, parameterTypes, exceptionTypes, flags, packageName, topLevel,
@@ -64,6 +68,7 @@ public final class Constructor<T> extends Executable {
     // the constructors of a class of the JDK the lowering writes as a text, an entry each:
     // "flags parameters [exceptions]" (AccessibleObject.types, flags); each made through
     // the lowering's function of the number of its use
+    @Cold
     static Object[] jdkAll(Class<?> declaring, String text, Object[] types, String module, int classFlags) {
         String[] entries = text.isEmpty() ? new String[0] : text.split(";");
         Object[] made = new Object[entries.length];
@@ -82,6 +87,7 @@ public final class Constructor<T> extends Executable {
     // members: of a class of the JDK as jdkAll reads them; of a library's class
     // (AccessibleObject.owned) the same, each with the package and the top-level class its
     // line tells
+    @Cold
     static Object[] linedAll(Class<?> declaring, String text, Object[] types, String module, int classFlags) {
         if (!owned(module)) {
             return jdkAll(declaring, text, types, module, classFlags);
@@ -112,6 +118,7 @@ public final class Constructor<T> extends Executable {
     // where it makes no instance (no maker); the package "~" where it is the class's own,
     // the top-level class, where it begins with a digit (no name does), the length of the
     // head of the class's name it is
+    @Cold
     static <T> Constructor<T> lined(Class<T> declaring, String line, Object maker) {
         String name = declaring.getName();
         int dot = name.lastIndexOf('.');
@@ -146,6 +153,7 @@ public final class Constructor<T> extends Executable {
     // as lined reads a class's line; a 'u' and a number after the flags (an own-lined
     // class's constructor) make the instance through the lowering's function of that use,
     // in the place of the maker given
+    @Cold
     static <T> Constructor<T> linedOwned(Class<T> declaring, String line, Object maker) {
         String name = declaring.getName();
         int dot = name.lastIndexOf('.');
@@ -183,6 +191,7 @@ public final class Constructor<T> extends Executable {
     // a class whose members are not kept: one of a library the program uses, the
     // library's own that is no public class of the JDK, or one of the JDK the program holds
     // only as the type of a member reflection found
+    @Cold
     static Object unknown(Class<?> declaring) {
         throw new UnsupportedOperationException("the constructors of " + declaring.getName()
                 + ", whose members the program does not keep, are not supported by the experimental Java subset yet");
@@ -197,6 +206,7 @@ public final class Constructor<T> extends Executable {
     }
 
     // the class it makes, with the type annotations written on the constructor
+    @Cold
     public AnnotatedType getAnnotatedReturnType() {
         return rontolisp.internal.AnnotatedTypes.of(declaring,
                 rontolisp.internal.AnnotatedTypes.annotated0(declaring, member(), 1));
@@ -204,6 +214,7 @@ public final class Constructor<T> extends Executable {
 
     // the type of the instance around an inner member class's instance, with the
     // annotations of the receiver parameter; none of any other class's
+    @Cold
     public AnnotatedType getAnnotatedReceiverType() {
         if (!rontolisp.internal.AnnotatedTypes.inner(declaring)) {
             return null;
@@ -212,10 +223,12 @@ public final class Constructor<T> extends Executable {
                 rontolisp.internal.AnnotatedTypes.annotated0(declaring, member(), 4));
     }
 
+    @Cold
     public TypeVariable<Constructor<T>>[] getTypeParameters() {
         return Types.variables(Types.generic0(declaring, -1 - index, 0, this));
     }
 
+    @Cold
     public String toGenericString() {
         return Types.text(flags & Modifier.constructorModifiers(), false, getTypeParameters(), null, declaring,
                 declaring.getTypeName(), getGenericParameterTypes(), getGenericExceptionTypes(), isVarArgs());
@@ -335,6 +348,7 @@ public final class Constructor<T> extends Executable {
         }
     }
 
+    @Cold
     String closed() {
         return closed(flags, declaring, topLevel, toString());
     }
@@ -348,6 +362,7 @@ public final class Constructor<T> extends Executable {
         return declaring.getName().hashCode();
     }
 
+    @Cold
     public String toString() {
         return text(flags & Modifier.constructorModifiers(), false, null, declaring, declaring.getTypeName(),
                 parameterTypes, exceptionTypes);

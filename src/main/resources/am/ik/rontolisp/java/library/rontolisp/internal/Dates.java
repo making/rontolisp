@@ -190,6 +190,7 @@ public final class Dates {
     }
 
     /** How a zone is written after a time: the offset, as a JDK writes a zone of no name. */
+    @Cold
     public static String zoneName(long[] fields) {
         if (!hosted() && (!chosen() || zone() == null)) {
             return "GMT";

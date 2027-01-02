@@ -348,7 +348,7 @@ its `floor`. A literal divisor is an `i64.const` (Cranelift multiplies).
 
 **A leaf defun runs nothing that can run user code, so what holds when it starts holds until it
 returns.** `WasmLeafVersioning` compiles such a body twice into one function: `if` every
-assumption holds, the body compiled on them, `else` the body with the speed trades declined
+assumption holds, the body compiled on them, `else` the body written for its bytes
 (`Ctx.declinesSpeedTrades`, as `--optimize=size` does, so the cold copy stays small). The test
 runs once per call, at entry.
 
@@ -375,9 +375,10 @@ runs once per call, at entry.
 
 ## The size level: the smaller emission of each site
 
-**Invariant: under `--optimize=size` a site is fused exactly when its fused emission is strictly
-smaller than its unfused one, measured in the body being written** (`WasmSizeChoice`). Speed
-levels never measure. `tryCompile` (value), `tryCompileCompare` (the i32 truth; the box is the
+**Invariant: in a function written for its bytes (`Ctx.prefersSize()`: every one under
+`--optimize=size`, a speed-0 one and a leaf's cold copy at the speed levels) a site is fused exactly
+when its fused emission is strictly smaller than its unfused one, measured in the body being
+written** (`WasmSizeChoice`). No other body measures. `tryCompile` (value), `tryCompileCompare` (the i32 truth; the box is the
 caller's either way) and `tryCompileRaw` (a packed store's value) each hand over their caller's
 unfused path; each trial writes into the body, is measured (an i64 local reference at its final
 width, not its 3-byte placeholder) and taken back (`Mark`: bytes, locals, i64 references,

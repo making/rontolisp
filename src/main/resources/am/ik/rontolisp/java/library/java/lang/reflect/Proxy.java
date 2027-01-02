@@ -3,6 +3,8 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.lang.reflect;
 
+import rontolisp.internal.Cold;
+
 // What a proxy class is under. A proxy class is Java source the lowering writes where the
 // program is compiled, one a list of interfaces it knows: a list a call writes as class
 // literals, and the lists reachability metadata declares ({"type": {"proxy": [..]}}), as
@@ -36,6 +38,7 @@ public class Proxy implements java.io.Serializable {
     }
 
     // the loader is not asked: a class has one proxy class a list, whatever loader is given
+    @Cold
     public static Object newProxyInstance(ClassLoader loader, Class<?>[] interfaces, InvocationHandler h) {
         if (h == null) {
             throw new NullPointerException();
@@ -67,6 +70,7 @@ public class Proxy implements java.io.Serializable {
     }
 
     // the class newProxyInstance makes an instance of: proxy0 answers it for no handler
+    @Cold
     @Deprecated(since = "9")
     public static Class<?> getProxyClass(ClassLoader loader, Class<?>... interfaces) {
         int count = interfaces.length;
@@ -80,6 +84,7 @@ public class Proxy implements java.io.Serializable {
     // what a JDK refuses of a list no class is written for, in its order, else the list
     // named as the entry that would declare it: newProxyInstance's, which writes it in
     // line, so that a program asking no getProxyClass holds no more of it
+    @Cold
     private static RuntimeException refused(Class<?>[] interfaces, int count) {
         StringBuilder names = new StringBuilder();
         for (int index = 0; index < count; index++) {
@@ -153,6 +158,7 @@ public class Proxy implements java.io.Serializable {
         return written ? (Boolean) handed(this, OfObject.METHODS[1], new Object[] { other }) : super.equals(other);
     }
 
+    @Cold
     @Override
     public String toString() {
         return written ? (String) handed(this, OfObject.METHODS[2], null) : super.toString();
@@ -207,6 +213,7 @@ public class Proxy implements java.io.Serializable {
 
     // asked, of a method answering a String: the cast, which a compiled program writes out
     // in full, once for every such method
+    @Cold
     static String askedString(Proxy proxy, Class<?> type, String name) {
         return (String) asked(proxy, type, name);
     }

@@ -1678,7 +1678,8 @@ final class JavaClasses {
 			if (imported.isStatic()) {
 				importStatic(imported, unit);
 			}
-			else if (!imported.onDemand() && !imported.module() && !isPlatform(imported.name())) {
+			else if (!imported.onDemand() && !imported.module() && !isPlatform(imported.name())
+					&& !isMark(imported, unit)) {
 				// a class of the program is looked for where it is imported, as a
 				// compiler
 				// does; one of the library where it is used, so that a program holds only
@@ -1811,6 +1812,18 @@ final class JavaClasses {
 			"FunctionalInterface");
 
 	/**
+	 * What a method of the front end's own library is marked with for the lowering, which
+	 * reads the name alone ({@code JavaLowering.isCold}, {@code softCheck}). No file is
+	 * read for one: a program's tables are in the order its classes were read, so marking
+	 * a method would change programs that gain nothing by it.
+	 */
+	private static final Set<String> MARKS = Set.of("rontolisp.internal.Cold", "rontolisp.internal.Uncollected");
+
+	private static boolean isMark(@Nullable Import imported, Unit unit) {
+		return imported != null && unit.source().library() && MARKS.contains(imported.name());
+	}
+
+	/**
 	 * Checks that an annotation of a program's file names an annotation type the file can
 	 * see, as a compiler does: its meaning, if it has one, is a processor's or a
 	 * framework's, and its absence would change the program. The annotation itself is
@@ -1819,7 +1832,7 @@ final class JavaClasses {
 	 */
 	private void annotation(JavaSyntax.Annotation written, Unit unit, List<JavaClass> all) {
 		String name = written.name();
-		if (unit.source().partial()
+		if (unit.source().partial() || isMark(unit.imports().get(name), unit)
 				|| ANNOTATIONS.contains(name.startsWith("java.lang.") ? name.substring("java.lang.".length()) : name)) {
 			return;
 		}
@@ -1941,6 +1954,9 @@ final class JavaClasses {
 			.get(name.startsWith("java.lang.") ? name.substring("java.lang.".length()) : name);
 		if (known != null && !name.contains(".") || known != null && name.startsWith("java.lang.")) {
 			return known;
+		}
+		if (isMark(unit.imports().get(name), unit)) {
+			return null;
 		}
 		JavaClass type = writtenType(written, unit, all);
 		return type == null ? null : targets(type);

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.Enumeration;
+import rontolisp.internal.Cold;
 
 // The loaders of a program, as a source launcher has them: the program's, which finds a
 // resource in the program's source tree and then under the roots of its source path; its
@@ -14,6 +15,7 @@ import java.util.Enumeration;
 // the libraries there; and that one's parent the platform's, which finds none of them.
 // They load no class. A resource is found while the program is lowered, and the contents
 // travel with the program (.kb/java-frontend.md, "Resources").
+@Cold
 public abstract class ClassLoader {
 
     // how far a loader's resources reach: none, the roots of the source path, the source

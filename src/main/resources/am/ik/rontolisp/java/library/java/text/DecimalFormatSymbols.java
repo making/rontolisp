@@ -15,7 +15,9 @@ package java.text;
 import java.io.Serializable;
 import java.util.Locale;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
+@Cold
 public class DecimalFormatSymbols implements Cloneable, Serializable {
 
     /** The currencies a locale of the library can name, by their codes. */

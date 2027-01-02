@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 import am.ik.wasm.WasmCodeModel.BlockType;
 import am.ik.wasm.WasmCodeModel.Body;
@@ -64,17 +65,18 @@ import org.jspecify.annotations.Nullable;
  * an engine that compiles a function at its first call compiled every arm of the
  * dispatcher for the one a call takes. A dispatch is taken where it is fewer bytes
  * through the table, and one that is not where it grows by a sixth of its bytes at most
- * and the ones that shrink pay for it: the module is smaller than it was, or as it was.
- * One is declined where an arm goes on in its function (a branch out, a fall into the
- * next arm), reads a local of the function that is neither an argument of the call nor
- * written by the arm first, or stands in a {@code try_table}, whose handlers a tail call
- * leaves. A test in front of the index that goes to the default's arm (a key that is no
- * fixnum) answers the default's slot. Behind this pass run only the ones that read a
- * module with a table: {@link WasmKeyedFunctions}, {@link WasmTableParts},
- * {@link WasmLocalSink}, {@link WasmFrameEnds}, {@link WasmOperandParams} and
- * {@link WasmIndexOrder}. The table {@link WasmKeyedCallees} makes in front of this pass
- * is the one the arms go on in, behind its slots: a module has one table, of at most
- * {@link #MAX_SLOTS} slots, and a dispatch that would pass them stays as it is.
+ * and the ones that shrink pay for it, but for one in a function that asks for its bytes
+ * alone: the module is smaller than it was, or as it was. One is declined where an arm
+ * goes on in its function (a branch out, a fall into the next arm), reads a local of the
+ * function that is neither an argument of the call nor written by the arm first, or
+ * stands in a {@code try_table}, whose handlers a tail call leaves. A test in front of
+ * the index that goes to the default's arm (a key that is no fixnum) answers the
+ * default's slot. Behind this pass run only the ones that read a module with a table:
+ * {@link WasmKeyedFunctions}, {@link WasmTableParts}, {@link WasmLocalSink},
+ * {@link WasmFrameEnds}, {@link WasmOperandParams} and {@link WasmIndexOrder}. The table
+ * {@link WasmKeyedCallees} makes in front of this pass is the one the arms go on in,
+ * behind its slots: a module has one table, of at most {@link #MAX_SLOTS} slots, and a
+ * dispatch that would pass them stays as it is.
  */
 public final class WasmTabledArms {
 
@@ -124,10 +126,11 @@ public final class WasmTabledArms {
 	 * grow by a sixth of their bytes at most, the least part first, while what the first
 	 * saved pays for them: the module is smaller than it was either way.
 	 * @param module a core WASM module (the 8-byte header followed by sections)
+	 * @param sized the functions, by index, whose dispatches may not grow
 	 * @return the module with those dispatches through a table; the input itself when
 	 * none pays or the module holds a table that is none of this pass's shape
 	 */
-	public static byte[] table(byte[] module) {
+	public static byte[] table(byte[] module, IntPredicate sized) {
 		List<Grown> grown = new ArrayList<>();
 		byte[] paying = table(module, Set.of(), grown);
 		if (paying.length >= module.length) {
@@ -136,9 +139,11 @@ public final class WasmTabledArms {
 		// The least growth beside its own bytes first.
 		grown.sort(Comparator.comparingDouble(Grown::part));
 		int credit = module.length - paying.length;
+		int imports = WasmSections.importedFunctionCount(module);
 		Set<Place> paid = new HashSet<>();
 		for (Grown g : grown) {
-			if (g.growth() < credit && g.growth() * PAID_PART <= g.before()) {
+			if (g.growth() < credit && g.growth() * PAID_PART <= g.before()
+					&& !sized.test(imports + g.place().body())) {
 				paid.add(g.place());
 				credit -= g.growth();
 			}

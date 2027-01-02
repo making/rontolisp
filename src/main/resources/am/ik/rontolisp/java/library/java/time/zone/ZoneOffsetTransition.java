@@ -13,7 +13,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import rontolisp.internal.Cold;
 
+@Cold
 public final class ZoneOffsetTransition implements Comparable<ZoneOffsetTransition>, Serializable {
 
     private final long epochSecond;

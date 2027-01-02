@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import rontolisp.internal.Cold;
 
 // The loggers of a name, kept for as long as the program runs (a JDK's may be collected
 // once nothing else holds them), and the tree of the parts of their names that gives each
@@ -18,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 // No file is read -- no target has java.util.logging.config.file --: a program sets its
 // levels and handlers itself, or gives a configuration to read
 // (readConfiguration(InputStream)), which Configuration keeps and applies.
+@Cold
 public class LogManager {
 
     private static final LogManager manager = new LogManager();

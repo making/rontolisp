@@ -16,6 +16,7 @@ import java.util.Properties;
 // refusals' words and what a JDK 25 makes of a document the DTD does not allow being its
 // answers (.kb/java-frontend.md, "Resources"): an entry inside an entry starts a new one,
 // text outside an entry is dropped, an entity no declaration names reads as nothing.
+@Cold
 public final class PropertiesXml {
 
     private static final String DTD = "http://java.sun.com/dtd/properties.dtd";

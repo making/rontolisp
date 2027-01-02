@@ -6,6 +6,7 @@ package java.beans;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 // As a JDK 25 answers (probed):
 // - the constructor of methods sets the name, then calls setReadMethod and setWriteMethod,
@@ -22,6 +23,7 @@ import java.util.Objects;
 //   addPropertyChangeListener(PropertyChangeListener);
 // - equals compares the methods, the type, the editor's class and the two flags, not the
 //   name; toString reads the fields.
+@Cold
 public class PropertyDescriptor extends FeatureDescriptor {
 
     private Method readMethod;

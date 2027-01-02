@@ -37,11 +37,11 @@ starts threads or serves on a Preview 1 or `--no-wasi` module its output is `SIZ
 Speed-for-size trades, on at `off` and `default` alike. **wasm-GC**: integer expression-tree fusion
 where it is not the smaller emission (`.kb/wasm-int-fusion.md`) and unboxed dual-representation
 locals (`.kb/wasm-unboxed-locals.md`),
-both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)` (declined too in a defun
-whose head declares `(declare (optimize (speed 0)))` at the speed levels, and in a leaf's
-cold copy: `Ctx.declinesSpeedTrades`); the smaller inline fast paths
+both switched by `WasmIntFusionCompiler.speedTradesEnabled(ctx)`; the smaller inline fast paths
 (vector element access, `length`, defstruct predicates/readers, comparison fixnum arms, a `position` of a
-character in a string, host string copy, `_hash`) each test `prefersSizeOverSpeed()` -- grep that name for the list; and four
+character in a string, host string copy, `_hash`) each test `Ctx.prefersSize()` where the choice is a
+site's ("A function written for its bytes" below) and `prefersSizeOverSpeed()` where it is the module's --
+grep the names for the lists; and four
 module passes in `shakeCore` (`prefersSize`) call one function where sites repeated a shape: the
 operator register's, a null test's, a trusted read's and, last, any run of instructions (below);
 a fifth makes functions the same but for their constants one, a sixth lets the calls that box
@@ -64,6 +64,45 @@ program uses a shadowed accumulator, so its sites keep their fallbacks and decli
 **The two wasm trades are ONE level, not two switches**: "fusion off / unboxed locals on" is
 DOMINATED on both axes (larger than declining both, slower than keeping both).
 `-Drontolisp.debug.norawlocals=true` still switches the locals alone.
+
+### A function written for its bytes (every level)
+**At a speed level, a function whose head declares `(declare (optimize (speed 0)))` is what the size level
+makes of it** (2027-01-02; the two trades alone until then): `Ctx.prefersSize()` is true in it, as in a
+leaf's cold copy ([wasm-int-fusion.md](wasm-int-fusion.md), "A leaf compiled twice"), and every choice made a
+site asks that. Behind the emission `shakeCore` is told which functions they are (`Generated.sized`), and
+four passes that make a repeated shape one function take it in those alone: `WasmNullTests`,
+`WasmCheckedReads`, `WasmBracketedCalls` and `WasmOutliner.outlineAside`, beside the cold code of every
+function. A lambda in one has its own speed. Still the level's: what is made of a module as one (the tables of
+dispatches and of constants, the numbering of cells, the operands' merge) and a site's choice that goes with
+it: the run of function values `WasmCountedArrays` takes, the check of `char`'s index (the shared reader
+makes it at the speed levels), the sequence types' names as data.
+
+- **Which are**: what runs once, or once a class, a locale, a zone or a file, and what a host's call
+  outweighs; never what a loop calls for each element. The library's Java says it by `@Cold`
+  ([java-frontend.md](java-frontend.md), "`@Cold`"), its Lisp by the declaration
+  ([declarations-type-checks.md](declarations-type-checks.md), "The run time's own Lisp").
+- **Measured**, raw / gzip -9, spring-di at the default level: 1,716,287 / 714,630 -> 1,617,062 / 706,451,
+  of which the Lisp functions declared before 19,111 / 506, the library's marked Java 52,170 / 4,045, what
+  makes an exception 8,979 / 1,320, the generated tables and the rest of the Lisp 11,722 / 134. 522 functions
+  found under one name in both are 162,109 B -> 85,362 (71,390 at size, where the calls' indices and the
+  tables of dispatches are smaller too). None of 31 programs is larger: java-server -1,198, hello-servlet
+  -2,009 / +608, hello-clack -11,246, hello-ningle -14,268, Booking -19,658; the ci-spec corpus as one
+  program 5,343,501 / 1,579,314 -> 5,324,873 / 1,578,775, at `off` -12,547 / -2,351, at size +7 / +5.
+  Where the level prefers size no method declares it, and 42 rows of 42 (size, off, `--no-gc`) are the same
+  bytes; what the library's own text changed: spring-di -87 / -15, its component +55 / -232 (a body of
+  `TreeMap` moved into another caller), the Workers hello-mvcfn-spring the same bytes, rest-controller
+  -17 / -6, spring-boot-webmvc -37 / -33.
+- **Time**: a function of arithmetic and reads takes up to twice as long (`Macro` with the whole library at
+  speed 0: 2.18 / 2.11, the least / the median), so the bound of it all -- the whole Java library at speed 0,
+  spring-di 1,498,064 / 688,695 -- is not for the taking. What is taken: a program's start (spring-di's own run,
+  120 rounds in turn) 0.97 to 1.04 / 1.01 to 1.02; a reflective call, a field's read, a construction 0.95 to
+  1.03 of the least, `printf`, a decimal format and a message 0.99 to 1.06; a method looked up by its name,
+  an annotation's first read, a class's members and `Locale.forLanguageTag` 1.3 to 1.9.
+- **Not taken**: the operands of a `throw` in a function that is not cold (-1,518 / -571) and the
+  class initializers with `%initialization` (-1,476 / -73): each a second emission within a body, or a
+  function a program enters once whatever it holds.
+- Pins: `WasmLispCompilerTest#theSizeLevelShrinksTheModuleAndTheDefaultLevelIsTheBareFlag` (the speed-0 programs), the four
+  passes' own tests (a function that is not named stays as it is), `JavaLoweringTest`.
 
 ## Before the wasm shaker: the type-test fold and the forwarder redirect
 `am.ik.wasm.WasmConstantGlobals.initialize` ("An object an initializer makes"),
@@ -1699,7 +1738,7 @@ its boundaries and an image whose end does not compress, the lengths under a lim
 `WasmTreeShakerCorpusTest`, `FetchSpecE2eTest`'s `closed` legs.
 
 ### A call under the operator register (`--optimize=size`)
-`am.ik.wasm.WasmBracketedCalls.outline`, at the size level, over the shaken module in front of
+`am.ik.wasm.WasmBracketedCalls.outline`, at the size level and in the functions written for their bytes, over the shaken module in front of
 `WasmLocalOrder`: a call between two stores of constants to one global -- `i32.const K;
 global.set G; call F; i32.const C; global.set G`, or the first store alone -- is a call of a
 function of F's own type doing all of it, one per (F, G, K, C), made where its sites pay for it.
@@ -1717,7 +1756,7 @@ ci-spec corpus at size -207 KB, its output the same. Pins: `WasmBracketedCallsTe
 `WasmTreeShakerCorpusTest`.
 
 ### A null test a call answers (`--optimize=size`)
-`am.ik.wasm.WasmNullTests.outline`, at the size level, behind the channel's dead stores and in
+`am.ik.wasm.WasmNullTests.outline`, at the size level and in the functions written for their bytes, behind the channel's dead stores and in
 front of the move: `local.get L` (or `local.tee L`), then `ref.is_null; if (result T) call F else
 local.get L end` -- a value tested for null where a call answers null -- is `call W` of a function
 of type (L's type) -> T testing its parameter, one per (call, type), made where its sites pay for
@@ -2048,7 +2087,7 @@ validates and round-trips).
 `am.ik.wasm.WasmOutliner`: a run of instructions that stands in two or more places is one
 function those places call. `outline` is the size level's, behind `WasmIndexOrder`, which it runs
 again between its rounds, four at most; `outlineAside`, the speed levels' last step, takes the
-runs of the cold code and of the misses alone. A run's parameters are the values it takes off the stack, then the
+runs of the cold code and of the misses, and every run of the functions written for their bytes. A run's parameters are the values it takes off the stack, then the
 locals whose value it reads; it leaves one value at most, what a `try_table` of it catches lands
 inside it, and it branches to no label outside itself and holds no `return` or tail call but where
 it leaves its function (below); 8 parameters and 48 instructions at most, 4 body bytes a place at
@@ -3137,7 +3176,10 @@ tier compiled every arm of a dispatcher at its first call ([startup-image.md](st
   eighth 3,850,094 B and 2,048,724 of machine code, a sixth 3,851,226 and 1,956,808, a fifth
   to a third 3,851,946-3,853,432 and no less machine code. The arms of a table over class
   objects that are the same but for the global they read (`%class-annotations%placed`'s,
-  651 B of 3,751) stay.
+  651 B of 3,751) stay. **None in a function that declares speed 0** (2027-01-02, `sized`), whose
+  first call nothing hurries: `%jdk-methods`, 1,024 arms a function, was let grow by 1,992 of
+  20,551 B and spring-di at size was 852,782 B for 843,975, the passes behind shortening a
+  ladder by more than the functions its arms became.
 - **Few passes read a module with a table**: `WasmKeyedFunctions` and `WasmTableParts`
   (below), `WasmLocalSink`, `WasmFrameEnds`, `WasmOperandParams`, `WasmLocalCoalesce`,
   `WasmLocalOrder`, `WasmFrameParams` and `WasmIndexOrder`, so these alone run behind this

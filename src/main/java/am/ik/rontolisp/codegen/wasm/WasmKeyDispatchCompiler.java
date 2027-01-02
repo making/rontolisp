@@ -147,12 +147,12 @@ final class WasmKeyDispatchCompiler {
 	 */
 	private static @Nullable Form form(KeyDispatch d, WasmLispCompiler.Ctx ctx, int slot,
 			WasmIntFusionCompiler.@Nullable RawLocal raw, long lo, long hi, boolean tail) {
-		int chain = raw != null ? rawChainBytes(d) : chainBytes(d, slot, ctx.optimize.prefersSizeOverSpeed());
+		int chain = raw != null ? rawChainBytes(d) : chainBytes(d, slot, ctx.prefersSize());
 		boolean returns = returns(ctx, tail);
 		if (hi - lo + 1 <= MAX_SPAN && tableBytes(d, slot, raw != null, lo, hi, returns) < chain) {
 			return Form.TABLE;
 		}
-		if (raw == null && ctx.optimize.prefersSizeOverSpeed() && hi - lo < 1L << (8 * KEY_BYTES)
+		if (raw == null && ctx.prefersSize() && hi - lo < 1L << (8 * KEY_BYTES)
 				&& searchBytes(d, slot, lo, returns) < chain) {
 			return Form.SEARCH;
 		}

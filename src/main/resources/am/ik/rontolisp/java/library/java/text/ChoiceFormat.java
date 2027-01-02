@@ -14,6 +14,7 @@
 package java.text;
 
 import java.util.Arrays;
+import rontolisp.internal.Cold;
 
 public class ChoiceFormat extends NumberFormat {
 
@@ -88,6 +89,7 @@ public class ChoiceFormat extends NumberFormat {
         this.choiceFormats = Arrays.copyOf(formats, count);
     }
 
+    @Cold
     public String toPattern() {
         StringBuilder pattern = new StringBuilder();
         for (int i = 0; i < choiceLimits.length; i++) {
@@ -211,6 +213,7 @@ public class ChoiceFormat extends NumberFormat {
         return copy;
     }
 
+    @Cold
     public int hashCode() {
         int hash = choiceLimits.length;
         if (choiceFormats.length > 0) {
@@ -219,6 +222,7 @@ public class ChoiceFormat extends NumberFormat {
         return hash;
     }
 
+    @Cold
     public boolean equals(Object obj) {
         if (obj == null) {
             return false;

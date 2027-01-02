@@ -90,7 +90,7 @@ final class WasmIntFusionCompiler {
 	 * @return {@code true} when the trades are emitted
 	 */
 	static boolean speedTradesEnabled(WasmLispCompiler.Ctx ctx) {
-		return !ctx.optimize.prefersSizeOverSpeed() && !ctx.declinesSpeedTrades;
+		return !ctx.prefersSize();
 	}
 
 	/**
@@ -1639,11 +1639,12 @@ final class WasmIntFusionCompiler {
 	 * Whether a form is a {@code length}, under any number of {@code the}: its value is
 	 * an i31 whatever it measures ({@link WasmEmitHelper#tryEmitDirectComparison}), so it
 	 * unboxes by the cast alone, with no arm for a boxed integer and nothing to bail on
-	 * ({@link #emitTrustedUnboxOf}). Never so at {@code --optimize=size}: there a length
-	 * is the operand of the calls every other integer is, whose runs the outliner shares.
+	 * ({@link #emitTrustedUnboxOf}). Never so in a body written for its bytes: there a
+	 * length is the operand of the calls every other integer is, whose runs the outliner
+	 * shares.
 	 */
 	static boolean answersLength(LispVal expr, WasmLispCompiler.Ctx ctx) {
-		if (ctx.optimize.prefersSizeOverSpeed()) {
+		if (ctx.prefersSize()) {
 			return false;
 		}
 		while (expr instanceof LispCons cons && cons.car() instanceof LispSymbol head && cons.isProperList()) {

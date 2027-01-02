@@ -25,6 +25,7 @@ import java.util.Objects;
 // wildcard's upper and lower bounds. A use is made anew each time it is asked, and its
 // parts each time they are; two are equal where their types, their annotations and their
 // parts are, as a JDK's answers to probes show; the texts are a JDK's.
+@Cold
 public final class AnnotatedTypes {
 
     private AnnotatedTypes() {

@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import rontolisp.internal.Cold;
 import rontolisp.internal.Resources;
 
 // A locator: a protocol of the ones a JDK 25 knows, an authority (its user, host and
@@ -17,6 +18,7 @@ import rontolisp.internal.Resources;
 // resource is a native image's, resource:/ and its name, which says nothing of the
 // machine that compiled the program, and holds the octets the program carries, which
 // openStream reads; any other URL has nothing to read here.
+@Cold
 public final class URL implements java.io.Serializable {
 
     private final String protocol;

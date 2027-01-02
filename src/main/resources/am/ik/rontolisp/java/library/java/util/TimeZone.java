@@ -13,6 +13,7 @@ package java.util;
 import java.io.Serializable;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import rontolisp.internal.Cold;
 
 public abstract class TimeZone implements Serializable, Cloneable {
 
@@ -55,6 +56,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
 
     public abstract boolean useDaylightTime();
 
+    @Cold
     public boolean observesDaylightTime() {
         return useDaylightTime() || inDaylightTime(new Date());
     }
@@ -68,6 +70,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
      */
     public static native TimeZone getTimeZone(String ID);
 
+    @Cold
     public static TimeZone getTimeZone(ZoneId zoneId) {
         String id = zoneId.getId();
         if (zoneId instanceof ZoneOffset offset) {
@@ -121,6 +124,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
     }
 
     /** The zone java.time knows by the id, a three-letter one's by the region it stands for. */
+    @Cold
     public ZoneId toZoneId() {
         String name = getID();
         String region = name.length() == 3 ? shortId(name) : null;
@@ -130,11 +134,13 @@ public abstract class TimeZone implements Serializable, Cloneable {
     private static native ZoneId zone0(String name);
 
     /** The id java.time names the zone by: the region's a three-letter one stands for. */
+    @Cold
     String namedBy() {
         String region = id.length() == 3 ? shortId(id) : null;
         return region != null ? region : id;
     }
 
+    @Cold
     public boolean hasSameRules(TimeZone other) {
         return other != null && getRawOffset() == other.getRawOffset() && useDaylightTime() == other.useDaylightTime();
     }
@@ -162,6 +168,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
     private static native String short0();
 
     /** The zone getTimeZone(String) answers. */
+    @Cold
     static TimeZone named(String ID) {
         TimeZone zone = found(ID);
         return zone != null ? zone : new NamedZone("GMT", 0);
@@ -171,6 +178,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
      * The zone an id names, or null: a name of java.time's (as written), a three-letter id
      * (with a warning to the standard error, at every call), a custom id (normalized).
      */
+    @Cold
     private static TimeZone found(String id) {
         if (!id.equals("UT")) {
             TimeZone zone = region(id, id);
@@ -188,6 +196,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
     }
 
     /** The zone of a name of java.time's under an id, or null where java.time knows none. */
+    @Cold
     private static TimeZone region(String name, String id) {
         ZoneId zone = region0(name);
         if (zone == null) {
@@ -200,6 +209,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
     }
 
     /** The region a three-letter id stands for, or null. */
+    @Cold
     private static String shortId(String id) {
         String ids = short0();
         for (int at = 0; at < ids.length();) {
@@ -217,6 +227,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
      * The default zone: the zone the host's name names, else the custom id of a POSIX
      * string's offset, else GMT.
      */
+    @Cold
     private static synchronized TimeZone host() {
         if (host == null) {
             String name = host0();
@@ -236,6 +247,7 @@ public abstract class TimeZone implements Serializable, Cloneable {
      * offset, the sign turned and the seconds dropped, is GMT at 0 and a custom id else;
      * past 23 hours the text is none.
      */
+    @Cold
     private static TimeZone posix(String text) {
         int at = 0;
         if (text.startsWith("<")) {

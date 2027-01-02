@@ -5,6 +5,7 @@ package java.util;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import rontolisp.internal.Cold;
 
 // As the API specification states it; where it leaves the words open, a JDK 25's (probed):
 // the refusals' messages, toString, hashCode (that of Objects.hash of the delimiter, the
@@ -268,6 +269,7 @@ public final class HexFormat {
         return value;
     }
 
+    @Cold
     public boolean equals(Object o) {
         if (this == o) {
             return true;
@@ -280,10 +282,12 @@ public final class HexFormat {
                 && suffix.equals(other.suffix);
     }
 
+    @Cold
     public int hashCode() {
         return Objects.hash(delimiter, prefix, suffix, uppercase);
     }
 
+    @Cold
     public String toString() {
         return "uppercase: " + uppercase + ", delimiter: \"" + delimiter + "\", prefix: \"" + prefix
                 + "\", suffix: \"" + suffix + "\"";

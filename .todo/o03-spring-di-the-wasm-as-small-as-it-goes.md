@@ -10,20 +10,23 @@ smaller module is also a shorter Cranelift compile, which is spring-di's start-u
 wasmtime's cache.
 
 By the compiler's classes, `-o x.wasm` (raw / gzip -9), the tree with the ninth round (2026-12-31), with the tenth and
-the eleventh (2027-01-01) and with the twelfth (2027-01-02), the last three the default level's, the size level's by chance:
+the eleventh (2027-01-01), with the twelfth, in front of the thirteenth and with it (2027-01-02), the last four the
+default level's, the size level's by chance:
 
-| flags | 2026-12-08 | the ninth round | the tenth round | the eleventh round | the twelfth round |
-|---|---|---|---|---|---|
-| `--optimize=size` | 3,107,859 / 1,163,608 | 902,033 / 537,774 | 847,280 / 501,703 | 847,050 / 501,591 | 846,081 / 501,264 |
-| `--component --optimize=size` | 3,114,157 / 1,163,445 | 914,561 / 544,556 before the tables of runs | not measured | not measured | not measured |
-| default | 4,340,602 / 1,457,509 | 1,953,494 / 785,364 | 1,796,230 / 729,233 | 1,739,243 / 718,549 | 1,718,228 / 715,522 |
-| `--component` | 4,347,537 / 1,458,234 | not measured | not measured | not measured | not measured |
+| flags | 2026-12-08 | the ninth round | the tenth | the eleventh | the twelfth | in front of the thirteenth | the thirteenth |
+|---|---|---|---|---|---|---|---|
+| `--optimize=size` | 3,107,859 / 1,163,608 | 902,033 / 537,774 | 847,280 / 501,703 | 847,050 / 501,591 | 846,081 / 501,264 | 845,040 / 500,709 | 843,975 / 500,155 |
+| `--component --optimize=size` | 3,114,157 / 1,163,445 | 914,561 / 544,556 before the tables of runs | not measured | not measured | not measured | 852,805 / 504,684 | 851,693 / 503,922 |
+| default | 4,340,602 / 1,457,509 | 1,953,494 / 785,364 | 1,796,230 / 729,233 | 1,739,243 / 718,549 | 1,718,228 / 715,522 | 1,716,287 / 714,630 | 1,616,083 / 707,589 |
+| `--component` | 4,347,537 / 1,458,234 | not measured | not measured | not measured | not measured | 1,725,161 / 718,383 | 1,624,973 / 711,499 |
 
-Not measured with the tables of runs (`.kb/java-frontend.md`, "In a test position no tree"), to be done first: the
-two components, 132 of the 278 cases of `ci-spec.yaml` at the size level (from
-`0722-builtin-function-values-take-their-keywords` on; none of the 146 before it is larger by them), the Workers of
-hello-mvcfn-spring, rest-controller and spring-boot-webmvc. spring-proxies as a component of one thread: 1,602,871 ->
-1,594,502 B.
+The Spring Workers (`closed`), in front of the thirteenth round and with it: hello-mvcfn-spring 408,342 / 281,180 ->
+407,592 / 280,895; rest-controller 1,125,081 / 694,503 -> 1,120,991 / 692,454; spring-boot-webmvc 2,467,400 /
+1,566,219 -> 2,464,779 / 1,563,050.
+
+Not measured with the tables of runs (`.kb/java-frontend.md`, "In a test position no tree"): 132 of the 278 cases of
+`ci-spec.yaml` at the size level (from `0722-builtin-function-values-take-their-keywords` on; none of the 146 before it
+is larger by them).
 
 The levers, each with its bytes, are in `.kb/wasm-gc-strings.md` ("At the size levels the literals are
 elements of one array"), `.kb/optimize-dead-code-elimination.md` ("The least body bytes a place are 4",
@@ -98,18 +101,16 @@ their characters.
    of four 15,316 B less, and a fifth more CPU of a loop over generic signatures, for a line is searched
    behind the others of its group; a line's place told by its group's and its own offset in it is not
    measured.
-4. **The library's Java at speed 0.** In spring-di's default module the library's Java is 366,466 B, and 1,350 of its
-   functions are 58,837 B smaller where their generic operations are calls (`Locale.parsed` 2,640 -> 1,537 B,
-   `Locale.made` 1,306 -> 564, `Locale.held` 840 -> 330, `Method.ranAll` 1,020 -> 554, `Field.ranAll` 914 -> 519,
-   `Yearly.same` 525 -> 141, `Constructor.made` 703 -> 349); the rest are larger by it. A Java method has no way to say
-   so: an annotation of the library's own the lowering reads, on what runs once a class, a locale or a reflective call.
-   Which of them a loop runs over has to be told first, as for the run time's Lisp
-   (`.kb/declarations-type-checks.md`, "The run time's own Lisp"). Of the program's own 717,928 B (Spring's) 2,299
-   functions are 80,774 B smaller, and nothing says which of them are hot.
-5. **The run time's Lisp, declared or at speed 0**: what is left is small. By what speed 0 for every function gives
-   (`-Drontolisp.wasm.debug-func-sizes=true`): `DELETE` 1,346 -> 951 B, `COUNT` 921 -> 598, `%CHECK-SEQUENCE-BOUNDS`
-   771 -> 463, `%FILL-RUNTIME-ARRAY` 479 -> 211 (nothing checks its bounds: a declaration would trap). `clojure.lisp`
-   was not looked at.
+4. **What no mark says runs seldom.** What the library marks `@Cold`, exceptions' constructors and the generated tables
+   are written for their bytes (`.kb/java-frontend.md`, "`@Cold`"). The bound of it all, the whole Java library so, is
+   119 KB more of spring-di and twice the time of a loop. Of the program's own 717,928 B (Spring's) 2,299 functions are
+   80,774 B smaller so, and nothing says which of them are hot. A function that only cold ones call, a program's among
+   them, is cold too and is not found: each is marked by hand. Not sized.
+5. **The run time's Lisp**: what runs seldom of `java.lisp`, `regex.lisp`, `localtime.lisp`, the paths' and the
+   renderer's declares speed 0 (`.kb/declarations-type-checks.md`, "The run time's own Lisp"). By what
+   speed 0 gives the others: `DELETE` 1,346 -> 951 B, `COUNT` 921 -> 598, `%CHECK-SEQUENCE-BOUNDS` 771 -> 463,
+   `%FILL-RUNTIME-ARRAY` 479 -> 211 (nothing checks its bounds: a declaration would trap). `clojure.lisp` was not looked
+   at.
 
 ## Every change
 

@@ -3,9 +3,12 @@
 // (.kb/java-frontend-provenance.md). Lowered with every program that names it.
 package java.beans;
 
+import rontolisp.internal.Cold;
+
 // What a program reaches of it: decapitalize, as the API specification states it, and the
 // caches' flushes, which have nothing to flush (no BeanInfo is kept). getBeanInfo and the
 // search path are not here: Spring Framework 7's own introspection does not ask them.
+@Cold
 public class Introspector {
 
     public static final int USE_ALL_BEANINFO = 1;

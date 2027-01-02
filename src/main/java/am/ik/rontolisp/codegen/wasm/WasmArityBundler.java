@@ -29,14 +29,16 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>
  * (defun f (p1 .. p12) body)  -> (defun f (&amp;rest %bundle)
- *                                  (let* ((p1 (progn (check %bundle) (nth 0 %bundle)))
- *                                         (p2 (nth 1 %bundle)) .. (p12 (nth 11 %bundle)))
+ *                                  (let* ((p1 (progn (check %bundle) (car %bundle)))
+ *                                         (p2 (progn (setq %bundle (cdr %bundle))
+ *                                                    (car %bundle))) ..)
  *                                    body))
  * </pre>
  *
  * The rest list of a variadic one is a parameter as well, so ten required ones beside it
- * are past the limit already; it is bound last, {@code (nthcdr 10 %bundle)}, and the
- * check is then of "at least" that many.
+ * are past the limit already; it is bound last, {@code (cdr %bundle)}, and the check is
+ * then of "at least" that many. At the size levels {@code pN} is {@code (nth N-1
+ * %bundle)}, a call.
  *
  * <p>
  * The bundle is a {@code &rest} list, so every caller packs it the way it packs any
@@ -73,7 +75,11 @@ final class WasmArityBundler {
 	/** The count check a rewritten defun opens with ({@link #compileCheck}). */
 	static final String CHECK = "%ARITY-BUNDLE-CHECK";
 
-	private WasmArityBundler() {
+	/** Whether a parameter is bound by the smaller form rather than the faster one. */
+	private final boolean sized;
+
+	private WasmArityBundler(boolean sized) {
+		this.sized = sized;
 	}
 
 	/**
@@ -120,9 +126,11 @@ final class WasmArityBundler {
 	 * rewrite. Runs after lambda-list desugaring (so only the native "required + &rest"
 	 * shape appears) and before compilation.
 	 * @param program the top-level forms
+	 * @param sized whether the module prefers its size over its speed
 	 * @return the transformed program (the same list when nothing is too wide)
 	 */
-	static List<LispVal> bundle(List<LispVal> program) {
+	static List<LispVal> bundle(List<LispVal> program, boolean sized) {
+		WasmArityBundler bundler = new WasmArityBundler(sized);
 		List<LispVal> out = null;
 		for (int i = 0; i < program.size(); i++) {
 			if (program.get(i) instanceof LispCons cons && cons.car() instanceof LispSymbol op
@@ -134,7 +142,7 @@ final class WasmArityBundler {
 					if (out == null) {
 						out = new ArrayList<>(program);
 					}
-					out.set(i, bundleDefun(parts, wide));
+					out.set(i, bundler.bundleDefun(parts, wide));
 				}
 			}
 		}
@@ -154,12 +162,14 @@ final class WasmArityBundler {
 	 * and never becomes a function, so only its body is rewritten, never its parameter
 	 * list. Quoted data is left alone.
 	 * @param program the top-level forms
+	 * @param sized whether the module prefers its size over its speed
 	 * @return the transformed program (the same list when no lambda is too wide)
 	 */
-	static List<LispVal> bundleLambdas(List<LispVal> program) {
+	static List<LispVal> bundleLambdas(List<LispVal> program, boolean sized) {
+		WasmArityBundler bundler = new WasmArityBundler(sized);
 		List<LispVal> out = null;
 		for (int i = 0; i < program.size(); i++) {
-			LispVal rewritten = bundleForm(program.get(i));
+			LispVal rewritten = bundler.bundleForm(program.get(i));
 			if (rewritten != program.get(i)) {
 				if (out == null) {
 					out = new ArrayList<>(program);
@@ -170,7 +180,7 @@ final class WasmArityBundler {
 		return out == null ? program : out;
 	}
 
-	private static LispVal bundleForm(LispVal form) {
+	private LispVal bundleForm(LispVal form) {
 		if (!(form instanceof LispCons cons) || !cons.isProperList()) {
 			return form;
 		}
@@ -219,7 +229,7 @@ final class WasmArityBundler {
 	}
 
 	/** The body of a {@code lambda} form with its nested functions bundled. */
-	private static LispVal bundleLambdaContents(LispCons head) {
+	private LispVal bundleLambdaContents(LispCons head) {
 		List<LispVal> parts = head.toList();
 		if (parts.size() < 2) {
 			return head;
@@ -239,7 +249,7 @@ final class WasmArityBundler {
 	/**
 	 * A {@code lambda} value's bundled form, or {@code null} when its parameters fit.
 	 */
-	private static @Nullable LispVal bundleLambdaValue(List<LispVal> parts) {
+	private @Nullable LispVal bundleLambdaValue(List<LispVal> parts) {
 		Wide wide = Wide.of(parts.get(1), parts.subList(2, parts.size()));
 		if (wide == null) {
 			return null;
@@ -257,7 +267,7 @@ final class WasmArityBundler {
 		return listToCons(lambda);
 	}
 
-	private static LispVal bundleChildren(LispCons cons, List<LispVal> parts) {
+	private LispVal bundleChildren(LispCons cons, List<LispVal> parts) {
 		List<LispVal> out = new ArrayList<>(parts.size());
 		boolean changed = false;
 		for (LispVal part : parts) {
@@ -272,7 +282,7 @@ final class WasmArityBundler {
 	 * A {@code flet} or {@code labels} form with every too-wide clause bundled; each
 	 * clause keeps its name and declares its report where the expansion still reads it.
 	 */
-	private static LispVal bundleFletLabels(LispCons cons, List<LispVal> parts) {
+	private LispVal bundleFletLabels(LispCons cons, List<LispVal> parts) {
 		List<LispVal> out = new ArrayList<>(parts.size());
 		out.add(parts.get(0));
 		boolean changed = false;
@@ -300,7 +310,7 @@ final class WasmArityBundler {
 		return changed ? LispCons.rebuiltList(cons, out) : cons;
 	}
 
-	private static LispVal bundleFletClause(LispVal def) {
+	private LispVal bundleFletClause(LispVal def) {
 		if (!(def instanceof LispCons defCons) || !defCons.isProperList()) {
 			return def;
 		}
@@ -324,24 +334,30 @@ final class WasmArityBundler {
 	}
 
 	/**
-	 * The {@code (let* ((p1 (progn check (nth 0 bundle))) ...) body...)} a bundled
+	 * The {@code (let* ((p1 (progn check (car bundle))) ...) body...)} a bundled
 	 * function's parameter bindings become; the first one runs the count check
-	 * ({@link #bundleCheck}).
+	 * ({@link #bundleCheck}). Each one behind it drops the bundle's first cons ahead of
+	 * its own, or where the bytes count is the call {@code (nth i bundle)}.
 	 * @param declaring the defun's name when its body declares its report
 	 */
-	private static LispVal bundleLetStar(Wide wide, @Nullable LispSymbol declaring) {
+	private LispVal bundleLetStar(Wide wide, @Nullable LispSymbol declaring) {
 		LispSymbol bundle = new LispSymbol(BUNDLE_VAR);
+		LispVal first = listToCons(List.of(new LispSymbol(LispNames.CAR), bundle));
+		LispVal rest = listToCons(List.of(new LispSymbol(LispNames.CDR), bundle));
+		LispVal dropped = listToCons(List.of(new LispSymbol(LispNames.SETQ), bundle, rest));
 		List<LispVal> letBindings = new ArrayList<>();
-		for (int i = 0; i < wide.required().size(); i++) {
+		int required = wide.required().size();
+		for (int i = 0; i < required; i++) {
 			LispVal nth = listToCons(List.of(new LispSymbol(LispNames.NTH), new LispInteger(i), bundle));
-			if (i == 0) {
-				nth = listToCons(List.of(new LispSymbol(LispNames.PROGN), bundleCheck(bundle, wide, declaring), nth));
-			}
-			letBindings.add(listToCons(List.of(wide.required().get(i), nth)));
+			LispVal value = i > 0 && this.sized ? nth : listToCons(List.of(new LispSymbol(LispNames.PROGN),
+					i == 0 ? bundleCheck(bundle, wide, declaring) : dropped, this.sized ? nth : first));
+			letBindings.add(listToCons(List.of(wide.required().get(i), value)));
 		}
 		if (wide.rest() != null) {
-			letBindings.add(listToCons(List.of(wide.rest(), listToCons(
-					List.of(new LispSymbol(LispNames.NTHCDR), new LispInteger(wide.required().size()), bundle)))));
+			letBindings.add(listToCons(List.of(wide.rest(),
+					this.sized
+							? listToCons(List.of(new LispSymbol(LispNames.NTHCDR), new LispInteger(required), bundle))
+							: rest)));
 		}
 		List<LispVal> letParts = new ArrayList<>();
 		letParts.add(new LispSymbol(LispNames.LET_STAR));
@@ -592,7 +608,7 @@ final class WasmArityBundler {
 		return LispCons.rebuiltList(cons, out);
 	}
 
-	private static LispVal bundleDefun(List<LispVal> parts, Wide wide) {
+	private LispVal bundleDefun(List<LispVal> parts, Wide wide) {
 		List<LispVal> newParams = List.of(new LispSymbol(LispNames.LAMBDA_REST), new LispSymbol(BUNDLE_VAR));
 		// a report the body declares stays the defun's own (DeclaredArityReport), and the
 		// check names the defun, so its report is spelled in the declared words

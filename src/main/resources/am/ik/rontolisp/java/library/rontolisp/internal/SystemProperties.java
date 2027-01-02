@@ -10,6 +10,7 @@ import java.util.Properties;
 // getProperty answers: getProperty answers its own keys alone, where a JDK's reads this
 // object. A program that calls System.setProperty or clearProperty reads every property
 // from this object, as a JDK does.
+@Cold
 public final class SystemProperties {
 
     private static Properties made;

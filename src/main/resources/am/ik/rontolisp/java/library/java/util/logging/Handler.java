@@ -5,8 +5,10 @@ package java.util.logging;
 
 import java.io.UnsupportedEncodingException;
 import java.util.Objects;
+import rontolisp.internal.Cold;
 
 // A handler passes every level and has no formatter until it is given one.
+@Cold
 public abstract class Handler {
 
     private volatile Formatter formatter;

@@ -4,6 +4,7 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // A method or a constructor: what its parameters take and how a call of it hands them the
 // arguments a program gives as objects.
@@ -24,10 +25,12 @@ public abstract sealed class Executable extends AccessibleObject
     // the types of the parameters as the declaration names them: of a constructor whose
     // declaration a compiler keeps no generic signature of, the types it erases to, an inner
     // class's instance around it and an enum's name and ordinal included
+    @Cold
     public Type[] getGenericParameterTypes() {
         return Types.generic(getDeclaringClass(), member(), 2, this, getParameterTypes());
     }
 
+    @Cold
     public Type[] getGenericExceptionTypes() {
         return Types.generic(getDeclaringClass(), member(), 3, this, getExceptionTypes());
     }
@@ -41,6 +44,7 @@ public abstract sealed class Executable extends AccessibleObject
     // local class's) over the erased ones, the annotations of each declared parameter on
     // the one in its place; an inner member class's constructor's after the instance
     // around it, which has none
+    @Cold
     public AnnotatedType[] getAnnotatedParameterTypes() {
         Type[] generic = getGenericParameterTypes();
         int count = getParameterCount();
@@ -60,17 +64,20 @@ public abstract sealed class Executable extends AccessibleObject
         return rontolisp.internal.AnnotatedTypes.all(types, placed, first);
     }
 
+    @Cold
     public AnnotatedType[] getAnnotatedExceptionTypes() {
         return rontolisp.internal.AnnotatedTypes.all(getGenericExceptionTypes(),
                 rontolisp.internal.AnnotatedTypes.annotated0(getDeclaringClass(), member(), 3), 0);
     }
 
+    @Cold
     public Annotation[] getDeclaredAnnotations() {
         return annotations(annotations0(getDeclaringClass(), member(), 0));
     }
 
     // the annotations of each parameter, as getParameterTypes() lists them: none of an inner
     // class's instance around it and of an enum's name and ordinal
+    @Cold
     public Annotation[][] getParameterAnnotations() {
         int count = getParameterCount();
         Object[] made = (Object[]) annotations0(getDeclaringClass(), member(), 2);
@@ -84,6 +91,7 @@ public abstract sealed class Executable extends AccessibleObject
 
     // the parameters, as getParameterTypes() lists them: their names and modifiers where a
     // compiler keeps them
+    @Cold
     public Parameter[] getParameters() {
         int count = getParameterCount();
         Object[] kept = (Object[]) parameters0(getDeclaringClass(), member());
@@ -202,6 +210,7 @@ public abstract sealed class Executable extends AccessibleObject
     }
 
     // the names of types as a member's text writes them, a comma between two
+    @Cold
     static String names(Class<?>[] types) {
         StringBuilder written = new StringBuilder();
         for (int index = 0; index < types.length; index++) {
@@ -216,6 +225,7 @@ public abstract sealed class Executable extends AccessibleObject
     // the text of a method or a constructor: its modifiers ('default' after its access for an
     // interface's default method), what a method returns, its class and name, the types of
     // its parameters and those it throws
+    @Cold
     static String text(int modifiers, boolean isDefault, Class<?> returnType, Class<?> declaring, String name,
             Class<?>[] parameterTypes, Class<?>[] exceptionTypes) {
         StringBuilder written = new StringBuilder();

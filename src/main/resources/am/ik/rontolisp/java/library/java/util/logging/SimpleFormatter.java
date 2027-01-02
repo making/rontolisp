@@ -6,6 +6,7 @@ package java.util.logging;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 
+import rontolisp.internal.Cold;
 import rontolisp.internal.Dates;
 
 // Two lines, as a JDK 25 writes them where no format is configured (none can be here): the
@@ -13,6 +14,7 @@ import rontolisp.internal.Dates;
 // every day, then the source -- the class and the method, the class alone, or the
 // logger's name where no class is known --; then the level, the message and the trace of
 // what was thrown, on a line of its own.
+@Cold
 public class SimpleFormatter extends Formatter {
 
     private static final String[] MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",

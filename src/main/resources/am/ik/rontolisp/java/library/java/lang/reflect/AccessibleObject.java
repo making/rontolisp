@@ -4,6 +4,7 @@
 package java.lang.reflect;
 
 import java.lang.annotation.Annotation;
+import rontolisp.internal.Cold;
 
 // What a member found by reflection keeps of whether the program asked to use it as if it
 // were accessible: a call or a read of one is then not checked against the class making
@@ -76,17 +77,20 @@ public class AccessibleObject implements AnnotatedElement {
     // adds left out), 3 a record component's; null for none
     static native Object annotations0(Class<?> declaring, Object member, int what);
 
+    @Cold
     static Annotation[] annotations(Object made) {
         return rontolisp.internal.Annotations.listed(made);
     }
 
     // what setAccessible(true) of a member a program may not open says, else null
+    @Cold
     String closed() {
         return null;
     }
 
     // the words refusing to open a member of a class of the JDK that is not public or is
     // of a class that is not: the JDK opens none of its packages to the program's module
+    @Cold
     static String closed(int flags, Class<?> declaring, String module, String member) {
         if ((flags & JDK) == 0 || ((flags & Modifier.PUBLIC) != 0 && (flags & VISIBLE) != 0)) {
             return null;
@@ -183,6 +187,7 @@ public class AccessibleObject implements AnnotatedElement {
     // the words refusing a use of a member of a class of the JDK where nothing of it is in
     // the compiled program: the program calls it nowhere, which reflection does not add to
     // what it holds, or the library has no implementation of it to call
+    @Cold
     static String missing(String use, String member) {
         return use + " of " + member
                 + " is not supported by the experimental Java subset where the program uses it only by reflection";
@@ -193,6 +198,7 @@ public class AccessibleObject implements AnnotatedElement {
     // public class or "-", the number of its test where a member of it is used, its module
     // where it is not java.base, "|", then its members; null where the text describes none
     // of the class
+    @Cold
     static String described(String text, Object[] types, Class<?> declaring) {
         int start = 0;
         for (int place = 0; place < types.length; place++) {
@@ -209,18 +215,21 @@ public class AccessibleObject implements AnnotatedElement {
         return null;
     }
 
+    @Cold
     static String module(String line) {
         int start = headed(line);
         int bar = line.indexOf('|');
         return bar == start ? "java.base" : line.substring(start, bar);
     }
 
+    @Cold
     static int test(String line) {
         int end = headed(line);
         return end == 1 ? -1 : Integer.parseInt(line.substring(1, end));
     }
 
     // where the digits of a line's test end
+    @Cold
     private static int headed(String line) {
         int end = 1;
         while (line.charAt(end) >= '0' && line.charAt(end) <= '9') {
@@ -230,16 +239,19 @@ public class AccessibleObject implements AnnotatedElement {
     }
 
     // the number of a member's use, after the 'u' of its flags where the program holds it
+    @Cold
     static int use(String flags) {
         int at = flags.indexOf('u');
         return at < 0 ? -1 : Integer.parseInt(flags.substring(at + 1));
     }
 
     // a word of an entry the lowering leaves out where it is empty
+    @Cold
     static String word(String[] words, int at) {
         return at < words.length ? words[at] : "-";
     }
 
+    @Cold
     static int classFlags(String line) {
         return JDK | (line.charAt(0) == '+' ? VISIBLE : 0);
     }
@@ -251,6 +263,7 @@ public class AccessibleObject implements AnnotatedElement {
     // last '.' (ownPackage). Its flags are VISIBLE alone, where its class can be named
     // outside its package (the JDK's public class's where they are left out); none of its
     // methods and fields runs, which ABSENT, left out of their entries, says
+    @Cold
     static boolean owned(String module) {
         return module.charAt(0) == '~';
     }
@@ -266,6 +279,7 @@ public class AccessibleObject implements AnnotatedElement {
         return where.length() == 1 ? name : name.substring(0, Integer.parseInt(where.substring(1)));
     }
 
+    @Cold
     static String[] entries(String line) {
         String members = line.substring(line.indexOf('|') + 1);
         return members.isEmpty() ? new String[0] : members.split(";");
@@ -274,6 +288,7 @@ public class AccessibleObject implements AnnotatedElement {
     // the members of a class of the JDK as the lowering writes them, a text an entry each
     // (';' between two, a space between its words) where the program runs: types by their
     // places among the class objects of the program's table (-1 none, '-' an empty list)
+    @Cold
     static Class<?>[] types(Object[] types, String places) {
         if (places.equals("-")) {
             return null;
@@ -287,6 +302,7 @@ public class AccessibleObject implements AnnotatedElement {
         return found;
     }
 
+    @Cold
     static Class<?> type(Object[] types, String place) {
         int at = Integer.parseInt(place);
         return at < 0 ? null : (Class<?>) types[at];
@@ -295,6 +311,7 @@ public class AccessibleObject implements AnnotatedElement {
     // a member's flags as the lowering writes them: its modifiers, then a letter for each
     // bit of the lowering's -- d an interface's default, a held by no part of the
     // program --, with its class's bits; then its use (AccessibleObject.use)
+    @Cold
     static int flags(String written, int classFlags) {
         int end = 0;
         while (end < written.length() && written.charAt(end) <= '9') {

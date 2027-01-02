@@ -1855,8 +1855,9 @@ final class JavaLowering implements JavaEmitter.Context {
 	 * pass is lowered again, and the analysis is as long as a pass's lowering.
 	 */
 	private List<LispVal> resumed(List<LispVal> lowered) {
+		int arms = this.suspended ? WASM_SEGMENT : TABLE_SEGMENT;
 		if (!this.suspended || !this.classes.monitors) {
-			return segmented(lowered);
+			return segmented(lowered, arms);
 		}
 		List<LispVal> forms = lowered;
 		if (this.classes.wit.boundary.overlapped()) {
@@ -1869,7 +1870,7 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (!scheduled()) {
 			// the program's one thread finds no monitor another holds
 			return segmented(JavaMonitors.opened(forms, this.resumable, entry -> !this.resumable.asked.contains(entry),
-					entry -> false));
+					entry -> false), arms);
 		}
 		this.resumable.dispatchers.addAll(this.dispatchers.keySet());
 		for (LispSymbol dispatching : List.of(OBJECT_STRING, OBJECT_EQUALS, OBJECT_HASH)) {
@@ -1881,11 +1882,11 @@ final class JavaLowering implements JavaEmitter.Context {
 			}
 		}
 		if (oneThread()) {
-			return JavaResumable.onOneThread(segmented(forms), this.resumable,
+			return JavaResumable.onOneThread(segmented(forms, arms), this.resumable,
 					what -> JavaClasses.unsupported(this.program, 0, what), this.counted);
 		}
 		Probed probed = jdkSuspending(forms);
-		return JavaResumable.rewrite(segmented(probed.forms()), this.resumable,
+		return JavaResumable.rewrite(segmented(probed.forms(), arms), this.resumable,
 				what -> JavaClasses.unsupported(this.program, 0, what), this.counted, probed.seed());
 	}
 
@@ -1912,6 +1913,13 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final int TABLE_SEGMENT = 256;
 
 	/**
+	 * {@link #TABLE_SEGMENT} of a wasm target, where a function more and its table of
+	 * labels are some hundred bytes: its compile of so many arms stays in a stack of 1
+	 * MiB, the JVM's does not.
+	 */
+	private static final int WASM_SEGMENT = 1024;
+
+	/**
 	 * The most nodes of a table function's {@code cond} -- conses and atoms, the arms'
 	 * tests and answers -- before the rest moves to a function of its own: a segment of
 	 * {@link #TABLE_SEGMENT} large arms is cut sooner. A function's body of wasm past 256
@@ -1923,23 +1931,25 @@ final class JavaLowering implements JavaEmitter.Context {
 	private static final long TABLE_SEGMENT_NODES = 100_000;
 
 	/**
-	 * The forms with each function whose body is one {@code cond} of more than
-	 * {@link #TABLE_SEGMENT} clauses or {@link #TABLE_SEGMENT_NODES} nodes cut into
-	 * functions of no more, each ending in a call of the next; a {@code cond} under a
-	 * {@code let} of one binding (a table's dispatch over the number a text answers,
-	 * {@link #armText}) is cut the same, each part binding it anew: the tables over the
-	 * program's class objects are one clause a class, and the compile passes recurse once
-	 * per clause of a chain, so the depth of a compile's stack would grow with the
-	 * program.
+	 * The forms with each function whose body is one {@code cond} of more than so many
+	 * clauses or {@link #TABLE_SEGMENT_NODES} nodes cut into functions of no more, each
+	 * ending in a call of the next and declaring what the function declares; a
+	 * {@code cond} under a {@code let} of one binding (a table's dispatch over the number
+	 * a text answers, {@link #armText}) is cut the same, each part binding it anew: the
+	 * tables over the program's class objects are one clause a class, and the compile
+	 * passes recurse once per clause of a chain, so the depth of a compile's stack would
+	 * grow with the program.
 	 */
-	static List<LispVal> segmented(List<LispVal> forms) {
+	static List<LispVal> segmented(List<LispVal> forms, int most) {
 		List<LispVal> out = new ArrayList<>(forms.size());
 		for (LispVal form : forms) {
 			List<LispVal> defun = form instanceof LispCons cons && cons.isProperList() ? cons.toList() : List.of();
-			if (defun.size() != 4 || !defun.get(0).equals(DEFUN_OP) || !(defun.get(1) instanceof LispSymbol name)
-					|| !(defun.get(2) instanceof LispCons parameters) || !parameters.isProperList()
-					|| !(defun.get(3) instanceof LispCons body) || !body.isProperList()
-					|| !plain(parameters.toList())) {
+			boolean declares = defun.size() == 5 && defun.get(3) instanceof LispCons third
+					&& third.car().equals(DECLARE_OP);
+			if (defun.size() != (declares ? 5 : 4) || !defun.get(0).equals(DEFUN_OP)
+					|| !(defun.get(1) instanceof LispSymbol name) || !(defun.get(2) instanceof LispCons parameters)
+					|| !parameters.isProperList() || !(defun.get(defun.size() - 1) instanceof LispCons body)
+					|| !body.isProperList() || !plain(parameters.toList())) {
 				out.add(form);
 				continue;
 			}
@@ -1958,7 +1968,7 @@ final class JavaLowering implements JavaEmitter.Context {
 				continue;
 			}
 			List<LispVal> clauses = body.toList().subList(1, body.toList().size());
-			List<List<LispVal>> segments = segments(clauses);
+			List<List<LispVal>> segments = segments(clauses, most);
 			if (segments.size() == 1) {
 				out.add(form);
 				continue;
@@ -1970,26 +1980,27 @@ final class JavaLowering implements JavaEmitter.Context {
 				if (k + 1 < segments.size()) {
 					cond.add(list(T, form(new LispSymbol(name.name() + "%" + (k + 2)), passed)));
 				}
-				LispVal made = bindings != null ? list(cl("let"), bindings, list(cond)) : list(cond);
-				out.add(list(cl("defun"), k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)), parameters,
-						made));
+				List<LispVal> made = new ArrayList<>(defun);
+				made.set(1, k == 0 ? name : new LispSymbol(name.name() + "%" + (k + 1)));
+				made.set(made.size() - 1, bindings != null ? list(cl("let"), bindings, list(cond)) : list(cond));
+				out.add(list(made));
 			}
 		}
 		return out;
 	}
 
 	/**
-	 * A {@code cond}'s clauses cut into runs of no more than {@link #TABLE_SEGMENT}
-	 * clauses and {@link #TABLE_SEGMENT_NODES} nodes, the first runs full; a clause past
-	 * the nodes alone is a run of its own.
+	 * A {@code cond}'s clauses cut into runs of no more than so many clauses and
+	 * {@link #TABLE_SEGMENT_NODES} nodes, the first runs full; a clause past the nodes
+	 * alone is a run of its own.
 	 */
-	static List<List<LispVal>> segments(List<LispVal> clauses) {
+	static List<List<LispVal>> segments(List<LispVal> clauses, int most) {
 		List<List<LispVal>> segments = new ArrayList<>();
 		int from = 0;
 		long nodes = 0;
 		for (int at = 0; at < clauses.size(); at++) {
 			long size = nodes(clauses.get(at), TABLE_SEGMENT_NODES + 1);
-			if (at - from == TABLE_SEGMENT || (at > from && nodes + size > TABLE_SEGMENT_NODES)) {
+			if (at - from == most || (at > from && nodes + size > TABLE_SEGMENT_NODES)) {
 				segments.add(clauses.subList(from, at));
 				from = at;
 				nodes = 0;
@@ -2031,15 +2042,16 @@ final class JavaLowering implements JavaEmitter.Context {
 		LispSymbol methods = new LispSymbol("%jdk-methods");
 		int at = -1;
 		for (int i = 0; i < forms.size(); i++) {
-			if (forms.get(i) instanceof LispCons defun && defun.toList().size() == 4
+			if (forms.get(i) instanceof LispCons defun && defun.toList().size() == 5
 					&& defun.toList().get(0).equals(DEFUN_OP) && defun.toList().get(1).equals(methods)) {
 				at = i;
 			}
 		}
-		if (at < 0 || !(((LispCons) forms.get(at)).toList().get(3) instanceof LispCons body)) {
+		if (at < 0 || !(((LispCons) forms.get(at)).toList().get(4) instanceof LispCons body)) {
 			return new Probed(forms, null);
 		}
 		LispVal parameters = ((LispCons) forms.get(at)).toList().get(2);
+		LispVal declared = ((LispCons) forms.get(at)).toList().get(3);
 		List<LispVal> arms = body.toList().subList(1, body.toList().size());
 		List<LispVal> probed = new ArrayList<>(forms);
 		List<LispVal> dispatch = new ArrayList<>(List.of(cl("cond")));
@@ -2072,8 +2084,8 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> passed = ((LispCons) parameters).toList();
 		split.set(at, list(cl("defun"), methods, parameters,
 				call("if", list(which), form(apart, passed), form(rest, passed))));
-		split.add(list(cl("defun"), apart, parameters, list(suspending)));
-		split.add(list(cl("defun"), rest, parameters, list(plain)));
+		split.add(list(cl("defun"), apart, parameters, declared, list(suspending)));
+		split.add(list(cl("defun"), rest, parameters, declared, list(plain)));
 		return new Probed(split, seed);
 	}
 
@@ -3532,7 +3544,7 @@ final class JavaLowering implements JavaEmitter.Context {
 							string(JavaNames.LAMBDAS))));
 			name = list(arms);
 		}
-		forms.add(list(cl("defun"), runtime("structure-name"), list(RECEIVER),
+		forms.add(list(cl("defun"), runtime("structure-name"), list(RECEIVER), SPEED_ZERO,
 				JavaForms.let(PLACE, list(STRUCTURE_PLACE, RECEIVER), List.of(name))));
 	}
 
@@ -4178,6 +4190,48 @@ final class JavaLowering implements JavaEmitter.Context {
 		return declared;
 	}
 
+	/** What the function of a {@link #isCold cold} method declares. */
+	private static final LispVal SPEED_ZERO = list(cl("declare"), list(cl("optimize"), list(cl("speed"), integer(0))));
+
+	/**
+	 * A function of a method or a constructor: the types of its parameters declared, and
+	 * speed 0 where the method is a {@link #isCold cold} one.
+	 */
+	private LispVal defun(LispSymbol name, Method method, List<LispVal> parameters, List<Local> bound, LispVal body) {
+		List<LispVal> forms = declaring(bound, List.of(body));
+		return form(cl("defun"),
+				prepend(name, prepend(list(parameters), isCold(method) ? prepend(SPEED_ZERO, forms) : forms)));
+	}
+
+	/**
+	 * Whether a method runs seldom, so that its function is to be written for its bytes
+	 * at every level: what makes an exception, a program's too, and what the library
+	 * marks {@code @Cold}, or declares in a class it marks. None is where the level
+	 * writes every function so: a declaration would only tell apart methods of one body
+	 * ({@link #objectSearch}).
+	 */
+	private boolean isCold(Method method) {
+		if (this.classes.wit.boundary.prefersSizeOverSpeed()) {
+			return false;
+		}
+		boolean cold = false;
+		if (method.name.equals("<init>")) {
+			for (JavaClass type = method.owner; !cold && type != null; type = type.superclass) {
+				cold = type.name.equals("java.lang.Throwable");
+			}
+		}
+		if (!cold && isLibrary(method.owner)) {
+			cold = method.declaration != null && method.declaration.modifiers().contains(COLD);
+			for (JavaClass type = method.owner; !cold && type != null; type = type.outer) {
+				cold = type.declaration != null && type.declaration.modifiers().contains(COLD);
+			}
+		}
+		return cold;
+	}
+
+	/** The modifier {@code rontolisp.internal.Cold} is read as. */
+	private static final String COLD = "@Cold";
+
 	/**
 	 * Locals bound in turn around a body: one {@code let} each where one of them is of an
 	 * integral, a floating or an array type, which its own {@code let} declares; one
@@ -4384,12 +4438,10 @@ final class JavaLowering implements JavaEmitter.Context {
 			body = call("progn", first, body);
 		}
 		if (thrown != null) {
-			this.functions
-				.add(form(cl("defun"), prepend(thrown, prepend(list(parameters), declaring(bound, List.of(body))))));
+			this.functions.add(defun(thrown, method, parameters, bound, body));
 			body = Objects.requireNonNull(check);
 		}
-		this.functions
-			.add(form(cl("defun"), prepend(name, prepend(list(parameters), declaring(bound, List.of(body))))));
+		this.functions.add(defun(name, method, parameters, bound, body));
 		if (told == null) {
 			copies(method);
 		}
@@ -4732,8 +4784,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			List<LispVal> all = new ArrayList<>();
 			all.add(THIS);
 			all.addAll(parameters);
-			this.functions.add(form(cl("defun"),
-					prepend(JavaNames.function(constructor), prepend(list(all), declaring(bound, List.of(body))))));
+			this.functions.add(defun(JavaNames.function(constructor), constructor, all, bound, body));
 		}
 		if ((!owner.isAbstract || owner.isEnum) && (!isPartial(owner) || this.classes.made.contains(owner))) {
 			// else no instance is made: the constructor is reached from a subclass's only
@@ -4806,7 +4857,12 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (first != null) {
 			instance = call("progn", first, instance);
 		}
-		this.functions.add(list(cl("defun"), JavaNames.creator(constructor), list(arguments), instance));
+		List<LispVal> creator = new ArrayList<>(
+				List.of(cl("defun"), JavaNames.creator(constructor), list(arguments), instance));
+		if (isCold(constructor)) {
+			creator.add(3, SPEED_ZERO);
+		}
+		this.functions.add(list(creator));
 	}
 
 	/**
@@ -5430,7 +5486,7 @@ final class JavaLowering implements JavaEmitter.Context {
 			if (causes) {
 				forms.add(list(cl("defun"), LISP_ERROR, list(condition),
 						list(LISP_EXCEPTION, runtimeCall("exception-of", condition))));
-				forms.add(list(cl("defun"), LISP_EXCEPTION, list(entry), list(arms)));
+				forms.add(list(cl("defun"), LISP_EXCEPTION, list(entry), SPEED_ZERO, list(arms)));
 			}
 			else {
 				forms.add(list(cl("defun"), LISP_ERROR, list(condition),
@@ -19358,6 +19414,15 @@ final class JavaLowering implements JavaEmitter.Context {
 		if (this.saved.bytes > SPARSE_READER_BYTES) {
 			armFunctions(rewritten, tables, this.saved.bytes - SPARSE_READER_BYTES);
 		}
+		for (int index = first; index < rewritten.size(); index++) {
+			// a table is read once a class or a member, what it answers kept
+			List<LispVal> defun = ((LispCons) rewritten.get(index)).toList();
+			if (defun.get(0).equals(DEFUN_OP) && ((LispSymbol) defun.get(1)).name().contains("%placed")) {
+				List<LispVal> declared = new ArrayList<>(defun);
+				declared.add(3, SPEED_ZERO);
+				rewritten.set(index, list(declared));
+			}
+		}
 		forms.clear();
 		forms.addAll(rewritten);
 		if (lazy) {
@@ -27917,13 +27982,13 @@ final class JavaLowering implements JavaEmitter.Context {
 		List<LispVal> reads = jdkArms(number, this.jdkArms.uses, 0);
 		List<LispVal> writes = jdkArms(number, this.jdkArms.uses, 1);
 		// An arm is run once a reflective call, and the number read by every test before
-		// it. %jdk-methods goes without: its shape is what jdkSuspending reads.
+		// it.
 		LispVal once = list(cl("declare"), list(cl("optimize"), list(cl("speed"), integer(0))),
 				list(cl("type"), list(cl("signed-byte"), integer(31)), number));
 		return List.of(
 				list(cl("defun"), new LispSymbol("%jdk-tests"), list(number, JDK_VALUE), once,
 						tests.size() == 1 ? NIL : list(tests)),
-				list(cl("defun"), new LispSymbol("%jdk-methods"), list(number, JDK_VALUE, JDK_GIVEN),
+				list(cl("defun"), new LispSymbol("%jdk-methods"), list(number, JDK_VALUE, JDK_GIVEN), once,
 						calls.size() == 1 ? NIL : list(calls)),
 				list(cl("defun"), new LispSymbol("%jdk-fields"), list(number, JDK_VALUE, JDK_GIVEN), once,
 						call("if", call("consp", JDK_GIVEN),
