@@ -247,9 +247,11 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `ancestors` and `descendants` read a class spelling as the same keyword, so
   `(isa? (class "a") String)` is `true` and `parents`/`ancestors` of a class add its Java
   supers like the oracle. In a program spelling a class value (a class literal or
-  `Class/forName`), `parents`, `ancestors` and `descendants` answer each such super as the value its name reads as,
+  `Class/forName`), `parents` and `ancestors` answer each such super as the value its name reads as,
   so `(contains? (ancestors Long) Number)` is `true` and the set prints `java.lang.Number`;
-  elsewhere it is the keyword (`:java.lang.Number`). A core kind (`:string`, `:map`, ...) adds the supers of the
+  elsewhere it is the keyword (`:java.lang.Number`). `descendants` answers a class a
+  `derive` took as its class value in any program; of two classes of one kind
+  (`PersistentArrayMap`, `PersistentHashMap`) derived anywhere in the program, both. A core kind (`:string`, `:map`, ...) adds the supers of the
   values it stands for: a function `isa?` `clojure.lang.IFn` and its `ancestors` hold it,
   interfaces and `Object` included, like the oracle's inheritance. The class of any other
   value here (`clojure.lang.Var`, `clojure.lang.Delay`, `java.util.Date`) follows the
@@ -476,7 +478,7 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `:macro` (the oracle's also carries `:arglists`, `:doc`, `:added` and the position),
   and a core var with no value here (`#'add-classpath`) is refused.
 - A namespace prints as the oracle's `#object[clojure.lang.Namespace "user"]` without the
-  identity hash, and `class` of one answers `:clojure.lang.Namespace`. `the-ns` and
+  identity hash, and `class` of one answers `clojure.lang.Namespace`. `the-ns` and
   `find-ns` know the namespaces the program created above the call, the libraries it
   required and the four `clj -M` loads first (`clojure.core`, `clojure.edn`,
   `clojure.java.io`, `clojure.string`); `in-ns` answers `nil` (the oracle's answers the
@@ -532,14 +534,14 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   member converts its fixnum argument as the oracle converts its number (one candidate
   of the arity takes its arguments however they convert, on both).
   `instance?` of `Byte`/`Short`/`Integer` is false for a cast (and of `Long` true),
-  `class` answers `:java.lang.Long`, and `.compareTo` reads the cast as its `Long` (the oracle
+  `class` answers `java.lang.Long`, and `.compareTo` reads the cast as its `Long` (the oracle
   throws handing a `Long` to `Byte.compareTo`). Boxing the casts would move the whole
   value model (`+`, `=`, printing, every `unmarshal`) on every backend for that one
   overload family, so the casts stay plain integers.
 - A [typed array](reference/int-array.md) (`object-array`, `to-array`, `to-array-2d`,
   `into-array`, `int-array`, `long-array`, `double-array`, `float-array`, `short-array`,
   `char-array`, `boolean-array`) is a vector, as one `make-array` makes: `class` answers
-  `:vector`, `str` and `pr` print the vector, `=` compares elements, `coll?`, `vector?`,
+  `PersistentVector`, `str` and `pr` print the vector, `=` compares elements, `coll?`, `vector?`,
   `sequential?` and `counted?` are true, `aset` stores any value, and `alength` and
   `aclone` take a vector -- where the oracle answers its array classes, prints `#object`
   with the identity hash, compares by identity, takes no collection predicate, refuses a
@@ -605,7 +607,7 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   it does).
 - A zero-argument `(StringBuilder.)` (or `(new StringBuilder)`, `(StringBuffer.)`) is a
   string output stream on every backend, the same object as `(new java.io.StringWriter)`:
-  `class` answers `:java.io.StringWriter` and it prints as one's `#object`, `(.length w)`
+  `class` answers `java.io.StringWriter` and it prints as one's `#object`, `(.length w)`
   answers on a `StringWriter` too (the oracle has no such method there), and `.append` of
   one value appends its `str` (nil appends `"null"`), where the oracle resolves overloads
   and refuses an ambiguous argument (`(.append sb nil)`). A one-argument construction
@@ -826,8 +828,7 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   `ring.util.request/body-string` as a function rather than an extensible multimethod,
   and read only ASCII digits in `content-length`.
 - A sorted map or set orders, prints and finds keys like the oracle's, but every verb
-  copies it (an association costs the collection's size, like a hash map's); `class`
-  answers `:map`/`:set`; a `subseq` or
+  copies it (an association costs the collection's size, like a hash map's); a `subseq` or
   `rsubseq` walking from the first member that finds nothing answers `nil` (the oracle
   `()`); a test passed to `subseq` as a value is recognized by how it answers `(1 0)`,
   `(0 0)` and `(-1 0)`, where the oracle compares it with the core functions. `compare`
@@ -1027,11 +1028,12 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   converted once, when the value crosses, a lazy seq realized to its end; the `toString` is
   what `str` answers here (a lazy seq and a record spell their contents); a value whose
   oracle class is no `Comparable` is one here whose `compareTo` throws the oracle's
-  `ClassCastException`; Java sees no field of a deftype. A Java array a member answers is a list
-  here, which converts back to an array where one is expected and nothing takes the list
-  whole -- so
-  `(java.util.Arrays/asList [1 2])` is a list holding the vector, where the oracle throws --
-  and so does an array `make-array` makes, a vector here. A byte array crosses as the
+  `ClassCastException`; Java sees no field of a deftype. A vector converts to an
+  array where one is expected and nothing takes the vector whole -- so
+  `(java.util.Arrays/asList [1 2])` is a list holding the vector, where the oracle throws. An
+  array a string's `.split` answers, and a `make-array` one a var or a parameter holds, knows
+  no component and converts the same way: `asList` of it is a list of one, and
+  `String/format` takes it as one argument. A byte array crosses as the
   `byte[]` of its bytes, its own on the interpreter and the JVM alike, so an array a Java
   object keeps (`ByteBuffer/wrap`'s, a `ByteBuffer`'s `.array`) is the byte array itself. A
   `byte[]` coming back is a new byte array over the same bytes, never `identical?` to one that

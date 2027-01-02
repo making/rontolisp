@@ -3962,6 +3962,7 @@ cases:
     # supers and their hierarchy ancestors, interfaces and Object included, each the class
     # value its name reads as (a class object, a clojure.lang class its keyword), and isa?
     # follows them; Object takes every class, an interface's supers stop short of it.
+    # descendants holds each class a derive took, spelled or computed, as its class value.
     # Empty answers are nil, and descendants of a class is the oracle's refusal. A core
     # kind or a record isa Object (its host classes' interfaces are not modeled). The
     # earlier case's (derive Exception ::xdh-failure) shows through Exception's subclasses.
@@ -3984,6 +3985,12 @@ cases:
       (derive Object :pa/o)
       (defrecord PaR [a])
       (println (isa? (class 1) :pa/o) (isa? java.io.Closeable :pa/o) (contains? (ancestors String) :pa/o) (contains? (ancestors (class "a")) :pa/o) (isa? (class (->PaR 1)) :pa/o) (isa? PaR Object))
+      (def pa-h (reduce (fn [h c] (derive h c :pa/t))
+                        (-> (make-hierarchy) (derive String :pa/t) (derive clojure.lang.PersistentArrayMap :pa/t)
+                            (derive clojure.lang.PersistentHashMap :pa/t) (derive PaR :pa/t) (derive :pa/k :pa/t))
+                        [Long (class :k)]))
+      (println (pa-names (descendants pa-h :pa/t)) (map #(contains? (descendants pa-h :pa/t) %) [String PaR Long (class :k) :pa/k Double])
+               (count (descendants (underive pa-h String :pa/t) :pa/t)))
       (println (contains? (ancestors Long) Number) (contains? (ancestors String) CharSequence) (contains? (ancestors (class (fn []))) clojure.lang.IFn) (count (parents String)) (some #(= % (keyword "java.lang.String")) (parents String)) (every? #(isa? Long %) (ancestors Long)) (contains? (parents (first (parents NumberFormatException))) RuntimeException))
       (defn pa-sb [s] (sort (map #(.getName %) s)))
       (println (bases Long) (pa-sb (supers Long)) (bases Object) (supers Object) (bases Comparable) (bases nil) (supers nil))
@@ -4005,6 +4012,7 @@ cases:
       Can't get descendants of classes
       (auto/xdh-failure java.io.Serializable java.lang.Exception java.lang.Object java.lang.RuntimeException java.lang.Throwable pa/f)
       true false true true true true
+      (auto.PaR clojure.lang.Keyword clojure.lang.PersistentArrayMap clojure.lang.PersistentHashMap java.lang.Long java.lang.String pa/k) (true true true true true false) 6
       true true true 6 nil true true
       (java.lang.Number java.lang.Comparable java.lang.constant.Constable java.lang.constant.ConstantDesc) (java.io.Serializable java.lang.Comparable java.lang.Number java.lang.Object java.lang.constant.Constable java.lang.constant.ConstantDesc) nil nil nil nil nil
       (clojure.lang.APersistentVector clojure.lang.IObj clojure.lang.IEditableCollection clojure.lang.IReduce clojure.lang.IKVReduce clojure.lang.IDrop) (clojure.lang.AFn clojure.lang.APersistentVector clojure.lang.Associative clojure.lang.Counted clojure.lang.IDrop clojure.lang.IEditableCollection clojure.lang.IFn clojure.lang.IHashEq clojure.lang.IKVReduce clojure.lang.ILookup clojure.lang.IMeta clojure.lang.IObj clojure.lang.IPersistentCollection clojure.lang.IPersistentStack clojure.lang.IPersistentVector clojure.lang.IReduce clojure.lang.IReduceInit clojure.lang.Indexed clojure.lang.Reversible clojure.lang.Seqable clojure.lang.Sequential java.io.Serializable java.lang.Comparable java.lang.Iterable java.lang.Object java.lang.Runnable java.util.Collection java.util.List java.util.RandomAccess java.util.SequencedCollection java.util.concurrent.Callable)
@@ -18205,15 +18213,15 @@ cases:
       true true
       true
   - name: protocol-extenders-and-find-protocol-impl-and-method
-    # extenders answers the extended tags as a seq (:object last for the Object
-    # default), find-protocol-impl the tag row's map and find-protocol-method
-    # its function, each falling back to the Object default and then to nil. A
-    # non-protocol extends to nothing. Oracle-checked (clj 1.12.6, 2026-10-13):
-    # extenders print as the tags here, and a found function as
-    # the procedure it is, so the pins call and count instead of printing. A
-    # computed protocol (or any -v value) reads the method table itself, which
-    # holds no Object default: there the default shows only through a literal
-    # protocol name.
+    # extenders answers the classes the protocol was extended to, in order, each
+    # once, whatever became of its methods (two classes of one kind are two, a nil
+    # method map keeps its class), find-protocol-impl the tag row's map and
+    # find-protocol-method its function, each falling back to the Object default and
+    # then to nil. A non-protocol extends to nothing. Oracle-checked (clj 1.12.6,
+    # 2026-10-13, extenders 2027-01-02): a found function prints as the procedure it
+    # is here, so the pins call and count it. A computed protocol (or any -v value)
+    # reads the method table itself, which holds no Object default: there
+    # find-protocol-impl's shows only through a literal protocol name.
     source: |
       (defprotocol f75-PP (f75-pfoo [x]) (f75-pbar [x y]))
       (defrecord f75-PR [a])
@@ -18238,6 +18246,16 @@ cases:
       (println (= (count ((fn [p x] (find-protocol-impl p x)) f75-PQ (->f75-PS 2))) 1))
       (println (extenders {}) (find-protocol-impl {} {}) (find-protocol-method {} :f75-pfoo {}))
       (println (extenders nil))
+      (defprotocol f75-PT (f75-t [x]))
+      (defprotocol f75-PU (f75-u [x]))
+      (println (extenders f75-PU))
+      (extend-protocol f75-PT String (f75-t [x] 1) clojure.lang.PersistentArrayMap (f75-t [x] 2)
+        clojure.lang.PersistentHashMap (f75-t [x] 2) nil (f75-t [x] 3) Object (f75-t [x] 4) f75-PR (f75-t [x] 5))
+      (extend (class 1.5) f75-PT {:f75-t (fn [x] 6)})
+      (extend-type String f75-PU (f75-u [x] 1))
+      (extend String f75-PT nil)
+      (println (extenders f75-PT) (map extenders [f75-PU]))
+      (println (map #(contains? (set (extenders f75-PT)) %) [String Object nil f75-PR (class 1.5) Long]))
     expected: |
       true
       true
@@ -18255,6 +18273,9 @@ cases:
       true
       nil nil nil
       nil
+      nil
+      (java.lang.String clojure.lang.PersistentArrayMap clojure.lang.PersistentHashMap nil java.lang.Object user.f75-PR java.lang.Double) ((java.lang.String))
+      (true true true true true false)
   - name: a-definterface-defines-methods-a-deftype-implements-and-calls-dispatch
     # definterface (.kb/clojure-frontend.md "Defined interfaces"): no host class, the
     # name bound to the binary name; a deftype body naming it stores its methods in the

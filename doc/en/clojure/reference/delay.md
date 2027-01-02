@@ -9,7 +9,7 @@ oracle's. The body runs under the delay's own lock, so two request threads of a 
 forcing one delay run it once (interpreter and JVM; a wasm module is single-threaded).
 [realized?](realized-p.md) tells whether the body has run, [delay?](delay-p.md) answers `true`,
 `instance?` of `clojure.lang.Delay`, `IDeref` and `IPending` is true, `=` is identity, and
-`class` answers `:clojure.lang.Delay`. `deref` with a timeout signals `ClassCastException`, as
+`class` answers `clojure.lang.Delay`. `deref` with a timeout signals `ClassCastException`, as
 the oracle's cast to a future does. A delay prints as the oracle's
 `#object[clojure.lang.Delay {:status :pending, :val nil}]` (`:ready` and its value once forced,
 `:failed` and the exception after a throw) and its `str` is `clojure.lang.Delay`, both without the

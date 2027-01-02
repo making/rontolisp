@@ -65,7 +65,7 @@ URL は綴りを保ち、`getProtocol`、`getHost`、`getPort`、`getPath`、`ge
 プロトコルの綴りはオラクルの `java.net.MalformedURLException` です。`file:` URL はそのファイルを、
 `http:` と `https:` の URL はその応答を開きます（[HTTP の URL](#http-urls)）。URI は `getScheme` と
 `getPath` に答え、`toURL` はその URL を返し、`uri?` は true です。
-どれも `class` はそのクラスのキーワード（`:java.io.File`）を返し、`instance?`、`class` で振り分ける
+どれも `class` はそのクラス（`java.io.File`）を返し、`instance?`、`class` で振り分ける
 マルチメソッド、そのクラスに拡張したプロトコルは、上位型も含めて値を受け付けます（バイトストリーム
 なら `java.io.InputStream`）。
 

@@ -3361,6 +3361,38 @@
                         m) out))))
     out))
 
+(defvar rontolisp::%clojure-derived-classes
+  nil
+  "The (key . class value) of each class a derive took as a child.")
+
+(defun rontolisp::%clojure-derived-key (key class)
+  "KEY, which a hierarchy holds the child CLASS under, a class value or the name
+   of one: notes the two for descendants. A view of the derived-class family,
+   which a program reading no descendants folds."
+  (let ((note
+         (cons key
+          (if (stringp class) (rontolisp::%clojure-class-value class) class))))
+    (if (not
+         (or (eq key class)
+             (member note rontolisp::%clojure-derived-classes :test #'equal)))
+        (setq rontolisp::%clojure-derived-classes
+              (cons note rontolisp::%clojure-derived-classes)))
+    key))
+
+(defun rontolisp::%clojure-derived-values (members)
+  "MEMBERS with the key of a class a derive took as its class value, of several
+   classes one key stands for each."
+  (let ((out nil))
+    (dolist (m members)
+      (let ((noted nil))
+        (dolist (note rontolisp::%clojure-derived-classes)
+          (if (equal (car note) m)
+              (progn
+                (setq noted t)
+                (setq out (cons (cdr note) out)))))
+        (if (not noted) (setq out (cons m out)))))
+    out))
+
 (defun rontolisp::%clojure-class-designator-key (x table)
   "X as a hierarchy key where the walk is not the host's: a class value of a
    kind's class its kind keyword, of a class TABLE knows the bases of its class
@@ -9200,40 +9232,42 @@
                        (concatenate 'string "class " (car typed)
                                     " already directly implements interface "
                                     iface " for protocol:#'" pkey))
-                      (if (eq key :default)
-                          (cond ((null mmap) (funcall clearer))
-                                ((or (hash-table-p mmap)
-                                     (rontolisp::%clojure-record-p mmap)
-                                     (rontolisp::%clojure-sorted-p mmap))
-                                 (funcall clearer
-                                          (make-hash-table :test 'equal))
-                                 (dolist (e
-                                          (rontolisp::%clojure-kv-pairs mmap
-                                           "extend"))
-                                   (let ((k (car e)))
-                                     (if (and (rontolisp::%clojure-keyword-p k)
-                                              (member (car (cdr k)) names
-                                                      :test #'equal))
-                                         (setf (gethash k (funcall ensurer))
-                                               (cdr e))))))
-                                (t (funcall clearer mmap)))
-                          (cond ((null mmap) (remhash key methods))
-                                ((or (hash-table-p mmap)
-                                     (rontolisp::%clojure-record-p mmap)
-                                     (rontolisp::%clojure-sorted-p mmap))
-                                 (setf (gethash key methods)
-                                       (make-hash-table :test 'equal))
-                                 (dolist (e
-                                          (rontolisp::%clojure-kv-pairs mmap
-                                           "extend"))
-                                   (let ((k (car e)))
-                                     (if (and (rontolisp::%clojure-keyword-p k)
-                                              (member (car (cdr k)) names
-                                                      :test #'equal))
-                                         (rontolisp::%clojure-extend-method
-                                          methods key k (cdr e) reducer
-                                          typed)))))
-                                (t (setf (gethash key methods) mmap))))))))))))
+                      (progn
+                        (rontolisp::%clojure-note-extender methods (car args))
+                        (if (eq key :default)
+                            (cond ((null mmap) (funcall clearer))
+                                  ((or (hash-table-p mmap)
+                                       (rontolisp::%clojure-record-p mmap)
+                                       (rontolisp::%clojure-sorted-p mmap))
+                                   (funcall clearer
+                                            (make-hash-table :test 'equal))
+                                   (dolist (e
+                                            (rontolisp::%clojure-kv-pairs mmap
+                                             "extend"))
+                                     (let ((k (car e)))
+                                       (if (and
+                                            (rontolisp::%clojure-keyword-p k)
+                                            (member (car (cdr k)) names
+                                                    :test #'equal))
+                                           (setf (gethash k (funcall ensurer))
+                                                 (cdr e))))))
+                                  (t (funcall clearer mmap)))
+                            (cond ((null mmap) (remhash key methods))
+                             ((or (hash-table-p mmap)
+                                  (rontolisp::%clojure-record-p mmap)
+                                  (rontolisp::%clojure-sorted-p mmap))
+                              (setf (gethash key methods)
+                                    (make-hash-table :test 'equal))
+                              (dolist (e
+                                       (rontolisp::%clojure-kv-pairs mmap
+                                                                     "extend"))
+                                (let ((k (car e)))
+                                  (if (and (rontolisp::%clojure-keyword-p k)
+                                           (member (car (cdr k)) names
+                                                   :test #'equal))
+                                      (rontolisp::%clojure-extend-method methods
+                                       key k (cdr e) reducer typed)))))
+                             (t (setf (gethash key methods) mmap)))))))))))))
 
 ;;;; Protocol introspection: extenders, find-protocol-impl, find-protocol-method.
 ;;
@@ -9253,19 +9287,27 @@
   (let ((row (and (hash-table-p methods) (gethash (c%protocol-tag x) methods))))
     (if (hash-table-p row) row (and (hash-table-p default) default))))
 
-(defun rontolisp::%clojure-extenders (methods default)
-  "(extenders p): the extended tags as a seq, :object last when the Object
-   default exists; nil of none."
-  (if (not (hash-table-p methods))
-      nil
-      (let ((out nil))
-        (maphash (lambda (k ignored)
-                   (declare (ignore ignored))
-                   (setq out (cons k out))) methods)
-        (setq out (nreverse out))
-        (if (hash-table-p default)
-            (setq out (append out (list (list :c%keyword "object")))))
-        out)))
+(defvar rontolisp::%clojure-extended-classes
+  (make-hash-table :test 'eq)
+  "Each protocol's methods table to the class values the protocol was extended
+   to, latest first.")
+
+(defun rontolisp::%clojure-note-extender (methods class)
+  "Notes that the protocol of the table METHODS is extended to CLASS, a class
+   value, the name of one or nil: a statement of the extender family, which a
+   program reading no extenders sheds."
+  (let ((value
+         (if (stringp class) (rontolisp::%clojure-class-value class) class))
+        (noted (gethash methods rontolisp::%clojure-extended-classes)))
+    (if (not (member value noted :test #'equal))
+        (setf (gethash methods rontolisp::%clojure-extended-classes)
+              (cons value noted)))
+    nil))
+
+(defun rontolisp::%clojure-extenders (methods)
+  "(extenders p): the classes the protocol of the table METHODS was extended to,
+   in order, one whose method map was nil included; nil of none."
+  (reverse (gethash methods rontolisp::%clojure-extended-classes)))
 
 (defun rontolisp::%clojure-protocol-tables (p)
   "The (methods . default) a value arm's protocol value P reads: through
@@ -9282,8 +9324,7 @@
 
 (defun rontolisp::%clojure-extenders-of (p)
   "(extenders p) over a run-time protocol value P."
-  (let ((tables (rontolisp::%clojure-protocol-tables p)))
-    (rontolisp::%clojure-extenders (car tables) (cdr tables))))
+  (rontolisp::%clojure-extenders (car (rontolisp::%clojure-protocol-tables p))))
 
 (defun rontolisp::%clojure-extenders-v (&rest args)
   "extenders as a value."

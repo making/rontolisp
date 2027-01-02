@@ -39,7 +39,7 @@ The arithmetic and comparison core, plus the type predicates. The comparisons an
 | `symbol?` | `(symbol? 'a)` | `true` |
 | `fn?` | `(fn? inc)` | `true` |
 | `instance?` | `(instance? String "a")` | `true` |
-| `class` | `(class "a")` | `:string` |
+| `class` | `(class "a")` | `java.lang.String` |
 | `type` | `(type (with-meta [] {:type :a}))` | `:a` |
 | `supers` | `(count (supers Long))` | `6` |
 | `bases` | `(bases Object)` | `nil` |

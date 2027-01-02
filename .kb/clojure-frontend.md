@@ -3461,6 +3461,20 @@ function replacement.
   deviation). An all-literal program carries no `%clojure-extend` (`ClojureLoweringTest`).
   `Class/forName` of a literal name is a designator where no host is, so wasm can extend an array
   class. Pin: clojure-spec `extend-takes-a-computed-protocol-and-a-computed-type`.
+- **`extenders` reads notes, not the rows** (`%clojure-note-extender`, a statement beside each
+  extension, `ClojureArms.Family.EXTENDER`): a row's key is a tag two classes may share, and the
+  oracle answers every class ever extended, one whose method map was nil included. So does
+  `descendants` for a class a `derive` took (`%clojure-derived-key`, a view of
+  `Family.DERIVED_CLASS`, keyed by the tag; no hierarchy is told from another, so two classes of
+  one kind answer together). A program reading neither sheds the notes and is byte-identical to
+  one without them; one reading them makes class values. Alone, against the tags answered before
+  (2027-01-02, wasm P1, `gzip -9`): `(println (extenders P))` of `String`, `nil` and `Object` rows
+  -22 B (-51), `(println (descendants ::text))` of `(derive String ::text)` +838 (+363). A buffer
+  first reading the descendants of a derived class emits the readers again
+  (`ClojureLowering.classReadings`). Pins: clojure-spec
+  `protocol-extenders-and-find-protocol-impl-and-method`,
+  `parents-and-ancestors-of-a-class-add-its-java-supers`; `ClojureLoneProgramE2eTest` (the corpus
+  makes class values); `ClojureArmsTest` (the folds).
 - **Protocol introspection**. A protocol var holds the oracle's protocol map
   (`doc/en/clojure/reference/defprotocol.md`), `:impls` there from the definition where the oracle
   adds it on the first extend. The registry `%clojure-protocols` maps that map and the method
@@ -3644,12 +3658,13 @@ function replacement.
 - **Class values in the readers**. In a program that can hold a class value
   (`ClojureLowering.classObjects`: a class literal, a `class` call, a `Class/forName`),
   `parents`/`ancestors`/`descendants` answer each class keyword the class table holds -- but a
-  record's -- as its class value
-  (`%clojure-class-value`, "Class values"). So `(contains? (ancestors Long) Number)` holds and
-  the set prints like the oracle's. Where the walk is not the host's, `isa?` and the readers read a class value of such a
-  class as its keyword first (`%clojure-class-designator-key`), so a member walks on, and
-  `derive` keys a class value the same way. A program
-  holding none keeps the keywords. Trap: a row naming itself among its bases
+  record's -- as its class value (`%clojure-class-value`, "Class values"); `descendants` answers a
+  derived one so in any program ("`extenders` reads notes"). So
+  `(contains? (ancestors Long) Number)` holds and the set prints like the oracle's. Where the
+  walk is not the host's, `isa?` and the readers read a class value of such a class as its
+  keyword first (`%clojure-class-designator-key`), so a member walks on, and `derive` keys a
+  class value the same way. A program holding none keeps the keywords of `parents` and
+  `ancestors`. Trap: a row naming itself among its bases
   never ends a walk that finds nothing. Size, measured 2026-11-25 (wasm P1 /
   `--optimize=size` / component / JVM class): `examples/clojure/demo.clj`, a program of class
   literals and no hierarchy, and a `class` multimethod byte-identical; a program with a

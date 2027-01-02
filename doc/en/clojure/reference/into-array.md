@@ -15,7 +15,7 @@ or `argument type mismatch` for a primitive unboxing).
 An array is a vector here, as one `make-array` makes: it reads through [aget](aget.md),
 writes through [aset](aset.md), measures through [alength](alength.md), copies through
 [aclone](aclone.md), and takes every seq verb, `count`, `nth`, `get` and `=` as a vector
-does. `class` answers `:vector`, `str` and `pr` print the vector, and `=` compares
+does. `class` answers `clojure.lang.PersistentVector`, `str` and `pr` print the vector, and `=` compares
 elements, where the oracle answers its classes, prints `#object` and compares by
 identity; a small `N` literal is a `Long` here, so it takes a `Long` component where the
 oracle's `BigInt` refuses, and a computed `Class` object is the oracle's

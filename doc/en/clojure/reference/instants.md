@@ -7,7 +7,7 @@ prints as `#inst "..."` in UTC under `print` and `pr` alike, and `str` of it is 
 it prints as `#uuid "..."`, and `str` of it is its lowercase spelling. Two of a kind are `=`
 when the oracle's are, `compare` orders them like the oracle (a UUID by its two halves as
 signed longs), a map or set finds one by `=`, and neither is a collection or a function.
-`class` answers `:java.util.Date` and `:java.util.UUID`, and a multimethod on `class` or a
+`class` answers `java.util.Date` and `java.util.UUID`, and a multimethod on `class` or a
 protocol dispatches on those classes. [inst?](inst-p.md) and [uuid?](uuid-p.md) test the
 kinds, and [clojure.instant](clojure-instant.md) also reads a timestamp into a
 `java.sql.Timestamp` or a `java.util.Calendar`.
@@ -97,6 +97,6 @@ true (#inst "1999-01-01T00:00:00.000-00:00" #inst "2020-06-15T08:20:30.456-00:00
   are not yet computed leaves them pending, so a later `setTimeZone` reads them in the new
   zone, where the oracle's printer computes them and the zone then keeps the instant.
 - On the wasm backends, `java.time.format.DateTimeFormatter/ISO_INSTANT` is the portable
-  value above: it prints as `(:C%DATE-FORMATTER)`, `class` answers `:list`, and `.format`
-  of it answers an instant of this front end's own where the oracle refuses (its `Date`
-  is no `TemporalAccessor`).
+  value above: it prints as `(:C%DATE-FORMATTER)`, `class` answers
+  `clojure.lang.PersistentList`, and `.format` of it answers an instant of this front end's
+  own where the oracle refuses (its `Date` is no `TemporalAccessor`).

@@ -2,11 +2,12 @@
 
 `(extenders protocol)`
 
-プロトコルが拡張されたクラスの seq。oracle と同じ。拡張タグをたどった順に並び、`Object` の既定値は最後の `:object` になる。タグは `class` が答えるもの（レコード・deftype のクラス `user.R`、基本種別のキーワード）。テーブルを持たない値（プロトコルでないもの）には `nil`（oracle と同じ）。値としては 1 引数を取る。計算で求めたプロトコルはメソッドテーブル自体を読むが、そこに `Object` の既定値はないため、既定値はリテラルのプロトコル名でのみ見える。
+プロトコルが拡張されたクラスの seq。oracle と同じく、それぞれを 1 度ずつ、名前が値の位置で読まれるクラス値で、拡張した順に並べる（oracle は 8 個を超えるとハッシュマップの順になる）。`nil` への拡張は `nil` になる。本体でプロトコルを実装するレコードや deftype は含まない。プロトコルでない値には `nil` を返す。
 
 ```clojure
 (defprotocol Sip (sip [x]))
 (defrecord Mug [size])
-(extend-protocol Sip Mug (sip [x] :drunk))
-(println (= (count (extenders Sip)) 1)) ; true
+(extend-protocol Sip Mug (sip [x] :drunk) String (sip [x] :read))
+(println (extenders Sip)) ; (user.Mug java.lang.String)
+(println (contains? (set (extenders Sip)) String)) ; true
 ```

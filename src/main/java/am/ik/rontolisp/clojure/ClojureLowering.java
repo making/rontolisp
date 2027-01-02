@@ -1293,8 +1293,21 @@ public final class ClojureLowering {
 	/** Whether the child of a {@code derive} is computed, so it may be a class value. */
 	boolean computedChildren;
 
-	/** The {@link #searchReadings} the session's emitted search was made for. */
-	private List<Boolean> searchEmitted = List.of();
+	/** Whether the child of a {@code derive} is a class spelling. */
+	boolean spelledChildren;
+
+	/**
+	 * Whether {@code descendants} may meet the tag of a class the program derived, which
+	 * it answers the class value of.
+	 */
+	boolean readsDerivedClasses() {
+		return this.readsDescendants && (this.spelledChildren || this.classObjects && this.computedChildren);
+	}
+
+	/**
+	 * The {@link #classReadings} the session's emitted hierarchy runtime was made for.
+	 */
+	private List<Boolean> classReadingsEmitted = List.of();
 
 	/**
 	 * Whether the search past an exact miss may meet a class value where a row, or a
@@ -1322,9 +1335,12 @@ public final class ClojureLowering {
 	 */
 	boolean structuralDefaults;
 
-	/** What decides how the search past an exact miss reads a dispatch value. */
-	private List<Boolean> searchReadings() {
-		return List.of(meetsClassValues(), computesClasses(), this.structuralDefaults);
+	/**
+	 * What decides how the search past an exact miss reads a dispatch value and
+	 * {@code descendants} a derived child.
+	 */
+	private List<Boolean> classReadings() {
+		return List.of(meetsClassValues(), computesClasses(), this.structuralDefaults, readsDerivedClasses());
 	}
 
 	/**
@@ -2713,7 +2729,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
-			this.searchEmitted = searchReadings();
+			this.classReadingsEmitted = classReadings();
 		}
 		if (this.usedProtocols) {
 			this.protocolsEmitted = true;
@@ -3051,7 +3067,7 @@ public final class ClojureLowering {
 			this.classChainsEmitted = this.usedClassChains;
 			this.hostClassWalkEmitted = this.hostClassWalk;
 			this.classObjectsEmitted = this.classObjects;
-			this.searchEmitted = searchReadings();
+			this.classReadingsEmitted = classReadings();
 		}
 		else if (this.usedClassChains) {
 			// The class-chain readers join an earlier buffer's hierarchy runtime (their
@@ -3060,11 +3076,12 @@ public final class ClojureLowering {
 			// first join the ones before them.
 			List<LispVal> forms = new ArrayList<>();
 			if (!this.classChainsEmitted || this.hostClassWalk != this.hostClassWalkEmitted
-					|| this.classObjects != this.classObjectsEmitted || !this.searchEmitted.equals(searchReadings())) {
+					|| this.classObjects != this.classObjectsEmitted
+					|| !this.classReadingsEmitted.equals(classReadings())) {
 				forms.addAll(ClojureHierarchyLowering.joiningClassRuntime(this));
 				this.hostClassWalkEmitted = this.hostClassWalk;
 				this.classObjectsEmitted = this.classObjects;
-				this.searchEmitted = searchReadings();
+				this.classReadingsEmitted = classReadings();
 			}
 			forms.addAll(ClojureHierarchyLowering.classRowForms(this, this.classChainsEmitted));
 			this.classChainsEmitted = true;
@@ -3072,10 +3089,10 @@ public final class ClojureLowering {
 				out.add(0, new ClojureTopLevel(forms, false));
 			}
 		}
-		else if (this.usedHierarchy && !this.searchEmitted.equals(searchReadings())) {
+		else if (this.usedHierarchy && !this.classReadingsEmitted.equals(classReadings())) {
 			// the search of an earlier buffer's runtime first meets a class value
 			out.add(0, new ClojureTopLevel(ClojureHierarchyLowering.joiningClassReadings(this), false));
-			this.searchEmitted = searchReadings();
+			this.classReadingsEmitted = classReadings();
 		}
 		if (this.usedProtocols && (!this.protocolsEmitted || this.walkTests.size() != this.walkTestsEmitted)) {
 			// The protocol runtime travels ahead of the buffer that first needs

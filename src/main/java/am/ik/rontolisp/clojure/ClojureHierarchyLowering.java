@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import am.ik.rontolisp.LispCons;
 import am.ik.rontolisp.LispNames;
@@ -464,9 +465,9 @@ final class ClojureHierarchyLowering {
 	 */
 	static LispVal basicIsaDefun(ClojureLowering ctx) {
 		LispSymbol child = new LispSymbol("child");
-		return isaDefun(false, false,
-				!ctx.meetsClassValues() ? List.of() : List.of(ctx.computesClasses() ? classTagBinding(child)
-						: ClojureLowerUtil.list(child, hfn(ClojureDispatchLowering.DISPATCH_KIND, child))));
+		return isaDefun(false, false, !ctx.meetsClassValues() ? List.of() : List.of(ClojureLowerUtil.list(child,
+				hfn(ctx.computesClasses() ? ClojureDispatchLowering.CLASS_TAG : ClojureDispatchLowering.DISPATCH_KIND,
+						child))));
 	}
 
 	/**
@@ -496,35 +497,28 @@ final class ClojureHierarchyLowering {
 	}
 
 	/**
-	 * The {@code let} pair rebinding a class value to the tag {@code class} answers for
-	 * it in a dispatch function.
+	 * A hierarchy verb's argument as the key a class value stands under: the class
+	 * keyword of a class the table holds, a kind's keyword of its values' class
+	 * ({@link #DESIGNATOR_KEY}).
 	 */
-	private static LispVal classTagBinding(LispSymbol argument) {
-		return ClojureLowerUtil.list(argument, hfn(ClojureDispatchLowering.CLASS_TAG, argument));
+	private static LispVal classKey(LispSymbol argument) {
+		return hfn(DESIGNATOR_KEY, argument, new LispSymbol(CLASS_SUPERS));
 	}
 
 	/**
-	 * The {@code let} pair rebinding a hierarchy verb's argument to the keyword a class
-	 * value stands under: the class keyword of a class the table holds, a kind's keyword
-	 * of its values' class ({@link #DESIGNATOR_KEY}).
+	 * {@link #classKey(LispSymbol)}, or where the program stores a row or a derived child
+	 * for a class value, whose class the table need not hold, the tag {@code class}
+	 * answers for it in a dispatch function.
 	 */
-	private static LispVal classKeyBinding(LispSymbol argument) {
-		return ClojureLowerUtil.list(argument, hfn(DESIGNATOR_KEY, argument, new LispSymbol(CLASS_SUPERS)));
-	}
-
-	/**
-	 * {@link #classKeyBinding}, or where the program stores a row or a derived child for
-	 * a class value, whose class the table need not hold, {@link #classTagBinding}.
-	 */
-	private static LispVal classReading(ClojureLowering ctx, LispSymbol argument) {
-		return ctx.computesClasses() ? classTagBinding(argument) : classKeyBinding(argument);
+	private static LispVal classKey(ClojureLowering ctx, LispSymbol argument) {
+		return ctx.computesClasses() ? hfn(ClojureDispatchLowering.CLASS_TAG, argument) : classKey(argument);
 	}
 
 	/**
 	 * {@code (defun c%h-derive (h child parent) ...)} and {@code c%h-underive}: a new
 	 * hierarchy value with the pair added or taken out. A class value is derived under
-	 * the keyword a spelling of its class lowers to ({@link #classReading}), which the
-	 * host's walk reads beside the class object.
+	 * the keyword a spelling of its class lowers to ({@link #classKey}), which the host's
+	 * walk reads beside the class object, and noted ({@link #DERIVED_KEY}).
 	 */
 	private static List<LispVal> deriveDefuns(ClojureLowering ctx) {
 		LispSymbol h = new LispSymbol("h");
@@ -541,8 +535,8 @@ final class ClojureHierarchyLowering {
 		List<LispVal> derive = new ArrayList<>(List.of(copied));
 		List<LispVal> underive = new ArrayList<>(List.of(copied, hmiss(miss)));
 		if (ctx.usedClassChains && ctx.classObjects || ctx.computesClasses()) {
-			derive.add(classReading(ctx, child));
-			underive.add(classReading(ctx, child));
+			derive.add(ClojureLowerUtil.list(child, hfn(DERIVED_KEY, classKey(ctx, child), child)));
+			underive.add(ClojureLowerUtil.list(child, classKey(ctx, child)));
 		}
 		return List.of(
 				hdefun("C%H-DERIVE", List.of(h, child, parent),
@@ -571,16 +565,18 @@ final class ClojureHierarchyLowering {
 	 * class object is one too ({@code clojure.lisp}, "Host classes").
 	 */
 	static List<LispVal> readerDefuns(boolean classes, boolean host, boolean refuses) {
-		return readerDefuns(classes, host, refuses, false);
+		return readerDefuns(classes, host, refuses, false, false);
 	}
 
 	/**
 	 * {@link #readerDefuns(boolean, boolean, boolean)}, with {@code objects} answering
 	 * the class keyword of each class the table holds as the class value its name reads
 	 * as: the host's class object with {@code host}, else its designator, which a reader
-	 * reads as the class keyword.
+	 * reads as the class keyword. With {@code derived} a class the program derived is one
+	 * {@code descendants} may answer ({@link #DERIVED_VALUES}).
 	 */
-	private static List<LispVal> readerDefuns(boolean classes, boolean host, boolean refuses, boolean objects) {
+	private static List<LispVal> readerDefuns(boolean classes, boolean host, boolean refuses, boolean objects,
+			boolean derived) {
 		LispSymbol h = new LispSymbol("h");
 		LispSymbol child = new LispSymbol("child");
 		LispSymbol rows = new LispSymbol(CLASS_SUPERS);
@@ -607,18 +603,19 @@ final class ClojureHierarchyLowering {
 			String values = host ? HOST_VALUES : DESIGNATOR_VALUES;
 			parents = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", parents), rows));
 			ancestors = hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", ancestors), rows));
-			LispSymbol found = new LispSymbol("found");
-			descendants = hlet(List.of(ClojureLowerUtil.list(found, descendants)),
-					hfn("IF", found,
-							hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), hfn(values, hfn("C%H-SET-LIST", found), rows)),
-							ClojureLowering.NIL_CONST));
+			if (!derived) {
+				descendants = descendantValues(descendants, members -> hfn(values, members, rows));
+			}
+		}
+		if (derived) {
+			descendants = descendantValues(descendants, members -> hfn(DERIVED_VALUES, members));
 		}
 		LispVal parentsBody = hfn("C%H-NOT-EMPTY", parents);
 		LispVal ancestorsBody = hfn("C%H-NOT-EMPTY", ancestors);
 		if (objects && !host) {
 			// where the walk is not the host's, a class value of a class the table holds
 			// reads as its keyword
-			LispVal key = classKeyBinding(child);
+			LispVal key = ClojureLowerUtil.list(child, classKey(child));
 			parentsBody = hlet(List.of(key), parentsBody);
 			ancestorsBody = hlet(List.of(key), ancestorsBody);
 			descendants = hlet(List.of(key), descendants);
@@ -627,6 +624,23 @@ final class ClojureHierarchyLowering {
 				hdefun("C%H-ANCESTORS", List.of(h, child), ancestorsBody),
 				hdefun("C%H-DESCENDANTS", List.of(h, child), descendants));
 	}
+
+	/** The set {@code descendants} answers with its members read, nil for nil. */
+	private static LispVal descendantValues(LispVal descendants, UnaryOperator<LispVal> reading) {
+		LispSymbol found = new LispSymbol("found");
+		return hlet(List.of(ClojureLowerUtil.list(found, descendants)),
+				hfn("IF", found, hfn("C%H-ADD-ALL", hfn("C%H-EMPTY-SET"), reading.apply(hfn("C%H-SET-LIST", found))),
+						ClojureLowering.NIL_CONST));
+	}
+
+	/**
+	 * The key a hierarchy holds a derived class under, noted for {@code descendants}
+	 * ({@code clojure.lisp}): a view of {@link ClojureArms.Family#DERIVED_CLASS}.
+	 */
+	static final String DERIVED_KEY = "RONTOLISP::%CLOJURE-DERIVED-KEY";
+
+	/** The class values {@link #DERIVED_KEY} noted for the members of a set. */
+	static final String DERIVED_VALUES = "RONTOLISP::%CLOJURE-DERIVED-VALUES";
 
 	/**
 	 * The class rows' versions of {@code c%h-isa?} and the readers, which a session's
@@ -643,10 +657,11 @@ final class ClojureHierarchyLowering {
 		// a program naming no java: operator
 		boolean objects = ctx.classObjects;
 		List<LispVal> runtime = new ArrayList<>();
-		runtime.add(isaDefun(true, host, objects && !host
-				? List.of(classReading(ctx, new LispSymbol("child")), classReading(ctx, new LispSymbol("parent")))
-				: List.of()));
-		runtime.addAll(readerDefuns(true, host, ctx.readsDescendants || ctx.open, objects));
+		LispSymbol child = new LispSymbol("child");
+		LispSymbol parent = new LispSymbol("parent");
+		runtime.add(isaDefun(true, host, objects && !host ? List.of(ClojureLowerUtil.list(child, classKey(ctx, child)),
+				ClojureLowerUtil.list(parent, classKey(ctx, parent))) : List.of()));
+		runtime.addAll(readerDefuns(true, host, ctx.readsDescendants || ctx.open, objects, ctx.readsDerivedClasses()));
 		return runtime;
 	}
 
@@ -783,12 +798,12 @@ final class ClojureHierarchyLowering {
 					yield ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
 							ClojureLowerUtil.list(ClojureLowerUtil.sym("setq"), hierarchyGlobal(),
 									ClojureLowerUtil.list(new LispSymbol("C%H-UNDERIVE"), hierarchyGlobal(),
-											derivedChild(ctx, items.get(1)), ctx.lower(items.get(2)))),
+											underivedChild(ctx, items.get(1)), ctx.lower(items.get(2)))),
 							ClojureLowering.NIL_CONST);
 				}
 				ClojureLowerUtil.isTrue(n == 3, "underive takes a child and a parent, or a hierarchy and both");
 				yield ClojureLowerUtil.list(new LispSymbol("C%H-UNDERIVE"), ctx.lower(items.get(1)),
-						derivedChild(ctx, items.get(2)), ctx.lower(items.get(3)));
+						underivedChild(ctx, items.get(2)), ctx.lower(items.get(3)));
 			}
 			case "isa?" -> {
 				ClojureLowerUtil.isTrue(n == 2 || n == 3, "isa? takes a child and a parent, or a hierarchy and both");
@@ -821,8 +836,20 @@ final class ClojureHierarchyLowering {
 		};
 	}
 
-	/** The child of a {@code derive} or {@code underive}, noting a computed one. */
+	/**
+	 * The child of a {@code derive}, noting a computed one: the key of a class spelling
+	 * is noted for {@code descendants} ({@link #DERIVED_KEY}).
+	 */
 	private static LispVal derivedChild(ClojureLowering ctx, LispVal datum) {
+		ctx.computedChildren |= ClojureDispatchLowering.isComputedKey(ctx, datum);
+		return ClojureDispatchLowering.hierarchyArg(ctx, datum, (key, name) -> {
+			ctx.spelledChildren = true;
+			return hfn(DERIVED_KEY, key, LispString.literal(name));
+		});
+	}
+
+	/** The child of an {@code underive}, noting a computed one. */
+	private static LispVal underivedChild(ClojureLowering ctx, LispVal datum) {
 		ctx.computedChildren |= ClojureDispatchLowering.isComputedKey(ctx, datum);
 		return ClojureDispatchLowering.hierarchyArg(ctx, datum);
 	}

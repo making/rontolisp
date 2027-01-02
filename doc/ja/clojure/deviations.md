@@ -238,9 +238,11 @@
  `ancestors`・`descendants` はクラス名を同じキーワードとして読むので
  `(isa? (class "a") String)` は `true` で、クラスの `parents`/`ancestors` はオラクルと同じく
  Java のスーパータイプを加えます。クラス値（クラスリテラルか `Class/forName`）を書くプログラムでは、
- `parents`・`ancestors`・`descendants` はそのスーパータイプを、名前が値の位置で読まれる値で答えます。そのため
+ `parents`・`ancestors` はそのスーパータイプを、名前が値の位置で読まれる値で答えます。そのため
  `(contains? (ancestors Long) Number)` は `true` で、集合は `java.lang.Number` と印字します。
- それ以外のプログラムではキーワード（`:java.lang.Number`）です。コアの種類（`:string`、`:map` など）はそれが表す値の
+ それ以外のプログラムではキーワード（`:java.lang.Number`）です。`descendants` は `derive` が受け取ったクラスを、
+ どのプログラムでもクラス値で答えます。同じ種類の 2 つのクラス（`PersistentArrayMap` と `PersistentHashMap`）は、
+ プログラムのどこかで両方とも派生していれば、両方を答えます。コアの種類（`:string`、`:map` など）はそれが表す値の
  スーパータイプを加えます。関数は `clojure.lang.IFn` に `isa?` で、その `ancestors` は
  それを持ちます。インタフェースと `Object` を含め、オラクルの継承通りです。それ以外の値のクラス
  （`clojure.lang.Var`、`clojure.lang.Delay`、`java.util.Date`）もオラクルのスーパータイプをたどるので、
@@ -457,7 +459,7 @@
   `:doc`、`:added` と位置も持ちます）。ここで値を持たない core の var
   （`#'add-classpath`）は拒否されます。
 - 名前空間は oracle の `#object[clojure.lang.Namespace "user"]` から identity hash を除いた
-  形で印字され、その `class` は `:clojure.lang.Namespace` を答えます。`the-ns` と `find-ns` が
+  形で印字され、その `class` は `clojure.lang.Namespace` を答えます。`the-ns` と `find-ns` が
   知っているのは、呼び出しより上でプログラムが作った名前空間、require したライブラリ、
   `clj -M` が先にロードする 4 つ（`clojure.core`、`clojure.edn`、`clojure.java.io`、
   `clojure.string`）です。`in-ns` は `nil` を答えます（oracle は名前空間を答えます）。
@@ -514,7 +516,7 @@
   キャストをボックス化すると、その1系統のオーバーロードのために全バックエンドの値モデル
   全体（`+`・`=`・印字・すべての `unmarshal`）が動くため、キャストは普通の整数のままです。
 - [型付き配列](reference/int-array.md)（`object-array`・`to-array`・`to-array-2d`・`into-array`・`int-array`・
-  `long-array`・`double-array`・`float-array`・`short-array`・`char-array`・`boolean-array`）はベクターです（`make-array` の作るものと同じ）。`class` は `:vector` を答え、`str` と `pr` は
+  `long-array`・`double-array`・`float-array`・`short-array`・`char-array`・`boolean-array`）はベクターです（`make-array` の作るものと同じ）。`class` は `PersistentVector` を答え、`str` と `pr` は
   ベクターを印字し、`=` は要素を比べ、`coll?`・`vector?`・`sequential?`・`counted?` は真で、
   `aset` はどんな値も格納し、`alength` と `aclone` はベクターを受けます。オラクルは配列のクラスを答え、
   識別ハッシュ付きの `#object` を印字し、同一性で比べ、コレクション述語は偽で、型違いの `aset` を拒否し、
@@ -567,7 +569,7 @@
   プロトコルについて、後で定義した型のメソッドは見ます）。
 - 引数なしの `(StringBuilder.)`（`(new StringBuilder)`・`(StringBuffer.)` も）は全バックエンドで
   文字列出力ストリームであり、`(new java.io.StringWriter)` と同じオブジェクトです。`class` は
-  `:java.io.StringWriter` を返し、`StringWriter` の `#object` として印字します。`(.length w)`
+  `java.io.StringWriter` を返し、`StringWriter` の `#object` として印字します。`(.length w)`
   は `StringWriter` についても答えます（オラクルにそのメソッドはありません）。1引数の `.append`
   はその値の `str` を追加します（nil は `"null"` を追加します）。オラクルはオーバーロードを
   解決するので、あいまいな引数（`(.append sb nil)`）はあちらでは拒否されます。1引数の構築は
@@ -581,7 +583,7 @@
   `false` です）。文字列の `.intern`
   はその文字列自身なので、インターニングの有無がわかるのは `identical?` だけです。
   `java.util.Locale/US`（`ROOT`・`ENGLISH` も）はその `toString` のテキスト（`"en_US"`・`""`・
-  `"en"`）です。`str` と `.toString` はオラクルと一致しますが、`pr`・`class`（`:string`）・
+  `"en"`）です。`str` と `.toString` はオラクルと一致しますが、`pr`・`class`（`java.lang.String`）・
   `string?` は文字列として読みます。1引数の `.toUpperCase`/`.toLowerCase` は引数が何であっても
   引数なしと同じ写像になりますが、オラクルは引数を `Locale` にキャストします。
 - 引数なしの `(java.util.HashMap.)`（`(new java.util.HashMap)` も）は空のマップであり、
@@ -786,7 +788,7 @@
   は ASCII の数字だけを読みます。
 - ソート済みのマップとセットは、順序付け・表示・キーの検索がオラクルと同じですが、どの操作も
   コピーを作ります（関連付けにはハッシュマップと同じくコレクションの大きさ分のコストが
-  かかります）。`class` は `:map`/`:set` を返します。先頭から走査して何も残らない `subseq`/`rsubseq` は `nil` を返します（オラクルは
+  かかります）。先頭から走査して何も残らない `subseq`/`rsubseq` は `nil` を返します（オラクルは
   `()`）。値として `subseq` に渡したテストは `(1 0)`・`(0 0)`・`(-1 0)` への答え方で判別します
   （オラクルはコアの関数との同一性で判別します）。`compare` は文字列をコードポイントで比べます
   （オラクルは UTF-16 の単位で比べるので、U+FFFF を超える文字で答えが変わります）。
@@ -986,11 +988,12 @@
   シーケンスは最後まで実現されます。`toString` はここでの `str` の答えです（遅延シーケンスと
   record は中身を綴ります）。オラクルのクラスが `Comparable` でない値もここでは
   `Comparable` で、その `compareTo` はオラクルと同じ `ClassCastException` を投げます。
-  Java から deftype のフィールドは見えません。メンバが返した Java の配列は
-  ここではリストになり、配列が期待され、かつリストのまま受け取る引数がない箇所では配列に
-  戻ります。そのため `(java.util.Arrays/asList [1 2])` はベクタを一つ持つリストになります
-  （オラクルは例外を投げます）。`make-array` が作る配列もここではベクタで、同じく配列に
-  戻ります。バイト配列はそのバイトの `byte[]` として渡ります。インタプリタでも JVM でも
+  Java から deftype のフィールドは見えません。ベクタは、配列が期待され、
+  かつベクタのまま受け取る引数がない箇所では配列に変換されます。そのため
+  `(java.util.Arrays/asList [1 2])` はベクタを一つ持つリストになります（オラクルは例外を
+  投げます）。文字列の `.split` が返す配列と、変数や引数が保持する `make-array` の配列は要素型を
+  持たず、同じように変換されます。`asList` は要素が一つのリストになり、`String/format` は
+  一つの引数として受け取ります。バイト配列はそのバイトの `byte[]` として渡ります。インタプリタでも JVM でも
   バイト配列自身の配列が渡るので、Java のオブジェクトが保持した配列（`ByteBuffer/wrap` の
   配列、`ByteBuffer` の `.array`）はバイト配列そのものです。戻ってきた `byte[]` は同じバイトを
   持つ新しいバイト配列で、渡したものと `identical?` にはなりません。Java が `proxy`、deftype や
