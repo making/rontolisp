@@ -2271,6 +2271,7 @@ final class JvmExprCompiler {
 			case LispNames.ARRAY_ADOPT_ELEMENT_TYPE ->
 				JvmArrayCompiler.compileArrayAdoptElementType(cons, ctx, className);
 			case LispNames.ARRAY_JAVA_COMPONENT -> JvmArrayCompiler.compileArrayJavaComponent(cons, ctx, className);
+			case LispNames.ARRAY_JAVA_CLASS -> JvmArrayCompiler.compileArrayJavaClass(cons, ctx, className);
 			case LispNames.ARRAY_ALIKE -> JvmArrayCompiler.compileArrayAlike(cons, ctx, className);
 			case LispNames.ARRAY_DISPLACEMENT ->
 				JvmExprCompiler.compileExpr(LispMacroExpander.expandArrayDisplacement(cons), ctx, className);

@@ -7729,7 +7729,9 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
 **Invariant: `System.identityHashCode`, `Object.hashCode()` and `Object.toString()` read one sequence on
 every backend**, `n * 1103515245 + 12345` modulo 2^31 from 0, in the order the objects are first asked:
 it is printed, and it places the keys of a `HashMap`. Its period is 2^31, so no number is given twice and
-none is the 0 of a slot not assigned.
+none is the 0 of a slot not assigned. **A string and a box have none**: `System.identityHashCode` answers
+their `hashCode()` (`%java-identity-hash-code`), which the API allows, and an `IdentityHashMap` places them
+by it.
 
 - `java.lisp` keeps the numbers in an `eq` table, which was the one table of most programs and brought
   them the run time of tables. **A wasm-GC module where nothing else hashes by identity has each number in
@@ -7738,16 +7740,12 @@ none is the 0 of a slot not assigned.
   sequence (`WasmIdentityHashRuntimeBuilder.buildNumbers`). What has no slot -- an `int[]` and every packed
   array, and a cons, which gets none there (`IdentitySlots.OBJECTS`: 2 B an allocation site, and no Java
   object a program asks is one) -- has its number beside it in a list.
-- **The table stays** where
-  - another form makes an `eq`/`eql` table or asks `%identity-hash`: the slot is that table's, drawn by its
-    lookups too from a sequence of its own;
-  - `%java-identity-hash-code` is there (`System.identityHashCode`, an `IdentityHashMap`): a string and a
-    box have no slot, and one of many is not found by walking a list;
-  - a start-up image holds a number given (`%java-identities` not nil, the count not 0): the image makes the
-    table again and with it the numbers, where the slot would be a write for each object numbered.
+- **The table stays** where another form makes an `eq`/`eql` table or asks `%identity-hash`: the slot is that
+  table's, drawn by its lookups too from a sequence of its own.
 - It is asked of the program the slot's gate is decided on (`WasmLispCompiler.compileProgram`), so no pass
-  adds a table behind it, and a start-up run where the program is compiled, which comes before, has the table
-  its fold knows ([startup-image.md](startup-image.md), `identityNumbers`).
+  adds a table behind it. A start-up run where the program is compiled comes before, and has the table: its
+  fold knows the numbers by it (`identityNumbers`), and the image asks for them again
+  ([startup-image.md](startup-image.md), "The numbers of Java objects").
 
 Raw / gzip -9, before and after:
 
@@ -7758,7 +7756,12 @@ Raw / gzip -9, before and after:
 | an `int[]`'s `hashCode()` | 8,987 / 4,585 | 3,955 / 2,288 |
 | `println(List.of("a", "b", "c"))` | 20,450 / 10,258 | 15,131 / 7,973 |
 | a `HashMap` keyed by an object with no `hashCode()` | 20,626 / 10,442 | 15,678 / 8,385 |
-| `System.identityHashCode(o)` | 9,341 / 4,768 | the same |
+| `System.identityHashCode(o)`, `o` an `Object` | 12,428 / 6,265 | 6,284 / 3,610 |
+| `System.identityHashCode(this)` in a `toString()` | 9,400 / 4,859 | 3,968 / 2,347 |
+| an `IdentityHashMap` of six calls | 16,759 / 8,439 | 11,114 / 6,098 |
+| `mustache` (`AccessibleObject` asks it of a `Class`) | 83,690 / 48,203 | 78,712 / 46,228 |
+| `mustache`, default | 142,566 / 61,880 | 137,488 / 59,877 |
+| `shiori`, `--component` | 855,682 / 372,823 | 854,435 / 372,458 |
 | `shop` at `size` | 48,781 / 26,317 | 44,043 / 24,608 |
 | `shop`, default | 78,691 / 32,205 | 73,883 / 30,232 |
 | `shop --component` | 51,989 / 28,081 | 47,167 / 26,059 |
@@ -7767,11 +7770,17 @@ Raw / gzip -9, before and after:
 | `examples/java/http/Server.java`, `--component` | 109,628 / 51,880 | 108,644 / 51,511 |
 
 The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a module that makes no table
-(`Ctx.hashTableMade`). The other programs of `size-report` and the examples hold another `eq` table and keep
-their bytes: the classes of arrays (`%java-array-classes`). A Worker's envelope
+(`Ctx.hashTableMade`). The other programs of `size-report` and the examples held another `eq` table, the
+classes of arrays, and kept their bytes: see "The class of an array". A Worker's envelope
 makes an `equal` one ([json.md](json.md)), so a Worker's objects have their numbers in the slots too.
 Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
-at `size` 1.16 -> 0.83.
+at `size` 1.16 -> 0.83. `System.identityHashCode` of an object made for it 471 -> 156 fuel, 3,240 -> 72 ns (the table
+kept each), of one object again 104 -> 91 fuel, of a string 141 -> 89. A jar with a call of it is 1.0 to 2.2 KB larger,
+the boxes' hash codes.
+
+- **Not made** (2027-01-02): a call of `%java-identity-hash` where the argument's static type is no string's, box's or
+  one above them: the module is the same size (3,968 B against 3,972), the inference of types having dropped
+  `%java-hash-code`'s other arms.
 
 Pins: java-spec `the-hash-code-of-an-array-a-lambda-and-an-object` (the numbers and a `HashMap`'s order on every leg),
 `WasmLispCompilerTest#aJavaObjectsNumberAndAStringsHashHoldNoRunTimeOfTables`, `WasmStructShapeTest`.
@@ -11375,8 +11384,18 @@ once.
 
 **Invariant: an array's vector tells the class of an array of `int`, `byte`, `char`, `float`,
 `double`, `boolean` and `Object`; the class of any other -- of `long`, of `short`, of
-references -- is what the run time recorded where its static type was widened, in a program
+references -- is what the run time gave it where its static type was widened, in a program
 that can ask it; the store into an array is not checked.**
+
+- **The array keeps it** (`%array-java-class`), in the place of its `:adjustable` flag, which no
+  Java array has: a field of the interpreter's `LispArray`, header slot 2 on the JVM, the car of
+  the meta cons's cdr on wasm ([adjustable-arrays.md](adjustable-arrays.md), "The class of a Java
+  array"). No table, so nothing an array is asked keeps it, and the module holds no run time of
+  tables for it.
+- **An array of `short` is a packed vector with no such place on any backend**: a program that may
+  give one its class (`JavaLibrary.widensShorts`: the text `[S`, or `%java-array-new`) keeps those
+  arrays beside, in a list on wasm -- every packed vector has one hash there -- and a table
+  elsewhere, and asks it of every array with no class of its own.
 
 - **Recorded** (`JavaLowering.widened`) also where a DECLARED parameter erases otherwise
   (`List<long[]>.add`); the first record wins (the array met its exact type first).
@@ -11436,10 +11455,18 @@ that can ask it; the store into an array is not checked.**
   `aTableOverManyClassObjectsIsCutIntoFunctionsOfBoundedArms`).
 - **Measured** (2026-11-17, Lisp prototypes; JVM / wasm): the store check +9.5 / +31 ns a store,
   its gate never narrow (`Arrays.sort(String[])` passes an `S[]` as an `Object[]`, after which
-  any store through an `Object[]` may be into an `S[]`): not made. A record 0.6 / 2.8 us, kept
-  for the program's life (no backend has a weak table, wasm-GC no weak reference). A header slot
-  of a displaced view 8x / 2.6x slower; one in the backends' own array header
-  (`.kb/array-literals.md`) is the alternative left, unmeasured.
+  any store through an `Object[]` may be into an `S[]`): not made. A header slot of a displaced
+  view for the class: 8x / 2.6x slower.
+- **Against an `eq` table of the classes** (2027-01-02), which kept every array it was given for the
+  program's life. wasm, fuel and CPU a round: an array made, widened and asked 715 -> 264, 2,900 -> 164 ns
+  (at `size` 876 -> 439, 2,830 -> 202); one array asked again 269 -> 193, 120 -> 83 ns. JVM: 1.5 us -> 0.2,
+  the jar 48,289 -> 32,128 B. Modules, raw / gzip -9, where it was the one table: that program
+  21,756 -> 16,722 (`size` 18,558 -> 13,699), `logging` 109,491 / 61,261 -> 104,498 / 58,922, `reflection`
+  143,627 / 84,805 -> 138,448 / 82,710; beside another: `hello-mvcfn` 141,982 / 77,951 -> 141,157 / 77,737,
+  its closed Worker 110,567 / 61,352 -> 109,302 / 60,908, `booking` 189,263 / 112,541 -> 188,250 / 112,228,
+  the components of `guestbook`, `mvcfn`, `uploads`, `jdbc`, `hello-session` about 1,000 / 300 less. Of 63
+  programs five grew by 12 to 46 B: four by the data pack (the modules before it -8 to +6 B), `shiori`'s
+  component, which holds another `eq` table, by the class's own code (855,636 -> 855,682).
 - **A record is one object a content** (`arrayRecordsMade`, `arrayLevelsMade`): every quote of
   it is one constant ([quoted-data.md](quoted-data.md)), where each `widened` built its own
   list. Measured 2026-12-10 (wasm raw / gzip -9): spring-di -10,461 / -3,479 (477 quotes of 68
@@ -12320,8 +12347,11 @@ all wait is refused by name with the status 1, never gone on from.**
 - **Thread groups** (2026-12-16, probe `Groups` of o29): `java.lang.ThreadGroup` is library Java
   source (constructors of a name or a parent and a name; `getName`, `getParent`,
   `getMaxPriority`, `isDaemon`, `setDaemon`, `parentOf`, `setMaxPriority`, `uncaughtException`,
-  `toString`) over the run time's eq table `%java-thread-groups` keyed by carrier, so no
-  Thread field is added. Roots: `system` (parent null, max 10) <- `main`; `VirtualThreads` under
+  `toString`) over the carrier's slot `group`, so no
+  Thread field is added (against an `eq` table keyed by carrier, 2027-01-02, raw / gzip -9: a program
+  naming a group 37,179 / 19,328 -> 32,323 / 17,274 at `size`, 48,315 / 22,197 -> 43,178 / 20,050 by
+  default; `spring-boot-webmvc`'s Worker, whose last such table it was, 2,414,937 / 1,514,567 ->
+  2,413,175 / 1,514,366). Roots: `system` (parent null, max 10) <- `main`; `VirtualThreads` under
   `system` for virtual threads; a child takes its parent's daemon flag and max priority; a
   terminated thread's group is null (`Thread.toString` then ends `,<priority>,]`). Measured:
   `new ThreadGroup(null, name)` is `NullPointerException: Cannot read field "maxPriority"
@@ -13752,8 +13782,7 @@ for ever: it is refused by name. `--component --no-wasi` stays `size`'s.**
   - **wasm: the memo is `_hash`'s** (`STRING_HASH_FIELD`). A site is a call of `_hash`, and
     a module with one builds `_hash` to fold a string to `String.hashCode()`'s number
     (`WasmStringRuntimeBuilder.emitStringHash`), ahead of its counters at every level; where
-    the module makes no table (`Ctx.hashTableMade`, whatever it asks of one: the run time
-    reads `%java-array-classes`, which few programs make), that fold is the function. What
+    the module makes no table (`Ctx.hashTableMade`, whatever it asks of one), that fold is the function. What
     number an `equal` table places a string by shows nowhere. A module with no site is what
     it was (hello-clack, httpbin's Worker, hello-java: the same bytes). `--no-gc`, whose
     strings keep nothing, reads the characters each time

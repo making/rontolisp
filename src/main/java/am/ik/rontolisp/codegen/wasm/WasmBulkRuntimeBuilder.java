@@ -331,12 +331,14 @@ final class WasmBulkRuntimeBuilder {
 	 * @param boundsOperator the operator register where an element access reports its
 	 * bound ({@link WasmArrayCompiler#reportsBounds}), else -1
 	 * @param storeRow {@code (setf aref)}'s row in the operator table, or 0
+	 * @param javaArrayClasses whether an array can hold the class of a Java array where
+	 * others hold their adjustable flag
 	 */
 	record Flags(IdentitySlots identityHash, boolean charvecPossible, boolean speed, boolean pairsJoined,
 			boolean internLive, int symbolNameCache, WasmArrayKind.Asked arrayKinds, boolean simd, int instanceType,
 			WasmInstanceLayouts.Format layoutFormat, WasmInstanceLayouts.Names bareNames, int operatorGlobal,
 			int pushRow, int pushExtendRow, int sentinelGlobal, int typedArrayCodes, boolean extensionAsked,
-			int boundsOperator, int storeRow) {
+			int boundsOperator, int storeRow, boolean javaArrayClasses) {
 
 		private boolean remembers(int... codes) {
 			for (int code : codes) {
@@ -477,7 +479,7 @@ final class WasmBulkRuntimeBuilder {
 			case SYM_NAME -> WasmSymbolApiRuntimeBuilder.buildSymbolName(flags.internLive(), flags.symbolNameCache());
 			case REVERSED_CHARS_TO_STRING -> buildReversedCharsToString();
 			case ARRAY_KIND -> WasmArrayKind.buildBody(flags.arrayKinds(), flags.simd());
-			case SIMPLE_ARRAY_KIND -> WasmArrayKind.buildSimpleBody();
+			case SIMPLE_ARRAY_KIND -> WasmArrayKind.buildSimpleBody(flags.javaArrayClasses());
 			case ARRAY_DIMS -> buildArrayDimensions(flags);
 			case DISP_TARGET -> buildDispTarget();
 			case VIEW_TARGET -> buildViewTarget(flags);

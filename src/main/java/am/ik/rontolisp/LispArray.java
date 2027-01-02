@@ -248,6 +248,28 @@ public final class LispArray implements LispVal {
 		this.javaComponent = component;
 	}
 
+	// The class of the Java array this vector stands for ({@code %array-java-class}),
+	// where its elements do not tell it: java.lisp's list of names, or null.
+	@Nullable private LispVal javaClass;
+
+	/**
+	 * Returns what this array was given as the class of the Java array it stands for, or
+	 * {@code null} when it was given none.
+	 * @return the class, as {@code java.lisp} spells one
+	 */
+	public @Nullable LispVal javaClass() {
+		return this.javaClass;
+	}
+
+	/**
+	 * Gives this array the class of the Java array it stands for
+	 * ({@code %array-java-class} with two arguments); {@code null} takes it back.
+	 * @param javaClass the class, as {@code java.lisp} spells one, or null
+	 */
+	public void setJavaClass(@Nullable LispVal javaClass) {
+		this.javaClass = javaClass;
+	}
+
 	/**
 	 * Returns the displacement target, or {@code null} when the array owns its storage.
 	 * @return the {@code :displaced-to} array (a {@link LispArray}, a

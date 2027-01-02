@@ -337,6 +337,25 @@ final class JvmArrayRuntimeBuilder {
 	static final String SET_JAVA_COMPONENT_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
 
 	/**
+	 * {@code _arrayJavaClass(a) -> Object}: what the general array {@code a} was given as
+	 * the class of the Java array it stands for ({@code %array-java-class}), or null. It
+	 * is in header slot 2, which is null in every array that is not adjustable, as no
+	 * Java array is; {@link #ADJUSTABLE_ARRAY_P} tells a class there from a flag, and
+	 * {@link #WIDEN} keeps it. A packed vector has no header, and no place.
+	 */
+	static final String JAVA_CLASS = "_arrayJavaClass";
+
+	static final String JAVA_CLASS_DESC = "(Ljava/lang/Object;)Ljava/lang/Object;";
+
+	/**
+	 * {@code _arraySetJavaClass(a, class) -> Object}: gives the general array {@code a}
+	 * that class and answers it, null where there is no place for one.
+	 */
+	static final String SET_JAVA_CLASS = "_arraySetJavaClass";
+
+	static final String SET_JAVA_CLASS_DESC = "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
+
+	/**
 	 * {@code _arrayAlike(seq, n) -> Object}: the {@code %array-alike} allocator -- a
 	 * fresh zero-filled rank-1 array of length {@code n} of the SAME KIND as {@code seq},
 	 * keyed on {@link #ELEMENT_TYPE}'s answer rather than on {@code seq}'s runtime class:
@@ -429,8 +448,9 @@ final class JvmArrayRuntimeBuilder {
 			TO_STRING, TO_DISPLAY_STRING, FILL_POINTER, SET_FILL_POINTER, HAS_FILL_POINTER, ADJUSTABLE_ARRAY_P,
 			VECTOR_PUSH, VECTOR_POP, VECTOR_PUSH_EXTEND, MAKE_DISPLACED, UNDISPLACE, RM_GET, RM_SET, ARRAY_BECOME,
 			DISP_TARGET, DISP_OFFSET, CHAR_VEC_MAKE, STRV, STR_TO_CHAR_VEC, SUBSEQ_CV, TO_MUT_STR, WIDEN, MAKE_TYPED,
-			ELEMENT_TYPE, DEFAULT_ELEMENT, ADOPT_ELEMENT_TYPE, JAVA_COMPONENT, SET_JAVA_COMPONENT, ALIKE, CHECK_RANK,
-			RANK_ERR, ARRAY_BECOME_DISPLACED, CK_ARRAY, CK_FILL_POINTER, DIMS_TOTAL, STR_CONCAT_MUT);
+			ELEMENT_TYPE, DEFAULT_ELEMENT, ADOPT_ELEMENT_TYPE, JAVA_COMPONENT, SET_JAVA_COMPONENT, JAVA_CLASS,
+			SET_JAVA_CLASS, ALIKE, CHECK_RANK, RANK_ERR, ARRAY_BECOME_DISPLACED, CK_ARRAY, CK_FILL_POINTER, DIMS_TOTAL,
+			STR_CONCAT_MUT);
 
 	/** An array helper method body ready to be emitted into the generated class. */
 	record ArrayMethod(Utf8Entry name, Utf8Entry desc, MethodCode code) {
@@ -455,13 +475,16 @@ final class JvmArrayRuntimeBuilder {
 	 * is one store of its header, so no store is lost to a widening on another thread;
 	 * and a string view promotes its target under its list's monitor, every walk reading
 	 * a target once, so no store is lost to a promotion on another thread
+	 * @param javaClasses whether an array can be given the class of the Java array it
+	 * stands for ({@link #SET_JAVA_CLASS})
 	 * @param subseqRuntime the shared subseq runtime
 	 * @param consShape the cons shape test
 	 * @return the helper methods
 	 */
 	static List<ArrayMethod> build(ConstantPool cp, ClassEntry objectClass, ClassEntry objectArrayClass,
 			ClassEntry selfClass, boolean usesFloatArray, boolean usesQuantized, boolean concurrent,
-			JvmOperandTypeRuntime.SubseqRuntime subseqRuntime, JvmOperandTypeRuntime.ConsShape consShape) {
+			boolean javaClasses, JvmOperandTypeRuntime.SubseqRuntime subseqRuntime,
+			JvmOperandTypeRuntime.ConsShape consShape) {
 		ClassEntry arrayListClass = cp.classEntry("java/util/ArrayList");
 		ClassEntry longClass = cp.classEntry("java/lang/Long");
 		MethodRefEntry alInit = cp.methodRef(arrayListClass, "<init>", "()V");
@@ -1051,13 +1074,13 @@ final class JvmArrayRuntimeBuilder {
 		// _arrayHasFillPointer(arr): "t" when the header carries a fill pointer, else
 		// nil (null). Locals: 0 = arr.
 		MethodCode hfp = new MethodCode();
-		emitHeaderSlotToBool(hfp, arrayListClass, objectArrayClass, alGet, cp, 1);
+		emitHeaderSlotToBool(hfp, arrayListClass, objectArrayClass, alGet, cp, 1, false);
 		methods.add(new ArrayMethod(cp.utf8Entry(HAS_FILL_POINTER), cp.utf8Entry(HAS_FILL_POINTER_DESC), hfp));
 
 		// _adjustableArrayP(arr): "t" when the array was created :adjustable (the raw
 		// truthy argument is stored verbatim), else nil. Locals: 0 = arr.
 		MethodCode adp = new MethodCode();
-		emitHeaderSlotToBool(adp, arrayListClass, objectArrayClass, alGet, cp, 2);
+		emitHeaderSlotToBool(adp, arrayListClass, objectArrayClass, alGet, cp, 2, javaClasses);
 		methods.add(new ArrayMethod(cp.utf8Entry(ADJUSTABLE_ARRAY_P), cp.utf8Entry(ADJUSTABLE_ARRAY_P_DESC), adp));
 
 		// _vectorPush(val, arr): store val at the fill pointer and return the index used
@@ -1637,9 +1660,23 @@ final class JvmArrayRuntimeBuilder {
 			wd.loadConstant(4);
 			wd.aaload();
 			wd.aastore();
+			if (javaClasses) {
+				emitKeepJavaClass(wd, 1);
+				wd.dup();
+				wd.astore(2);
+			}
 			wd.invokestatic(cp.methodRef(cp.classEntry("java/lang/invoke/VarHandle"), "releaseFence", "()V"));
 			wd.invokevirtual(alSet);
 			wd.pop();
+			if (javaClasses) {
+				// A class another thread gives the array meanwhile goes into the header
+				// it read, and into the one it finds there after (_arraySetJavaClass):
+				// either that thread finds the new header or this one the class.
+				wd.invokestatic(cp.methodRef(cp.classEntry("java/lang/invoke/VarHandle"), "fullFence", "()V"));
+				wd.aload(2);
+				emitKeepJavaClass(wd, 1);
+				wd.pop();
+			}
 		}
 		else {
 			wd.aload(1);
@@ -1680,6 +1717,9 @@ final class JvmArrayRuntimeBuilder {
 			wd.loadConstant(4);
 			wd.aaload();
 			wd.aastore();
+			if (javaClasses) {
+				emitKeepJavaClass(wd, 1);
+			}
 			wd.invokevirtual(alSet);
 			wd.pop();
 			// for (i = 0; i < data.length; i++) the element boxed into list slot i + 1,
@@ -2782,6 +2822,59 @@ final class JvmArrayRuntimeBuilder {
 		jcs.aload(0);
 		jcs.areturn();
 		methods.add(new ArrayMethod(cp.utf8Entry(SET_JAVA_COMPONENT), cp.utf8Entry(SET_JAVA_COMPONENT_DESC), jcs));
+
+		if (javaClasses) {
+			// _arrayJavaClass(a): header slot 2. Locals: 0 = a.
+			MethodCode gc = new MethodCode();
+			MethodCode.Label gcNil = gc.newLabel();
+			gc.aload(0);
+			gc.instanceOf(arrayListClass);
+			gc.ifeq(gcNil);
+			emitLoadHeader(gc, arrayListClass, objectArrayClass, alGet, 0);
+			gc.loadConstant(2);
+			gc.aaload();
+			gc.areturn();
+			gc.labelBinding(gcNil);
+			gc.aconst_null();
+			gc.areturn();
+			methods.add(new ArrayMethod(cp.utf8Entry(JAVA_CLASS), cp.utf8Entry(JAVA_CLASS_DESC), gc));
+
+			// _arraySetJavaClass(a, class): the class into slot 2 of the header; where
+			// another thread can widen the array, into the header found after that too,
+			// until it is the one written (_arrayWiden). Locals: 0 = a, 1 = class,
+			// 2 = header.
+			MethodCode sc = new MethodCode();
+			MethodCode.Label scNil = sc.newLabel();
+			MethodCode.Label scStore = sc.newLabel();
+			MethodCode.Label scDone = sc.newLabel();
+			sc.aload(0);
+			sc.instanceOf(arrayListClass);
+			sc.ifeq(scNil);
+			emitLoadHeader(sc, arrayListClass, objectArrayClass, alGet, 0);
+			sc.astore(2);
+			sc.labelBinding(scStore);
+			sc.aload(2);
+			sc.loadConstant(2);
+			sc.aload(1);
+			sc.aastore();
+			if (concurrent) {
+				sc.invokestatic(cp.methodRef(cp.classEntry("java/lang/invoke/VarHandle"), "fullFence", "()V"));
+				emitLoadHeader(sc, arrayListClass, objectArrayClass, alGet, 0);
+				sc.dup();
+				sc.aload(2);
+				sc.if_acmpeq(scDone);
+				sc.astore(2);
+				sc.goto_(scStore);
+				sc.labelBinding(scDone);
+				sc.pop();
+			}
+			sc.aload(1);
+			sc.areturn();
+			sc.labelBinding(scNil);
+			sc.aconst_null();
+			sc.areturn();
+			methods.add(new ArrayMethod(cp.utf8Entry(SET_JAVA_CLASS), cp.utf8Entry(SET_JAVA_CLASS_DESC), sc));
+		}
 
 		// _arrayAlike(seq, n): a fresh zero-filled rank-1 array of length n of the same
 		// KIND as seq. The kind is _arrayElementType's answer, not seq's runtime class:
@@ -4184,6 +4277,23 @@ final class JvmArrayRuntimeBuilder {
 		}
 	}
 
+	// Copies the class of a Java array (slot 2) of the header in headerSlot, where it has
+	// one, to the header on the stack, which stays there.
+	private static void emitKeepJavaClass(MethodCode a, int headerSlot) {
+		MethodCode.Label none = a.newLabel();
+		a.aload(headerSlot);
+		a.loadConstant(2);
+		a.aaload();
+		a.ifnull(none);
+		a.dup();
+		a.loadConstant(2);
+		a.aload(headerSlot);
+		a.loadConstant(2);
+		a.aaload();
+		a.aastore();
+		a.labelBinding(none);
+	}
+
 	private static void emitLoadHeader(MethodCode a, ClassEntry arrayListClass, ClassEntry objectArrayClass,
 			MethodRefEntry alGet, int arrSlot) {
 		a.aload(arrSlot);
@@ -4210,8 +4320,9 @@ final class JvmArrayRuntimeBuilder {
 	// is non-null, else null (nil). A non-array argument (a plain string handed to
 	// adjustable-array-p, cl-ppcre's gather-strings collector) is nil, not a cast
 	// error.
+	// A cons in the slot is no flag where javaClasses: the class of a Java array.
 	private static void emitHeaderSlotToBool(MethodCode a, ClassEntry arrayListClass, ClassEntry objectArrayClass,
-			MethodRefEntry alGet, ConstantPool cp, int slot) {
+			MethodRefEntry alGet, ConstantPool cp, int slot, boolean javaClasses) {
 		MethodCode.Label isNil = a.newLabel();
 		a.aload(0);
 		a.instanceOf(arrayListClass);
@@ -4219,6 +4330,13 @@ final class JvmArrayRuntimeBuilder {
 		emitLoadHeader(a, arrayListClass, objectArrayClass, alGet, 0);
 		a.loadConstant(slot);
 		a.aaload();
+		if (javaClasses) {
+			a.astore(1);
+			a.aload(1);
+			a.instanceOf(objectArrayClass);
+			a.ifne(isNil);
+			a.aload(1);
+		}
 		a.ifnull(isNil);
 		a.ldc(cp.stringEntry("T"));
 		a.areturn();

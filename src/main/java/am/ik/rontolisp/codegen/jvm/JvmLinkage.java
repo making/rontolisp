@@ -146,7 +146,13 @@ public final class JvmLinkage {
 		INT_ARRAYS,
 
 		/** Complex numbers, which the arithmetic takes. */
-		COMPLEX
+		COMPLEX,
+
+		/**
+		 * Arrays given the class of the Java array they stand for: the array helpers keep
+		 * it, and tell it from an array's adjustable flag.
+		 */
+		JAVA_ARRAY_CLASSES
 
 	}
 

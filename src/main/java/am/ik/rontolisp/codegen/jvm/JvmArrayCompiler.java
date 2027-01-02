@@ -131,6 +131,8 @@ final class JvmArrayCompiler {
 			JvmExprCompiler.compileExpr(hoisted, ctx, className);
 			return;
 		}
+		LispVal adjustable = LispMacroExpander.adjustableFlag(findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD),
+				ctx.keepsJavaArrayClasses);
 		LispVal displacedTo = findKeywordValue(args, LispNames.DISPLACED_TO_KEYWORD);
 		if (displacedTo != null) {
 			// A displaced view owns no storage, so there is nothing for
@@ -146,7 +148,7 @@ final class JvmArrayCompiler {
 			JvmExprCompiler.compileExpr(displacedTo, ctx, className);
 			compileKeywordValueOrNull(findKeywordValue(args, LispNames.DISPLACED_INDEX_OFFSET_KEYWORD), ctx, className);
 			compileKeywordValueOrNull(findKeywordValue(args, LispNames.FILL_POINTER_KEYWORD), ctx, className);
-			compileKeywordValueOrNull(findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD), ctx, className);
+			compileKeywordValueOrNull(adjustable, ctx, className);
 			invokeHelper(ctx, className, JvmArrayRuntimeBuilder.MAKE_DISPLACED,
 					JvmArrayRuntimeBuilder.MAKE_DISPLACED_DESC);
 			return;
@@ -155,7 +157,6 @@ final class JvmArrayCompiler {
 			throw new UnsupportedOperationException("make-array: :displaced-index-offset requires :displaced-to");
 		}
 		LispVal fillPointer = findKeywordValue(args, LispNames.FILL_POINTER_KEYWORD);
-		LispVal adjustable = findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD);
 		LispVal initValue = findKeywordValue(args, LispNames.INITIAL_ELEMENT_KEYWORD);
 		// Resolved ONCE, through the deftype registry: every recognizer below sees the
 		// expansion a user alias stands for, so (make-array n :element-type 'octet)
@@ -257,7 +258,7 @@ final class JvmArrayCompiler {
 		}
 		compileKeywordValueOrNull(initValue, ctx, className);
 		compileKeywordValueOrNull(findKeywordValue(args, LispNames.FILL_POINTER_KEYWORD), ctx, className);
-		compileKeywordValueOrNull(findKeywordValue(args, LispNames.ADJUSTABLE_KEYWORD), ctx, className);
+		compileKeywordValueOrNull(adjustable, ctx, className);
 		if (elementTypeCode == ArrayElementTypes.T) {
 			invokeHelper(ctx, className, JvmArrayRuntimeBuilder.MAKE, JvmArrayRuntimeBuilder.MAKE_DESC);
 			return;
@@ -332,6 +333,29 @@ final class JvmArrayCompiler {
 		}
 		throw new UnsupportedOperationException(
 				"%array-java-component expects 1 or 2 arguments, got " + (args.size() - 1) + " argument(s)");
+	}
+
+	static void compileArrayJavaClass(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {
+		// (%array-java-class array) reads the class the array was given;
+		// (%array-java-class array class) gives it one.
+		List<LispVal> args = cons.toList();
+		if (args.size() != 2 && args.size() != 3) {
+			throw new UnsupportedOperationException(
+					"%array-java-class expects 1 or 2 arguments, got " + (args.size() - 1) + " argument(s)");
+		}
+		JvmExprCompiler.compileExpr(args.get(1), ctx, className);
+		if (!ctx.keepsJavaArrayClasses) {
+			// a program that gives no array a class
+			ctx.body.pop();
+			ctx.body.aconst_null();
+			return;
+		}
+		if (args.size() == 2) {
+			invokeHelper(ctx, className, JvmArrayRuntimeBuilder.JAVA_CLASS, JvmArrayRuntimeBuilder.JAVA_CLASS_DESC);
+			return;
+		}
+		JvmExprCompiler.compileExpr(args.get(2), ctx, className);
+		invokeHelper(ctx, className, JvmArrayRuntimeBuilder.SET_JAVA_CLASS, JvmArrayRuntimeBuilder.SET_JAVA_CLASS_DESC);
 	}
 
 	static void compileArrayDefaultElement(LispCons cons, JvmLispCompiler.Ctx ctx, String className) {

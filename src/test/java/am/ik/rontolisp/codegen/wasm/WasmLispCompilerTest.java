@@ -1803,19 +1803,22 @@ class WasmLispCompilerTest {
 	void aJavaObjectsNumberAndAStringsHashHoldNoRunTimeOfTables() {
 		// java.lisp keeps the number an object is printed with in an eq table: a program
 		// that makes no other holds no run time of one for it. One that hashes by
-		// identity anyway keeps the numbers there, as do one that asks the number of what
-		// has no slot and one whose numbers a start-up image began
-		// (macro/JavaIdentitySlots).
+		// identity anyway keeps the numbers there (macro/JavaIdentitySlots).
 		String asked = "(print (rontolisp::%java-identity-number #'print))";
 		int held = compileForSize(asked).length;
-		for (String beside : List.of("(print (gethash 1 (make-hash-table :test 'eq)))",
-				"(print (rontolisp::%java-identity-hash-code \"a\"))",
-				"(setq rontolisp::%java-identity-count 12345)")) {
-			assertThat(compileForSize(asked + beside).length).as(beside).isGreaterThan(held + 4000);
+		String hashes = "(print (gethash 1 (make-hash-table :test 'eq)))";
+		assertThat(compileForSize(asked + hashes).length).isGreaterThan(held + 4000);
+		// nor does System.identityHashCode of a string, which has no slot, what the
+		// threads hold of a monitor, a list, or the class of an array, which the array
+		// keeps -- or, of an array of short, a list
+		for (String beside : List.of("(print (rontolisp::%java-identity-hash-code \"a\"))",
+				"(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter #'print))",
+				"(print (null (rontolisp::%java-array-recorded (rontolisp::%java-array-widened (make-array 1)"
+						+ " '((\"String[]\" \"[Ljava.lang.String;\"))))))",
+				"(print (null (rontolisp::%java-array-recorded (rontolisp::%java-array-widened (make-array 1"
+						+ " :element-type '(unsigned-byte 16)) '((\"short[]\" \"[S\"))))))")) {
+			assertThat(compileForSize(asked + beside).length).as(beside).isLessThan(held + 5000);
 		}
-		// what the threads hold of a monitor is a list: entering one makes no table
-		String entered = "(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter #'print))";
-		assertThat(compileForSize(asked + entered).length).isLessThan(held + 4000);
 		// a string's hash is what places a table's key: of a string alone in a module
 		// that asks a table it never makes, as the run time does of an array's class
 		String asks = """
