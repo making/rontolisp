@@ -36277,7 +36277,7 @@ standalone:
                       return f.format(date);
                   }));
               }
-              for (String id : new String[] { "America/Los_Angeles", "Europe/London", "Asia/Tokyo", "PST", "EST", "America/Vancouver", "GMT+09:00" }) {
+              for (String id : new String[] { "America/Los_Angeles", "Europe/London", "Asia/Tokyo", "PST", "EST", "Europe/Dublin", "GMT+09:00" }) {
                   TimeZone zone = TimeZone.getTimeZone(id);
                   StringBuilder line = new StringBuilder("names of " + id + ":");
                   for (Locale locale : new Locale[] { Locale.US, Locale.UK, Locale.ROOT }) {
@@ -36943,7 +36943,7 @@ standalone:
       names of Asia/Tokyo: JST, Japan Standard Time; JST, Japan Standard Time; JST, Japan Standard Time; JST, Japan Standard Time; GMT+09:00, Tokyo (+0); GMT+09:00, Tokyo (+0);
       names of PST: PDT, Pacific Daylight Time; PST, Pacific Standard Time; GMT-07:00, Pacific Daylight Time; GMT-08:00, Pacific Standard Time; GMT-07:00, GMT-07:00; GMT-08:00, GMT-08:00;
       names of EST: EST, Eastern Standard Time; EST, Eastern Standard Time; GMT-05:00, Eastern Standard Time; GMT-05:00, Eastern Standard Time; GMT-05:00, Panama (+0); GMT-05:00, Panama (+0);
-      names of America/Vancouver: PDT, Pacific Daylight Time; PDT, Pacific Daylight Time; GMT-06:00, Pacific Daylight Time; GMT-06:00, Pacific Daylight Time; GMT-06:00, Vancouver (+1); GMT-06:00, Vancouver (+1);
+      names of Europe/Dublin: IST, Irish Standard Time; GMT, Greenwich Mean Time; IST, Irish Standard Time; GMT, Greenwich Mean Time; GMT+01:00, Dublin (+1); GMT, Dublin (+0);
       names of GMT+09:00: GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00; GMT+09:00, GMT+09:00;
       names of a schedule: GMT-07:00, GMT-07:00; GMT-08:00, GMT-08:00; true
       a region's offset: -0700 -07:00 -0800 -08:00

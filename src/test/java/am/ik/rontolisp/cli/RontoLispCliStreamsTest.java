@@ -612,13 +612,15 @@ class RontoLispCliStreamsTest {
 	}
 
 	@Test
-	void aMalformedLineIsReportedWholeWithoutEvaluatingItsCompletePrefix() {
-		// Pinned, not designed: the buffer is read before anything in it runs.
-		for (String[] session : List.of(runSession(false, "(print 5) garbage)\n(+ 1 2)\n"),
-				runSession(false, "(display 5) garbage)\n(+ 1 2)\n", "--source-language", "scheme"))) {
-			assertThat(session[1]).isEqualTo("3\n");
-			assertThat(session[2]).startsWith("Error: ");
-		}
+	void aMalformedLineIsReportedAndTheSessionGoesOn() {
+		// Common Lisp reads each form once the one before it ran, as SBCL does.
+		String[] lisp = runSession(false, "(print 5) garbage)\n(+ 1 2)\n");
+		assertThat(lisp[1]).isEqualTo("5\n5\n3\n");
+		assertThat(lisp[2]).startsWith("Error: ");
+		// Pinned, not designed: Scheme reads the buffer before anything in it runs.
+		String[] scheme = runSession(false, "(display 5) garbage)\n(+ 1 2)\n", "--source-language", "scheme");
+		assertThat(scheme[1]).isEqualTo("3\n");
+		assertThat(scheme[2]).startsWith("Error: ");
 	}
 
 	@Test

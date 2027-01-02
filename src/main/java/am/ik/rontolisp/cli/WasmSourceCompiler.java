@@ -851,6 +851,7 @@ public final class WasmSourceCompiler {
 			.runtimeFeatures(frontend.features().names())
 			.writtenInternals(frontend.writtenInternals())
 			.sourcePathMayTakeStream(frontend.pathMayTakeStream())
+			.leavesClUser(frontend.leavesClUser())
 			.checks(checks)
 			.build();
 		List<LispVal> startupLeft = frontend.startupLeft();

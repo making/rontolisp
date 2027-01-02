@@ -1236,6 +1236,9 @@ public final class EvalReferences {
 		private void walk(LispVal form) {
 			if (form instanceof LispString string) {
 				nameIn(string.value());
+				if (!this.ofSystem && string.value().contains("#.")) {
+					holdTokens(string.value());
+				}
 				return;
 			}
 			if (LispTrees.holdsData(form)) {
@@ -1576,6 +1579,12 @@ public final class EvalReferences {
 		 * name and a keyword are no operator's.
 		 */
 		private void holdTokens(String text) {
+			if (!this.ofSystem && text.contains("#.")) {
+				// A #. in text the program reads evaluates a form: its tokens count as
+				// what the program spells without making the program one that reads
+				// unseen text.
+				this.evaluates = true;
+			}
 			List<LispVal> forms = EvalMacroRows.heldForms(text);
 			this.printsHeld = this.printsHeld || LispMacroExpander.reachesPrin1FromTheSurface(forms);
 			for (LispVal form : forms) {
@@ -1717,7 +1726,12 @@ public final class EvalReferences {
 		 */
 		private void datum(LispVal datum, boolean anywhere) {
 			switch (datum) {
-				case LispString string -> nameIn(string.value());
+				case LispString string -> {
+					nameIn(string.value());
+					if (!this.ofSystem && string.value().contains("#.")) {
+						holdTokens(string.value());
+					}
+				}
 				case LispSymbol symbol -> {
 					// 'eval is the function a funcall or a symbol-function is handed.
 					this.evaluates = this.evaluates || LispNames.EVAL.equals(standardName(symbol));

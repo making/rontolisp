@@ -10525,6 +10525,16 @@ class JvmLispCompilerTest {
 				"(defvar +re-six+ #.(* 2 3)) (print +re-six+)" + " (print #.(+ 40 2)) (print '(a #.(+ 1 2) c))"
 						+ " (defmacro re-stamp (&rest body) `(list #.(* 7 6) ,@body)) (print (re-stamp 1 2))"))
 			.isEqualTo("6\n42\n(A 3 C)\n(42 1 2)");
+		// A #. in text the program reads through a computed read-from-string: the
+		// operators behind it are references though the program names no eval.
+		assertThat(compileAndRun("""
+				(defun re-try (s) (read-from-string s))
+				(defvar *re-text* "#.(make-array 2 :initial-contents '(a b))")
+				(print (re-try *re-text*))
+				(defvar *re-log* nil)
+				(print (re-try "#.(progn (push 1 *re-log*) 7)"))
+				(print *re-log*)
+				""")).isEqualTo("#(A B)\n7\n(1)");
 	}
 
 	@Test
@@ -11287,6 +11297,10 @@ class JvmLispCompilerTest {
 						(in-package :cl-user)
 						(print (cur))
 						(print (package-name *package*))
+						(print (let ((s (eval '(let ((*package* (find-package "MY-APP/TESTS"))) (intern "EVAL-INTERNED")))))
+						         (list (symbol-name s) (package-name (symbol-package s)))))
+						(print (let ((s (eval '(let ((*package* (find-package "MY-APP/TESTS"))) (find-symbol "EVAL-INTERNED")))))
+						         (and s (symbol-name s))))
 						"""))
 			.isEqualTo("""
 					:MY-APP/TESTS
@@ -11296,7 +11310,9 @@ class JvmLispCompilerTest {
 					(:SUITE TEST-B TEST-A "MY-APP/TESTS")
 					T
 					:CL-USER
-					"COMMON-LISP-USER\"""");
+					"COMMON-LISP-USER"
+					("EVAL-INTERNED" "MY-APP/TESTS")
+					"EVAL-INTERNED\"""");
 	}
 
 	@Test

@@ -4497,6 +4497,23 @@ cases:
       :CL-USER
       (:SUITE TEST-B TEST-A "CI-APP/TESTS")
       :CL-USER
+  - name: eval-intern-and-find-symbol-read-the-package
+    source: |
+      ;; An evaluated one-argument intern or find-symbol reads *package* when it
+      ;; runs, as a call in the program does.
+      (defpackage :ci-eval-intern-pkg (:use :cl))
+      (print (let ((s (eval '(let ((*package* (find-package "CI-EVAL-INTERN-PKG")))
+                              (intern "CI-EVAL-NAME")))))
+               (list (symbol-name s) (package-name (symbol-package s)))))
+      (print (let ((s (eval '(let ((*package* (find-package "CI-EVAL-INTERN-PKG")))
+                              (find-symbol "CI-EVAL-NAME")))))
+               (and s (symbol-name s))))
+      (print (eval '(let ((*package* (find-package "CI-EVAL-INTERN-PKG")))
+                      (find-symbol "CI-EVAL-ABSENT"))))
+    expected: |
+      ("CI-EVAL-NAME" "CI-EVAL-INTERN-PKG")
+      "CI-EVAL-NAME"
+      NIL
   - name: package-defmethod-specializer
     sbcl: 'extension: keyword class specializer; packages are keywords (reference/packages.md)'
     source: |
@@ -8626,6 +8643,10 @@ cases:
                    (reverse *rd-node-log*)))
       (print (mapcar (lambda (s) (handler-case (read-from-string s) (reader-error () :reader-error) (end-of-file () :eof)))
                      (list "#S(rd-node :next #1# :val #1=(a))" "#S(rd-node :val #2#)")))
+      (defun rd-try (s) (read-from-string s))
+      (print (rd-try "#.(make-array 2 :initial-contents '(a b))"))
+      (defvar *rd-try-log* nil)
+      (print (list (rd-try "#.(progn (push 1 *rd-try-log*) 7)") (reverse *rd-try-log*)))
     expected: |
       (((17) (17)) T)
       (A B T)
@@ -8645,6 +8666,8 @@ cases:
       T
       ((#S(RD-NODE :VAL 2 :NEXT 1) #(3 (4))) (1 2 3 4))
       (:READER-ERROR :READER-ERROR)
+      #(A B)
+      (7 (1))
   # A template a compiled program reads when it runs, by the same route: the scanner writes
   # its backquotes and commas as marker lists, %rd-template makes the code of them. The last
   # rows read it with a readtable of the program's own.

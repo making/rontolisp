@@ -143,7 +143,7 @@ final class CompileFrontend {
 	record Result(List<LispVal> program, boolean serve, boolean witWorld, boolean reactor, Features features,
 			@Nullable String runTimeImage, boolean lowered, @Nullable List<LispVal> startupLeft,
 			Set<String> preludeFunctions, Set<String> writtenInternals, @Nullable List<LispVal> whole,
-			boolean pathMayTakeStream) {
+			boolean pathMayTakeStream, boolean leavesClUser) {
 
 		/**
 		 * This result for a program a JVM class lowers again as it runs.
@@ -152,7 +152,8 @@ final class CompileFrontend {
 		 */
 		Result lowersAtRunTime(String image) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, image, this.lowered,
-					this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole, this.pathMayTakeStream);
+					this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole, this.pathMayTakeStream,
+					this.leavesClUser);
 		}
 
 		/**
@@ -162,7 +163,7 @@ final class CompileFrontend {
 		Result ofLoweredSource() {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
 					true, this.startupLeft, this.preludeFunctions, this.writtenInternals, this.whole,
-					this.pathMayTakeStream);
+					this.pathMayTakeStream, this.leavesClUser);
 		}
 
 		/**
@@ -173,7 +174,7 @@ final class CompileFrontend {
 		Result of(List<LispVal> whole) {
 			return new Result(this.program, this.serve, this.witWorld, this.reactor, this.features, this.runTimeImage,
 					this.lowered, this.startupLeft, this.preludeFunctions, this.writtenInternals,
-					new ArrayList<>(whole), this.pathMayTakeStream);
+					new ArrayList<>(whole), this.pathMayTakeStream, this.leavesClUser);
 		}
 
 		/**
@@ -1264,7 +1265,7 @@ final class CompileFrontend {
 			expanded = CurrentPackageIntern.rewrite(expanded);
 		}
 		Expanded unspliced = new Expanded(expanded, new RewrittenRows(macros[0], leavesClUser), serve, objcHost,
-				writtenInternals);
+				writtenInternals, leavesClUser);
 		CompileProgress.detail(() -> unspliced.forms().size() + " top-level forms expanded");
 		if (dynamic || noPrune) {
 			Spliced spliced = splice(unspliced, input, options);
@@ -1318,10 +1319,11 @@ final class CompileFrontend {
 	 * @param writtenInternals {@link Result#writtenInternals}
 	 */
 	private record Expanded(List<LispVal> forms, UserMacroRows macros, boolean serve, boolean objcHost,
-			Set<String> writtenInternals) {
+			Set<String> writtenInternals, boolean leavesClUser) {
 
 		Expanded with(List<LispVal> forms) {
-			return new Expanded(forms, this.macros, this.serve, this.objcHost, this.writtenInternals);
+			return new Expanded(forms, this.macros, this.serve, this.objcHost, this.writtenInternals,
+					this.leavesClUser);
 		}
 
 	}
@@ -1538,7 +1540,7 @@ final class CompileFrontend {
 		return new Result(new ArrayList<>(program), source.serve(), spliced.witWorld(), spliced.reactor(), features,
 				null, options.noGc() && JavaLibrary.runs(program),
 				startupLeft == null ? null : new ArrayList<>(startupLeft), spliced.preludeFunctions(),
-				source.writtenInternals(), null, pathMayTakeStream);
+				source.writtenInternals(), null, pathMayTakeStream, source.leavesClUser());
 	}
 
 	/**

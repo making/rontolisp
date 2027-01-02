@@ -1136,6 +1136,12 @@ a function operator only on nil (every `(:count ...)`, `mito:count-dao`).
     `CurrentPackageIntern.tellingInternsApart` over the `ImplementationNames` defuns,
     `LispMacroExpander.internOfSpelling` in a lowering. A dump spells the program's calls so too
     (`.kb/ir-dump.md`) and the pass takes that off, or a recompiled dump missed what it interned.
+  - **An evaluated one-argument `intern` / `find-symbol` reads `*package*` too.** `CurrentPackageIntern`
+    rewrites the program's own calls and `#'` designators where it leaves `cl-user`; the injected
+    `BuiltinFunctionWrappers` wrappers an evaluated form calls as function values are spelled the same
+    way under that answer (`leavesClUser` from `CompileFrontend.Result` to the backend builders; a
+    direct builder asks `CurrentPackageIntern.leavesClUser(program)`). ANSI `reader`, 2027-01-02:
+    interpreter 667, JVM and wasm 588 -> 662, none lost.
   - **A source the implementation has in a system's place records nothing in `cl-user`**
     (`PackageResolver.readingSubstitute`: the reader of the compile path, between a system's bracket and a
     file's, and the interpreter). It spells its packages and leaves its lexicals bare, where the source it

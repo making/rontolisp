@@ -9709,6 +9709,23 @@ public final class LispMacroExpander {
 		return text -> callOf(LispNames.READ_GUARDED_INTERNAL, text);
 	}
 
+	/**
+	 * How a call site asks for the stop index of the read just made, or null where the
+	 * program defines no guarded reader. The evaluating twin answers from the stop its
+	 * datum read recorded, so a {@code #.} in the text evaluates once.
+	 */
+	private static java.util.function.@Nullable Function<LispVal, LispVal> guardedReadEnd(
+			java.util.function.Predicate<String> definedFunction) {
+		if (definedFunction.test(LispNames.RD_EVALUATE_INTERNAL)) {
+			return text -> callOf(LispNames.RD_EVALUATE_END_INTERNAL, text);
+		}
+		if (!definedFunction.test(LispNames.READ_GUARDED_INTERNAL)) {
+			return null;
+		}
+		return text -> listToCons(List.of(new LispSymbol(LispNames.NTH_VALUE), new LispInteger(1),
+				callOf(LispNames.READ_GUARDED_INTERNAL, text)));
+	}
+
 	/** Whether the recorded failure is {@link ReadFailure#FEATURE_GUARD}'s. */
 	private static LispVal featureGuarded(LispVal failure) {
 		return callOf(LispNames.EQL, callOf(LispNames.LOGAND, failure, new LispInteger(ReadFailure.FEATURE_GUARD)),
@@ -9787,13 +9804,12 @@ public final class LispMacroExpander {
 	public static LispVal expandReadFromStringEnd(LispCons cons, java.util.function.Predicate<String> definedFunction) {
 		LispVal text = cons.cdr() instanceof LispCons rest ? rest.car() : LispNil.INSTANCE;
 		LispVal raw = callOf(LispNames.READ_FROM_STRING_END_RAW_INTERNAL, text);
-		java.util.function.@Nullable Function<LispVal, LispVal> guarded = guardedRead(definedFunction);
+		java.util.function.@Nullable Function<LispVal, LispVal> guarded = guardedReadEnd(definedFunction);
 		if (guarded != null) {
 			// a feature guard's index is the scanner's
-			raw = makeLet(RFS_VALUE_VAR, raw, makeIf(
-					featureGuarded(listToCons(List.of(new LispSymbol(LispNames.READ_FAILURE_INTERNAL)))),
-					listToCons(List.of(new LispSymbol(LispNames.NTH_VALUE), new LispInteger(1), guarded.apply(text))),
-					new LispSymbol(RFS_VALUE_VAR)));
+			raw = makeLet(RFS_VALUE_VAR, raw,
+					makeIf(featureGuarded(listToCons(List.of(new LispSymbol(LispNames.READ_FAILURE_INTERNAL)))),
+							guarded.apply(text), new LispSymbol(RFS_VALUE_VAR)));
 		}
 		if (definedFunction.test(LispNames.READ_SUPPRESSED_INTERNAL)) {
 			raw = makeIf(new LispSymbol(LispNames.READ_SUPPRESS_VAR), callOf(LispNames.READ_SUPPRESSED_INTERNAL, text),

@@ -70,8 +70,25 @@ public final class FunctionValueWrappers {
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
 			Set<String> dataCalledNames, boolean standardOutputBound) {
+		return generate(userDefinedNames, excludedNames, dataCalledNames, standardOutputBound, false);
+	}
+
+	/**
+	 * {@link #generate(Set, Set, Set, boolean)}, with the front end's answer whether the
+	 * program can run under a package other than {@code cl-user}.
+	 * @param userDefinedNames names the program defines (its own definition wins)
+	 * @param excludedNames names the caller's gates keep out
+	 * @param dataCalledNames the program's {@link FunctionDesignators#dataCalledNames}
+	 * @param standardOutputBound {@link StreamDesignators#standardOutputBound} of the
+	 * program
+	 * @param leavesClUser whether the program can run with a package other than
+	 * {@code cl-user}
+	 * @return the wrapper forms
+	 */
+	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
+			Set<String> dataCalledNames, boolean standardOutputBound, boolean leavesClUser) {
 		List<LispVal> wrappers = new ArrayList<>(
-				BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames, standardOutputBound));
+				BuiltinFunctionWrappers.generate(userDefinedNames, excludedNames, standardOutputBound, leavesClUser));
 		for (Native wrapper : NATIVES) {
 			if (!userDefinedNames.contains(wrapper.name()) && !excludedNames.contains(wrapper.name())) {
 				wrappers.add(wrapper.formFor(userDefinedNames));
