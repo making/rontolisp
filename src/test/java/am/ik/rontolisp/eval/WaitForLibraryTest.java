@@ -15,13 +15,44 @@ class WaitForLibraryTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "(rontolisp:async-defun main () (rontolisp:await (rontolisp:wait-for 10)))",
-			// a library spliced later races its reads (sockets.lisp) or its handshake
-			// (tls.lisp) against a wait-for timer: naming its surface is the reference
-			"(print (rontolisp:tcp-connect \"127.0.0.1\" 1))", "(print (rontolisp:tls-connect \"127.0.0.1\" 1))" })
+			// a program that can set a socket deadline carries sockets.lisp's and
+			// tls.lisp's
+			// races against a wait-for timer
+			"(print (rontolisp:tcp-set-timeout s 100))", "(setf (usocket:socket-option s :receive-timeout) 0.5)",
+			"(print (rontolisp:tls-connect \"127.0.0.1\" 1))", "(rontolisp::%java-socket-deadline s 100)",
+			// usocket:wait-for-input's shim polls with sleep
+			"(print (usocket:wait-for-input s :timeout 1))" })
 	void processSplicesWaitLibraryForCanonicalReference(String source) {
 		List<LispVal> program = LispReader.readAllFromString(source);
 		List<LispVal> out = WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
 		assertThat(HttpLibraryTest.definesDefun(out, "RONTOLISP:WAIT-FOR")).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "(print (rontolisp:tcp-connect \"127.0.0.1\" 1))",
+			"(let ((s (usocket:socket-connect \"127.0.0.1\" 1))) (print (read-line s)))",
+			// a program that sets no deadline and touches no socket keeps no clock, even
+			// one that can call what a name it reads names (eval)
+			"(print (eval (read-from-string \"(+ 1 2)\")))" })
+	void processDoesNotSpliceWaitLibraryForASocketProgramThatSetsNoDeadline(String source) {
+		// A socket program that can set no deadline carries no race against the clock:
+		// wait.lisp would only add a clock import it never uses.
+		List<LispVal> program = LispReader.readAllFromString(source);
+		List<LispVal> out = WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
+		assertThat(out).isSameAs(program);
+	}
+
+	@Test
+	void theUsocketShimTheProgramLoadsDoesNotMakeItOneThatSetsADeadline() {
+		// (asdf:load-system "usocket") splices the shim, whose (setf socket-option) names
+		// tcp-set-timeout; the question is the program's own.
+		List<LispVal> program = new java.util.ArrayList<>();
+		program.add(LispReader.readAllFromString("(%begin-system \"usocket\")").get(0));
+		program.addAll(UsocketLibrary.forms());
+		program.add(LispReader.readAllFromString("(%end-system)").get(0));
+		program.add(LispReader.readAllFromString("(print (usocket:socket-connect \"127.0.0.1\" 1))").get(0));
+		List<LispVal> out = WaitForLibrary.process(program, WitExportDirective.Backend.WASM_COMPONENT);
+		assertThat(out).isEqualTo(program);
 	}
 
 	@Test

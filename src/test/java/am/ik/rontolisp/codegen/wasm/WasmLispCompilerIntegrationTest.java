@@ -18050,6 +18050,55 @@ class WasmLispCompilerIntegrationTest {
 					"(T \"CD\" NIL)", "\"TCP-PEER-PORT expects a connected socket handle\"",
 					"\"read-line: Socket closed\"", "\"#<STREAM> is closed\"", "\"tcp-accept: Socket closed\"", "NIL",
 					"(\"read-line: Socket closed\" \"last\" NIL)"));
+		// The program above names tcp-set-timeout and tls-upgrade at once. Each way a
+		// program can reach a deadline is pinned on a program of its own, so a path the
+		// compile front end (SocketsLibrary#setsDeadline) does not recognize as one that
+		// sets a deadline is caught here by its read or accept no longer timing out. The
+		// tls client alone is the last: tls-connect's own handshake deadline.
+		String layout = """
+				(let* ((l (rontolisp:tcp-listen 0 "127.0.0.1"))
+				       (c (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
+				       (a (rontolisp:tcp-accept l)))
+				  %s
+				  (print (handler-case (read-line c) (error (e) (princ-to-string e))))
+				  %s
+				  (print (handler-case (rontolisp:tcp-accept l) (error (e) (princ-to-string e))))
+				  (close c) (close a) (close l))
+				""";
+		String timedOut = "\"read-line: Read timed out\"\n\"tcp-accept: Accept timed out\"";
+		assertThat(
+				compileAndRun(layout.formatted("(rontolisp:tcp-set-timeout c 50)", "(rontolisp:tcp-set-timeout l 50)"),
+						true, "tcp=y", "inherit-network=y"))
+			.isEqualTo(timedOut);
+		// a function value and a quoted symbol
+		assertThat(compileAndRun(layout.formatted("(funcall #'rontolisp:tcp-set-timeout c 50)",
+				"(apply 'rontolisp:tcp-set-timeout l '(50))"), true, "tcp=y", "inherit-network=y"))
+			.isEqualTo(timedOut);
+		// a name the program builds at run time: no symbol of the program names a setter
+		String byName = """
+				(defvar *c*)
+				(defvar *l*)
+				(let* ((l (rontolisp:tcp-listen 0 "127.0.0.1"))
+				       (c (rontolisp:tcp-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
+				       (a (rontolisp:tcp-accept l)))
+				  (setq *c* c *l* l)
+				  (eval (read-from-string "(rontolisp:tcp-set-timeout *c* 50)"))
+				  (print (handler-case (read-line c) (error (e) (princ-to-string e))))
+				  (funcall (intern "TCP-SET-TIMEOUT" "RONTOLISP") *l* 50)
+				  (print (handler-case (rontolisp:tcp-accept l) (error (e) (princ-to-string e))))
+				  (close c) (close a) (close l))
+				""";
+		assertThat(compileAndRun(byName, true, "tcp=y", "inherit-network=y")).isEqualTo(timedOut);
+		String tlsAlone = """
+				(let ((l (rontolisp:tcp-listen 0 "127.0.0.1")))
+				  (print (rontolisp:tls-connect "127.0.0.1" (rontolisp:tcp-local-port l)))
+				  (close l))
+				""";
+		long started = System.nanoTime();
+		assertThat(compileAndRun(tlsAlone, true, "tcp=y", "inherit-network=y", "tls=y")).isEqualTo("NIL");
+		assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
+			.as("tls-connect against a silent peer answers at its 10 s handshake deadline")
+			.isGreaterThanOrEqualTo(9000L);
 	}
 
 	@Test
@@ -18176,6 +18225,22 @@ class WasmLispCompilerIntegrationTest {
 		// a real probe here, a read started and withdrawn.
 		assertThat(compileAndRun(am.ik.rontolisp.UsocketWaitFixture.PROGRAM, true, "tcp=y", "inherit-network=y"))
 			.isEqualTo(am.ik.rontolisp.UsocketWaitFixture.EXPECTED);
+		// The fixture names tcp-set-timeout beside the setf place, and wait-for-input
+		// beside
+		// both. The :receive-timeout write alone is a deadline setting of its own: a
+		// program that names only it (no tcp-set-timeout symbol) must still time out.
+		String setfAlone = """
+				(let* ((l (usocket:socket-listen "127.0.0.1" 0))
+				       (c (usocket:socket-connect "127.0.0.1" (usocket:get-local-port l)))
+				       (a (usocket:socket-accept l)))
+				  (setf (usocket:socket-option c :receive-timeout) 0.05)
+				  (print (handler-case (read-line c) (error (e) (princ-to-string e))))
+				  (setf (usocket:socket-option l :receive-timeout) 0.05)
+				  (print (handler-case (usocket:socket-accept l) (error (e) (princ-to-string e))))
+				  (usocket:socket-close a) (usocket:socket-close c) (usocket:socket-close l))
+				""";
+		assertThat(compileAndRun(setfAlone, true, "tcp=y", "inherit-network=y"))
+			.isEqualTo("\"read-line: Read timed out\"\n\"tcp-accept: Accept timed out\"");
 	}
 
 	@Test

@@ -99,6 +99,45 @@ public final class SocketsLibrary {
 	 */
 	private static final String PENDING = "rontolisp-tcp-pending";
 
+	/**
+	 * The feature {@code sockets.lisp} is read with, beside the interpreter's, for a
+	 * program that can set a read or accept deadline ({@link #setsDeadline}): a deadline
+	 * has no host knob, so {@code %sock-fill} and {@code %tcp-accept-f} race the read or
+	 * the accept against a {@code wait-for} timer and withdraw the loser. The library
+	 * read's alone, as {@link #TLS} is: no target has it.
+	 */
+	private static final String DEADLINE = "rontolisp-tcp-deadline";
+
+	/**
+	 * The Java subset's deadline setter ({@code rontolisp.internal.Sockets.deadline}).
+	 */
+	private static final String JAVA_SOCKET_DEADLINE = JAVA_SOCKETS + "DEADLINE";
+
+	/** The Java subset's connect with a time limit. */
+	private static final String JAVA_SOCKET_CONNECT = JAVA_SOCKETS + "CONNECT";
+
+	/**
+	 * The Java subset's connect with a time limit on a target whose threads take turns.
+	 */
+	private static final String JAVA_SUSPENDING_SOCKET_CONNECT = "RONTOLISP::%JAVA-SUSPENDING-SOCKET-CONNECT";
+
+	/**
+	 * The usocket member that sets and reads a read deadline ({@code :receive-timeout}).
+	 */
+	private static final String USOCKET_SOCKET_OPTION = "SOCKET-OPTION";
+
+	/**
+	 * The operators that can call a function under a name the compile does not read -- a
+	 * symbol built or read at run time -- so a program naming one can reach a deadline
+	 * setter no symbol of it names: the set {@code EvalReferences} counts as taking
+	 * unseen text, and {@code eval}.
+	 */
+	private static final Set<String> CALLS_BY_NAME = Set.of(LispNames.EVAL, LispNames.LOAD, LispNames.READ,
+			LispNames.READ_FROM_STRING, LispNames.READ_PRESERVING_WHITESPACE, LispNames.READ_DELIMITED_LIST,
+			LispNames.INTERN, LispNames.FIND_SYMBOL, LispNames.MAKE_SYMBOL, LispNames.SYMBOL_CALL, LispNames.DO_SYMBOLS,
+			LispNames.DO_EXTERNAL_SYMBOLS, LispNames.DO_ALL_SYMBOLS, LispNames.FIND_ALL_SYMBOLS, LispNames.APROPOS_LIST,
+			LispNames.WITH_PACKAGE_ITERATOR);
+
 	private static final List<String> RESOLVER_MEMBERS = List.of(LispNames.HOST_LOOKUP_INTERNAL,
 			LispNames.HOST_NAME_OF_INTERNAL, LispNames.HOST_LOCAL_INTERNAL);
 
@@ -196,6 +235,26 @@ public final class SocketsLibrary {
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean runnerHosted,
 			boolean hostSockets, boolean serve) {
+		return process(program, backend, runnerHosted, hostSockets, serve, setsDeadline(program));
+	}
+
+	/**
+	 * The compile-path splice of
+	 * {@link #process(List, WitExportDirective.Backend, boolean, boolean, boolean)} with
+	 * the deadline question answered by the caller, who holds the program's own forms
+	 * before any library was spliced into them (a spliced library names the deadline
+	 * setters itself).
+	 * @param program the top-level forms
+	 * @param backend the backend being compiled for
+	 * @param runnerHosted whether the module runs under the {@code --native} runner
+	 * @param hostSockets whether the module is a {@code --no-wasi} core module compiled
+	 * with {@code --host-sockets}
+	 * @param serve whether the component serves ({@code wasi:http/handler})
+	 * @param deadline whether the program can set a socket deadline
+	 * @return the program, spliced when applicable
+	 */
+	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, boolean runnerHosted,
+			boolean hostSockets, boolean serve, boolean deadline) {
 		boolean host = hostSockets && backend == WitExportDirective.Backend.WASM_GC;
 		boolean runner = host || (runnerHosted && backend == WitExportDirective.Backend.WASM_GC);
 		if (backend != WitExportDirective.Backend.WASM_COMPONENT && !runner) {
@@ -242,6 +301,9 @@ public final class SocketsLibrary {
 		}
 		if (program.stream().anyMatch(TlsLibrary::references)) {
 			extra.add(TLS);
+		}
+		if (deadline) {
+			extra.add(DEADLINE);
 		}
 		List<LispVal> provider = read("sockets.lisp", Features.INTERPRETER.with(extra));
 		List<LispVal> sockForms = names ? provider : withoutResolver(provider);
@@ -292,6 +354,123 @@ public final class SocketsLibrary {
 					form = cons.cdr();
 				}
 				default -> {
+					return false;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Whether a program can set a read or accept deadline on a socket, and so must carry
+	 * the deadline races of {@code %sock-fill} and {@code %tcp-accept-f} (and
+	 * {@code wait.lisp}): it names {@code rontolisp:tcp-set-timeout},
+	 * {@code usocket:socket-option}, a client tls built-in (its handshake honours the
+	 * deadline), the Java subset's {@code setSoTimeout} or a connect with a limit, as a
+	 * function value or a quoted symbol too, or an operator that calls a function under a
+	 * name built or read at run time. Asked of the program's OWN forms -- the built-in
+	 * systems it loads are dropped ({@link BuiltinSystems#excludedFrom}), since the
+	 * usocket shim's {@code (setf socket-option)} names {@code tcp-set-timeout} -- before
+	 * any library is spliced into it, as the other splices ask their questions of
+	 * {@code UsocketLibrary}'s {@code *remote-host*}. A program that does not is read
+	 * without the race, the withdrawal and the timed-out texts.
+	 * @param program the top-level forms
+	 * @return whether it can set a deadline
+	 */
+	public static boolean setsDeadline(List<LispVal> program) {
+		for (LispVal form : BuiltinSystems.excludedFrom(program)) {
+			if (!usocketDefinition(form) && namesDeadlineSetter(form)) {
+				return true;
+			}
+		}
+		// the client tls built-ins (and the cl+ssl shim, a built-in system whose forms
+		// mention tls-upgrade): tls-connect sets a handshake deadline and tls-upgrade
+		// honours one
+		return program.stream().anyMatch(TlsLibrary::references);
+	}
+
+	// Whether the top-level form defines a name of the usocket package: the shim's own
+	// definitions, whose (setf socket-option) names tcp-set-timeout, however the shim
+	// got into the program (spliced ahead of this pass or by a load).
+	private static boolean usocketDefinition(LispVal form) {
+		if (form instanceof LispCons cons && cons.car() instanceof LispSymbol head
+				&& cons.cdr() instanceof LispCons rest) {
+			LispVal defined = rest.car();
+			if (defined instanceof LispCons place && place.car() instanceof LispSymbol setf
+					&& LispNames.SETF.equals(setf.name()) && place.cdr() instanceof LispCons named) {
+				defined = named.car();
+			}
+			if (!(defined instanceof LispSymbol name)) {
+				return false;
+			}
+			PackageRegistry.QualifiedName qn = name.qualifiedName();
+			return qn != null && LispNames.USOCKET_PKG.equals(qn.pkg())
+					&& (isDefunHead(head.name()) || LispNames.DEFPARAMETER.equals(head.name())
+							|| LispNames.DEFVAR.equals(head.name()) || LispNames.DEFINE_CONDITION.equals(head.name()));
+		}
+		return false;
+	}
+
+	private static boolean namesDeadlineSetter(@Nullable LispVal form) {
+		while (true) {
+			switch (form) {
+				case LispSymbol sym -> {
+					return namesDeadlineSetter(sym.name());
+				}
+				case LispCons cons -> {
+					if (namesDeadlineSetter(cons.car())) {
+						return true;
+					}
+					form = cons.cdr();
+				}
+				case null, default -> {
+					return false;
+				}
+			}
+		}
+	}
+
+	// Whether the symbol can set a socket deadline: a rontolisp tcp built-in or internal,
+	// a usocket member or a Java subset call (in any source spelling -- this scan runs
+	// before PackageResolver), or an operator that calls a function by a name built at
+	// run time, qualified or bare.
+	private static boolean namesDeadlineSetter(String symbolName) {
+		if (symbolName.equals(JAVA_SOCKET_DEADLINE) || symbolName.equals(JAVA_SOCKET_CONNECT)
+				|| symbolName.equals(JAVA_SUSPENDING_SOCKET_CONNECT)) {
+			return true;
+		}
+		PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(symbolName);
+		String member = qn == null ? symbolName : qn.member();
+		if (qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
+				&& (LispNames.TCP_SET_TIMEOUT.equals(member) || LispNames.TCP_CONNECT_SOCKET_INTERNAL.equals(member)
+						|| "%TCP-CONNECT-SOCKET-F".equals(member) || "%SOCK-SET-DEADLINE".equals(member))) {
+			return true;
+		}
+		if (qn != null && LispNames.USOCKET_PKG.equals(qn.pkg()) && USOCKET_SOCKET_OPTION.equals(member)) {
+			return true;
+		}
+		return CALLS_BY_NAME.contains(member);
+	}
+
+	// Whether a form names usocket:wait-for-input in any source spelling, the bare one
+	// too (as namesUsocketLookup's): the shim usocket-wait.lisp that UsocketLibrary
+	// splices for it polls with sleep, which a component lowers to a wait-for the
+	// program does not name (WaitForLibrary's question).
+	static boolean namesWaitForInput(@Nullable LispVal form) {
+		while (true) {
+			switch (form) {
+				case LispSymbol sym -> {
+					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
+					return qn == null ? LispNames.USOCKET_WAIT_FOR_INPUT.equalsIgnoreCase(sym.name())
+							: LispNames.USOCKET_PKG.equals(qn.pkg())
+									&& LispNames.USOCKET_WAIT_FOR_INPUT.equals(qn.member());
+				}
+				case LispCons cons -> {
+					if (namesWaitForInput(cons.car())) {
+						return true;
+					}
+					form = cons.cdr();
+				}
+				case null, default -> {
 					return false;
 				}
 			}
@@ -357,12 +536,12 @@ public final class SocketsLibrary {
 		while (true) {
 			switch (form) {
 				case LispSymbol sym -> {
+					if (namesWaitForInput(sym)) {
+						return true;
+					}
 					PackageRegistry.QualifiedName qn = PackageRegistry.splitQualified(sym.name());
-					return qn == null ? LispNames.USOCKET_WAIT_FOR_INPUT.equalsIgnoreCase(sym.name())
-							: (LispNames.USOCKET_PKG.equals(qn.pkg())
-									&& LispNames.USOCKET_WAIT_FOR_INPUT.equals(qn.member()))
-									|| (LispNames.RONTOLISP_PKG.equals(qn.pkg())
-											&& LispNames.TCP_PENDING_INTERNAL.equals(qn.member()));
+					return qn != null && LispNames.RONTOLISP_PKG.equals(qn.pkg())
+							&& LispNames.TCP_PENDING_INTERNAL.equals(qn.member());
 				}
 				case LispCons cons -> {
 					if (namesPending(cons.car())) {

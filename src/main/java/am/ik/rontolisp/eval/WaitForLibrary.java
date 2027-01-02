@@ -55,9 +55,11 @@ public final class WaitForLibrary {
 	/**
 	 * The compile-path splice: when a {@code --component} program references
 	 * {@code rontolisp:wait-for} -- or {@code sleep}, or a surface whose library spliced
-	 * later calls one (usocket, the tcp built-ins, client tls) -- splice
-	 * {@code wait.lisp} (its {@code wit-import} directive already lowered). A no-op on
-	 * every other backend and when the program references none of them.
+	 * later calls one ({@code usocket:wait-for-input}, or a socket program that can set a
+	 * deadline: {@code sockets.lisp}'s and {@code tls.lisp}'s races wait on a timer, and
+	 * client tls's output pace does too) -- splice {@code wait.lisp} (its
+	 * {@code wit-import} directive already lowered). A no-op on every other backend and
+	 * when the program references none of them.
 	 * @param program the top-level forms
 	 * @param backend the backend being compiled for
 	 * @return the program, spliced when applicable
@@ -77,6 +79,23 @@ public final class WaitForLibrary {
 	 * @return the program, spliced when applicable
 	 */
 	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, Features target) {
+		return process(program, backend, target, SocketsLibrary.setsDeadline(program));
+	}
+
+	/**
+	 * The compile-path splice of
+	 * {@link #process(List, WitExportDirective.Backend, Features)} with the socket
+	 * deadline question answered by the caller, who holds the program's own forms before
+	 * any library was spliced into them.
+	 * @param program the top-level forms
+	 * @param backend the backend being compiled for
+	 * @param target the features of the target the program is compiled for
+	 * @param socketDeadline whether the program can set a socket deadline
+	 * ({@link SocketsLibrary#setsDeadline(List)})
+	 * @return the program, spliced when applicable
+	 */
+	public static List<LispVal> process(List<LispVal> program, WitExportDirective.Backend backend, Features target,
+			boolean socketDeadline) {
 		if (backend != WitExportDirective.Backend.WASM_COMPONENT) {
 			return program;
 		}
@@ -86,14 +105,15 @@ public final class WaitForLibrary {
 			// (await (wait-for ms)) in WasmExprCompiler, which resolves to THIS splice's
 			// defun -- and that lowering happens long after this pass, so the trigger has
 			// to name the surface form. Preview 1 polls instead and never gets here.
-			// A usocket reference counts too (the SocketsLibrary precedent): the usocket
-			// shim splices later in the pipeline and its wait-for-input carries a sleep
-			// call site unconditionally (usocket.lisp is not pruned), so its sleep
-			// reference is not visible to this pass. So does a tcp or client-tls one:
-			// sockets.lisp and tls.lisp race a read and a handshake against a
-			// wait-for timer (the read deadline), and both splice later too.
-			if (references(form, LispNames.WAIT_FOR) || referencesSleep(form) || referencesUsocket(form)
-					|| SocketsLibrary.references(form) || TlsLibrary.references(form)) {
+			// A usocket:wait-for-input call counts too: its shim (usocket-wait.lisp)
+			// splices later in the pipeline and polls with sleep, so the sleep call site
+			// is not visible to this pass. A socket program's deadline races
+			// (sockets.lisp's read and accept, tls.lisp's handshake, both waiting on a
+			// timer) count only where the program can set a deadline or speaks tls (whose
+			// paced output waits too): no other socket program calls wait-for, and one
+			// would keep the clock import for nothing.
+			if (references(form, LispNames.WAIT_FOR) || referencesSleep(form) || SocketsLibrary.namesWaitForInput(form)
+					|| (socketDeadline && (SocketsLibrary.references(form) || TlsLibrary.references(form)))) {
 				referenced = true;
 				break;
 			}
@@ -171,28 +191,6 @@ public final class WaitForLibrary {
 				}
 				case LispCons cons -> {
 					if (referencesSleep(cons.car())) {
-						return true;
-					}
-					form = cons.cdr();
-				}
-				default -> {
-					return false;
-				}
-			}
-		}
-	}
-
-	// Whether the form mentions ANY usocket-package member (usocket:socket-connect,
-	// usocket::%usock-guard, ...) -- the shim these names load carries an unconditional
-	// sleep call site, so the trigger must fire before that splice runs.
-	private static boolean referencesUsocket(LispVal form) {
-		while (true) {
-			switch (form) {
-				case LispSymbol sym -> {
-					return UsocketLibrary.isUsocketQualified(sym.name());
-				}
-				case LispCons cons -> {
-					if (referencesUsocket(cons.car())) {
 						return true;
 					}
 					form = cons.cdr();

@@ -662,6 +662,36 @@ seconds)` rides it.
   `SO_TIMEOUT`. The losing timer is left to fire (exit is not delayed); a fast stream under a long
   deadline holds one pending timer per blocked read until each expires. 0 clears; a bad count is a
   `simple-error` of its own text.
+- **The race is read only for a program that can set a deadline** (`SocketsLibrary.DEADLINE`,
+  `#+rontolisp-tcp-deadline`, 2027-01-02): `%sock-fill` and `%tcp-accept-f` carry the race, the
+  withdrawal and `Read timed out` / `Accept timed out` (and `%tcp-connect-socket-f` its connect
+  timer: an always-root async-defun's `(rontolisp:wait-for millis)` is an undefined-function
+  warning without wait.lisp) only when the program's own forms
+  (`BuiltinSystems.excludedFrom`: the load-inlined built-in systems are not its own) name a setter:
+  `rontolisp:tcp-set-timeout`, `usocket:socket-option` (the getter too), `rontolisp::%tcp-connect-socket`,
+  the Java subset's `%java-socket-deadline` / `%java-socket-connect` /
+  `%java-suspending-socket-connect`, the client tls built-ins and the cl+ssl shim, a client tls
+  mention, as a function value (`#'`) or a quoted symbol too, or an operator that can call a name
+  built or read at run time (`eval`, `read`, `read-from-string`, `intern`, `find-symbol`,
+  `make-symbol`, `symbol-call`, `do-symbols`, ...). `CompileFrontend.expand` answers it
+  (`SocketsLibrary.setsDeadline`) on the program before any library is spliced, because the usocket
+  shim's own `(setf socket-option)` names `tcp-set-timeout`: a program that names only usocket
+  calls, or loads the system with `(asdf:load-system "usocket")`, sets no deadline. `usocket:socket-connect`'s
+  `:timeout` is accepted and ignored (no deadline). `WaitForLibrary` asks the same question for
+  sockets/tls (no other socket program calls `wait-for`: no clock import) and fires for
+  `usocket:wait-for-input` alone (its shim polls with `sleep`), not for any usocket reference. Bytes,
+  raw / `gzip -9` (2027-01-02): the usocket accept loop by hand 83,664 / 35,064 -> 81,381 / 34,227;
+  a client (`tcp-connect`, a line each way) 77,184 / 32,789 -> 74,867 / 31,787; an echo server
+  77,161 / 32,779 -> 74,844 / 31,777; `examples/net/echo-server.lisp` 73,215 / 30,949 -> 70,903 /
+  29,965, `net/echo-client.lisp` 71,734 -> 69,839, `net/http-hello.lisp` 73,638 -> 71,332,
+  `net/kv-server.lisp` 83,163 -> 80,864. A deadline-setting program is byte-identical, as is a
+  program without a socket, every size-report row and Worker module. `net/hello-clack.lisp` (and
+  clack-based ones) is unchanged: its loaded clack/lack forms name `intern` and `eval`;
+  `net/httpbin.lisp` (http handler) splices no sockets.lisp; hunchentoot and dexador load cl+ssl and
+  dexador's own code names `socket-option`. Pins: `StdinLibraryTest`, `WaitForLibraryTest`,
+  `componentTcpReadDeadlineListenProbeAndWithdrawnReads` (each route on a program of its own:
+  tcp-set-timeout, `#'`/`'`, eval + intern, tls-connect's 10 s handshake deadline),
+  `componentUsocketReceiveTimeoutAndWaitForInputAreReal` (the setf alone), `FetchSpecE2eTest#javaSockets`.
 - **A read left in flight is a trap waiting for the close**: dropping a recv stream with a read in
   flight traps `cannot remove busy stream`, and dropping only the `tcp-socket` does NOT end the read
   (it waits on the peer). That is why the loser is withdrawn at once rather than kept for the next
@@ -721,8 +751,8 @@ seconds)` rides it.
 - `listen` on a plain Preview 1 module is a CALL-time error for any stream but a string one: a
   program calling `wait-for-input` builds its listen site on every target. Consequence: cl-postgres/postmodern/mito
   programs COMPILE on Preview 1 and fail loudly at the first socket call.
-- The `WaitForLibrary` trigger fires on any usocket, tcp or client-tls reference (their libraries
-  race a `wait-for` timer and splice later).
+- The `WaitForLibrary` trigger fires on a socket/tls program that can set a deadline (above) or
+  names `usocket:wait-for-input`, and on `wait-for`/`sleep` and the Java/Clojure ones.
 
 ## The usocket shim (`usocket` package, `usocket.lisp` + `UsocketLibrary`)
 A usocket-compatible API over the tcp built-ins, targeting the surface cl-postgres uses.

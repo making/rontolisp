@@ -1019,6 +1019,12 @@ final class CompileFrontend {
 		// reads that prefix as implementation source.
 		LispVal programHead = AsdfRuntimeLibrary.programHead(loaded);
 		Set<String> writtenInternals = writtenInternals(loaded, programHead);
+		// Whether the program can set a socket deadline, asked here of the program's own
+		// forms: every library spliced below names the deadline setters itself (the
+		// usocket shim's (setf socket-option) names tcp-set-timeout), and the socket and
+		// wait splices read it to keep the deadline race and the clock out of a program
+		// that sets none (eval/SocketsLibrary#setsDeadline).
+		boolean socketDeadline = SocketsLibrary.setsDeadline(loaded);
 		// "Serve on this target's native transport" (http-serve.lisp), read with the
 		// target's features: the clack-handler-rontolisp shim's run and the Clojure
 		// ring.adapter.rontolisp/run-server both call it. FIRST, because each leg is
@@ -1152,7 +1158,7 @@ final class CompileFrontend {
 		// scheduler settles). Spliced like http.lisp; a no-op elsewhere (the
 		// interpreter/JVM keep their CompletableFuture timer, Preview 1 keeps the
 		// compile error).
-		loaded = WaitForLibrary.process(loaded, spliceBackend, features);
+		loaded = WaitForLibrary.process(loaded, spliceBackend, features, socketDeadline);
 		// The CLIENT tls built-ins (tls-connect / tls-upgrade) on the --component path
 		// are the tls.lisp library over a wit-imported wasi:tls@0.3.0-draft. It rides
 		// sockets.lisp's entry table, so it must splice BEFORE SocketsLibrary: the
@@ -1171,7 +1177,8 @@ final class CompileFrontend {
 		// module keeps the call-time error). The trigger includes any usocket:
 		// reference: the usocket shim rides tcp-*, and its own splice runs later in
 		// this pipeline.
-		loaded = SocketsLibrary.process(loaded, spliceBackend, options.runnerHosted(), hostSockets(options), serve);
+		loaded = SocketsLibrary.process(loaded, spliceBackend, options.runnerHosted(), hostSockets(options), serve,
+				socketDeadline);
 		// Component stdin over wit-imported wasi:cli/stdin@0.3.0 (stdin.lisp), bound
 		// FROM the fixed import block. Two shapes: the %stdin-*-or-raw-f helpers
 		// sockets.lisp's dispatchers fall through to (a serve program gets the
