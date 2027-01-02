@@ -3159,9 +3159,12 @@ public final class JvmLispCompiler implements LispCompiler {
 		// A keyword-taking built-in's value judges its keyword tail as the call does,
 		// where the program can reach it.
 		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
+		// A program compiled with no front end may have no *package* for the wrappers to
+		// read.
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
 				wrapperExcludes, dataCalledNames,
-				usesThreads || StreamDesignators.standardOutputBound(program, specialVars), leavesClUser);
+				usesThreads || StreamDesignators.standardOutputBound(program, specialVars),
+				leavesClUser && specialVars.contains(LispNames.PACKAGE_VAR));
 		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}

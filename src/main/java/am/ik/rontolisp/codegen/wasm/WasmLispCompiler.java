@@ -5383,9 +5383,11 @@ public final class WasmLispCompiler implements LispCompiler {
 		// where the program can reach it: a wrapper no program reaches is compiled
 		// still, and its check's strings would move every module's data.
 		boolean anyWrapperReached = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
+		// A program compiled with no front end may have no *package* for the wrappers to
+		// read.
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
 				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars),
-				leavesClUser);
+				leavesClUser && specialVars.contains(LispNames.PACKAGE_VAR));
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
