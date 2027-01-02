@@ -44,11 +44,12 @@
 ;;;; ADJUSTABLE, FILLED or CODE, StartupImage leaves out the clauses of the numbers the
 ;;;; image has none of, and with them what only they would have the module carry -- an
 ;;;; equalp table's hashing, a float vector's printing. Every such clause names its
-;;;; numbers; none is an otherwise. A CASE over FAR or CLASSED is no case where the module
-;;;; runs: it is the forms of its clause the image's writer chose -- of FAR 1 where the
-;;;; values name strings and hot objects past the constants, which is the smaller module
-;;;; only where that saves more than this part of the decoder costs, of CLASSED 1 where
-;;;; the image holds an array that was given its class -- or none.
+;;;; numbers; none is an otherwise. A CASE over FAR, CLASSED or NUMBERED is no case where
+;;;; the module runs: it is the forms of its clause the image's writer chose -- of FAR 1
+;;;; where the values name strings and hot objects past the constants, which is the smaller
+;;;; module only where that saves more than this part of the decoder costs, of CLASSED 1
+;;;; where the image holds an array that was given its class, of NUMBERED 1 where the
+;;;; start-up gave objects their identity numbers -- or none.
 
 (defvar rontolisp::%startup-bytes nil)
 
@@ -293,6 +294,21 @@
          (while (< i n)
            (%array-java-class (svref given i) (svref given (+ i 1)))
            (setq i (+ i 2)))))))
+
+;; The numbers the Java objects of the heap were given, which the order they are asked in
+;; tells: GIVEN is each object in that order, and a number is of so many others.
+(case numbered
+  (1 (defun rontolisp::%startup-numbers (given)
+       (let ((i 0) (n (length given)))
+         (declare (type (signed-byte 32) i n))
+         (while (< i n)
+           (let ((object (svref given i)))
+             (if (integerp object)
+                 (dotimes (j object)
+                   (rontolisp::%java-identity-number
+                    (make-array 1 :initial-element nil)))
+                 (rontolisp::%java-identity-number object)))
+           (setq i (+ i 1)))))))
 
 (defun rontolisp::%startup-end ()
   (setq rontolisp::%startup-bytes nil)

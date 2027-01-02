@@ -247,6 +247,12 @@ public final class StartupImage {
 	 */
 	private static final String IDENTITIES = RONTOLISP + "%JAVA-IDENTITIES";
 
+	/** The global of the last number {@link #IDENTITY_NUMBER} gave (java.lisp). */
+	private static final String IDENTITY_COUNT = RONTOLISP + "%JAVA-IDENTITY-COUNT";
+
+	/** What answers an object's number of {@link #IDENTITIES}, or gives it the next. */
+	private static final String IDENTITY_NUMBER = RONTOLISP + "%JAVA-IDENTITY-NUMBER";
+
 	/**
 	 * The flush of buffered socket output {@code SocketsLibrary} appends at a served
 	 * component's end: the one form after the entry that is no definition.
@@ -3256,7 +3262,17 @@ public final class StartupImage {
 			Map<String, LispVal> literals = new HashMap<>();
 			Set<String> unbound = new HashSet<>();
 			Set<String> stamped = new HashSet<>();
+			LispHashTable identities = identities();
+			// of what makes that table, the whole: the fold read the one there is
+			LispVal giving = identities == null ? null : definitionOf(IDENTITY_NUMBER);
+			if (identities != null) {
+				literals.put(IDENTITIES, LispNil.INSTANCE);
+				literals.put(IDENTITY_COUNT, new LispInteger(0));
+			}
 			for (LispSymbol symbol : this.globals.values()) {
+				if (literals.containsKey(symbol.name())) {
+					continue;
+				}
 				LispVal value = this.run.valueOf(symbol);
 				if (value == null || value == Environment.SPECIAL) {
 					unbound.add(symbol.name());
@@ -3292,6 +3308,11 @@ public final class StartupImage {
 				values.add(classed);
 				reach(classed);
 			}
+			if (identities != null) {
+				LispArray numbered = numbered(identities);
+				values.add(numbered);
+				reach(numbered);
+			}
 			keepPooled();
 			cutStrings();
 			order();
@@ -3314,7 +3335,7 @@ public final class StartupImage {
 					}
 				}
 				else if (isDefinition(form) && !this.deadDefuns.contains(form)) {
-					out.add(replaced(form));
+					out.add(form == giving ? form : replaced(form));
 				}
 			}
 			for (LispVal closure : this.closureDefuns) {
@@ -3323,13 +3344,14 @@ public final class StartupImage {
 			out.addAll(instanceMakers());
 			this.decided.put("FAR", this.far);
 			this.decided.put("CLASSED", classed != null);
+			this.decided.put("NUMBERED", identities != null);
 			for (LispVal form : LispReader.readAllFromString(StartupImageSource.TEXT)) {
 				LispVal made = held(form);
 				if (made != null) {
 					out.add(made);
 				}
 			}
-			out.addAll(globalsSet(objectGlobals, classed != null, stamped));
+			out.addAll(globalsSet(objectGlobals, classed != null, identities != null, stamped));
 			for (Written written : this.run.written) {
 				out.add(list(new LispSymbol("WRITE-STRING"), LispString.literal(decode(written.bytes())),
 						new LispSymbol(written.error() ? LispNames.ERROR_OUTPUT_VAR : LispNames.STANDARD_OUTPUT_VAR)));
@@ -6176,10 +6198,11 @@ public final class StartupImage {
 		/**
 		 * The decoder's call, which makes the heap from the bytes, the atoms, the
 		 * literals and the makers; one assignment of each global the heap's value of,
-		 * each a top-level form of its own; the arrays given their classes; the decoder's
-		 * end.
+		 * each a top-level form of its own; the arrays given their classes and the
+		 * objects their numbers; the decoder's end.
 		 */
-		private List<LispVal> globalsSet(List<LispSymbol> objectGlobals, boolean classed, Set<String> stamped) {
+		private List<LispVal> globalsSet(List<LispSymbol> objectGlobals, boolean classed, boolean numbered,
+				Set<String> stamped) {
 			List<LispVal> chunks = new ArrayList<>();
 			chunks.add(new LispSymbol(LispNames.VECTOR));
 			for (int start = 0; start < this.makers.size(); start += MAKER_CHUNK) {
@@ -6218,6 +6241,10 @@ public final class StartupImage {
 				forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-CLASSES"),
 						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
 			}
+			if (numbered) {
+				forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-NUMBERS"),
+						list(new LispSymbol(RONTOLISP + "%STARTUP-VALUE"))));
+			}
 			forms.addAll(restamped(stamped));
 			forms.addAll(remade());
 			forms.add(list(new LispSymbol(RONTOLISP + "%STARTUP-END")));
@@ -6242,6 +6269,50 @@ public final class StartupImage {
 				}
 			}
 			return given.isEmpty() ? null : new LispArray(new int[] { given.size() }, given.toArray(LispVal[]::new));
+		}
+
+		/**
+		 * The table of the numbers the start-up gave the objects asked for theirs, or
+		 * null where it gave none or no kept code asks for one.
+		 */
+		private @Nullable LispHashTable identities() {
+			return (this.keptGlobals == null || this.keptGlobals.contains(IDENTITIES))
+					&& this.run.valueOf(new LispSymbol(IDENTITIES)) instanceof LispHashTable table ? table : null;
+		}
+
+		/**
+		 * The objects of the image the start-up gave a number, in the order it did, and
+		 * between them how many it gave to objects the image has not. That tells the
+		 * numbers, one sequence on every backend: the module asks for them again, and
+		 * holds no table of them where its objects keep their own
+		 * ({@code macro/JavaIdentitySlots}), nor an object for its number alone.
+		 */
+		private LispArray numbered(LispHashTable identities) {
+			Map<Long, LispVal> objects = new HashMap<>();
+			for (LispHashTable.Entry entry : identities.entries()) {
+				objects.put(((LispInteger) entry.value()).value(), entry.key());
+			}
+			List<LispVal> given = new ArrayList<>();
+			long last = ((LispInteger) Objects.requireNonNull(this.run.valueOf(new LispSymbol(IDENTITY_COUNT))))
+				.value();
+			int others = 0;
+			for (long number = 0; number != last;) {
+				number = number * 1103515245L + 12345 & Integer.MAX_VALUE;
+				LispVal object = objects.get(number);
+				if (object == null || isObject(object) && !this.index.containsKey(object)) {
+					others++;
+					continue;
+				}
+				if (others > 0) {
+					given.add(new LispInteger(others));
+					others = 0;
+				}
+				given.add(object);
+			}
+			if (others > 0) {
+				given.add(new LispInteger(others));
+			}
+			return new LispArray(new int[] { given.size() }, given.toArray(LispVal[]::new));
 		}
 
 		/**

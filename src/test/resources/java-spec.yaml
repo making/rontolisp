@@ -54186,6 +54186,10 @@ standalone:
               int[] a = {1, 2}, b = {1, 2};
               String[] names = {"x", "y"};
               Point p = new Point(7, "hi");
+              // the number of a text or of a box is none of the objects' sequence
+              Object box = 1L << 40;
+              System.out.println((System.identityHashCode("abc") == System.identityHashCode((Object) "abc")) + " "
+                      + (System.identityHashCode(box) == System.identityHashCode(box)) + " " + System.identityHashCode(null));
               System.out.println((a.hashCode() == a.hashCode()) + " " + (a.hashCode() == Objects.hashCode(a)) + " "
                       + (names.hashCode() == names.hashCode()) + " " + (names.hashCode() == Objects.hashCode(names)) + " "
                       + ((Object) p).hashCode() + " " + (Objects.hashCode(p) == ((Object) p).hashCode()) + " "
@@ -54226,9 +54230,12 @@ standalone:
               boolean own = first[0] == 12345;
               System.out.println("numbers: " + (own ? Arrays.toString(first) : "a sequence of its own"));
               System.out.println("order: " + (own ? placed.values() : "by that sequence"));
+              System.out.println((System.identityHashCode(p) == System.identityHashCode((Object) p)) + " "
+                      + (System.identityHashCode(plain) == plain.hashCode()));
           }
       }
     stdout: |
+      true true 0
       true true true true 3546 true true
       npe
       0 true
@@ -54236,6 +54243,7 @@ standalone:
       true 4 2 5 null true
       numbers: a sequence of its own
       order: by that sequence
+      true true
     image:
       numbers: "[12345, 1406932606, 654583775, 1449466924, 229283573, 1109335178, 1051550459, 1293799192]"
       order: "[1, 7, 5, 6, 3, 0, 2, 4]"

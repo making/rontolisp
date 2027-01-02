@@ -7729,7 +7729,9 @@ pass ends (`JavaLowering.lastly`, "The lowering's passes").
 **Invariant: `System.identityHashCode`, `Object.hashCode()` and `Object.toString()` read one sequence on
 every backend**, `n * 1103515245 + 12345` modulo 2^31 from 0, in the order the objects are first asked:
 it is printed, and it places the keys of a `HashMap`. Its period is 2^31, so no number is given twice and
-none is the 0 of a slot not assigned.
+none is the 0 of a slot not assigned. **A string and a box have none**: `System.identityHashCode` answers
+their `hashCode()` (`%java-identity-hash-code`), which the API allows, and an `IdentityHashMap` places them
+by it.
 
 - `java.lisp` keeps the numbers in an `eq` table, which was the one table of most programs and brought
   them the run time of tables. **A wasm-GC module where nothing else hashes by identity has each number in
@@ -7738,16 +7740,12 @@ none is the 0 of a slot not assigned.
   sequence (`WasmIdentityHashRuntimeBuilder.buildNumbers`). What has no slot -- an `int[]` and every packed
   array, and a cons, which gets none there (`IdentitySlots.OBJECTS`: 2 B an allocation site, and no Java
   object a program asks is one) -- has its number beside it in a list.
-- **The table stays** where
-  - another form makes an `eq`/`eql` table or asks `%identity-hash`: the slot is that table's, drawn by its
-    lookups too from a sequence of its own;
-  - `%java-identity-hash-code` is there (`System.identityHashCode`, an `IdentityHashMap`): a string and a
-    box have no slot, and one of many is not found by walking a list;
-  - a start-up image holds a number given (`%java-identities` not nil, the count not 0): the image makes the
-    table again and with it the numbers, where the slot would be a write for each object numbered.
+- **The table stays** where another form makes an `eq`/`eql` table or asks `%identity-hash`: the slot is that
+  table's, drawn by its lookups too from a sequence of its own.
 - It is asked of the program the slot's gate is decided on (`WasmLispCompiler.compileProgram`), so no pass
-  adds a table behind it, and a start-up run where the program is compiled, which comes before, has the table
-  its fold knows ([startup-image.md](startup-image.md), `identityNumbers`).
+  adds a table behind it. A start-up run where the program is compiled comes before, and has the table: its
+  fold knows the numbers by it (`identityNumbers`), and the image asks for them again
+  ([startup-image.md](startup-image.md), "The numbers of Java objects").
 
 Raw / gzip -9, before and after:
 
@@ -7758,7 +7756,12 @@ Raw / gzip -9, before and after:
 | an `int[]`'s `hashCode()` | 8,987 / 4,585 | 3,955 / 2,288 |
 | `println(List.of("a", "b", "c"))` | 20,450 / 10,258 | 15,131 / 7,973 |
 | a `HashMap` keyed by an object with no `hashCode()` | 20,626 / 10,442 | 15,678 / 8,385 |
-| `System.identityHashCode(o)` | 9,341 / 4,768 | the same |
+| `System.identityHashCode(o)`, `o` an `Object` | 12,428 / 6,265 | 6,284 / 3,610 |
+| `System.identityHashCode(this)` in a `toString()` | 9,400 / 4,859 | 3,968 / 2,347 |
+| an `IdentityHashMap` of six calls | 16,759 / 8,439 | 11,114 / 6,098 |
+| `mustache` (`AccessibleObject` asks it of a `Class`) | 83,690 / 48,203 | 78,712 / 46,228 |
+| `mustache`, default | 142,566 / 61,880 | 137,488 / 59,877 |
+| `shiori`, `--component` | 855,682 / 372,823 | 854,435 / 372,458 |
 | `shop` at `size` | 48,781 / 26,317 | 44,043 / 24,608 |
 | `shop`, default | 78,691 / 32,205 | 73,883 / 30,232 |
 | `shop --component` | 51,989 / 28,081 | 47,167 / 26,059 |
@@ -7771,7 +7774,13 @@ The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a mo
 classes of arrays, and kept their bytes: see "The class of an array". A Worker's envelope
 makes an `equal` one ([json.md](json.md)), so a Worker's objects have their numbers in the slots too.
 Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
-at `size` 1.16 -> 0.83.
+at `size` 1.16 -> 0.83. `System.identityHashCode` of an object made for it 471 -> 156 fuel, 3,240 -> 72 ns (the table
+kept each), of one object again 104 -> 91 fuel, of a string 141 -> 89. A jar with a call of it is 1.0 to 2.2 KB larger,
+the boxes' hash codes.
+
+- **Not made** (2027-01-02): a call of `%java-identity-hash` where the argument's static type is no string's, box's or
+  one above them: the module is the same size (3,968 B against 3,972), the inference of types having dropped
+  `%java-hash-code`'s other arms.
 
 Pins: java-spec `the-hash-code-of-an-array-a-lambda-and-an-object` (the numbers and a `HashMap`'s order on every leg),
 `WasmLispCompilerTest#aJavaObjectsNumberAndAStringsHashHoldNoRunTimeOfTables`, `WasmStructShapeTest`.

@@ -2622,8 +2622,10 @@ Caused by: " (%substring line 27 (length line)))
       (funcall rontolisp::%java-shared :exit (logand status 255)))
   (%host-exit (logand status 255)))
 
+;; System.identityHashCode: of a string and a box their hash code, as a number of their
+;; own would be one more thing to keep beside them (%java-identity-number).
 (defun rontolisp::%java-identity-hash-code (object)
-  (if (null object) 0 (rontolisp::%java-identity-hash object)))
+  (if (null object) 0 (rontolisp::%java-hash-code object)))
 
 ;; System.arraycopy: the host's replace, which copies at the host's speed where an
 ;; element at a time is a generic read and a generic store each. Inside one array the

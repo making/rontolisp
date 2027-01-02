@@ -325,11 +325,10 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   ([java-frontend.md](java-frontend.md), "A library's class a member of which reflection
   runs is a line too") and no table of them answered ("The fold": a table of a class's
   members) the Worker's was 239.6 M and `spring-boot-rest-client`'s 224.0 M: past it.
-- Java's identity hashes are program state (`%java-identities`, an `eq` table, and its LCG
-  count): frozen as they are, the module of a start-up that gave one keeping that table
-  where another has the number in the object ([java-frontend.md](java-frontend.md), "An
-  object's identity number on wasm"). So are a weak or soft reference (the library's `Reference`: no
-  collector of any target clears one) and a `ThreadLocal`'s values. A Lisp `eq` table is made
+- Java's identity hashes are program state: the image holds no table of them, and the module
+  gives each again ("The numbers of Java objects", below). A weak or soft reference (the
+  library's `Reference`: no collector of any target clears one) and a `ThreadLocal`'s values
+  are too. A Lisp `eq` table is made
   again by insertion, so its wasm `_ihash` slots are assigned anew; `maphash` walks insertion
   order on all four backends.
 - The interpreter's own globals: one the run changed that the program does not define declines,
@@ -408,6 +407,16 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   `%java-array-of-short` is given no array (`StartupFold.ARRAY_OF_SHORT`). Against the table of records
   (raw / gzip -9): `hello-mvcfn-spring` 407,593 / 280,891 -> 405,708 / 278,853, `rest-controller`
   1,118,431 / 691,314 -> 1,113,280 / 685,836, `spring-boot-webmvc` 2,462,944 / 1,562,915 -> 2,420,398 / 1,520,463.
+- **The numbers of Java objects** (2027-01-02). `%java-identities`, the `eq` table of the start-up's
+  interpreter, is none of the image's: the numbers are one sequence, so the order they were given in
+  tells them. Where kept code reads that table, one more value is a vector of the numbered objects the
+  image has, in that order, an integer standing for so many it has not (an object nothing but its number
+  kept), and `%startup-numbers` asks `%java-identity-number` of each (a `NUMBERED` clause of the
+  decoder). That function is the program's own, not the fold's, which read the table that is there and
+  trapped what makes one. Against the table in the image, and with a string's identity hash its hash
+  code (raw / gzip -9): `hello-mvcfn-spring` 405,708 / 278,853 -> 404,811 / 278,084, `rest-controller`
+  1,113,280 / 685,836 -> 1,109,792 / 682,959, `spring-boot-webmvc` 2,420,398 / 1,520,463 ->
+  2,414,937 / 1,514,567. Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`.
 - **The monitors** (2026-12-26). No thread stands in a region where the start-up ended, so the
   list of what is held (`%java-holds`) is nil. That list for a table of records (2027-01-02, raw /
   gzip -9): `hello-mvcfn-spring`'s Worker 407,592 / 280,913 -> 407,593 / 280,891, which enters

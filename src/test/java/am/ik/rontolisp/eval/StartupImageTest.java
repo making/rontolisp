@@ -804,8 +804,11 @@ class StartupImageTest {
 			        }
 			        BY_IDENTITY.put(NAMES[2] + "$Inner", "inner");
 			        BY_IDENTITY.put(SHUT.toString(), "named");
+			        // a number no object of the heap has
+			        new Object().hashCode();
 			        BY_IDENTITY.put(KEYS[0], "first");
 			        BY_IDENTITY.put(KEYS[1], "second");
+			        new Object().hashCode();
 			        String greeting = "hello";
 			        Point point = new Point(3, 4);
 			        MADE.add(() -> greeting + " " + point + " " + Shade.DARK.code);
@@ -1552,6 +1555,15 @@ class StartupImageTest {
 		assertThat(kept).contains("open").doesNotContain("rare");
 		assertThat(pool).containsAll(kept);
 		globals.remove(interned);
+		// the numbers the objects were given are no table of the image's: the module asks
+		// for each again, in the order the start-up did, and for one of no object where
+		// the image has not the one that had it
+		String identities = "RONTOLISP::%JAVA-IDENTITIES";
+		assertThat(forms).filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%STARTUP-MAKE-RARE "))
+			.singleElement(STRING)
+			.contains("'EQUAL)")
+			.doesNotContain("'EQ)");
+		globals.remove(identities);
 		for (String name : globals) {
 			LispVal was = started.valueOf(new LispSymbol(name));
 			LispVal is = made.valueOf(new LispSymbol(name));
@@ -1567,6 +1579,21 @@ class StartupImageTest {
 		// the methods Gate's class object listed at the start-up, which the module lists
 		// again
 		assertThat(forgotten).isPositive();
+		List<LispHashTable.Entry> numbered = entries(started.valueOf(new LispSymbol(identities)));
+		List<LispHashTable.Entry> again = entries(made.valueOf(new LispSymbol(identities)));
+		assertThat(again).hasSameSizeAs(numbered);
+		int others = 0;
+		for (int i = 0; i < numbered.size(); i++) {
+			assertThat(again.get(i).value()).isEqualTo(numbered.get(i).value());
+			LispVal pair = pairs.get(numbered.get(i).key());
+			if (pair == null) {
+				others++;
+			}
+			else {
+				assertThat(again.get(i).key()).isSameAs(pair);
+			}
+		}
+		assertThat(others).isBetween(2, numbered.size() - 2);
 		// an array whose vector does not tell its class was given it again
 		assertThat(pairs.keySet()).anyMatch(was -> was instanceof LispArray array && array.javaClass() != null);
 		assertThat(globals).contains("Heap.COUNTS", "Heap.BY_IDENTITY", "Heap.MADE", "Heap.HOLDERS");
@@ -2396,11 +2423,12 @@ class StartupImageTest {
 
 	/** The texts of a table's keys, strings each. */
 	private static List<String> texts(@Nullable LispVal table) {
+		return entries(table).stream().map(entry -> ((LispString) entry.key()).value()).toList();
+	}
+
+	private static List<LispHashTable.Entry> entries(@Nullable LispVal table) {
 		assertThat(table).isInstanceOf(LispHashTable.class);
-		return ((LispHashTable) Objects.requireNonNull(table)).entries()
-			.stream()
-			.map(entry -> ((LispString) entry.key()).value())
-			.toList();
+		return ((LispHashTable) Objects.requireNonNull(table)).entries();
 	}
 
 	/**

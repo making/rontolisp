@@ -294,7 +294,8 @@ is.
 **`hashCode` and `toString` of an object declaring neither** are an identity number of
 rontolisp's own, `Name@` and that number in hexadecimal. A `HashMap` keyed by such objects,
 enum constants included, walks them in another order than a JDK, whose own order changes
-from run to run.
+from run to run. `System.identityHashCode` answers that number, but for a `String` or a box
+its `hashCode()`: texts of the same characters have the same one.
 
 **The order of a `HashMap` differs from a JDK's in two cases.** More than eight keys whose
 hash codes fall into one bucket of a table of 64 buckets or more are walked in the order
