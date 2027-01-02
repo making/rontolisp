@@ -55,7 +55,7 @@ class ThirdPartyNoticesTest {
 	 * library unless it is one of these fixtures of ours.
 	 */
 	private static final Set<String> OWN_FIXTURES = Set.of("asdf-metaobjects-demo", "asdf-program-demo",
-			"cffi-grovel-demo", "load-context-demo", "package-inferred-demo", "rove-demo");
+			"cffi-grovel-demo", "lib-macro-eval", "load-context-demo", "package-inferred-demo", "rove-demo");
 
 	/**
 	 * The Java subset's library. A class of it outside the packages of a JDK and the
