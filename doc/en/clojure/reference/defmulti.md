@@ -13,7 +13,7 @@ argument as its default, like `(:k m dflt)` -- a keyword-dispatched multimethod 
 call arguments; set and vector dispatch values take extra arguments the same way, while `class`
 stays single-argument.
 
-A miss with no default method signals `No method in <name> for dispatch value: <value>`. The
+A miss with no default method signals `No method in multimethod '<name>' for dispatch value: <value>` (`null` for a nil dispatch value). The
 dispatch search widens past exact hits through the hierarchy (see `defmethod`).
 
 A `defmulti` of a name that already holds a multimethod changes nothing, like the oracle's: the

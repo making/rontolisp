@@ -58,6 +58,9 @@ final class ClojureHierarchyLowering {
 	/** The stored key {@code =} to a lookup key ({@code clojure.lisp}). */
 	private static final String TABLE_KEY = "RONTOLISP::%CLOJURE-TABLE-KEY";
 
+	/** The preference store ({@code clojure.lisp}): under the pair's structural key. */
+	static final String PREFER_ADD = "RONTOLISP::%CLOJURE-PREFER-ADD";
+
 	/** The global hierarchy value as a form. */
 	static LispVal hierarchyGlobal() {
 		return new LispSymbol(HIERARCHY_GLOBAL);
@@ -291,13 +294,15 @@ final class ClojureHierarchyLowering {
 		// kept under its keyword too (preferKeys)
 		runtime.add(hdefun("C%H-PREF-KEY", List.of(x), hfn("OR", hfn("RONTOLISP::%CLOJURE-EXTENDS-CLASS-NAME", x), x)));
 		// (defun c%h-preferred? (x y prefers) ...)
-		runtime.add(
-				hdefun("C%H-PREFERRED?", List.of(x, y, prefers),
-						hlet(List.of(hmiss(miss)),
-								hfn("IF", hfn("EQ",
-										hfn("GETHASH", hfn("CONS", hfn("C%H-PREF-KEY", x), hfn("C%H-PREF-KEY", y)),
-												prefers, miss),
-										miss), ClojureLowering.NIL_CONST, ClojureLowering.TRUE_CONST))));
+		LispVal prefPair = hfn("LIST", hfn("C%H-PREF-KEY", x), hfn("C%H-PREF-KEY", y));
+		if (ctx.structuralPrefers) {
+			// a preference keyed by a vector, a class value or a computed value: the
+			// pair is found by its structural representative
+			prefPair = hfn(ClojureHierarchyLowering.TABLE_KEY, prefPair, prefers);
+		}
+		runtime.add(hdefun("C%H-PREFERRED?", List.of(x, y, prefers),
+				hlet(List.of(hmiss(miss)), hfn("IF", hfn("EQ", hfn("GETHASH", prefPair, prefers, miss), miss),
+						ClojureLowering.NIL_CONST, ClojureLowering.TRUE_CONST))));
 		// (defun c%h-more-specific? (c d hier) ...): c descends from d, not vice versa
 		runtime.add(hdefun("C%H-MORE-SPECIFIC?", List.of(c, d, hier),
 				hfn("IF", hfn("C%H-ISA?", hier, c, d),
@@ -332,10 +337,12 @@ final class ClojureHierarchyLowering {
 				hfn("IF", hfn("BEATS-ALL?", hfn("CAR", ss), surv), hfn("CAR", ss), hfn("FIND", hfn("CDR", ss)))));
 		runtime.add(hdefun("C%H-PICK", List.of(surv, prefers), hlabels(List.of(beatsFn, findFn), hfn("FIND", surv))));
 		// (defun c%h-dispatch (name methods prefers hier default dv args) ...)
+		LispVal nilMarker = hfn("AND", hfn("CONSP", dv), hfn("EQ", hfn("CAR", dv), ClojureCollectionLowering.NIL_TAG));
+		LispVal shown = hfn("IF", nilMarker, LispString.literal("null"),
+				hfn("RONTOLISP::%CLOJURE-STR-OF", dv, LispString.literal("nil"), ClojureLowering.NIL_CONST));
 		LispVal noMethod = hfn(ClojureRefusals.ILLEGAL_ARGUMENT,
-				hfn("CONCATENATE", ClojureLowerUtil.quoted("string"), LispString.literal("No method in "), name,
-						LispString.literal(" for dispatch value: "),
-						hfn("RONTOLISP::%CLOJURE-STR-OF", dv, LispString.literal("nil"), ClojureLowering.NIL_CONST)));
+				hfn("CONCATENATE", ClojureLowerUtil.quoted("string"), LispString.literal("No method in multimethod '"),
+						name, LispString.literal("' for dispatch value: "), shown));
 		runtime.add(findDefun(ctx));
 		// (defun c%h-dispatch (name methods prefers hier default object dv args) ...)
 		runtime.add(hdefun(HIERARCHY_DISPATCH, List.of(name, methods, prefers, hier, def, object, dv, args),
@@ -1013,22 +1020,22 @@ final class ClojureHierarchyLowering {
 	 * call's words.
 	 * @return the value form
 	 */
-	static LispVal preferMethodValue() {
+	static LispVal preferMethodValue(ClojureLowering ctx) {
+		ctx.structuralPrefers = true;
 		LispSymbol args = new LispSymbol(ClojureLowering.mangle("prefer-method-args"));
 		LispSymbol multi = new LispSymbol(ClojureLowering.mangle("prefer-method-multi"));
 		LispSymbol record = new LispSymbol(ClojureLowering.mangle("prefer-method-record"));
 		LispVal prefers = ClojureDispatchLowering.recordGetter(record, "cadr");
-		LispVal pair = ClojureLowerUtil.list(ClojureLowerUtil.sym("cons"),
-				ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
-						ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("cadr"), args))),
-				ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
-						ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
-								ClojureLowerUtil.list(ClojureLowerUtil.sym("caddr"), args))));
+		LispVal xKey = ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
+				ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("cadr"), args)));
+		LispVal yKey = ClojureLowerUtil.list(new LispSymbol("C%H-PREF-KEY"),
+				ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.DISPATCH_VALUE),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("caddr"), args)));
 		LispVal store = ClojureLowerUtil.list(ClojureLowerUtil.sym("progn"),
-				ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
-						ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), pair, prefers),
-						ClojureLowering.TRUE_CONST),
+				ClojureLowerUtil.list(new LispSymbol(PREFER_ADD), prefers, xKey, yKey,
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("cadr"), args),
+						ClojureLowerUtil.list(ClojureLowerUtil.sym("caddr"), args)),
 				multi);
 		LispVal read = ClojureLowerUtil.list(ClojureLowerUtil.sym("let"),
 				ClojureLowerUtil.list(ClojureLowerUtil.list(record,
@@ -1080,19 +1087,54 @@ final class ClojureHierarchyLowering {
 		String key = ClojureDispatchLowering.multimethodKey(ctx, name);
 		LispSymbol prefers = ClojureDispatchLowering.tableGlobal(key, "%prefers");
 		ctx.usedHierarchy = true;
-		List<LispVal> forms = new ArrayList<>();
-		forms.add(ClojureLowerUtil.sym("progn"));
-		for (LispVal x : preferKeys(ctx, items.get(2))) {
-			for (LispVal y : preferKeys(ctx, items.get(3))) {
-				forms
-					.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("setf"),
-							ClojureLowerUtil.list(ClojureLowerUtil.sym("gethash"), ClojureLowerUtil
-								.list(ClojureLowerUtil.sym("cons"), preferKeyForm(x), preferKeyForm(y)), prefers),
-							ClojureLowering.TRUE_CONST));
+		List<LispVal> bindings = new ArrayList<>();
+		PreferKey x = preferKey(ctx, items.get(2), bindings);
+		PreferKey y = preferKey(ctx, items.get(3), bindings);
+		for (LispVal kx : x.keys()) {
+			if (!ClojureCollectionLowering.isScalarKeyForm(kx)) {
+				ctx.structuralPrefers = true;
+			}
+			for (LispVal ky : y.keys()) {
+				if (!ClojureCollectionLowering.isScalarKeyForm(ky)) {
+					ctx.structuralPrefers = true;
+				}
 			}
 		}
+		List<LispVal> adds = new ArrayList<>();
+		for (LispVal kx : x.keys()) {
+			for (LispVal ky : y.keys()) {
+				adds.add(ClojureLowerUtil.list(new LispSymbol(PREFER_ADD), prefers, preferKeyForm(kx),
+						preferKeyForm(ky), x.display(), y.display()));
+			}
+		}
+		adds.add(0, ClojureLowerUtil.sym("progn"));
+		LispVal body = ClojureLowerUtil.list(adds);
+		if (!bindings.isEmpty()) {
+			body = ClojureLowerUtil.list(ClojureLowerUtil.sym("let"), ClojureLowerUtil.list(bindings), body);
+		}
+		List<LispVal> forms = new ArrayList<>();
+		forms.add(ClojureLowerUtil.sym("progn"));
+		forms.add(body);
 		forms.add(ClojureLowerUtil.list(ClojureLowerUtil.sym("function"), ClojureLowering.varSym(key)));
 		return ClojureLowerUtil.list(forms);
+	}
+
+	/**
+	 * One {@code prefer-method} dispatch value: its stored keys and the value {@code
+	 * prefers} answers it by. A value the program computes is bound once, in {@code
+	 * bindings}, and not evaluated again for the key and the answer.
+	 */
+	private record PreferKey(List<LispVal> keys, LispVal display) {
+	}
+
+	private static PreferKey preferKey(ClojureLowering ctx, LispVal datum, List<LispVal> bindings) {
+		if (ClojureDispatchLowering.isComputedKey(ctx, datum)) {
+			LispSymbol value = ctx.freshTemp();
+			bindings.add(ClojureLowerUtil.list(value, ctx.lower(datum)));
+			return new PreferKey(
+					List.of(ClojureLowerUtil.list(new LispSymbol(ClojureDispatchLowering.VALUE_KEY), value)), value);
+		}
+		return new PreferKey(preferKeys(ctx, datum), ctx.lower(datum));
 	}
 
 	/**

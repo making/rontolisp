@@ -287,7 +287,17 @@ Conformance is partial by design. Where behavior departs from the Clojure oracle
   reads the run-time registry below, like the values. The map `methods` answers keys a row by
   the dispatch value its `defmethod` spelled or computed, a class by the class value, like
   the oracle's. A miss and a multiple-methods refusal name a class in the dispatch value by
-  its tag (`:java.lang.Long`, `:vector`), and the latter lists no matching method.
+  its tag (`:java.lang.Long`, `:vector`) where the oracle's miss spells `class
+  java.lang.Long` (a map, set or list tag names no single class; the kinds' class names
+  would ride in every multimethod program, measured +1,122 B raw / +643 `gzip -9` alone,
+  `.kb/clojure-frontend.md`), and the latter lists no matching method. A class spelling's
+  row is keyed by its kind's keyword (`:string`) or its name's (`:java.lang.Long`), and
+  `class` answers that tag in a dispatch value, so a program's own keyword equals the
+  class row: a `:string` method and a `String` method share one row (the later wins) and a
+  dispatch function answering `:string` reaches it, where the oracle keeps them apart
+  (parting them needs a class value or a distinct key in the dispatch value, measured
+  +2,792 to +3,459 B raw / +1,055 to +1,265 `gzip -9` for the six one-method programs,
+  `.kb/clojure-frontend.md`).
   `prefers` answers each dispatch value with the set preferred over it, and
   `remove-all-methods` clears the methods and the preferences, answering the
   multimethod; both take the name the same way. As values (`methods`,

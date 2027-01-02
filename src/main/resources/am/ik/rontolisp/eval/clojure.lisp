@@ -8705,22 +8705,50 @@
 ;; the representatives the tables hold, = to the dispatch values prefer-method
 ;; was given.
 
+(defvar rontolisp::%clojure-prefer-notes
+  (make-hash-table :test 'eq)
+  "Each prefers table to an equal table from a stored preference pair to the
+   (x . y) dispatch values prefer-method was given, which prefers answers.")
+
+(defun rontolisp::%clojure-prefer-add (prefers x-key y-key x y)
+  "Store that X is preferred over Y in PREFERS, under the structural pair of
+   X-KEY and Y-KEY, noting X and Y for prefers. Answers nil."
+  (let* ((x-key (rontolisp::%clojure-store-key x-key prefers))
+         (y-key (rontolisp::%clojure-store-key y-key prefers))
+         (pair (list x-key y-key))
+         (key (rontolisp::%clojure-store-key pair prefers))
+         (notes (gethash prefers rontolisp::%clojure-prefer-notes)))
+    (if (null notes)
+        (progn
+          (setq notes (make-hash-table :test 'equal))
+          (setf (gethash prefers rontolisp::%clojure-prefer-notes) notes)))
+    (setf (gethash key prefers) t)
+    (setf (gethash key notes) (cons x y))
+    nil))
+
 (defun rontolisp::%clojure-prefers (table)
   "(prefers f): the map of each dispatch value to the set preferred over it."
-  (let ((buckets (make-hash-table :test 'equal)) (order nil) (miss (list nil)))
+  (let ((buckets (make-hash-table :test 'equal))
+        (order nil)
+        (miss (list nil))
+        (notes (gethash table rontolisp::%clojure-prefer-notes)))
     (maphash (lambda (pair ignored)
                (declare (ignore ignored))
-               (let ((x (car pair)) (y (cdr pair)))
-                 (if (eq (gethash x buckets miss) miss)
+               (let* ((note (if notes (gethash pair notes miss) miss))
+                      (x (if (eq note miss) (car pair) (car note)))
+                      (y (if (eq note miss) (car (cdr pair)) (cdr note)))
+                      (xk (rontolisp::%clojure-store-key x buckets))
+                      (yk (rontolisp::%clojure-store-key y buckets)))
+                 (if (eq (gethash xk buckets miss) miss)
                      (progn
-                       (setf (gethash x buckets) (list y))
-                       (setq order (cons x order)))
-                     (setf (gethash x buckets) (cons y (gethash x buckets))))))
-             table)
+                       (setf (gethash xk buckets) (list yk))
+                       (setq order (cons xk order)))
+                     (setf (gethash xk buckets)
+                           (cons yk (gethash xk buckets)))))) table)
     (let ((out (make-hash-table :test 'equal)))
-      (dolist (x (reverse order) out)
-        (setf (gethash x out)
-              (rontolisp::%clojure-set-of (reverse (gethash x buckets))))))))
+      (dolist (xk (reverse order) out)
+        (setf (gethash xk out)
+              (rontolisp::%clojure-set-of (reverse (gethash xk buckets))))))))
 
 ;;;; Multimethod values: the run-time registry behind the six value arms.
 ;;
@@ -8826,11 +8854,17 @@
        (mapcar #'rontolisp::%clojure-class-tags (rontolisp::%clojure-seq-all v))
        'vector)))
 
+(defun rontolisp::%clojure-method-key (v)
+  "A run-time dispatch value V as a method-table key: nil to the (:C%NIL)
+   marker the dispatcher maps a true nil onto, else its class tags
+   (%clojure-class-tags)."
+  (if (null v) (list :C%NIL) (rontolisp::%clojure-class-tags v)))
+
 (defun rontolisp::%clojure-row-key (v table)
   "The key the method table TABLE stores the row of V under, a dispatch value
-   read when the program runs: a class value in it as the tag a class spelling
-   stores. methods answers V for it."
-  (let ((key (rontolisp::%clojure-class-tags v)))
+   read when the program runs: nil to the (:C%NIL) marker, a class value in it
+   as the tag a class spelling stores. methods answers V for it."
+  (let ((key (rontolisp::%clojure-method-key v)))
     (progn
       (rontolisp::%clojure-note-value-row table key v)
       key)))

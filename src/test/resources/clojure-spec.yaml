@@ -4146,7 +4146,51 @@ cases:
     expected: |
       {:a 1}
       got-java.lang.ClassCastException: [1 :a]
-      No method in by-tag for dispatch value: :zzz
+      No method in multimethod 'by-tag' for dispatch value: :zzz
+  - name: multimethod-preferences-find-structural-keys-and-prefers-answers-class-values
+    # A prefer-method preference keyed by vectors of keywords or class spellings is
+    # found structurally through the hierarchy search, and prefers answers the dispatch
+    # values prefer-method was given (class values for class spellings), like the
+    # oracle's (clj 1.12.6, 2027-01-02).
+    source: |
+      (derive :r72-rect :r72-shape)
+      (defmulti r72-a (fn [x y] [x y]))
+      (defmethod r72-a [:r72-rect :r72-shape] [x y] :rect-shape)
+      (defmethod r72-a [:r72-shape :r72-rect] [x y] :shape-rect)
+      (prefer-method r72-a [:r72-rect :r72-shape] [:r72-shape :r72-rect])
+      (println (r72-a :r72-rect :r72-rect))
+      (defmulti r72-b (fn [x y] [(class x) (class y)]))
+      (defmethod r72-b [CharSequence Object] [x y] :cs)
+      (defmethod r72-b [Comparable Object] [x y] :cmp)
+      (prefer-method r72-b [CharSequence Object] [Comparable Object])
+      (println (r72-b "a" 1))
+      (println (prefers r72-b))
+      (println (get (prefers r72-b) [CharSequence Object]))
+    expected: |
+      :rect-shape
+      :cs
+      {[java.lang.CharSequence java.lang.Object] #{[java.lang.Comparable java.lang.Object]}}
+      #{[java.lang.Comparable java.lang.Object]}
+  - name: multimethod-miss-names-the-multimethod-and-null-and-a-computed-nil-method-keys-nil
+    # A miss names the multimethod and spells a nil dispatch value null; a method of a
+    # computed dispatch value that is nil keys the nil marker like a literal nil method,
+    # and remove-method takes the same key (clj 1.12.6, 2027-01-02).
+    source: |
+      (def k72 nil)
+      (defmulti r72-e identity)
+      (defmethod r72-e k72 [x] :knil)
+      (defmethod r72-e :default [x] :dflt)
+      (println (r72-e nil))
+      (remove-method r72-e k72)
+      (println (r72-e nil))
+      (defmulti r72-n identity)
+      (println (try (r72-n nil) (catch Throwable e (ex-message e))))
+      (println (try (r72-n :b) (catch Throwable e (ex-message e))))
+    expected: |
+      :knil
+      :dflt
+      No method in multimethod 'r72-n' for dispatch value: null
+      No method in multimethod 'r72-n' for dispatch value: :b
   - name: doseq-prints-and-answers-nil
     # doseq iterates the seq view for side effects and answers nil: nested pairs
     # cross like for, patterns destructure, :when skips, :while ends its level,

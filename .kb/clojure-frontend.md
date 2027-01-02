@@ -3312,9 +3312,10 @@ function replacement.
   (`%clojure-class-of`): the six one-method programs of `ClojureLoneProgramE2eTest`'s
   `a-class-a-dispatch-function-reads`, each alone, +2,792 to +3,459 B of wasm, +1,055 to +1,265
   `gzip -9` (2027-01-02).
-  - Keys are tags whoever spells them: a computed `defmethod`, `remove-method`, `prefer-method` or
-    `:default` value is read as its tags (`%clojure-row-key`, `%clojure-class-tags`), as is
-    `derive`'s child.
+  - Keys are tags whoever spells them: a computed `defmethod`, `remove-method`,
+    `prefer-method` or `:default` value is read as its tags (`%clojure-row-key`,
+    `%clojure-method-key`), as is `derive`'s child; a computed nil keys the nil marker like a
+    literal nil (`%clojure-method-key` maps nil first).
   - Where a class value can meet a tag (`ClojureLowering.meetsClassValues`: a computed key or
     child, or a kind's class in a row's vector while the dispatch function is no `fn` of `class`
     calls), `C%H-FIND` first asks for the row of the value's tags -- a sequence is `=` to a
@@ -3325,10 +3326,29 @@ function replacement.
   - Trap: the views reading a key are `ClojureArms.Family.CLASS_KEY`, not `CLASS_DESIGNATOR`: on
     the interpreter and the JVM any `java:` member may answer a class object, so every `java:`
     operator produces the family there, where no designator is made.
-  - Left: the miss message spells the tag (`No method in m for dispatch value: :java.lang.Long`;
-    the class value there is machinery every multimethod would carry).
+  - **Preferences compare structurally**: `prefer-method` stores its pair through
+    `%clojure-prefer-add` under `%clojure-store-key`, and `C%H-PREFERRED?` reads it through
+    `%clojure-table-key` when a preference may be structural (`ClojureLowering.structuralPrefers`:
+    a non-scalar key or `prefer-method` as a value); keyword-only preferences keep the plain
+    hash reads. That file's notes keep the dispatch values `prefer-method` was given, so
+    `prefers` answers class values for class spellings (`%clojure-prefers`), and builds its
+    map's keys through the structural store. Size: a probe of 9 rows (missing/get/remove/prefers/
+    class/vectors) 90,622 -> 92,795 B raw, 33,541 -> 34,366 `gzip -9` (2027-01-02); a
+    one-multimethod miss alone +57 / +33 (the wording).
+  - The miss reads `No method in multimethod '<name>' for dispatch value: <v>`, `null` for the
+    nil marker; a class tag still prints as its tag (`:java.lang.Long`). Naming the class needs
+    `%clojure-kind-class-names` and a class per map/set/list value the tag no longer holds;
+    including the table alone was +1,122 B raw / +643 `gzip -9` on a trivial program, so left
+    the deviation (2027-01-02).
+  - Left too: a class row still keys by its kind's keyword (`:string`) or name keyword, which a
+    program's own keyword equals (`:string` and `String` share a row; keyword dispatch reaches
+    it). Parting them needs a class value or a distinct key in the dispatch value; the measured
+    cost of class values there is +2,792 to +3,459 B raw / +1,055 to +1,265 `gzip -9` for the
+    six one-method programs (above, 2027-01-02), so left as the documented deviation.
   - Pins: clojure-spec `a-class-a-dispatch-function-reads-is-the-class-value`,
-    `a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells`;
+    `a-class-value-in-a-dispatch-vector-reaches-the-method-its-class-spells`,
+    `multimethod-preferences-find-structural-keys-and-prefers-answers-class-values`,
+    `multimethod-miss-names-the-multimethod-and-null-and-a-computed-nil-method-keys-nil`;
     `ClojureLoneProgramE2eTest` (the corpus walks chains and makes class values);
     `ClojureLoweringTest#defmultiIsATablePlusADispatcherDefun`.
 - The six introspection verbs (`methods`, `get-method`, `remove-method`, `prefer-method`,

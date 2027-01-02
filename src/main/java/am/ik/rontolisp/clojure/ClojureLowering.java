@@ -1336,11 +1336,19 @@ public final class ClojureLowering {
 	boolean structuralDefaults;
 
 	/**
+	 * Whether a preference may be keyed by a structural value (a vector, a class value, a
+	 * computed value), whose pair the old {@code equal} lookup does not find: the search
+	 * reads the preference table by {@code %clojure-table-key}.
+	 */
+	boolean structuralPrefers;
+
+	/**
 	 * What decides how the search past an exact miss reads a dispatch value and
 	 * {@code descendants} a derived child.
 	 */
 	private List<Boolean> classReadings() {
-		return List.of(meetsClassValues(), computesClasses(), this.structuralDefaults, readsDerivedClasses());
+		return List.of(meetsClassValues(), computesClasses(), this.structuralDefaults, readsDerivedClasses(),
+				this.structuralPrefers);
 	}
 
 	/**
@@ -7494,7 +7502,7 @@ public final class ClojureLowering {
 					LispString.literal(ClojureCoreNames.NAMESPACE + "/" + name));
 			case "derive", "underive", "isa?", "parents", "ancestors", "descendants", "make-hierarchy" ->
 				ClojureHierarchyLowering.valueOf(this, name);
-			case "prefer-method" -> ClojureHierarchyLowering.preferMethodValue();
+			case "prefer-method" -> ClojureHierarchyLowering.preferMethodValue(this);
 			case "prefers" -> ClojureCoreLowering.prefersValue(name);
 			case "remove-all-methods" -> ClojureCoreLowering.removeAllMethodsValue(name);
 			case "get-method" -> ClojureDispatchLowering.getMethodValue(this);

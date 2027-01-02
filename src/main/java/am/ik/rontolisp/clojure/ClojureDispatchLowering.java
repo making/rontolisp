@@ -1000,6 +1000,13 @@ final class ClojureDispatchLowering {
 	static final String ROW_KEY = "RONTOLISP::%CLOJURE-ROW-KEY";
 
 	/**
+	 * A run-time dispatch value as a method-table key ({@code clojure.lisp}): nil onto
+	 * the {@code (:C%NIL)} marker the dispatcher maps a true nil to, else
+	 * {@link #CLASS_TAGS}.
+	 */
+	static final String VALUE_KEY = "RONTOLISP::%CLOJURE-METHOD-KEY";
+
+	/**
 	 * A class spelled beside a computed element of a dispatch vector
 	 * ({@code clojure.lisp}): its class value, which {@link #ROW_KEY} reads back as the
 	 * tag and {@code methods} answers.
@@ -1167,7 +1174,7 @@ final class ClojureDispatchLowering {
 	 */
 	static LispVal storedKeyForm(ClojureLowering ctx, LispVal datum) {
 		LispVal key = dispatchKeyForm(ctx, datum);
-		return mayHoldClassValue(ctx, datum, key) ? ClojureLowerUtil.list(new LispSymbol(CLASS_TAGS), key) : key;
+		return mayHoldClassValue(ctx, datum, key) ? ClojureLowerUtil.list(new LispSymbol(VALUE_KEY), key) : key;
 	}
 
 	private static boolean mayHoldClassValue(ClojureLowering ctx, LispVal datum, LispVal lowered) {

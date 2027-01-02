@@ -110,4 +110,4 @@ nil
   ホストが拒否します）。そのためファイルは見つかりません。
 - `resource-data` のメソッドは `:file` と `:jar` です。ほかのプロトコルの URL は、ここでの
   すべての[マルチメソッド](defmulti.md)と同じ文言で
-  `No method in resource-data for dispatch value: :http` を通知します。
+  `No method in multimethod 'resource-data' for dispatch value: :http` を通知します。

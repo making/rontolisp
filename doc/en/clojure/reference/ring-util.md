@@ -108,5 +108,5 @@ program names them:
   backends a link whose target is absolute is not followed (the WASI host refuses it), so
   the file is not found.
 - `resource-data` has the `:file` and `:jar` methods; a URL of another protocol signals
-  `No method in resource-data for dispatch value: :http`, the words of every
+  `No method in multimethod 'resource-data' for dispatch value: :http`, the words of every
   [multimethod](defmulti.md) here.
