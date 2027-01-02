@@ -450,9 +450,12 @@ jobs:
           --java-source-dep jakarta.servlet:jakarta.servlet-api:6.1.0 \
           --java-parameters -o "$RUNNER_TEMP/training.wasm" \
           --no-wasi --host-output --emit-worker-entry --optimize=closed
+    # A profile makes native-image drop the message of an exception the machine code
+    # raises in a cold method ("Stack trace is imprecise, ..." for "Index 17 out of
+    # bounds for length 17"), which a program that catches it prints.
     - name: Build native image
       env:
-        NATIVE_IMAGE_OPTIONS: ${{ github.event_name != 'pull_request' && runner.os != 'macOS' && format('--pgo={0}/default.iprof', runner.temp) || '' }}
+        NATIVE_IMAGE_OPTIONS: ${{ github.event_name != 'pull_request' && runner.os != 'macOS' && format('--pgo={0}/default.iprof -H:+UnlockExperimentalVMOptions -H:-ReduceImplicitExceptionStackTraceInformation', runner.temp) || '' }}
       run: ./mvnw -V --no-transfer-progress -Pnative -Drontolisp.native.required=true clean package -DskipTests
     - name: Test the shim and the stub
       working-directory: rontolisp-native
