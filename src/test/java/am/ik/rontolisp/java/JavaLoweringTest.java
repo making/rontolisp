@@ -3039,12 +3039,12 @@ class JavaLoweringTest {
 		// that never waits calls nothing that can -- and the analysis follows a
 		// function value to the lambdas handed to the parameter it is: over the
 		// corpus's thread programs no region is held and no entry may block, but for the
-		// two programs that sleep holding a monitor -- Turns six times (a thread it
-		// starts, the thread watching one other become BLOCKED and then three, one of
-		// those three, a thread holding a StringBuffer, and a draw of a Random of its
-		// own, which nextGaussian holds around a pair as a JDK's does: the one region of
-		// the library's), Waits once (a Random it takes itself) --, and less than a
-		// quarter of a program's functions are resumable.
+		// two programs that sleep holding a monitor -- Turns seven times (a thread it
+		// starts, the thread watching one other become BLOCKED, one it notified and then
+		// three, one of those three, a thread holding a StringBuffer, and a draw of a
+		// Random of its own, which nextGaussian holds around a pair as a JDK's does: the
+		// one region of the library's), Waits once (a Random it takes itself) --, and
+		// less than a quarter of a program's functions are resumable.
 		Map<String, Object> spec;
 		try (InputStream in = JavaLoweringTest.class.getResourceAsStream("/java-spec.yaml")) {
 			spec = am.ik.rontolisp.testsupport.YamlResources.mapper()
@@ -3096,10 +3096,10 @@ class JavaLoweringTest {
 			if (name.equals("Turns")) {
 				assertThat(census.held()).as(name)
 					.containsExactly("Turns.held(): calls Thread.sleep(long)", "Turns.held(): calls Thread.sleep(long)",
+							"Turns.held(): calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
 							"a lambda: calls Thread.sleep(long)", "a lambda: calls Thread.sleep(long)",
-							"a lambda: calls Thread.sleep(long)",
 							"java.util.Random.nextGaussian(): calls java.util.Random.nextDouble()");
-				assertThat(census.blocking()).as(name).isEqualTo(16);
+				assertThat(census.blocking()).as(name).isEqualTo(18);
 				// the lock a thread sleeps holding: its lock() and the one waiting for it
 				assertThat(census.locksHeld()).as(name).containsExactly("a lambda: calls Thread.sleep(long)");
 				assertThat(census.locksBlocking()).as(name).isEqualTo(2);
@@ -3125,7 +3125,7 @@ class JavaLoweringTest {
 			.filter(program -> program.getValue().entered() + program.getValue().passed() > 0)
 			.collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,
 					program -> List.of(program.getValue().entered(), program.getValue().passed()))))
-			.isEqualTo(Map.of("Monitors", List.of(13, 0), "Reflected", List.of(3, 0), "Turns", List.of(9, 7), "Waits",
+			.isEqualTo(Map.of("Monitors", List.of(13, 0), "Reflected", List.of(3, 0), "Turns", List.of(11, 7), "Waits",
 					List.of(22, 2)));
 		// a method of the JDK's invoked by reflection that sleeps: %jdk-methods split
 		assertThat(Objects.requireNonNull(found.get("Reflected")).seeded()).isPositive();

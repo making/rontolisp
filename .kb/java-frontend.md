@@ -7768,7 +7768,7 @@ Raw / gzip -9, before and after:
 
 The last 400 of `shop` and `notebook` are `_hash`, a string's fold alone in a module that makes no table
 (`Ctx.hashTableMade`). The other programs of `size-report` and the examples hold another `eq` table and keep
-their bytes: the monitors (`%java-monitors`), the classes of arrays (`%java-array-classes`). A Worker's envelope
+their bytes: the classes of arrays (`%java-array-classes`). A Worker's envelope
 makes an `equal` one ([json.md](json.md)), so a Worker's objects have their numbers in the slots too.
 Two million `hashCode()` of 1,000 objects and a million `get` by them, CPU, medians of seven in turn: 0.37 -> 0.18 s,
 at `size` 1.16 -> 0.83.
@@ -12408,31 +12408,48 @@ all wait is refused by name with the status 1, never gone on from.**
   reaches `Thread.start()`): nothing resumable, `sleep` passes the time, `yield` does nothing,
   a `wait` with a limit sleeps, one with none is refused by name (`%java-stuck`); `Fib`, and a
   program reaching no member of `Thread`, stay byte-identical.
-- **A monitor lives in a side table keyed by identity, not in a slot** (20,000,000 uncontended
-  rounds, JVM / wasm): no lock 0.31 / 0.22 s, the table 1.28-1.52 / 3.3-3.5 s, a slot
-  1.06-1.21 / 2.4-2.6 s; but a slot costs every object (a third one, 50,000,000 never locked:
-  3.6-3.7 against 3.2-3.6 s on the JVM, 18.9-19.5 against 16.8-17.1 s, 44 ns an object, on
-  wasm) and cannot hold the monitor of an array, a string or a `new Object()`. A thread
-  keeps the monitor it entered last, so a lock taken again and again needs no look. Past 4,096
-  monitors the table drops one at its last exit when nothing waits in it, so an object locked
-  once is not kept for ever (a bound of 256 cost 1,000 objects locked in turn 337 against 135
-  ns a round on the JVM); a weak identity table in the backends would retire the bound. The
-  size is a global (`%java-monitors-held`): asking the table at every last exit was 30 of the
-  170 ns an entry and its exit took on wasm (2026-11-19).
-- **A carrier and a monitor are structures** (`%java-carrier-record`, `%java-monitor-record`;
-  `LibraryDefunPruner.javaStructNames` prunes them by name, so a program entering no monitor
-  is byte-identical), their counts read into `(signed-byte 32)` locals, and the wasm entry of
-  the monitor the thread entered last calls nothing. A vector's element was a generic access
-  and its count's `+` / `=` a call of the generic arithmetic (wasmtime's guest profiler put
-  half the round in those callees: "Profiling trap" of [wasm-int-fusion.md](wasm-int-fusion.md);
-  fuel is the oracle). Measured (2026-11-30, wasmtime 51.0.0, `synchronized increment()` 8,000,000
-  times under four threads, the loop a plain function; best of nine): P1 1.23 -> 0.83 s and
-  the component 1.20 -> 0.82 s against 0.11 s with no monitor, 140 -> 90 ns an entry and its
-  exit; fuel 738 -> 373 operators a round. Structures alone 0.87 s, the entry with no call
-  another 5%. One thread 8,000,000 times on the JVM 0.79 -> 0.71 s (0.27 s with no monitor,
-  65 -> 55 ns); four threads there wait on the host's lock (3.7-5.8 s, as before); the
-  interpreter 6.6 s for 1,000,000 either way. Sizes: P1 102,303 -> 99,295 B, component
-  105,664 -> 102,729 B, class 124,846 -> 126,119 B.
+- **On a host a monitor lives in a side table keyed by identity, not in a slot** (20,000,000
+  uncontended rounds, JVM / wasm, when wasm had the table too): no lock 0.31 / 0.22 s, the table
+  1.28-1.52 / 3.3-3.5 s, a slot 1.06-1.21 / 2.4-2.6 s; but a slot costs every object (a third
+  one, 50,000,000 never locked: 3.6-3.7 against 3.2-3.6 s on the JVM, 18.9-19.5 against
+  16.8-17.1 s, 44 ns an object, on wasm) and cannot hold the monitor of an array, a string or a
+  `new Object()`. A thread keeps the monitor it entered last, so a lock taken again and again
+  needs no look. Past 4,096 monitors the table drops one at its last exit when nothing waits in
+  it, so an object locked once is not kept for ever (a bound of 256 cost 1,000 objects locked in
+  turn 337 against 135 ns a round); a weak identity table in the backend would retire the bound.
+- **On wasm there is no record of a monitor: what the threads hold is a list**
+  (`%java-holds`, `(object . carrier)` for each entry not left, the last first;
+  `%java-entering` the threads waiting to enter, an entry joining the other list once its thread
+  has the monitor). Threads take turns, so an object's monitor is found by nobody but while a
+  thread stands in a region of it: the list is as long as the regions the threads stand in, an
+  object keeps nothing of a region left, and no `eq` table is made. An entry answers the object
+  (or the future of its wait) and the exit takes it. Measured (2027-01-02, the table and its
+  record -> the lists; a round is an entry and its exit in a loop, fuel | CPU ns, least of five
+  in turn; default level, wasmtime 51.0.0):
+
+  | round | fuel | ns |
+  |---|---|---|
+  | one object, one thread / four | 269 -> 141 | 130 -> 60 / 127 -> 84 |
+  | two objects nested | 1,075 -> 291 | 601 -> 125 |
+  | 1,000 objects in turn | 575 -> 203 | 306 -> 87 |
+  | `synchronized increment()` where the entry may wait, one thread / four | 1,289 -> 729 | 622 -> 304 / 617 -> 305 |
+  | the same, 1,000 objects in turn, one thread / four | 1,973 -> 1,224 | 917 -> 416 / 1,515 -> 579 |
+  | two threads handing over by `wait` / `notifyAll` | 3,598 -> 2,953 | 2,072 -> 1,623 |
+
+  Raw / gzip -9: `mustache` 86,128 / 49,198 -> 83,703 / 48,221, `logging` 111,892 / 62,437 ->
+  109,491 / 61,261, `hello-jdbc`'s Worker 189,336 / 109,240 -> 187,770 / 108,527, the components
+  of `uploads`, `spin-postgres` and the shiori -2,689 / -1,065, -2,718 / -1,092, -1,362 / -777,
+  the other examples the same bytes; a program entering a monitor itself -7.3 to -9.6 KB (91,443 / 33,993 ->
+  82,056 / 30,408 by default, 63,184 / 28,825 -> 55,552 / 25,505 at `size`, 42,225 / 22,090 ->
+  34,927 / 19,015 `closed`). Rejected: a structure an entry, +206 / +155 B for 2 operators a
+  round; the free monitor and the thread's own told apart by two functions, -55 to +31 B for 5%
+  more fuel.
+- **A carrier is a structure, and a monitor on a host** (`%java-carrier-record`,
+  `%java-monitor-record`; `LibraryDefunPruner.javaStructNames` prunes them by name), a monitor's
+  count read into a `(signed-byte 31)` local: a vector's element was a generic access and its
+  count's `+` / `=` a call of the generic arithmetic. One thread 8,000,000 times on the JVM 0.79
+  -> 0.71 s (0.27 s with no monitor, 65 -> 55 ns); four threads there wait on the host's lock
+  (3.7-5.8 s, as before); the interpreter 6.6 s for 1,000,000 either way.
 - **A program that cannot tell a monitor held from one that is not holds none**: until a pass
   reaches a member of `Thread` or makes the server (`JavaClasses.monitors`) `synchronized` is the null test and
   `volatile` any field (`synchronized` methods, no thread: 64,060 / 42,587 B of class / wasm,
@@ -12474,16 +12491,16 @@ all wait is refused by name with the status 1, never gone on from.**
   write 6 / 24 / 1. Reaching no member of `Thread`, a loop costs what it does without the
   keyword; `Fib`, `WrapInt`, `Sieve`, `WrapLong` are byte-identical.
 - **Stated in `deviations.md`**: a `.wasm`'s turns (a loop that never waits and reads nothing
-  another thread writes keeps its turn); what is shared with no monitor is the host's;
-  `WAITING` while a notified thread retakes its monitor; no handlers asked for `main`'s
-  thread; an accumulator's one value; our thread numbers; a class literal as a `synchronized`
-  lock ("A class as a value").
-- **`getState()` answers `BLOCKED`** (`%java-thread-blocked`): on the host by a mark
-  `%java-monitor-enter` sets ONLY when it found the monitor another thread's (set at every
-  entry, a thread running `synchronized` blocks would read `BLOCKED` for two stores' time); on
-  one stack when the thread is among those the monitor's last exit lets go on. The owner is
-  read with no lock: a state is a moment's. Pinned by the corpus's `Turns` (`blocked 2`: a
-  thread polls another's state while holding the monitor that one enters).
+  another thread writes keeps its turn); what is shared with no monitor is the host's; no
+  handlers asked for `main`'s thread; an accumulator's one value; our thread numbers; a class
+  literal as a `synchronized` lock ("A class as a value").
+- **`getState()` answers `BLOCKED`** (`%java-thread-blocked`), for a thread retaking its monitor
+  after a `wait` too: on the host by a mark `%java-monitor-enter` and `%java-monitor-waiting`
+  set ONLY when they found the monitor another thread's (set at every entry, a thread running
+  `synchronized` blocks would read `BLOCKED` for two stores' time); on one stack when the thread
+  is among those waiting to enter. The owner is read with no lock: a state is a moment's. Pinned
+  by the corpus's `Turns` (`blocked 2`, `notified and blocked`: a thread polls another's state
+  while holding the monitor that one enters).
 - **Pinned by** `java-spec.yaml`'s `standalone:` thread cases (so that the corpus program
   starts no thread and keeps the thread-free lowering: one `Gatherers.mapConcurrent` in it
   makes its wasm 5.3 MB instead of 2.6. Its 86 cases so lowered are the widest check there is of
@@ -13185,7 +13202,7 @@ is the only guard, `%java-unforeseen` sees only monitors that are entered.
   "may reach a question" it kept 408 of the 408 regions of `hello-mvcfn` on Spring.
 - **`wait` asks nothing else of a monitor** but to give it up: the threads in `wait()` are a
   list, `%java-waiting`, and a program entering no monitor reads `java.lisp` without
-  `rontolisp-java-monitors` (`JavaLibrary.entersMonitors`): no record, table or count of holds.
+  `rontolisp-java-monitors` (`JavaLibrary.entersMonitors`): no list of what is held.
 - **`--optimize=closed` runs the same analysis** (`JavaResumable.onOneThread`, no function
   split): a monitor is found held by a thread waiting below, and the entry ends the program
   by name. `ReentrantLock.lock()`'s own wait counts as none there: only a thread below could
@@ -13207,8 +13224,8 @@ is the only guard, `%java-unforeseen` sees only monitors that are entered.
 - **Measured, passed instead of entered**: of the 16 regions `Turns` of `java-spec.yaml`
   entered, 7 are passed, 219,206 / 81,354 -> 214,959 / 80,236 B, size 127,094 / 64,990 ->
   124,960 / 64,093, closed 78,172 / 43,798 -> 77,984 / 43,768, component 225,394 / 83,707 ->
-  221,109 / 82,627. A call passing costs what one entering does (590 ns, closed 190). The
-  modules above and `spring-di` keep their bytes: a program that never waits in a monitor
+  221,109 / 82,627. A call passing costs what one entering does; on one thread it asks who
+  holds the monitor and makes no entry. The modules above and `spring-di` keep their bytes: a program that never waits in a monitor
   passes none. Boot's Worker: [startup-image.md](startup-image.md), "The monitors".
 - Pinned by `JavaLoweringTest#aMonitorIsEnteredAndLeftAndAThreadIsTheRunTimes` (which regions of
   one program are entered and which passed: default, closed, overlapped),

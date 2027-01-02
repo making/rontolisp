@@ -1223,10 +1223,6 @@ the elements there were when it was made.** Its `remove` takes the element it ga
 queue; where the queue changed meanwhile and holds that element more than once, it takes the
 first equal one (walking back, the last), where a JDK's takes the one it gave.
 
-**A thread notified in `wait` may still be `WAITING`.** `getState` answers `BLOCKED` for a
-thread waiting to enter a monitor another thread holds; one that was notified and waits
-to take its monitor again may answer `WAITING` or `TIMED_WAITING` until it has it.
-
 **A field updater is made of class literals and a constant name.**
 `AtomicIntegerFieldUpdater.newUpdater(Node.class, "next")` is read where it is written, so
 the classes are class literals, with or without casts around them
