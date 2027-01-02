@@ -88,6 +88,32 @@ always pass it computed, and so do the prelude's `plist-hash-table`/`alist-hash-
   to those: 11,895 / 6,953 -> 7,675 / 3,932 for a program of one `alexandria:plist-hash-table` call,
   and 636 / 187 B less of hello-ningle's Worker.
 
+**A program's or a spliced library's own function of that shape** (`ShapedTestTables`, at the
+  start of `LispPreludeLibrary.process`, beside the prelude's): a top-level
+  `(defun f (x... &rest rest) ...)` with `rest` standing once in its body, as the last argument of
+  `(apply #'make-hash-table rest)` (alexandria's `plist-hash-table` / `alist-hash-table`). A call
+  whose tail is literal (`Calls.literalTest`) goes to a function writing its test at its own
+  `make-hash-table`: where every call of `f` writes the same test, `f` itself is changed (its
+  `&rest` gone, calls lose the tail); where calls write several, one copy `%<name>-<TEST>` per test
+  replaces `f`. All or none, as the prelude's: a computed tail, `f` as a value, a name made of a
+  string, another definition of `f`, or a computed `:test` elsewhere keeps every shaped function of
+  the program as it is. A program with no shaped function is byte-identical. Measured
+  2027-01-02, raw / gzip -9:
+
+  | program | before | after |
+  |---|---|---|
+  | `alexandria:plist-hash-table` of two strings, `:test 'equal`, and a `gethash` | 13,413 / 6,491 | 8,082 / 4,084 |
+  | its JVM jar | 26,812 | 25,155 |
+  | `alexandria:alist-hash-table` of the same, its `hash-table-keys` sorted | 34,937 / 15,564 | 22,295 / 10,267 |
+  | its JVM jar | 42,863 | 40,329 |
+  | hello-ningle's Worker (two calls, of quri and another library) | 455,496 / 235,183 | 454,955 / 234,985 |
+  | httpbin-ningle's Worker | 457,571 / 236,402 | 456,786 / 236,105 |
+
+  The 36 wasm-family rows, the other 13 Worker rows and the 8 JVM size-report rows measured
+  are byte-identical; no program grew. The two calls pair the program and resolved trees
+  by their ordinal among a walk's call sites, since a library's unqualified head resolves
+  to a qualified one.
+
 Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqualpHashTablePrintsAndReportsItsTest` JVM/P1 twins, ci-spec `hash-table-computed-test` and
 `hash-table-identity-test`; the default alone opening the gate by
@@ -95,7 +121,9 @@ Pinned by `LispEvaluatorTest.aHashTableReportsAndPrintsTheTestItImplements`, its
 `compileEqlHashTableKeysNumbersByValueButAggregatesByIdentity` twins; the `_eval` path by
 `EvalReferencesTest` and ci-spec standalone `eval-reaches-a-gated-operator-its-forms-spell` and
 `eval-reaches-every-standard-name-from-a-form-read-at-run-time`; the functions of one test by
-`LispPreludeLibraryTest.aTableWhoseTestItsCallWritesBringsNoOther`, what their tables answer by
+`LispPreludeLibraryTest.aTableWhoseTestItsCallWritesBringsNoOther` and a program's own shaped
+function by `LispPreludeLibraryTest.anOwnFunctionOverMakeHashTableHoldsOnlyTheTestsItsCallsWrite`,
+what their tables answer by
 `HashTableKeyPrograms` ("The key read back").
 
 - `equal`: the structural hash plus real `equal` in the bucket. A structure or CLOS instance, which

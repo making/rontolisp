@@ -363,6 +363,71 @@ class LispPreludeLibraryTest {
 		}
 	}
 
+	// A program's own function over #'make-hash-table of the prelude's shape is sent
+	// the same way: each call goes to a function that writes its test, so the program
+	// holds the tables its calls ask for, not every test's run time.
+	@Test
+	void anOwnFunctionOverMakeHashTableHoldsOnlyTheTestsItsCallsWrite() {
+		String fn = """
+				(defun my-plist-table (plist &rest initargs)
+				  (let ((table (apply #'make-hash-table initargs)))
+				    (dolist (k plist table) (setf (gethash k table) t))))
+				""";
+		String same = printAll(processed(fn + """
+				(print (my-plist-table (list "a") :test 'equal))
+				(print (my-plist-table (list "b") :size 4 :test 'equal))
+				"""));
+		assertThat(same).doesNotContain("%MAKE-HASH-TABLE-BY-TEST")
+			.doesNotContain("&REST")
+			.doesNotContain("APPLY #'MAKE-HASH-TABLE")
+			.contains("(DEFUN MY-PLIST-TABLE (PLIST)")
+			.contains("(MAKE-HASH-TABLE :TEST 'CL:EQUAL)")
+			.contains("(MY-PLIST-TABLE (LIST \"a\"))")
+			.contains("(MY-PLIST-TABLE (LIST \"b\"))");
+		String two = printAll(processed(fn + """
+				(print (my-plist-table (list "a") :test 'equal))
+				(print (my-plist-table (list "b") :test 'eq))
+				"""));
+		assertThat(two).doesNotContain("%MAKE-HASH-TABLE-BY-TEST")
+			.doesNotContain("&REST")
+			.doesNotContain("APPLY #'MAKE-HASH-TABLE")
+			.contains("(DEFUN %MY-PLIST-TABLE-EQUAL (PLIST)")
+			.contains("(DEFUN %MY-PLIST-TABLE-EQ (PLIST)")
+			.contains("(MAKE-HASH-TABLE :TEST 'CL:EQUAL)")
+			.contains("(MAKE-HASH-TABLE :TEST 'CL:EQ)")
+			.contains("(%MY-PLIST-TABLE-EQUAL (LIST \"a\"))")
+			.contains("(%MY-PLIST-TABLE-EQ (LIST \"b\"))");
+		// All or none: a computed tail, the function as a value, a name made of a
+		// string, another definition of it, or a computed :test elsewhere keeps the
+		// computed table and the helper.
+		for (String beside : List.of("(defun pass (f) (my-plist-table x :test f))",
+				"(print (mapcar #'my-plist-table xs))",
+				"(print (funcall (find-symbol \"MY-PLIST-TABLE\") x :test 'equal))", "(defun my-plist-table (x) x)",
+				"(defun mk (tst) (make-hash-table :test tst))")) {
+			String kept = printAll(processed(fn + " (print (my-plist-table x :test 'equal)) " + beside));
+			assertThat(kept).as(beside)
+				.contains("%MAKE-HASH-TABLE-BY-TEST")
+				.contains("&REST INITARGS")
+				.contains("APPLY #'MAKE-HASH-TABLE");
+		}
+		// Beside a prelude call of the same shape both go together.
+		String both = printAll(processed(fn + """
+				(print (rl:plist-hash-table (list :a 1) :test 'eq))
+				(print (my-plist-table (list "a") :test 'equal))
+				"""));
+		assertThat(both).doesNotContain("%MAKE-HASH-TABLE-BY-TEST")
+			.contains("RONTOLISP::%PLIST-HASH-TABLE-EQ")
+			.contains("(MAKE-HASH-TABLE :TEST 'CL:EQUAL)");
+	}
+
+	private static List<LispVal> processed(String source) {
+		return LispPreludeLibrary.process(LispReader.readAllFromString(source));
+	}
+
+	private static String printAll(List<LispVal> forms) {
+		return forms.stream().map(LispVal::print).reduce("", (a, b) -> a + "\n" + b);
+	}
+
 	@Test
 	void aProgramDefiningThePreludeNameItselfGetsNoSplice() {
 		assertThat(splicedNames("""
