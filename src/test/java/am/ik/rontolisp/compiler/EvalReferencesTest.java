@@ -160,6 +160,22 @@ class EvalReferencesTest {
 		}
 		// What follows the text is still code.
 		assertThat(definitions("(eval (read-from-string \"(list)\" nil (read)))")).contains("%EVAL-ROW-HANDLER-CASE");
+		// A string literal spelling a #. is text the program evaluates: its operators
+		// count though no literal read-from-string argument holds it and the program
+		// names no eval. Held names, not every operator: a literal read-from-string of
+		// such a text still reads none.
+		String sharpDot = """
+				(defun rfs-try (s) (read-from-string s))
+				(defvar *rfs-text* "#.(make-array 2 :initial-contents '(a b))")
+				(print (rfs-try *rfs-text*))
+				(defvar *rfs-log* nil)
+				(print (rfs-try "#.(progn (push 1 *rfs-log*) 7)"))
+				""";
+		assertThat(references(sharpDot)).contains("MAKE-ARRAY");
+		assertThat(definitions(sharpDot)).contains("%EVAL-ROW-PUSH");
+		assertThat(references("""
+				(print (read-from-string "#.(string \\"q\\")"))
+				""")).isEmpty();
 		// A character's name is no symbol, a keyword names no operator, and a token that
 		// is no name is none.
 		assertThat(definitions("(eval (read-from-string \"(list #\\\\a :dolist a: :: #: c::: ::d #\\\\: 1.5 #)\"))"))

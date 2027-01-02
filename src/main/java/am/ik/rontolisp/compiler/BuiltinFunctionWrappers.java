@@ -829,7 +829,7 @@ public final class BuiltinFunctionWrappers {
 	 * @return list of {@code (setq name (lambda ...))} expressions
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames) {
-		return generate(userDefinedNames, Set.of(), true);
+		return generate(userDefinedNames, Set.of(), true, false);
 	}
 
 	/**
@@ -860,6 +860,24 @@ public final class BuiltinFunctionWrappers {
 	 */
 	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
 			boolean standardOutputBound) {
+		return generate(userDefinedNames, excludedNames, standardOutputBound, false);
+	}
+
+	/**
+	 * {@link #generate(Set, Set, boolean)}, spelling the default {@code *package*} out in
+	 * the one-argument {@code intern} and {@code find-symbol} wrappers where the program
+	 * can leave {@code cl-user} ({@link CurrentPackageIntern}): an evaluated form calls
+	 * those wrappers as function values, behind the rewrite of the program's own calls.
+	 * @param userDefinedNames names the program defines (its own definition wins)
+	 * @param excludedNames names the caller's gates keep out
+	 * @param standardOutputBound {@link StreamDesignators#standardOutputBound} of the
+	 * program
+	 * @param leavesClUser whether the program can run with a package other than
+	 * {@code cl-user}
+	 * @return the wrapper forms
+	 */
+	public static List<LispVal> generate(Set<String> userDefinedNames, Set<String> excludedNames,
+			boolean standardOutputBound, boolean leavesClUser) {
 		List<LispVal> wrappers = new ArrayList<>();
 		for (WrapperDef def : WRAPPER_DEFS) {
 			if (!userDefinedNames.contains(def.name) && !excludedNames.contains(def.name)) {
@@ -888,6 +906,12 @@ public final class BuiltinFunctionWrappers {
 				}
 				if (LispNames.CONCATENATE.equals(def.name)) {
 					chosen = concatenateWrapper(userDefinedNames);
+				}
+				if (leavesClUser && LispNames.INTERN.equals(def.name)) {
+					chosen = internWrapper(true);
+				}
+				else if (leavesClUser && LispNames.FIND_SYMBOL.equals(def.name)) {
+					chosen = findSymbolWrapper(true);
 				}
 				wrappers.add(chosen.toSetqLambda());
 			}
@@ -3317,13 +3341,36 @@ public final class BuiltinFunctionWrappers {
 	// #'find-symbol: (lambda (n &optional (p nil pp)) (if pp (find-symbol n p)
 	// (find-symbol n))) -- both branches are call positions the backends lower, and the
 	// lambda list is CL's (string &optional package), which is the call shape.
-	private static WrapperDef findSymbolWrapper() {
+	private static WrapperDef findSymbolWrapper(boolean leavesClUser) {
 		LispSymbol n = new LispSymbol("n");
 		LispSymbol p = new LispSymbol("p");
-		LispVal body = listToCons(List.of(new LispSymbol(LispNames.IF), new LispSymbol("pp"),
-				callV(LispNames.FIND_SYMBOL, n, p), callV(LispNames.FIND_SYMBOL, n)));
+		LispVal one = leavesClUser ? currentPackageOneArgument(new LispSymbol(LispNames.FIND_SYMBOL), n)
+				: callV(LispNames.FIND_SYMBOL, n);
+		LispVal body = listToCons(
+				List.of(new LispSymbol(LispNames.IF), new LispSymbol("pp"), callV(LispNames.FIND_SYMBOL, n, p), one));
 		return new WrapperDef(LispNames.FIND_SYMBOL, List.of("n", LispNames.LAMBDA_OPTIONAL, "p" + SUPPLIED_P + "pp"),
 				List.of(body));
+	}
+
+	// #'intern: (intern a b) when b is given; its one-argument call reads *package* when
+	// the program can leave cl-user (CurrentPackageIntern spells out the same default).
+	private static WrapperDef internWrapper(boolean leavesClUser) {
+		LispSymbol a = new LispSymbol("a");
+		LispSymbol b = new LispSymbol("b");
+		LispVal one = leavesClUser ? currentPackageOneArgument(new LispSymbol(LispNames.INTERN), a)
+				: call(LispNames.INTERN, "a");
+		LispVal body = listToCons(List.of(new LispSymbol(LispNames.IF), b, call(LispNames.INTERN, "a", "b"), one));
+		return new WrapperDef(LispNames.INTERN, List.of("a", LispNames.LAMBDA_OPTIONAL, "b"), List.of(body));
+	}
+
+	// The one-argument call under a package that may not be cl-user: the cl-user arm
+	// keeps the bare call, the other hands *package* as the package designator. Bare
+	// names, as the wrappers are spliced after the program is resolved.
+	private static LispVal currentPackageOneArgument(LispSymbol op, LispSymbol name) {
+		return listToCons(List.of(new LispSymbol(LispNames.IF),
+				listToCons(List.of(new LispSymbol("EQ"), new LispSymbol(LispNames.PACKAGE_VAR),
+						new LispSymbol(":CL-USER"))),
+				listToCons(List.of(op, name)), listToCons(List.of(op, name, new LispSymbol(LispNames.PACKAGE_VAR)))));
 	}
 
 	// #'make-sequence, which a call of a computed type goes through too: the constructor
@@ -3435,7 +3482,7 @@ public final class BuiltinFunctionWrappers {
 			// two call-position lowerings; the computed name lowers to intern, so the
 			// documented unknown-name-yields-a-symbol deviation applies to the wrapper
 			// too (harmless in trivia's visibility filter, the driving consumer).
-			findSymbolWrapper(),
+			findSymbolWrapper(false),
 			// Arithmetic: +/-/*// are variadic in CL, so their wrappers accept any arity
 			// (a fixed-arity wrapper returned nil on the JVM / trapped on WASM when
 			// funcall/apply passed a different argument count). - and / keep their
@@ -3746,7 +3793,7 @@ public final class BuiltinFunctionWrappers {
 			// wrappers. find-symbol folds at compile time (literal-only, like
 			// symbol-function); boundp/fboundp need the eval runtime, which is only
 			// emitted when the program names them, so their wrappers are reference-gated.
-			unary(LispNames.SYMBOL_NAME), unary(LispNames.MAKE_SYMBOL), unaryOptionalSecond(LispNames.INTERN),
+			unary(LispNames.SYMBOL_NAME), unary(LispNames.MAKE_SYMBOL), internWrapper(false),
 			// symbol-value is the exception among those four since the progv work: its
 			// wrapper is REFERENCE-GATED (see above), and the #'symbol-value reference
 			// that injects it also fires the usesEval scan that makes its body real.

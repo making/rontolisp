@@ -12184,6 +12184,14 @@ public final class LispNames {
 	public static final String RD_EVALUATE_INTERNAL = "%RD-EVALUATE";
 
 	/**
+	 * {@code (%rd-evaluate-end s)}: the stop index of the read {@code %rd-evaluate} just
+	 * made of the same text, from the cache that read left, so the second value
+	 * {@code read-from-string} answers evaluates a {@code #.} once
+	 * ({@code LispMacroExpander.lowerMvProducer} reads that value through it).
+	 */
+	public static final String RD_EVALUATE_END_INTERNAL = "%RD-EVALUATE-END";
+
+	/**
 	 * {@code (%read-failure)}: how the compiled backends' runtime reader's last
 	 * {@code read-from-string} parse ended -- 0 with a datum, 1 when the text ran out
 	 * before one was complete (or held none), 2 or more at a {@code )} that closed

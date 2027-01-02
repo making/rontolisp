@@ -7902,11 +7902,11 @@ public final class LispPreludeLibrary {
 	 */
 	private static String guardedRead(String name, boolean evaluates, boolean templates, boolean builds) {
 		String source = """
-				(defvar %rd-marks nil)
+				VARDECL(defvar %rd-marks nil)
 				(defun NAME (%rgu-text)
 				  (let ((%rgu-read (let ((%rd-marks (cons MARKS 0)))
 				                     (multiple-value-list (%read-from-string-full %rgu-text)))))
-				    (values (%rd-unmark (car %rgu-read) TABLE) (cadr %rgu-read))))
+				    RECORD(values (%rd-unmark (car %rgu-read) TABLE) (cadr %rgu-read))))
 				(defun %rd-mark-p (%rdm-x)
 				  (and (consp %rdm-x)
 				       (or (eq (car %rdm-x) '%rd-label=) (eq (car %rdm-x) '%rd-label#) (eq (car %rdm-x) '%rd-eval)TEMPLATE-MARKBUILD-MARK)))
@@ -7980,6 +7980,8 @@ public final class LispPreludeLibrary {
 				       DEFINITION))))
 				"""
 			.replace("NAME", name)
+			.replace("VARDECL", evaluates ? "(defvar %rd-eval-stop nil)\n" : "")
+			.replace("RECORD", evaluates ? "(setq %rd-eval-stop (cons %rgu-text (cadr %rgu-read))) " : "")
 			.replace("MARKS", evaluates ? ":read-eval" : "t")
 			.replace("TABLE", templates ? "(cons nil (cons %rgu-text 0))" : "(list nil %rgu-text)")
 			.replace("TEMPLATE-MARK", templates ? " (eq (car %rdm-x) '%rd-bq)" : "")
@@ -8046,13 +8048,23 @@ public final class LispPreludeLibrary {
 					  (dolist (%rdr-n %rdr-names)
 					    (rplaca %rdr-tbl (cons (cons %rdr-n %rdr-v) (car %rdr-tbl))))
 					  (if (%rd-mark-p %rdr-d) %rdr-v (%rd-unmark %rdr-v %rdr-tbl)))""");
-		return !evaluates ? source
-				: source.replace("%rd-mark-p", RD_MARK_P_EVALUATING)
-					.replace("%rd-unmark", RD_UNMARK_EVALUATING)
-					.replace("%rd-resolve", RD_RESOLVE_EVALUATING)
-					.replace("%rd-label-entry", RD_LABEL_ENTRY_EVALUATING)
-					.replace("%rd-first", RD_FIRST_EVALUATING)
-					.replace("%rd-ordered", RD_ORDERED_EVALUATING);
+		if (!evaluates) {
+			return source;
+		}
+		source = source.replace("%rd-mark-p", RD_MARK_P_EVALUATING)
+			.replace("%rd-unmark", RD_UNMARK_EVALUATING)
+			.replace("%rd-resolve", RD_RESOLVE_EVALUATING)
+			.replace("%rd-label-entry", RD_LABEL_ENTRY_EVALUATING)
+			.replace("%rd-first", RD_FIRST_EVALUATING)
+			.replace("%rd-ordered", RD_ORDERED_EVALUATING);
+		// The second value read-from-string answers (the stop index) comes from the
+		// stop the last evaluation recorded, by text identity, so a #. in the text
+		// evaluates once (lowerMvProducer asks for it after the datum read).
+		return source + "(defun %rd-evaluate-end (%rgu-end-text)\n"
+				+ "  (if (and %rd-eval-stop (eq (car %rd-eval-stop) %rgu-end-text))\n"
+				+ "      (let ((%rgu-s (cdr %rd-eval-stop)))\n" + "        (setq %rd-eval-stop nil) %rgu-s)\n"
+				+ "      (let ((%rgu-r (nth-value 1 (%rd-evaluate %rgu-end-text))))\n"
+				+ "        (setq %rd-eval-stop nil) %rgu-r)))\n";
 	}
 
 	private static final Map<String, List<LispVal>> CACHE = new ConcurrentHashMap<>();
@@ -9271,7 +9283,7 @@ public final class LispPreludeLibrary {
 		// %rd-evaluate: the evaluator a one-argument read-from-string hands %read-guarded
 		// in a program that spells #. in a string literal, to which it brings eval, or
 		// that evaluates what it reads.
-		if (LispNames.RD_EVALUATE_INTERNAL.equals(entry)) {
+		if (LispNames.RD_EVALUATE_INTERNAL.equals(entry) || LispNames.RD_EVALUATE_END_INTERNAL.equals(entry)) {
 			return reads(spelled) && (evaluatesWhatItReads(spelled) || spelled.walkedAny("read-from-string-sharp-dot",
 					forms -> forms.stream().anyMatch(LispPreludeLibrary::spellsSharpDot)));
 		}

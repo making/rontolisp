@@ -472,7 +472,7 @@ public final class JvmSourceCompiler {
 	 * @return the emitted class and the runtime classes that travel with it
 	 */
 	Result compileProgram(List<LispVal> program, Features features) {
-		return compileProgram(program, features, Set.of(), this.javaClasspath, null, null);
+		return compileProgram(program, features, Set.of(), this.javaClasspath, null, null, null);
 	}
 
 	/**
@@ -486,28 +486,28 @@ public final class JvmSourceCompiler {
 
 	private Result compileProgram(CompileFrontend.Result frontend, List<java.nio.file.Path> javaClasspath) {
 		List<LispVal> whole = frontend.whole();
-		return whole == null ? compileProgram(frontend, frontend.program(), javaClasspath)
-				: CheckedCompile.of(() -> compileProgram(frontend, frontend.program(), javaClasspath),
-						() -> backend(frontend.features(), frontend.writtenInternals(), javaClasspath,
-								frontend.runTimeImage(), frontend.pathMayTakeStream())
-							.checks(true)
-							.build()
-							.compile(TlsPemInliner.inline(whole, this.baseDir)),
-						this.stackBytes);
+		return whole == null ? compileProgram(frontend, frontend.program(), javaClasspath) : CheckedCompile.of(
+				() -> compileProgram(frontend, frontend.program(), javaClasspath),
+				() -> backend(frontend.features(), frontend.writtenInternals(), javaClasspath, frontend.runTimeImage(),
+						frontend.pathMayTakeStream(), frontend.leavesClUser())
+					.checks(true)
+					.build()
+					.compile(TlsPemInliner.inline(whole, this.baseDir)),
+				this.stackBytes);
 	}
 
 	private Result compileProgram(CompileFrontend.Result frontend, List<LispVal> program,
 			List<java.nio.file.Path> javaClasspath) {
 		return compileProgram(program, frontend.features(), frontend.writtenInternals(), javaClasspath,
-				frontend.runTimeImage(), frontend.pathMayTakeStream());
+				frontend.runTimeImage(), frontend.pathMayTakeStream(), frontend.leavesClUser());
 	}
 
 	private Result compileProgram(List<LispVal> program, Features features, Set<String> writtenInternals,
 			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage,
-			@Nullable Boolean sourcePathMayTakeStream) {
+			@Nullable Boolean sourcePathMayTakeStream, @Nullable Boolean leavesClUser) {
 		CompileProgress.stage("generating JVM bytecode");
 		JvmLispCompiler compiler = backend(features, writtenInternals, javaClasspath, runTimeImage,
-				sourcePathMayTakeStream)
+				sourcePathMayTakeStream, leavesClUser)
 			.build();
 		// The JVM backend cannot parse PEM in hand-assembled bytecode, so rewrite
 		// rontolisp:tls-listen-pem to embed the compile-time-parsed PKCS12 keystore
@@ -535,7 +535,7 @@ public final class JvmSourceCompiler {
 	/** The backend under these flags. */
 	private JvmLispCompiler.Builder backend(Features features, Set<String> writtenInternals,
 			List<java.nio.file.Path> javaClasspath, @Nullable String runTimeImage,
-			@Nullable Boolean sourcePathMayTakeStream) {
+			@Nullable Boolean sourcePathMayTakeStream, @Nullable Boolean leavesClUser) {
 		return JvmLispCompiler.builder()
 			.className(this.internalClassName)
 			.dynamic(this.dynamic)
@@ -553,7 +553,8 @@ public final class JvmSourceCompiler {
 			.warnJavaReflection(this.warnJavaReflection)
 			.javaStatic(this.javaStatic)
 			.runTimeImage(runTimeImage)
-			.sourcePathMayTakeStream(sourcePathMayTakeStream);
+			.sourcePathMayTakeStream(sourcePathMayTakeStream)
+			.leavesClUser(leavesClUser);
 	}
 
 	/**

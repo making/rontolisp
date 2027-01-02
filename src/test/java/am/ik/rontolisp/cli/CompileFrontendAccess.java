@@ -3,6 +3,7 @@ package am.ik.rontolisp.cli;
 import java.io.FileNotFoundException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -149,6 +150,15 @@ public final class CompileFrontendAccess {
 	}
 
 	/**
+	 * {@link #compile(CompileFrontend.Result, Function)} with the front end's
+	 * leavesClUser.
+	 */
+	private static <T> T compile(CompileFrontend.Result frontend, BiFunction<List<LispVal>, Boolean, T> backend) {
+		Function<List<LispVal>, T> bound = program -> backend.apply(program, frontend.leavesClUser());
+		return compile(frontend, bound);
+	}
+
+	/**
 	 * Compiles the corpus as the CLI does: the front end and a backend run together, and
 	 * run again with a literal form compiled ahead left to the compiled {@code eval} when
 	 * the compile fails on it ({@link CompiledAheadForms#compiling}). A corpus case that
@@ -196,8 +206,10 @@ public final class CompileFrontendAccess {
 	 * @return the emitted class
 	 */
 	public static byte[] compile(JvmLispCompiler compiler, String source) {
-		return UndefinedWarnings.forbid(source,
-				() -> compileCorpus(source, Features.JVM, false, false, compiler::compile));
+		return UndefinedWarnings.forbid(source, () -> CompiledAheadForms.compiling(() -> {
+			CompileFrontend.Result frontend = expandCorpus(source, Features.JVM, false, false, null);
+			return compile(frontend, (program, leaves) -> compiler.compile(program, leaves));
+		}));
 	}
 
 	/**
@@ -232,8 +244,10 @@ public final class CompileFrontendAccess {
 	 * @return the component
 	 */
 	public static byte[] compileComponent(WasmLispCompiler compiler, String source) {
-		return UndefinedWarnings.forbid(source, () -> CompiledAheadForms
-			.compiling(() -> compile(expandWithSystemPath(source, List.of(), true, true), compiler::compile)));
+		return UndefinedWarnings.forbid(source, () -> CompiledAheadForms.compiling(() -> {
+			CompileFrontend.Result frontend = expandWithSystemPath(source, List.of(), true, true);
+			return compile(frontend, (program, leaves) -> compiler.compile(program, leaves));
+		}));
 	}
 
 	/**

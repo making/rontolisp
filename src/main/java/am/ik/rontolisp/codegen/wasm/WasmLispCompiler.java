@@ -188,6 +188,13 @@ public final class WasmLispCompiler implements LispCompiler {
 	private final @Nullable Boolean sourcePathMayTakeStream;
 
 	/**
+	 * The front end's {@code CurrentPackageIntern.leavesClUser} answer for the program's
+	 * own source forms, before any bundled library is spliced in front of them;
+	 * {@code null} to ask the program as given (a caller with no front end).
+	 */
+	private final @Nullable Boolean sourceLeavesClUser;
+
+	/**
 	 * Whether the compile is for what it says, not for its module
 	 * ({@link Builder#checks}).
 	 */
@@ -248,6 +255,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
 		this.sourcePathMayTakeStream = builder.sourcePathMayTakeStream;
+		this.sourceLeavesClUser = builder.sourceLeavesClUser;
 		this.checks = builder.checks;
 		// A component's calls are driven by the component-model scheduler, not by JSPI,
 		// and its per-call machinery (cabi marks, task records) is its own; the flag is
@@ -368,6 +376,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		private Set<String> writtenInternals = Set.of();
 
 		private @Nullable Boolean sourcePathMayTakeStream;
+
+		private @Nullable Boolean sourceLeavesClUser;
 
 		private boolean checks;
 
@@ -641,6 +651,17 @@ public final class WasmLispCompiler implements LispCompiler {
 		 */
 		public Builder sourcePathMayTakeStream(@Nullable Boolean sourcePathMayTakeStream) {
 			this.sourcePathMayTakeStream = sourcePathMayTakeStream;
+			return this;
+		}
+
+		/**
+		 * The front end's {@code CurrentPackageIntern.leavesClUser} answer.
+		 * @param sourceLeavesClUser whether the program can run under a package other
+		 * than {@code cl-user}, or {@code null} to scan the program as given
+		 * @return this builder
+		 */
+		public Builder leavesClUser(@Nullable Boolean sourceLeavesClUser) {
+			this.sourceLeavesClUser = sourceLeavesClUser;
 			return this;
 		}
 
@@ -3805,7 +3826,19 @@ public final class WasmLispCompiler implements LispCompiler {
 
 	@Override
 	public byte[] compile(List<LispVal> program) {
-		return compile(ProgramForms.of(program));
+		return compile(ProgramForms.of(program), this.sourceLeavesClUser != null ? this.sourceLeavesClUser
+				: am.ik.rontolisp.compiler.CurrentPackageIntern.leavesClUser(program));
+	}
+
+	/**
+	 * Compiles a program with the front end's answer whether it can run under a package
+	 * other than {@code cl-user}.
+	 * @param program the forms
+	 * @param leavesClUser whether the program can leave {@code cl-user}
+	 * @return the module
+	 */
+	public byte[] compile(List<LispVal> program, boolean leavesClUser) {
+		return compile(ProgramForms.of(program), leavesClUser);
 	}
 
 	/**
@@ -3814,6 +3847,19 @@ public final class WasmLispCompiler implements LispCompiler {
 	 * @return the module
 	 */
 	public byte[] compile(ProgramForms program) {
+		return compile(program, this.sourceLeavesClUser != null ? this.sourceLeavesClUser
+				: am.ik.rontolisp.compiler.CurrentPackageIntern.leavesClUser(program.forms()));
+	}
+
+	/**
+	 * Compiles a program whose forms the holder lets go once the module is generated,
+	 * with the front end's answer whether it can run under a package other than
+	 * {@code cl-user}.
+	 * @param program the forms, possibly emptied by the compile
+	 * @param leavesClUser whether the program can leave {@code cl-user}
+	 * @return the module
+	 */
+	public byte[] compile(ProgramForms program, boolean leavesClUser) {
 		// The JVM backend's outlining loop (JvmLispCompiler.compile): a function
 		// measured over the limit is cut by the backend-shared AstOutliner and the
 		// program compiled again. The map strictly grows -- a name is added, or its
@@ -3830,7 +3876,7 @@ public final class WasmLispCompiler implements LispCompiler {
 		LispMacroExpander.LOGICAL_PATHNAMES
 			.set(programUsesSymbol(program.forms(), LispNames.LOGICAL_PATHNAME_P_INTERNAL));
 		try {
-			return compileLoop(program, outline, reportsUncaught, unforeseenInstances);
+			return compileLoop(program, outline, reportsUncaught, unforeseenInstances, leavesClUser);
 		}
 		finally {
 			LispMacroExpander.LOGICAL_PATHNAMES.set(outerLogicalPathnames);
@@ -3838,11 +3884,12 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compileLoop(ProgramForms program, Map<String, AstOutliner.Budget> outline, boolean reportsUncaught,
-			Set<String> unforeseenInstances) {
+			Set<String> unforeseenInstances, boolean leavesClUser) {
 		while (true) {
 			CompileWarnings.startAttempt();
 			try {
-				Generated generated = compileProgram(program, outline, reportsUncaught, unforeseenInstances);
+				Generated generated = compileProgram(program, outline, reportsUncaught, unforeseenInstances,
+						leavesClUser);
 				byte[] bytes = finishModule(generated);
 				CompileWarnings.flushAttempt();
 				return bytes;
@@ -3884,7 +3931,7 @@ public final class WasmLispCompiler implements LispCompiler {
 	}
 
 	private Generated compileProgram(ProgramForms forms, Map<String, AstOutliner.Budget> outlineBudgets,
-			boolean reportsUncaughtUnforeseen, Set<String> unforeseenInstances) {
+			boolean reportsUncaughtUnforeseen, Set<String> unforeseenInstances, boolean leavesClUser) {
 		List<LispVal> program = forms.forms();
 		CompileProgress.stage("generating WebAssembly");
 		// The load-context brackets LoadInliner put around each spliced file become
@@ -5337,7 +5384,8 @@ public final class WasmLispCompiler implements LispCompiler {
 		// still, and its check's strings would move every module's data.
 		boolean anyWrapperReached = this.dynamic || usesEval || anyNameResolvable(program, usesRead, usesLoad);
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
-				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars));
+				wrapperExcludes, dataCalledNames, StreamDesignators.standardOutputBound(program, specialVars),
+				leavesClUser);
 		if (!anyWrapperReached && !settled.stringFunctionTaken.get()) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}

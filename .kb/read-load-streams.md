@@ -104,7 +104,13 @@ arrays (`--simd` builds the VBLOCK layout), `#S(...)`, `#P"..."` (fixed PATHNAME
   reader reads -- which `%rd-unmark` resolves on the datum: a label names its datum before that
   datum's walk (a circle closes), a resolved node is not walked again, so the walk never meets a
   cycle. The form of a `#.` runs after the scan, outside the binding, so a read it makes is an
-  ordinary one. Conses, arrays and instances are walked; an instance's slots in TEXT order (each
+  ordinary one. **Trap**: `lowerMvProducer` asks for the stop index through `%read-from-string-end`
+  after the datum read; the evaluating twin answers it from the stop its datum read recorded
+  (`%rd-evaluate-end`, by text identity), or a `#.` in the text would run twice when a function's
+  tail returns a `read-from-string`. **Trap**: a string literal spelling `#.` anywhere in the
+  program is text it may evaluate: `EvalReferences` holds its tokens and sets `evaluates` (not
+  `reads`, which would give every operator); without it the operators behind a `#.` of text read
+  through a computed `read-from-string` got no reference (`make-array` folded, `push` undefined). Conses, arrays and instances are walked; an instance's slots in TEXT order (each
   slot's least ordinal, `%rd-first`), not layout order, so `#S(n :next #1=(a) :val #1#)` defines
   before it references and `#.` forms run as written. **Trap**: an `flet` taking arguments in
   `%rd-sharp` made every program that reads keep each built-in callable by name (JVM +290 KB, wasm

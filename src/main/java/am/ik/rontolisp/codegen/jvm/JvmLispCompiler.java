@@ -164,6 +164,13 @@ public final class JvmLispCompiler implements LispCompiler {
 	private final @Nullable Boolean sourcePathMayTakeStream;
 
 	/**
+	 * The front end's {@code CurrentPackageIntern.leavesClUser} answer for the program's
+	 * own source forms, before any bundled library is spliced in front of them;
+	 * {@code null} to ask the program as given (a caller with no front end).
+	 */
+	private final @Nullable Boolean sourceLeavesClUser;
+
+	/**
 	 * Whether the compile is for what it says, not for its class
 	 * ({@link Builder#checks}).
 	 */
@@ -839,6 +846,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		this.runtimeFeatures = builder.runtimeFeatures;
 		this.writtenInternals = builder.writtenInternals;
 		this.sourcePathMayTakeStream = builder.sourcePathMayTakeStream;
+		this.sourceLeavesClUser = builder.sourceLeavesClUser;
 		this.checks = builder.checks;
 		this.noMain = builder.noMain;
 		this.servletMode = builder.servlet;
@@ -904,6 +912,8 @@ public final class JvmLispCompiler implements LispCompiler {
 		private Set<String> writtenInternals = Set.of();
 
 		private @Nullable Boolean sourcePathMayTakeStream;
+
+		private @Nullable Boolean sourceLeavesClUser;
 
 		private boolean checks;
 
@@ -1089,6 +1099,17 @@ public final class JvmLispCompiler implements LispCompiler {
 		 */
 		public Builder sourcePathMayTakeStream(@Nullable Boolean sourcePathMayTakeStream) {
 			this.sourcePathMayTakeStream = sourcePathMayTakeStream;
+			return this;
+		}
+
+		/**
+		 * The front end's {@code CurrentPackageIntern.leavesClUser} answer.
+		 * @param sourceLeavesClUser whether the program can run under a package other
+		 * than {@code cl-user}, or {@code null} to scan the program as given
+		 * @return this builder
+		 */
+		public Builder leavesClUser(@Nullable Boolean sourceLeavesClUser) {
+			this.sourceLeavesClUser = sourceLeavesClUser;
 			return this;
 		}
 
@@ -1375,6 +1396,18 @@ public final class JvmLispCompiler implements LispCompiler {
 
 	@Override
 	public byte[] compile(List<LispVal> program) {
+		return compile(program, this.sourceLeavesClUser != null ? this.sourceLeavesClUser
+				: am.ik.rontolisp.compiler.CurrentPackageIntern.leavesClUser(program));
+	}
+
+	/**
+	 * Compiles a program with the front end's answer whether it can run under a package
+	 * other than {@code cl-user}.
+	 * @param program the top-level forms
+	 * @param leavesClUser whether the program can leave {@code cl-user}
+	 * @return the class bytes
+	 */
+	public byte[] compile(List<LispVal> program, boolean leavesClUser) {
 		// Runtime helper GROUPS are gated on a scan of the SOURCE program, but several
 		// lowerings introduce the primitive that calls a helper only during compileExpr,
 		// after that scan has run (`(setf (elt s i) v)` -> %aset / %schar-set is the
@@ -1424,7 +1457,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		Boolean outerLogicalPathnames = LispMacroExpander.LOGICAL_PATHNAMES.get();
 		LispMacroExpander.LOGICAL_PATHNAMES.set(programUsesSymbol(program, LispNames.LOGICAL_PATHNAME_P_INTERNAL));
 		try {
-			return compileAttempts(program, forced, outline, topOutline, topBreaks);
+			return compileAttempts(program, forced, outline, topOutline, topBreaks, leavesClUser);
 		}
 		finally {
 			LispMacroExpander.LOGICAL_PATHNAMES.set(outerLogicalPathnames);
@@ -1443,7 +1476,7 @@ public final class JvmLispCompiler implements LispCompiler {
 	}
 
 	private byte[] compileAttempts(List<LispVal> program, Set<String> forced, Map<String, AstOutliner.Budget> outline,
-			Map<Integer, AstOutliner.Budget> topOutline, Set<Integer> topBreaks) {
+			Map<Integer, AstOutliner.Budget> topOutline, Set<Integer> topBreaks, boolean leavesClUser) {
 		while (true) {
 			// A retried attempt's bytecode is thrown away, and so are its warnings: a
 			// warning printed as it was emitted said the same thing twice for one compile
@@ -1451,7 +1484,7 @@ public final class JvmLispCompiler implements LispCompiler {
 			// only the attempt that SHIPS gets to print.
 			CompileWarnings.startAttempt();
 			try {
-				byte[] bytes = compile(program, forced, outline, topOutline, topBreaks);
+				byte[] bytes = compile(program, forced, outline, topOutline, topBreaks, leavesClUser);
 				CompileWarnings.flushAttempt();
 				return bytes;
 			}
@@ -2011,7 +2044,7 @@ public final class JvmLispCompiler implements LispCompiler {
 
 	private byte[] compile(List<LispVal> program, Set<String> forcedGroups,
 			Map<String, AstOutliner.Budget> outlineBudgets, Map<Integer, AstOutliner.Budget> topOutlineBudgets,
-			Set<Integer> topChunkBreaks) {
+			Set<Integer> topChunkBreaks, boolean leavesClUser) {
 		// The load-context brackets LoadInliner put around each spliced file become
 		// assignments of *load-pathname* / *load-truename* -- when the program reads
 		// either; otherwise they are dropped here and nothing downstream sees them.
@@ -3128,7 +3161,7 @@ public final class JvmLispCompiler implements LispCompiler {
 		boolean anyWrapperReached = usesEval || nameResolvable || this.dynamic;
 		List<LispVal> generated = am.ik.rontolisp.compiler.FunctionValueWrappers.generate(userDefinedNames,
 				wrapperExcludes, dataCalledNames,
-				usesThreads || StreamDesignators.standardOutputBound(program, specialVars));
+				usesThreads || StreamDesignators.standardOutputBound(program, specialVars), leavesClUser);
 		if (!anyWrapperReached && !BuiltinFunctionWrappers.takesStringFunction(program)) {
 			generated = BuiltinFunctionWrappers.withFreshStringWrapper(generated);
 		}
