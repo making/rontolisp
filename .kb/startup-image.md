@@ -397,10 +397,11 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   methods again where it first asks, and the fold reads that heap. Kept, they were 11,740 B of
   the `spring-boot-webmvc` Worker (5,041,549 -> 5,053,289); emptied, 5,039,833 / 2,456,620.
   Pinned by `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage` (`Heap.LISTED`).
-- **The monitors** (2026-12-26). `forgetCaches` empties their table and the slot in which a
-  thread keeps the one it entered last: no thread stands in a region where the start-up ended,
-  so an object's is made where it is entered next; a record kept in the slot alone would be a
-  second one of its object, which excludes nobody. `JavaMonitors.unwaiting` then asks again, by
+- **The monitors** (2026-12-26). No thread stands in a region where the start-up ended, so the
+  list of what is held (`%java-holds`) is nil. That list for a table of records (2027-01-02, raw /
+  gzip -9): `hello-mvcfn-spring`'s Worker 407,592 / 280,913 -> 407,593 / 280,891, which enters
+  none, `rest-controller`'s 1,119,589 / 691,705 -> 1,118,431 / 691,314, `spring-boot-webmvc`'s
+  2,464,779 / 1,563,060 -> 2,462,944 / 1,562,915. `JavaMonitors.unwaiting` asks again, by
   the names its body spells, what each region reaches: what runs a thread above another
   (`%java-thread-run-above`) and, where a region around it does not answer every one, a question
   of who holds a monitor. **A region reaching neither passes its monitor** (`%java-monitor-pass`,
@@ -409,8 +410,7 @@ User-facing: `doc/*/compiling/wasm.md`, "The Start-Up Run Where the Program Is C
   it ends the program, and its text comes by a stream's dispatch to `FUNCALL`, that is to every
   value. Measured (raw / gzip -9): `hello-mvcfn` on Spring 477,773 / 322,146 -> 468,886 /
   317,649 B, all its 408 regions out, the bytes of a build entering none from the lowering on
-  (468,869 / 317,776); `spring-boot-webmvc`'s Worker 2,842,321 / 1,807,630 -> 2,821,958 /
-  1,789,173 by the table and the slot alone, entering no monitor 23,730 / 6,515 B less. In
+  (468,869 / 317,776). In
   Boot's a request may wait (`DefaultSingletonBeanRegistry.getSingleton` -> `Condition.await`;
   reflection -> `Thread.await`): the lowering enters 449 of 767 regions and passes 298 (160 a
   `StringBuffer`'s, which a lock typed `Object` held across a wait may be: Spring's
@@ -2421,13 +2421,13 @@ budget's unit.
   application's loader answers the cached `LogFactoryImpl` alone, and the first request's
   factory discovery is not walked.
 - **A structure's constructor the run time writes out as a function makes its instance where
-  it is called** (kept 2026-12-19, `StartupFold.builds`). `%java-monitor-new` and
-  `%java-carrier-new` are `defun`s of one `%obj-new` beside their `defstruct`: walked as
-  functions, by their first argument (the monitor's mutex: no key), one wild walk joined
-  every monitored object, which hands out each object that meets what was handed out, and
-  `%obj-new` wrote the join of its arguments into every slot. Now such a call is the
-  structure's construction (`construct`), at its place and receivers, each slot its
-  parameter or its default -- refused where the body is anything else.
+  it is called** (kept 2026-12-19, `StartupFold.builds`). `%java-carrier-new` is a `defun` of
+  one `%obj-new` beside its `defstruct`: walked as a function, `%obj-new` wrote the join of its
+  arguments into every slot. Such a call is the structure's construction (`construct`), at its
+  place and receivers, each slot its parameter or its default -- refused where the body is
+  anything else. What it gives since a monitor has no record (2027-01-02, without -> with):
+  `hello-mvcfn-spring`'s Worker 407,693 / 281,025 -> 407,593 / 280,891, `rest-controller`'s
+  1,118,458 / 691,395 -> 1,118,431 / 691,314, ten lite Workers the same bytes.
   Measured on 689a812f2 (`SOURCE_DATE_EPOCH` set; raw / gzip -9, the fold's joins; the CLI's
   Worker build, Boot by `mvn package`), the three together. Apart they grow a module: the
   groups alone the hello world 413 B; the lookups alone `rest-controller` 911 B, and with the
@@ -2450,7 +2450,8 @@ budget's unit.
   stopped (the groups alone 12,641, the lookups alone 12,632); `StaticApplicationContext.new()`
   opened no flood. Pinned: `StartupImageTest#theHeapAStartUpLeftIsMadeAgainFromTheImage`
   (`grouped` dropped, `groupKept` kept; `numbered`, `sized`, `remmed` dropped and their `Kept`
-  twins kept; `%java-monitor-exit`'s call letting in a thread waiting to enter a trap).
+  twins kept; no `InterruptedException` made by a request that starts a thread nothing
+  interrupts).
 - **What `process` floods through, round 14** (the bound above, `process` opened 12,229):
   `ResponseStatusExceptionResolver.doResolveException(.., ex)` is walked with `ex` handed out
   (what a request's handler throws is anything), so `findMergedAnnotation(ex.getClass(),

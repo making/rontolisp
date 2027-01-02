@@ -1196,8 +1196,9 @@ class StartupImageTest {
 	// A program whose handler looks two methods of the JDK's interfaces up by their
 	// names, calls each on an object of its own class, and lists the methods of a class.
 	// It holds every region of the tz database, for a name its start-up computes; the
-	// handler asks for GMT, and takes a monitor the start-up took in two regions: one it
-	// may wait in, and one only the start-up could
+	// handler asks for GMT, takes a monitor the start-up took in two regions -- one it
+	// may wait in, and one only the start-up could --, and starts a thread nothing
+	// interrupts
 	private static final String LOOKED = """
 			import com.sun.net.httpserver.HttpServer;
 			import java.lang.reflect.Method;
@@ -1263,6 +1264,9 @@ class StartupImageTest {
 			                out.append(iterator.invoke(new Both()) != null);
 			                Method close = AutoCloseable.class.getMethod("close");
 			                close.invoke(new Other());
+			                Thread beside = new Thread(() -> out.append("beside"));
+			                beside.start();
+			                beside.join();
 			                out.append(String.class.getMethods().length);
 			                out.append(ZoneId.of("GMT")).append(TimeZone.getTimeZone("GMT").getID());
 			            }
@@ -1387,10 +1391,8 @@ class StartupImageTest {
 		// leads to is kept. The identity hash of an object the start-up numbered, the
 		// length of a vector of the heap and the remainder of known integers are known:
 		// what their tests no run passes lead to is dropped, what those of an object or a
-		// vector the run makes and of the request's length lead to is kept. A structure's
-		// constructor the run time writes out as a function makes its instance where it
-		// is called, each slot what it is given: no thread waits to enter the monitor a
-		// synchronized region leaves, so what would let one in is a trap. A class's place
+		// vector the run makes and of the request's length lead to is kept. A class's
+		// place
 		// among those a table over the class objects reads off a text is the text's where
 		// the program is compiled: what the test of a known class's enclosing class no
 		// run passes leads to is dropped, what the other leads to is kept. What a cast
@@ -1482,8 +1484,6 @@ class StartupImageTest {
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.pickedAway()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.thrownAway()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.viewedAway()|"))
-			.anyMatch(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-EXIT ")
-					&& form.contains("RONTOLISP::%JAVA-CARRIER-HOLDS") && !form.contains("%JAVA-MONITOR-LET-IN"))
 			.noneMatch(form -> form.startsWith("(DEFUN |Heap.K17.toString()|"))
 			.noneMatch(form -> form.startsWith("(DEFUN |java.util.HashMap.Node.equals(Object)|"))
 			// nothing a request reaches waits, so no thread ever finds a monitor held
@@ -1594,16 +1594,18 @@ class StartupImageTest {
 					&& form.contains("(RONTOLISP::%JAVA-MONITOR-ENTER '|Looked|)"))
 			.anyMatch(form -> form.startsWith("(DEFUN |Looked.passes(int)|")
 					&& form.contains("(RONTOLISP::%JAVA-MONITOR-PASS '|Looked|)"))
+			// a structure's constructor the run time writes out as a function makes its
+			// instance where it is called, each slot what it is given: no slot of a
+			// thread's record but the one naming it holds the thread, so none is found
+			// interrupted, and the exception that ends its wait is none a request makes
+			.noneMatch(form -> form.startsWith("(DEFUN |InterruptedException.new()|"))
 			.filteredOn(form -> form.startsWith("(DEFUN RONTOLISP::%JAVA-MONITOR-PASS "))
 			.hasSize(1);
-		// the monitor the start-up entered is none of the image's, by the table or by the
-		// thread that entered it last
+		// the monitor the start-up entered is none of the image's: nothing is left of one
+		// no thread is in
 		StartupImage.Run entered = new StartupImage.Run(looked.features());
 		assertThat(entered.evaluate(told.program(), told.program().size() - 1)).isNull();
-		assertThat(entered.valueOf(new LispSymbol("RONTOLISP::%JAVA-MONITORS"))).isEqualTo(LispNil.INSTANCE);
-		assertThat(entered.valueOf(new LispSymbol("RONTOLISP::%JAVA-CARRIER"))).isInstanceOfSatisfying(
-				LispInstance.class,
-				carrier -> assertThat(carrier.slot(carrier.layout().slotIndex("MONITOR"))).isEqualTo(LispNil.INSTANCE));
+		assertThat(entered.valueOf(new LispSymbol("RONTOLISP::%JAVA-HOLDS"))).isEqualTo(LispNil.INSTANCE);
 	}
 
 	@Test

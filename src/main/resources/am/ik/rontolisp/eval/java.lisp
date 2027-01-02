@@ -4092,18 +4092,19 @@ Caused by: " (%substring line 27 (length line)))
 ;; thread's is the value of rontolisp::%java-carrier, bound in each thread the run time
 ;; starts and made at its first ask for the thread the program started on. On wasm it
 ;; holds, for what it parks on, the future the thread awaits while it cannot go on and
-;; whether it is in the line of the threads that can, and for the mark, how many
-;; monitors it holds; the variable is set to the thread whose turn it is.
+;; whether it is in the line of the threads that can, and nothing of a monitor; the
+;; variable is set to the thread whose turn it is.
 ;;
-;; A MONITOR: its mutex, the owner a carrier, how many entries the owner has not left,
-;; the waiters the tickets (carrier . notified) of the threads in wait() nothing
-;; notified yet, oldest first, the object nil once the monitor left the table, how many
-;; threads are in wait(); on wasm the carriers of the threads that wait to enter it. An
-;; object has none until it is first locked; it is found in a table keyed by identity
-;; under rontolisp::%java-guard. On wasm the lowering leaves out the monitors no thread
-;; can find held (java/JavaMonitors), so the threads in wait() are a list of their own
-;; (rontolisp::%java-waiting), and a module that enters none is read without
-;; rontolisp-java-monitors: it has no monitor at all.
+;; A MONITOR, where the target has threads: its mutex, the owner a carrier, how many
+;; entries the owner has not left, the waiters the tickets (carrier . notified) of the
+;; threads in wait() nothing notified yet, oldest first, the object nil once the monitor
+;; left the table, how many threads are in wait(). An object has none until it is first
+;; locked; it is found in a table keyed by identity under rontolisp::%java-guard. On
+;; wasm nothing finds an object's monitor but while a thread is in a region of it, so
+;; there is no record: what the threads hold is a list (rontolisp::%java-holds), and so
+;; are the threads in wait() (rontolisp::%java-waiting). The lowering leaves out the
+;; entries no thread can find held (java/JavaMonitors), and a module that enters none is
+;; read without rontolisp-java-monitors: it has no list of them either.
 ;;
 ;; Both are structures: an entry and its exit read and write some twenty of their
 ;; slots, and a slot is a field where a vector's element is a generic access
@@ -4120,11 +4121,11 @@ Caused by: " (%substring line 27 (length line)))
   #+rontolisp-wasm (turn nil)
   #+rontolisp-wasm (queued nil)
   (interrupted nil)
-  #+rontolisp-java-monitors (monitor nil)
+  #-rontolisp-wasm (monitor nil)
   #-rontolisp-wasm (blocked nil)
-  #-rontolisp-wasm (told nil)
-  #+(and rontolisp-wasm rontolisp-java-monitors) (holds 0))
+  #-rontolisp-wasm (told nil))
 
+#-rontolisp-wasm
 (defstruct (rontolisp::%java-monitor-record (:%intern-package "RONTOLISP")
             (:constructor rontolisp::%java-monitor-new (mutex object))
             (:conc-name rontolisp::%java-monitor-) (:copier nil)
@@ -4132,10 +4133,9 @@ Caused by: " (%substring line 27 (length line)))
   mutex
   (owner nil)
   (count 0)
-  #-rontolisp-wasm (waiters nil)
+  (waiters nil)
   object
-  (in-wait 0)
-  #+rontolisp-wasm (entering nil))
+  (in-wait 0))
 
 (defvar rontolisp::%java-carrier nil)
 
@@ -4240,11 +4240,20 @@ Caused by: " (%substring line 27 (length line)))
                                (simple-condition-format-control condition)))
               (t "java.lang.RuntimeException"))))))
 
-(defvar rontolisp::%java-monitors nil)
+#-rontolisp-wasm (defvar rontolisp::%java-monitors nil)
 
-;; How many monitors the table holds: read at every last exit, where asking the table
-;; cost 30 ns of the 170 an entry and its exit take on wasm.
-(defvar rontolisp::%java-monitors-held 0)
+;; How many monitors the table holds, read at every last exit.
+#-rontolisp-wasm (defvar rontolisp::%java-monitors-held 0)
+
+;; Wasm: what the threads hold, (object . carrier) for each entry of a monitor its
+;; thread has not left, the last first. It is as long as the regions the threads stand
+;; in, so an entry looks through the few there are and an object keeps nothing of one.
+#+rontolisp-wasm (defvar rontolisp::%java-holds nil)
+
+;; The threads waiting to enter a monitor another holds, the same way: an entry of one
+;; joins the other list once its thread has the monitor.
+#+(and rontolisp-wasm (not rontolisp-one-thread))
+(defvar rontolisp::%java-entering nil)
 
 ;; The static initialization of a class in a program that starts threads: one thread
 ;; initializes a class, and any other asking for THAT class waits until it has. A
@@ -4409,19 +4418,19 @@ Caused by: " (%substring line 27 (length line)))
   (declare (optimize (speed 0)))
   (if (rontolisp::%java-carrier-blocked carrier) t nil))
 
-#+(and rontolisp-wasm (not rontolisp-java-monitors))
+#+rontolisp-wasm
 (defun rontolisp::%java-thread-blocked (carrier)
   (declare (optimize (speed 0)))
-  nil)
+  #+(and rontolisp-java-monitors (not rontolisp-one-thread))
+  (if (rontolisp::%java-entry-of carrier rontolisp::%java-entering) t nil)
+  #-(and rontolisp-java-monitors (not rontolisp-one-thread)) nil)
 
-#+(and rontolisp-wasm rontolisp-java-monitors)
-(defun rontolisp::%java-thread-blocked (carrier)
-  (declare (optimize (speed 0)))
-  (let ((monitor (rontolisp::%java-carrier-monitor carrier)))
-    (if (and monitor
-             (member carrier (rontolisp::%java-monitor-entering monitor)))
-        t
-        nil)))
+;; Whether one of the entries, (object . carrier), is the thread's.
+#+rontolisp-wasm
+(defun rontolisp::%java-entry-of (carrier entries)
+  (while (and entries (not (eq (cdr (car entries)) carrier)))
+    (setq entries (cdr entries)))
+  entries)
 
 #-rontolisp-wasm
 (defun rontolisp::%java-thread-interrupted (carrier clear)
@@ -5045,7 +5054,7 @@ Caused by: " (%substring line 27 (length line)))
   (setq rontolisp::%java-slice 1024)
   (let ((carrier (rontolisp::%java-self)))
     (if (and #+rontolisp-java-monitors
-             (eql (rontolisp::%java-carrier-holds carrier) 0)
+             (null (rontolisp::%java-entry-of carrier rontolisp::%java-holds))
              (rontolisp::%java-thread-others))
         (rontolisp:await (rontolisp::%java-thread-queued carrier))))
   nil)
@@ -5501,6 +5510,7 @@ Caused by: " (%substring line 27 (length line)))
         (%host-exit 1))))
 
 ;; The monitor of an object, made when it has none.
+#-rontolisp-wasm
 (defun rontolisp::%java-monitor (object)
   (rontolisp:mutex-acquire rontolisp::%java-guard)
   (if (null rontolisp::%java-monitors)
@@ -5517,6 +5527,7 @@ Caused by: " (%substring line 27 (length line)))
     monitor))
 
 ;; The monitor of an object when the thread holds it, else nil.
+#-rontolisp-wasm
 (defun rontolisp::%java-monitor-owned (object carrier)
   (if (null object) (rontolisp::%java-npe))
   (rontolisp:mutex-acquire rontolisp::%java-guard)
@@ -5529,12 +5540,18 @@ Caused by: " (%substring line 27 (length line)))
         monitor
         nil)))
 
+;; Wasm: whether the thread is the one holding the object's monitor.
+#+rontolisp-wasm
+(defun rontolisp::%java-monitor-owned (object carrier)
+  (eq (rontolisp::%java-monitor-holder object) carrier))
+
 (defun rontolisp::%java-monitor-held (object)
   (if (rontolisp::%java-monitor-owned object (rontolisp::%java-self)) t nil))
 
 ;; The monitor of an object for a thread about to enter it: the one the thread entered
 ;; last when that is the object's, which a thread taking one lock again and again finds
 ;; with no look in the table. A null is the language's exception.
+#-rontolisp-wasm
 (defun rontolisp::%java-monitor-of (object carrier)
   (if (null object) (rontolisp::%java-npe))
   (let ((last (rontolisp::%java-carrier-monitor carrier)))
@@ -5570,82 +5587,82 @@ Caused by: " (%substring line 27 (length line)))
         (setf (rontolisp::%java-monitor-count monitor) (+ count 1)))
       monitor)))
 
-;; Wasm: the entry of a monitor no suspended thread can hold -- no thread waits in a
-;; region of its lock but for the lock itself --, entered for a loop's turn in it or for
-;; what asks who holds it: the monitor is free or the thread's own. On one thread it is
-;; one a thread below may hold.
+;; Wasm: the thread holding an object's monitor, nil for none. A null is the language's
+;; exception.
+#+rontolisp-wasm
+(defun rontolisp::%java-monitor-holder (object)
+  (if (null object) (rontolisp::%java-npe))
+  (let ((holds rontolisp::%java-holds))
+    (while (and holds (not (eq (car (car holds)) object)))
+      (setq holds (cdr holds)))
+    (cdr (car holds))))
+
+;; Takes an object's monitor for the thread unless another holds it: the object, which
+;; the exit takes, or nil.
+#+rontolisp-wasm
+(defun rontolisp::%java-monitor-taken (object)
+  (let ((holder (rontolisp::%java-monitor-holder object))
+        (carrier (rontolisp::%java-self)))
+    (if (or (null holder) (eq holder carrier))
+        (progn
+          (setq rontolisp::%java-holds
+                (cons (cons object carrier) rontolisp::%java-holds))
+          object)
+        nil)))
+
+;; The entry of a monitor no suspended thread can hold -- no thread waits in a region
+;; of its lock but for the lock itself --, entered for a loop's turn in it or for what
+;; asks who holds it: the monitor is free or the thread's own. On one thread it is one a
+;; thread below may hold.
 #+rontolisp-wasm
 (defun rontolisp::%java-monitor-enter (object)
-  (let ((carrier (or rontolisp::%java-carrier (rontolisp::%java-self))))
-    (let ((monitor (rontolisp::%java-carrier-monitor carrier)))
-      (if (not
-           (and object monitor
-                (eq (rontolisp::%java-monitor-object monitor) object)))
-          (setq monitor (rontolisp::%java-monitor-of object carrier)))
-      (let ((owner (rontolisp::%java-monitor-owner monitor)))
-        (cond ((null owner)
-               (setf (rontolisp::%java-monitor-owner monitor) carrier)
-               (let ((holds (rontolisp::%java-carrier-holds carrier)))
-                 (declare (type (signed-byte 31) holds))
-                 (setf (rontolisp::%java-carrier-holds carrier) (+ holds 1))))
-              ((not (eq owner carrier)) (rontolisp::%java-unforeseen))))
-      (let ((count (rontolisp::%java-monitor-count monitor)))
-        (declare (type (signed-byte 31) count))
-        (setf (rontolisp::%java-monitor-count monitor) (+ count 1)))
-      monitor)))
+  (or (rontolisp::%java-monitor-taken object) (rontolisp::%java-unforeseen)))
 
-;; The thread takes a monitor no thread holds; while a suspended thread holds it, it
-;; waits among the threads the monitor's last exit lets go on. An interrupt does not
-;; end that wait.
+;; The entry of a monitor a suspended thread may hold: the object, or the future of the
+;; thread's wait for it.
 #+rontolisp-wasm
-(rontolisp:async-defun rontolisp::%java-suspending-claim (monitor carrier)
-  (while (rontolisp::%java-monitor-owner monitor)
-    (let ((entering (rontolisp::%java-monitor-entering monitor)))
-      (if (not (member carrier entering))
-          (setf (rontolisp::%java-monitor-entering monitor)
-                (cons carrier entering))))
-    (rontolisp:await (rontolisp::%java-thread-park carrier nil)))
-  (let ((entering (rontolisp::%java-monitor-entering monitor)))
-    (if entering
-        (setf (rontolisp::%java-monitor-entering monitor)
-              (remove carrier entering))))
-  (setf (rontolisp::%java-monitor-owner monitor) carrier)
-  (let ((holds (rontolisp::%java-carrier-holds carrier)))
-    (declare (type (signed-byte 32) holds))
-    (setf (rontolisp::%java-carrier-holds carrier) (+ holds 1))))
+(defun rontolisp::%java-suspending-enter (object)
+  (or (rontolisp::%java-monitor-taken object)
+      (rontolisp::%java-suspending-claim object)))
 
-;; The entry of a monitor a suspended thread may hold.
+;; The thread waits among those the last exit of the monitor lets go on until none
+;; holds it. An interrupt does not end that wait.
 #+rontolisp-wasm
-(rontolisp:async-defun rontolisp::%java-suspending-enter (object)
-  (let ((carrier (rontolisp::%java-self)))
-    (let ((monitor (rontolisp::%java-monitor-of object carrier)))
-      (if (not (eq (rontolisp::%java-monitor-owner monitor) carrier))
-          (rontolisp:await (rontolisp::%java-suspending-claim monitor carrier)))
-      (let ((count (rontolisp::%java-monitor-count monitor)))
-        (declare (type (signed-byte 32) count))
-        (setf (rontolisp::%java-monitor-count monitor) (+ count 1)))
-      monitor)))
+(rontolisp:async-defun rontolisp::%java-suspending-claim (object)
+  (let* ((carrier (rontolisp::%java-self)) (entry (cons object carrier)))
+    (setq rontolisp::%java-entering (cons entry rontolisp::%java-entering))
+    (while (rontolisp::%java-monitor-holder object)
+      (rontolisp:await (rontolisp::%java-thread-park carrier nil)))
+    (setq rontolisp::%java-entering (remove entry rontolisp::%java-entering))
+    (setq rontolisp::%java-holds (cons entry rontolisp::%java-holds))
+    object))
 
-;; The threads waiting to enter a monitor nothing holds any more can go on.
+;; Leaves a monitor once: the threads waiting to enter one its thread left for the last
+;; time can go on. Threads take turns in their regions, so the entry need not be the
+;; last one.
 #+rontolisp-wasm
-(defun rontolisp::%java-monitor-let-in (monitor)
-  (let ((waiting (rontolisp::%java-monitor-entering monitor)))
-    (while waiting
-      (rontolisp::%java-thread-ready (car waiting))
-      (setq waiting (cdr waiting)))))
-
-;; A monitor the thread holds no more: it holds one fewer, and the threads waiting to
-;; enter it can go on.
-#+rontolisp-wasm
-(defun rontolisp::%java-monitor-left (monitor carrier)
-  (let ((holds (rontolisp::%java-carrier-holds carrier)))
-    (declare (type (signed-byte 31) holds))
-    (setf (rontolisp::%java-carrier-holds carrier) (- holds 1)))
-  (rontolisp::%java-monitor-let-in monitor))
+(defun rontolisp::%java-monitor-exit (object)
+  (let ((holds rontolisp::%java-holds) (before nil))
+    (while (and holds (not (eq (car (car holds)) object)))
+      (setq before holds)
+      (setq holds (cdr holds)))
+    (if before
+        (rplacd before (cdr holds))
+        (setq rontolisp::%java-holds (cdr holds))))
+  #-rontolisp-one-thread
+  (if (and rontolisp::%java-entering
+           (null (rontolisp::%java-monitor-holder object)))
+      (let ((waiting rontolisp::%java-entering))
+        (while waiting
+          (if (eq (car (car waiting)) object)
+              (rontolisp::%java-thread-ready (cdr (car waiting))))
+          (setq waiting (cdr waiting)))))
+  nil)
 
 ;; A table grown large keeps no monitor that nothing holds and nothing waits in: an
 ;; object locked once is not kept for ever. Said under the monitor's own mutex, which a
 ;; thread that found the monitor earlier takes before it reads it.
+#-rontolisp-wasm
 (defun rontolisp::%java-monitor-exit (monitor)
   (let ((count (rontolisp::%java-monitor-count monitor)))
     (declare (type (signed-byte 31) count))
@@ -5653,18 +5670,9 @@ Caused by: " (%substring line 27 (length line)))
     (setf (rontolisp::%java-monitor-count monitor) count)
     (if (= count 0)
         (progn
-          #+rontolisp-wasm
-          (let ((carrier (rontolisp::%java-monitor-owner monitor)))
-            (let ((holds (rontolisp::%java-carrier-holds carrier)))
-              (declare (type (signed-byte 31) holds))
-              (setf (rontolisp::%java-carrier-holds carrier) (- holds 1)))
-            (if (rontolisp::%java-monitor-entering monitor)
-                (rontolisp::%java-monitor-let-in monitor)))
           (setf (rontolisp::%java-monitor-owner monitor) nil)
           (if (and (eql (rontolisp::%java-monitor-in-wait monitor) 0)
-               (> (the (signed-byte 31) rontolisp::%java-monitors-held) 4096)
-               #+rontolisp-wasm
-               (null (rontolisp::%java-monitor-entering monitor)))
+               (> (the (signed-byte 31) rontolisp::%java-monitors-held) 4096))
               (progn
                 (rontolisp:mutex-acquire rontolisp::%java-guard)
                 (remhash (rontolisp::%java-monitor-object monitor)
@@ -5680,9 +5688,12 @@ Caused by: " (%substring line 27 (length line)))
 ;; monitor a thread below holds ends the program.
 #+rontolisp-one-thread
 (defun rontolisp::%java-monitor-pass (object)
-  (rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter object)))
+  (let ((holder (rontolisp::%java-monitor-holder object)))
+    (if (and holder (not (eq holder (rontolisp::%java-self))))
+        (rontolisp::%java-unforeseen))))
 
 ;; One more thread in wait(), or one fewer.
+#-rontolisp-wasm
 (defun rontolisp::%java-monitor-in-wait-by (monitor by)
   (setf (rontolisp::%java-monitor-in-wait monitor)
         (+ (rontolisp::%java-monitor-in-wait monitor) by)))
@@ -5723,10 +5734,14 @@ Caused by: " (%substring line 27 (length line)))
       (rontolisp:mutex-release (rontolisp::%java-monitor-mutex monitor))
       (setq i (+ i 1))))
   (rontolisp::%java-park carrier ticket nanos)
+  ;; finding the monitor another's blocks it as an entry does
+  (setf (rontolisp::%java-carrier-blocked carrier)
+        (rontolisp::%java-monitor-owner monitor))
   (let ((i 0))
     (while (< i count)
       (rontolisp:mutex-acquire (rontolisp::%java-monitor-mutex monitor))
-      (setq i (+ i 1)))))
+      (setq i (+ i 1))))
+  (setf (rontolisp::%java-carrier-blocked carrier) nil))
 
 ;; Wasm: the threads in wait() nothing notified yet, (object carrier . notified), the
 ;; first to wait first. A wait asks nothing of the object's monitor but to give up what
@@ -5761,38 +5776,24 @@ Caused by: " (%substring line 27 (length line)))
         t
         (let ((entry (rontolisp::%java-waits-on object carrier))
               #+rontolisp-java-monitors
-              (monitor (rontolisp::%java-monitor-owned object carrier))
-              #+rontolisp-java-monitors (count 0))
-          #+rontolisp-java-monitors
-          (if monitor
-              (progn
-                (setq count (rontolisp::%java-monitor-count monitor))
-                (setf (rontolisp::%java-monitor-owner monitor) nil)
-                (setf (rontolisp::%java-monitor-count monitor) 0)
-                (rontolisp::%java-monitor-in-wait-by monitor 1)))
+              (given (rontolisp::%java-monitor-given object carrier)))
           (rontolisp::%java-thread-wait carrier (cdr entry)
            (if (> millis 0) (+ (%nano-time) (* millis 1000000)) nil))
           #+rontolisp-java-monitors
-          (if monitor
-              (progn
-                (rontolisp::%java-monitor-in-wait-by monitor -1)
-                (setf (rontolisp::%java-monitor-owner monitor) carrier)
-                (setf (rontolisp::%java-monitor-count monitor) count)))
+          (while given
+            (rontolisp::%java-monitor-enter object)
+            (setq given (cdr given)))
           (rontolisp::%java-waited entry carrier)))))
 
-;; What the thread holds of an object's monitor given up: (monitor . count), nil for a
-;; monitor it did not enter.
+;; What the thread holds of an object's monitor given up: a list as long as its entries,
+;; nil for a monitor it did not enter.
 #+(and rontolisp-wasm rontolisp-java-monitors)
 (defun rontolisp::%java-monitor-given (object carrier)
-  (let ((monitor (rontolisp::%java-monitor-owned object carrier)))
-    (if monitor
-        (let ((count (rontolisp::%java-monitor-count monitor)))
-          (rontolisp::%java-monitor-in-wait-by monitor 1)
-          (setf (rontolisp::%java-monitor-count monitor) 0)
-          (rontolisp::%java-monitor-left monitor carrier)
-          (setf (rontolisp::%java-monitor-owner monitor) nil)
-          (cons monitor count))
-        nil)))
+  (let ((given nil))
+    (while (rontolisp::%java-monitor-owned object carrier)
+      (rontolisp::%java-monitor-exit object)
+      (setq given (cons t given)))
+    given))
 
 ;; Object.wait of a program that starts threads: the thread is suspended while it waits
 ;; and while a suspended thread holds the monitor after.
@@ -5811,13 +5812,9 @@ Caused by: " (%substring line 27 (length line)))
            (rontolisp::%java-suspending-park carrier (cdr entry)
             (if (> millis 0) (+ (%nano-time) (* millis 1000000)) nil)))
           #+rontolisp-java-monitors
-          (if given
-              (progn
-                (rontolisp:await
-                 (rontolisp::%java-suspending-claim (car given) carrier))
-                (rontolisp::%java-monitor-in-wait-by (car given) -1)
-                (setf (rontolisp::%java-monitor-count (car given))
-                      (cdr given))))
+          (while given
+            (rontolisp:await (rontolisp::%java-suspending-enter object))
+            (setq given (cdr given)))
           (rontolisp::%java-waited entry carrier)))))
 
 ;; Object.notify and notifyAll of an object whose monitor the thread holds: the oldest

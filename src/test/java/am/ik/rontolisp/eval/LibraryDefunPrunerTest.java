@@ -1631,23 +1631,26 @@ class LibraryDefunPrunerTest {
 					.whole());
 		assertThat(delaying).contains("RONTOLISP::%SCHEME-NEW-PROMISE", "RONTOLISP::%SCHEME-PROMISE-BOX");
 		// java.lisp's carrier and monitor: a program that enters no monitor carries none
-		// of them, one that enters one keeps the slots the entry and the exit read.
+		// of them, one that enters one keeps the slots the entry and the exit read -- on
+		// wasm, where a monitor is what the threads hold of it, none of a record's.
 		List<String> converting = definedNames(LibraryDefunPruner
 			.prune(JavaLibrary.process(LispReader.readAllFromString("(print (rontolisp::%java-lisp-string \"a\"))"),
 					Features.WASM))
 			.whole());
 		assertThat(converting).noneMatch(
 				(name) -> name.startsWith("RONTOLISP::%JAVA-CARRIER-") || name.startsWith("RONTOLISP::%JAVA-MONITOR-"));
-		List<String> entering = definedNames(
-				LibraryDefunPruner.prune(JavaLibrary.process(
-						LispReader.readAllFromString(
-								"(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter (list 1)))"),
-						Features.WASM))
-					.whole());
-		assertThat(entering)
-			.contains("RONTOLISP::%JAVA-MONITOR-NEW", "RONTOLISP::%JAVA-MONITOR-OWNER", "RONTOLISP::%JAVA-CARRIER-NEW",
-					"RONTOLISP::%JAVA-CARRIER-HOLDS")
-			.doesNotContain("RONTOLISP::%JAVA-WAITS-ON", "RONTOLISP::%JAVA-CARRIER-INTERRUPTED");
+		String enters = "(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter (list 1)))";
+		assertThat(definedNames(
+				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(enters), Features.WASM))
+					.whole()))
+			.contains("RONTOLISP::%JAVA-MONITOR-HOLDER", "RONTOLISP::%JAVA-CARRIER-NEW")
+			.doesNotContain("RONTOLISP::%JAVA-MONITOR-NEW", "RONTOLISP::%JAVA-WAITS-ON",
+					"RONTOLISP::%JAVA-CARRIER-INTERRUPTED");
+		assertThat(definedNames(
+				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(enters), Features.JVM))
+					.whole()))
+			.contains("RONTOLISP::%JAVA-MONITOR-NEW", "RONTOLISP::%JAVA-MONITOR-OWNER", "RONTOLISP::%JAVA-CARRIER-NEW")
+			.doesNotContain("RONTOLISP::%JAVA-MONITOR-WAITING", "RONTOLISP::%JAVA-CARRIER-INTERRUPTED");
 		// a wait of a program that enters none gives none up: a WASM module's waiting
 		// threads are a list of their own, the hosts' are in the monitor
 		String waits = "(rontolisp::%java-monitor-wait (list 1) 1)";
@@ -1655,8 +1658,7 @@ class LibraryDefunPrunerTest {
 				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.WASM))
 					.whole()))
 			.contains("RONTOLISP::%JAVA-WAITS-ON", "RONTOLISP::%JAVA-CARRIER-INTERRUPTED")
-			.noneMatch((name) -> name.startsWith("RONTOLISP::%JAVA-MONITOR-") && !name.endsWith("-WAIT"))
-			.doesNotContain("RONTOLISP::%JAVA-CARRIER-HOLDS", "RONTOLISP::%JAVA-CARRIER-MONITOR");
+			.noneMatch((name) -> name.startsWith("RONTOLISP::%JAVA-MONITOR-") && !name.endsWith("-WAIT"));
 		assertThat(definedNames(
 				LibraryDefunPruner.prune(JavaLibrary.process(LispReader.readAllFromString(waits), Features.JVM))
 					.whole()))

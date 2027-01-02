@@ -27190,6 +27190,32 @@ standalone:
               }
               entering.join();
               System.out.println("entered " + shared + " " + entering.getState());
+              // one notified while another is in the monitor is blocked until it leaves too
+              told = false;
+              Thread notified = new Thread(() -> {
+                  synchronized (lock) {
+                      told = true;
+                      try {
+                          lock.wait();
+                      }
+                      catch (InterruptedException e) {
+                          return;
+                      }
+                      System.out.println("in it again " + Thread.holdsLock(lock));
+                  }
+              });
+              notified.start();
+              while (!told) {
+                  Thread.sleep(1);
+              }
+              synchronized (lock) {
+                  lock.notify();
+                  while (notified.getState() != Thread.State.BLOCKED) {
+                      Thread.sleep(1);
+                  }
+                  System.out.println("notified and blocked");
+              }
+              notified.join();
               // threads waiting to enter one monitor, those waiting for nothing in it
               // before and behind one that sleeps in it: each has it to itself
               Runnable adding = () -> {
@@ -27600,6 +27626,8 @@ standalone:
       entered after the sleep 2
       blocked 2
       entered 3 TERMINATED
+      notified and blocked
+      in it again true
       each alone 123
       drew a pair true
       compared 0 -1 -1

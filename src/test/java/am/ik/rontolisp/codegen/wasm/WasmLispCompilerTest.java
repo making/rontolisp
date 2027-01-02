@@ -1813,6 +1813,9 @@ class WasmLispCompilerTest {
 				"(setq rontolisp::%java-identity-count 12345)")) {
 			assertThat(compileForSize(asked + beside).length).as(beside).isGreaterThan(held + 4000);
 		}
+		// what the threads hold of a monitor is a list: entering one makes no table
+		String entered = "(rontolisp::%java-monitor-exit (rontolisp::%java-monitor-enter #'print))";
+		assertThat(compileForSize(asked + entered).length).isLessThan(held + 4000);
 		// a string's hash is what places a table's key: of a string alone in a module
 		// that asks a table it never makes, as the run time does of an array's class
 		String asks = """
