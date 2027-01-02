@@ -2762,7 +2762,10 @@ class JvmLispCompilerTest {
 	// answer has to agree with macro-function's: a macro call signals (a compiled program
 	// has no macro table left), anything else comes back unchanged with expanded-p nil.
 	// Answering a macro call with ITSELF would spin the standard "expand until it stops
-	// expanding" loop forever, since macro-function keeps saying "macro".
+	// expanding" loop forever, since macro-function keeps saying "macro". A program that
+	// writes a macro function when it runs carries the row table and still answers the
+	// written function from macro-function: the prelude's %macro-fn keeps the written
+	// arm.
 	@Test
 	void compileAndRunMacroexpandOfAComputedArgument() throws Exception {
 		String program = """
@@ -2770,12 +2773,19 @@ class JvmLispCompilerTest {
 				(defun mxc-steps (form)
 				  (do ((step form (macroexpand-1 step)))
 				      ((or (special-operator-p (first step)) (not (macro-function (first step)))) step)))
+				(defun mxc-install (name value) (setf (macro-function name) value))
+				(defun mxc-listing (form env) (declare (ignore env)) (cons 'list (cdr form)))
+				(mxc-install 'mxc-written #'mxc-listing)
 				(print (mxc-steps (list 'car 'x)))
 				(print (mxc-steps (list 'mxc-mac 9)))
 				(print (mxc-steps (list 'when 'a 'b)))
 				(print (multiple-value-list (macroexpand-1 (list '+ 1 2))))
+				(print (list (and (macro-function 'mxc-written) t)
+				             (funcall (macro-function 'mxc-written) '(mxc-written 1 2) nil)
+				             (multiple-value-list (macroexpand-1 (list 'mxc-written 3)))))
 				""";
-		assertThat(compileAndRun(program)).isEqualTo("(CAR X)\n" + "(LIST 9)\n" + "(IF A B NIL)\n" + "((+ 1 2) NIL)");
+		assertThat(compileAndRun(program)).isEqualTo(
+				"(CAR X)\n" + "(LIST 9)\n" + "(IF A B NIL)\n" + "((+ 1 2) NIL)\n" + "(T (LIST 1 2) ((LIST 3) T))");
 	}
 
 	// (setf (macro-function 'new) (macro-function 'existing)) is a macro-TABLE write, so
