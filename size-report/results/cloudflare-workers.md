@@ -5,34 +5,34 @@ the prose below it is [`../notes/cloudflare-workers.md`](../notes/cloudflare-wor
 What each Worker is: [examples/cloudflare-workers/](../../examples/cloudflare-workers/).
 How the report is built and run: [../README.md](../README.md).
 
-- measured: 2027-01-01
-- rontolisp: 0.1.0-SNAPSHOT (`e3758d8`)
+- measured: 2027-01-02
+- rontolisp: 0.1.0-SNAPSHOT (`abe70c8`)
 - gzip: `gzip -9 -n` (what Cloudflare counts against the 3 MB compressed bundle limit)
 
 | Worker | Flags | raw (B) | gzip (B) | % of the 3 MB limit |
 | --- | --- | ---: | ---: | ---: |
 | hello | `--no-gc --optimize` | 456 | 368 | 0.0% |
 | hello-java | `--no-wasi --optimize=size` | 2,368 | 1,434 | 0.0% |
-| hello-clack | `--no-wasi --optimize=size` | 137,324 | 77,669 | 2.5% |
-| hello-tiny-routes | `--no-wasi --optimize=size` | 144,302 | 81,726 | 2.6% |
-| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 217,317 | 115,989 | 3.7% |
-| hello-ningle | `--no-wasi --optimize=size` | 465,619 | 238,687 | 7.6% |
-| httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 68,246 | 35,243 | 1.1% |
-| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 142,538 | 80,731 | 2.6% |
-| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 142,663 | 80,971 | 2.6% |
-| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 157,253 | 88,757 | 2.8% |
-| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 227,822 | 120,864 | 3.8% |
-| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 467,232 | 239,942 | 7.6% |
-| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 148,643 | 84,158 | 2.7% |
-| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 148,582 | 84,212 | 2.7% |
-| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 141,372 | 79,800 | 2.5% |
-| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 142,206 | 80,395 | 2.6% |
-| httpbin-component (core module) | `--component --no-wasi --optimize=size` | 67,292 | 34,632 | 1.1% |
-| java http server (no container) | `--no-wasi --optimize=size` | 89,242 | 49,060 | 1.6% |
-| hello-servlet-one-source | `--no-wasi --optimize=size` | 118,381 | 64,868 | 2.1% |
-| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 144,751 | 80,180 | 2.5% |
-| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 140,797 | 77,115 | 2.5% |
-| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 2,471,705 | 1,568,714 | 49.9% |
+| hello-clack | `--no-wasi --optimize=size` | 132,727 | 75,207 | 2.4% |
+| hello-tiny-routes | `--no-wasi --optimize=size` | 138,938 | 79,234 | 2.5% |
+| hello-tiny-routes (full tiny-routes) | `--no-wasi --optimize=size` | 213,001 | 114,208 | 3.6% |
+| hello-ningle | `--no-wasi --optimize=size` | 461,005 | 237,998 | 7.6% |
+| httpbin | `--no-wasi --host-boundary=streaming --optimize=size` | 63,644 | 33,004 | 1.0% |
+| httpbin-clack | `--no-wasi --host-boundary=streaming --optimize=size` | 139,054 | 78,688 | 2.5% |
+| httpbin-clack-one-source | `--no-wasi --host-boundary=streaming --optimize=size` | 139,125 | 78,746 | 2.5% |
+| httpbin-tiny-routes | `--no-wasi --host-boundary=streaming --optimize=size` | 152,997 | 86,523 | 2.8% |
+| httpbin-tiny-routes (full tiny-routes) | `--no-wasi --host-boundary=streaming --optimize=size` | 223,555 | 119,089 | 3.8% |
+| httpbin-ningle | `--no-wasi --host-boundary=streaming --optimize=size` | 462,838 | 239,103 | 7.6% |
+| dog-fetcher | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 144,171 | 82,052 | 2.6% |
+| dog-relay | `--no-wasi --host-fetch --host-boundary=streaming --reentrant --optimize=size` | 144,065 | 81,974 | 2.6% |
+| btc-ticker | `--no-wasi --host-fetch --optimize=size` | 137,673 | 77,860 | 2.5% |
+| btc-ticker (streaming boundary) | `--no-wasi --host-fetch --host-boundary=streaming --optimize=size` | 138,450 | 78,377 | 2.5% |
+| httpbin-component (core module) | `--component --no-wasi --optimize=size` | 62,565 | 32,419 | 1.0% |
+| java http server (no container) | `--no-wasi --optimize=size` | 84,484 | 47,275 | 1.5% |
+| hello-servlet-one-source | `--no-wasi --optimize=size` | 114,784 | 62,870 | 2.0% |
+| hello-mvcfn-one-source | `--no-wasi --optimize=size` | 141,982 | 78,529 | 2.5% |
+| hello-session-one-source | `--no-wasi --host-random --optimize=size` | 137,843 | 75,451 | 2.4% |
+| spring-boot-webmvc (mvn package, start-up image) | `--no-wasi --host-output --optimize=closed --emit-worker-entry` | 2,464,779 | 1,563,050 | 49.7% |
 
 The component row is the core module alone. Reached through `jco transpile`
 a Worker also imports the generated JavaScript: **101,850 B** of it.
